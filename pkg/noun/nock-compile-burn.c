@@ -1119,6 +1119,27 @@ OP2K(HED, a_h, d_h, BODY_HED)
   BURN();
 OP2K(TAL, a_h, d_h, BODY_TAL)
 
+//  HEA and TAA: a part of the cell in a slot, uncounted: an alias of the
+//  cell's reference to it, which nothing consumes or drops (_nc_alias())
+//
+#define BODY_HEA()                                                              \
+  PUT(d_h, CELL(reg[a_h])->hed);                                                \
+  BURN();
+OP2(HEA, a_h, d_h, BODY_HEA)
+
+#define BODY_TAA()                                                              \
+  PUT(d_h, CELL(reg[a_h])->tel);                                                \
+  BURN();
+OP2(TAA, a_h, d_h, BODY_TAA)
+
+//  FGT: the alias in a slot is dead: where empty slots are zero, so is
+//  this one
+//
+#define BODY_FGT()                                                              \
+  ZERO(a_h);                                                                    \
+  BURN();
+OP1(FGT, a_h, BODY_FGT)
+
 #define BODY_CEL(K)                                                             \
   if ( c3n == u3du(reg[a_h]) ) {                                                \
     BAIL(exit);                                                                 \
@@ -2012,6 +2033,9 @@ u3_noun OP(JETP) ARGS CONV {
 #undef BODY_CON
 #undef BODY_HED
 #undef BODY_TAL
+#undef BODY_HEA
+#undef BODY_TAA
+#undef BODY_FGT
 #undef BODY_CEL
 #undef BODY_LOB
 #undef BODY_EQU
