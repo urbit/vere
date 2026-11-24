@@ -353,6 +353,7 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
         u3a_flag_cash  = 1 << 2,              //  memo cache harvesting, flows forward
         u3a_flag_nest  = 1 << 3,              //  root +nest:ut call on the stack
         u3a_flag_froz  = 1 << 4,              //  a full sand zone
+        u3a_flag_bare  = 1 << 5,              //  entered without a trap (see u3m_bail())
       };
 
     /* u3a_flag_zone: the road has a sand zone, with room or full: memory
