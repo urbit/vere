@@ -4413,6 +4413,9 @@ _cm_sole_ream_key(u3_noun kev, void* ptr_v)
   _cm_sole_canon_ptr(ptr_v, &kev_u->hed);
 }
 
+c3_t  u3m_Ream_tel_t;
+c3_ds u3m_Ream_fre_ds[u3m_ream_roots];
+
 /* u3m_sole_ream(): rebuild the home-road set from persistent tables,
 **                  canonicalizing them in place.
 **
@@ -4486,14 +4489,15 @@ u3m_sole_ream(void)
   //  the members only it reaches
   //
   {
-    u3p(u3h_root) roo_p[7] = {
+    u3p(u3h_root) roo_p[u3m_ream_roots] = {
       u3R->cax.per_p, u3R->cax.for_p, u3R->byc.har_p,
       u3R->jed.war_p, u3R->jed.bas_p, u3R->jed.hot_p, u3R->jed.cod_p
     };
-    c3_y cls_y[7] = { 1, 1, 1, 2, 2, 2, 3 };
+    c3_y cls_y[u3m_ream_roots] = { 1, 1, 1, 2, 2, 2, 3 };
     c3_d add_d = u3e_Meter.hca_d;
     c3_d pre_d = 0;
     c3_w i_w;
+    c3_w idl_w = u3m_Ream_tel_t ? u3a_idle(u3R) : 0;
 
     c3_y pat_y = _cm_sole_u.pat_y;
 
@@ -4501,13 +4505,21 @@ u3m_sole_ream(void)
     _cs_bul_t = !u3R->hcz_w;  //  no saved size: fill in bulk
     _cm_sole_u.pat_y = 0;
 
-    for ( i_w = 0; i_w < 7; i_w++ ) {
+    for ( i_w = 0; i_w < u3m_ream_roots; i_w++ ) {
       _cm_sole_u.cls_y = cls_y[i_w];
       u3h_walk_with(roo_p[i_w],
                     ( 2 == i_w ) ? _cm_sole_ream_key : _cm_sole_ream_kev,
                     &wal_u);
       u3e_Meter.hcc_d[i_w] = _cm_sole_u.cel_u.len_d - pre_d;
       pre_d = _cm_sole_u.cel_u.len_d;
+
+      if ( u3m_Ream_tel_t ) {
+        c3_w now_w = u3a_idle(u3R);
+
+        u3m_Ream_fre_ds[i_w] = ((c3_ds)now_w - (c3_ds)idl_w)
+                               * (c3_ds)sizeof(c3_w);
+        idl_w = now_w;
+      }
     }
 
     _cm_sole_u.cls_y = 0;
