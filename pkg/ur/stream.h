@@ -1,0 +1,195 @@
+/// @file
+
+#ifndef UR_STREAM_H
+#define UR_STREAM_H
+
+#include <inttypes.h>
+#include <stddef.h>
+
+/*
+**  buffer-centric byte streams: a stream is a window of memory
+**  ([start], [end]) and a [cursor] in it, which the consumer reads
+**  or writes directly, and one function that moves the window along.
+**  the function is the whole backend; it can replace itself, which is
+**  how the end of input and errors are handled without a branch in
+**  the consumer.
+**
+**  a caller can write its own backend: set the window and the
+**  function, keep its state behind [ptr], and end or fail the stream
+**  with ur_font_end() or ur_sink_fail().
+**
+**    see https://fgiesen.wordpress.com/2011/11/21/buffer-centric-io/
+*/
+
+/*
+**  a font is a stream to read from.
+**
+**    [draw] is called when the window holds less than the consumer
+**    wants. when it returns, at least [ur_font_min] bytes are readable
+**    at [cursor], starting with the bytes that were unread before.
+**    past the end of the input the bytes are zeros, without end.
+**
+**    [size] is the length of the input in bytes, valid once [done]
+**    is set. that is at the latest when the first zero is served.
+**
+**    [error] is zero or an errno. it is sticky: once set, the input
+**    has ended. check it when the read is finished.
+**
+**    NB: the window can point into the font itself.
+**    don't copy or move a font that is in use.
+*/
+#define ur_font_min  16
+
+typedef struct ur_font_s ur_font_t;
+
+typedef void (*ur_draw_f)(ur_font_t*);
+
+struct ur_font_s {
+  const uint8_t  *start;
+  const uint8_t    *end;
+  const uint8_t *cursor;
+  uint64_t         base;      //  offset of [start] in the input
+  uint64_t         size;      //  length of the input, once [done]
+  int              done;
+  int             error;
+  ur_draw_f        draw;
+  void             *ptr;      //  the backend's own state
+  int                fd;      //  descriptor backend
+  uint8_t          *buf;      //  descriptor backend: caller's buffer
+  size_t            cap;      //  descriptor backend: its size
+  uint8_t      tail[32];      //  the last bytes of the input, then zeros
+};
+
+/*
+**  read from memory: [len] bytes at [byt], which must outlive the font.
+*/
+void
+ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt);
+
+/*
+**  read from a blocking descriptor, through [buf] ([cap] >= 64 bytes).
+**  reads until the descriptor reports its end.
+*/
+void
+ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap);
+
+/*
+**  for a backend's [draw]: the input ends at [end], with fewer than
+**  [ur_font_min] bytes unread. serves those, then zeros; sets [done]
+**  and [size], and replaces [draw]. if an error ended the input,
+**  set [error] first.
+*/
+void
+ur_font_end(ur_font_t *font);
+
+/*
+**  the offset of [cursor] in the input.
+*/
+static inline uint64_t
+ur_font_tell(const ur_font_t *font)
+{
+  return font->base + (uint64_t)(font->cursor - font->start);
+}
+
+/*
+**  a sink is a stream to write to.
+**
+**    [pour] is called when the window has less room than the consumer
+**    wants; [want] says how many bytes it would like to write. when it
+**    returns, at least [ur_sink_min] bytes are writable at [cursor],
+**    more if the sink can provide them (up to [want]).
+**
+**    [sync], if set, is called by ur_sink_sync() to write out or
+**    account for the bytes before [cursor]. it leaves the window
+**    writable, as [pour] does.
+**
+**    [error] is zero or an errno. it is sticky: once set, the sink
+**    discards everything written to it. check it when the write is
+**    finished.
+**
+**    NB: the window can point into the sink itself.
+**    don't copy or move a sink that is in use.
+*/
+#define ur_sink_min  64
+
+typedef struct ur_sink_s ur_sink_t;
+
+typedef void (*ur_pour_f)(ur_sink_t*, uint64_t want);
+typedef void (*ur_sync_f)(ur_sink_t*);
+
+struct ur_sink_s {
+  uint8_t  *start;
+  uint8_t    *end;
+  uint8_t *cursor;
+  uint64_t   base;            //  bytes written before [start]
+  int       error;
+  ur_pour_f  pour;
+  ur_sync_f  sync;            //  or null
+  void       *ptr;            //  the backend's own state
+  int          fd;            //  descriptor backend
+  uint64_t    max;            //  memory backend: ceiling, or zero
+  uint8_t    junk[ur_sink_min];
+};
+
+/*
+**  write to memory: a buffer of [size] bytes to start with, grown
+**  by half its size or to fit. not zeroed. aborts if out of memory.
+*/
+void
+ur_sink_mem(ur_sink_t *sink, uint64_t size);
+
+/*
+**  write to memory, as ur_sink_mem(), but no more than [max] bytes
+**  (not zero). a sink that is written past its ceiling fails with
+**  EFBIG and frees its buffer: it never holds more than [max] and
+**  [ur_sink_min] bytes.
+**
+**    NB: the last bytes can pass the ceiling without a [pour].
+**    ur_sink_sync() and ur_sink_mem_done() check for that.
+*/
+void
+ur_sink_mem_max(ur_sink_t *sink, uint64_t size, uint64_t max);
+
+/*
+**  finish a memory sink: produce its buffer (to be freed by the
+**  caller), trimmed to the [len] bytes written.
+**
+**    if the sink has failed there is no buffer: [byt] is null
+**    and [len] zero.
+*/
+void
+ur_sink_mem_done(ur_sink_t *sink, uint64_t *len, uint8_t **byt);
+
+/*
+**  write to a blocking descriptor, through [buf] ([cap] >= ur_sink_min).
+*/
+void
+ur_sink_fd(ur_sink_t *sink, int fd, uint8_t *buf, size_t cap);
+
+/*
+**  for a backend's [pour] or [sync]: the sink has failed with [err]
+**  (an errno, not zero). sets [error], unless one is set already, and
+**  replaces the window and both functions: everything written from
+**  here on is discarded. the bytes before [cursor] are the backend's
+**  to keep or drop first; ur_sink_tell() means nothing afterwards.
+*/
+void
+ur_sink_fail(ur_sink_t *sink, int err);
+
+/*
+**  write out whatever the sink holds, with its [sync] if it has one
+**  (a memory sink holds everything). returns [error].
+*/
+int
+ur_sink_sync(ur_sink_t *sink);
+
+/*
+**  bytes written to the sink so far.
+*/
+static inline uint64_t
+ur_sink_tell(const ur_sink_t *sink)
+{
+  return sink->base + (uint64_t)(sink->cursor - sink->start);
+}
+
+#endif /* ifndef UR_STREAM_H */
