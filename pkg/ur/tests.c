@@ -2004,6 +2004,169 @@ _test_bsw_forms(void)
 }
 
 /*
+**  ur_bsr_next golden master
+*/
+static ur_cue_res_e
+_bsr_next_slow(ur_bsr_t *bsr, ur_cue_tok_t *tok)
+{
+  ur_cue_res_e res;
+
+  if ( ur_cue_good != (res = ur_bsr_tag(bsr, &tok->tag)) ) {
+    return res;
+  }
+  else if ( ur_jam_cell == tok->tag ) {
+    return ur_cue_good;
+  }
+  else if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &tok->len)) ) {
+    return res;
+  }
+
+  tok->val = ( 62 >= tok->len ) ? ur_bsr64_any(bsr, (uint8_t)tok->len) : 0;
+  return ur_cue_good;
+}
+
+/*
+**  read tokens to the end of [len] bytes via ur_bsr_next and master,
+**  comparing the results and the cursors each time.
+*/
+static int
+_test_bsr_next_bytes(const char *cap, uint64_t len, const uint8_t *byt)
+{
+  ur_bsr_t       a, b;
+  ur_cue_tok_t   c, d;
+  ur_cue_res_e   e, f;
+
+  ur_bsr_init(&a, len, byt);
+  ur_bsr_init(&b, len, byt);
+
+  do {
+    memset(&c, 0, sizeof(c));
+    memset(&d, 0, sizeof(d));
+
+    e = _bsr_next_slow(&a, &c);
+    f = ur_bsr_next(&b, &d);
+
+    if (  (e != f)
+       || (a.bits != b.bits)
+       || !ur_bsr_sane(&b)
+       || (  (ur_cue_good == e)
+          && (  (c.tag != d.tag)
+             || (  (ur_jam_cell != c.tag)
+                && ((c.len != d.len) || (c.val != d.val)) ))) )
+    {
+      fprintf(stderr, "%s: fail at bits=%" PRIu64 " (%" PRIu64 ") res=%u (%u)\r\n",
+                      cap, a.bits, b.bits, e, f);
+      return 0;
+    }
+
+    //  step over a long atom
+    //
+    if ( (ur_cue_good == e) && (ur_jam_cell != c.tag) && (62 < c.len) ) {
+      ur_bsr_skip_any(&a, c.len % 300);
+      ur_bsr_skip_any(&b, c.len % 300);
+    }
+  }
+  while ( (ur_cue_gone != e) && (a.bits < ((len + 40) << 3)) );
+
+  return 1;
+}
+
+static int
+_test_bsr_next(void)
+{
+  int       ret = 1;
+  uint8_t   src[400], pat[48];
+  uint64_t  len;
+  uint8_t  *byt;
+  ur_bsw_t  bsw;
+  uint32_t  i, j, k;
+
+  //  streams of every kind of write
+  //
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  for ( i = 1; i < 20; i++ ) {
+    ur_bsw_init(&bsw, 0, 1);
+    _stream_write(&bsw, 0x9e3779b97f4a7c15ULL * i, src);
+    ur_bsw_done(&bsw, &len, &byt);
+
+    ret &= _test_bsr_next_bytes("bsr next stream", len, byt);
+
+    //  and cut short
+    //
+    for ( j = 0; j < 80; j++ ) {
+      ret &= _test_bsr_next_bytes("bsr next short", j, byt);
+    }
+
+    free(byt);
+  }
+
+  //  runs of zeros of every length, at every offset, to and past the limits
+  //
+  {
+    uint8_t  run[48] = {0};
+    uint8_t  val[4]  = { 0x1, 0x3, 0x80, 0xff };
+
+    for ( i = 0; i < 4; i++ ) {
+      for ( j = 0; j <= 40; j++ ) {
+        for ( k = 0; k < 8; k++ ) {
+          memset(pat, 0xaa, sizeof(pat));
+          memset(pat, 0xff >> (8 - k), 1);
+          memset(pat + 1, 0, j);
+          pat[1 + j] = val[i];
+
+          ret &= _test_bsr_next_bytes("bsr next zeros", sizeof(pat), pat);
+          ret &= _test_bsr_next_bytes("bsr next zeros short", j + 2, pat);
+        }
+      }
+    }
+
+    for ( j = 0; j <= sizeof(run); j++ ) {
+      ret &= _test_bsr_next_bytes("bsr next run", j, run);
+    }
+  }
+
+  return ret;
+}
+
+/*
+**  an atom that says it is longer than what is left of the stream
+**  is the atom of the bits that are there.
+*/
+static int
+_test_cue_short(void)
+{
+  int        ret = 1;
+  ur_root_t   *r = ur_root_init();
+  //  an atom of 2^31 bits, of which 24 follow
+  //
+  uint8_t    inp[12] = { 0x0, 0x0, 0x0, 0x0, 0x2, 0x0, 0x0, 0x0,
+                         0xfe, 0xff, 0xff, 0x1 };
+  ur_nref    ref;
+  uint64_t   len;
+
+  if ( ur_cue_good != ur_cue(r, sizeof(inp), inp, &ref) ) {
+    fprintf(stderr, "cue short: cue fail\r\n");
+    ret = 0;
+  }
+  else if ( 24 != (len = ur_met(r, 0, ref)) ) {
+    fprintf(stderr, "cue short: atom fail (%" PRIu64 ")\r\n", len);
+    ret = 0;
+  }
+
+  if ( !ur_cue_test(sizeof(inp), inp) ) {
+    fprintf(stderr, "cue short: test fail\r\n");
+    ret = 0;
+  }
+
+  ur_root_free(r);
+
+  return ret;
+}
+
+/*
 **  reads that run far past the end of the stream: zeros, and gone.
 */
 static int
@@ -2632,6 +2795,8 @@ _test_stream(void)
 {
   return _test_bsw_forms()
        & _test_bsr_past()
+       & _test_bsr_next()
+       & _test_cue_short()
        & _test_stream_fd()
        & _test_stream_err()
        & _test_stream_own()

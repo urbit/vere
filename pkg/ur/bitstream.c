@@ -233,11 +233,27 @@ ur_bsr64_any(ur_bsr_t *bsr, uint8_t len)
 void
 ur_bsr_bytes_any(ur_bsr_t *bsr, uint64_t len, uint8_t *out)
 {
-  //  whole bytes from the lookahead
+  //  a word or less: read it as one
   //
-  while ( (8 <= len) && (8 <= bsr->cnt) ) {
-    *out++ = (uint8_t)_bsr_take(bsr, 8);
-    len   -= 8;
+  if ( 64 >= len ) {
+    uint64_t val = _bsr64_any(bsr, (uint8_t)len);
+
+    memcpy(out, &val, ur_bloq_up3(len));
+    return;
+  }
+
+  //  whole bytes from the lookahead: store all of it, and keep
+  //  the whole bytes. what follows overwrites the others
+  //
+  if ( 8 <= bsr->cnt ) {
+    uint64_t val = bsr->buf & _mask(bsr->cnt);
+    uint8_t  byt = bsr->cnt >> 3;
+
+    memcpy(out, &val, 8);
+    _bsr_drop(bsr, byt << 3);
+
+    out += byt;
+    len -= byt << 3;
   }
 
   //  whole bytes from the font's window: [cnt] (less than 8) bits
@@ -470,6 +486,92 @@ ur_bsr_rub_len(ur_bsr_t *bsr, uint64_t *out)
       *out = _bsr64_any(bsr, len) ^ (1ULL << len);
     } break;
   }
+
+  return ur_cue_good;
+}
+
+ur_cue_res_e
+ur_bsr_next(ur_bsr_t *bsr, ur_cue_tok_t *tok)
+{
+  ur_cue_res_e res;
+
+  _bsr_need(bsr, 56);
+
+  //  the usual case: the tag and the length are in the lookahead,
+  //  well inside the input. nothing here can be gone or meme
+  //
+  if ( (bsr->bits + 56) <= bsr->lim ) {
+    uint64_t buf = bsr->buf;
+    uint8_t  use;
+
+    if ( !(buf & 1) ) {
+      tok->tag = ur_jam_atom;
+      use      = 1;
+    }
+    else if ( !(buf & 2) ) {
+      tok->tag = ur_jam_cell;
+      _bsr_drop(bsr, 2);
+      return ur_cue_good;
+    }
+    else {
+      tok->tag = ur_jam_back;
+      use      = 2;
+    }
+
+    buf >>= use;
+
+    //  [nel] zeros and a 1, then [nel - 1] low bits of the length:
+    //  all of it in the lookahead, so a length of under 2^27
+    //
+    if ( buf & _mask(bsr->cnt - use) ) {
+      uint8_t nel = (uint8_t)ur_tz64(buf);
+
+      if ( !nel ) {
+        tok->len = 0;
+        tok->val = 0;
+        _bsr_drop(bsr, use + 1);
+        return ur_cue_good;
+      }
+      else if ( (use + (2 * nel)) <= bsr->cnt ) {
+        uint64_t len = ((buf >> (nel + 1)) & _mask(nel - 1))
+                     | (1ULL << (nel - 1));
+
+        use += 2 * nel;
+        buf >>= 2 * nel;
+
+        tok->len = len;
+
+        if ( 62 < len ) {
+          tok->val = 0;
+          _bsr_drop(bsr, use);
+        }
+        else if ( (use + len) <= bsr->cnt ) {
+          tok->val = buf & _mask(len);
+          _bsr_drop(bsr, use + (uint8_t)len);
+        }
+        else {
+          _bsr_drop(bsr, use);
+          tok->val = _bsr64_any(bsr, (uint8_t)len);
+        }
+
+        return ur_cue_good;
+      }
+    }
+  }
+
+  //  the rest: step by step
+  //
+  if ( ur_cue_good != (res = ur_bsr_tag(bsr, &tok->tag)) ) {
+    return res;
+  }
+  else if ( ur_jam_cell == tok->tag ) {
+    return ur_cue_good;
+  }
+  else if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &tok->len)) ) {
+    return res;
+  }
+
+  tok->val = ( 62 >= tok->len ) ? _bsr64_any(bsr, (uint8_t)tok->len) : 0;
 
   return ur_cue_good;
 }

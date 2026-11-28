@@ -164,6 +164,39 @@ ur_cue_res_e
 ur_bsr_rub_len(ur_bsr_t *bsr, uint64_t *out);
 
 /*
+**  a jam/cue token: a type tag and, for an atom or a backreference,
+**  its length in bits and (if that is at most 62) its value.
+*/
+typedef struct ur_cue_tok_s {
+  ur_cue_tag_e tag;
+  uint64_t     len;
+  uint64_t     val;
+} ur_cue_tok_t;
+
+/*
+**  read a jam/cue token, in one call: a type tag with ur_bsr_tag(),
+**  then (unless it is a cell) a length with ur_bsr_rub_len(), then
+**  (if the length is at most 62) a value with ur_bsr64_any(),
+**  stopping with the result of the first that is not good.
+**
+**    a longer atom's bits are left to read; [val] is zero.
+*/
+ur_cue_res_e
+ur_bsr_next(ur_bsr_t *bsr, ur_cue_tok_t *tok);
+
+/*
+**  bits left in the stream: what a read can produce other than zeros.
+**
+**    NB: without bound if the font doesn't yet know where its input ends
+**    (a memory font always knows).
+*/
+static inline uint64_t
+ur_bsr_left(const ur_bsr_t *bsr)
+{
+  return ( bsr->lim > bsr->bits ) ? (bsr->lim - bsr->bits) : 0;
+}
+
+/*
 **  initialize bitstream-writer on a memory buffer of [size] bytes,
 **  which grows as needed. finish with ur_bsw_done().
 **
