@@ -13,19 +13,27 @@ u3qdb_gas(u3_noun a,
   if ( u3_nul == b ) {
     return u3k(a);
   }
+  else if ( u3_nul == a ) {
+    return u3qdi_gas_list(b, 1);
+  }
   else {
-    if ( u3_nul == a ) {
-      return u3qdi_gas_list(b, 1);
-    }
-    u3_noun i_b,  t_b,
-            pi_b, qi_b;
-    u3x_cell(b, &i_b, &t_b);
-    u3x_cell(i_b, &pi_b, &qi_b);
+    u3_noun pro = u3k(a);
+    u3_noun i_b, t_b, pi_b, qi_b, nex;
 
-    u3_noun c = u3qdb_put(a, pi_b, qi_b);
-    u3_noun d = u3qdb_gas(c, t_b);
-    u3z(c);
-    return d;
+    //  a loop, not a call per item: the list can be long
+    //
+    do {
+      u3x_cell(b, &i_b, &t_b);
+      u3x_cell(i_b, &pi_b, &qi_b);
+
+      nex = u3qdb_put(pro, pi_b, qi_b);
+      u3z(pro);
+      pro = nex;
+      b   = t_b;
+    }
+    while ( u3_nul != b );
+
+    return pro;
   }
 }
 
