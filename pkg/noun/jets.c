@@ -2129,15 +2129,17 @@ _cj_take_hank_cb(c3_w nah_w)
   return _cj_of_hank(han_u);
 }
 
-/* u3j_take(): copy junior jet state.
+/* u3j_take(): copy junior jet state. a table that is 0 is left out.
 */
 u3a_jets
 u3j_take(u3a_jets jed_u)
 {
-  jed_u.war_p = u3h_take(jed_u.war_p);
-  jed_u.cod_p = u3h_take(jed_u.cod_p);
-  jed_u.han_p = u3h_take_with(jed_u.han_p, _cj_take_hank_cb);
-  jed_u.bas_p = u3h_take(jed_u.bas_p);
+  if ( jed_u.war_p ) jed_u.war_p = u3h_take(jed_u.war_p);
+  if ( jed_u.cod_p ) jed_u.cod_p = u3h_take(jed_u.cod_p);
+  if ( jed_u.han_p ) {
+    jed_u.han_p = u3h_take_with(jed_u.han_p, _cj_take_hank_cb);
+  }
+  if ( jed_u.bas_p ) jed_u.bas_p = u3h_take(jed_u.bas_p);
   return jed_u;
 }
 
@@ -2182,22 +2184,30 @@ _cj_merge_hank_cb(u3_noun kev, void* wit)
   }
 }
 
-/* u3j_reap(): promote jet state.
+/* u3j_reap(): promote jet state. a table that is 0 is left out.
 */
 void
 u3j_reap(u3a_jets jed_u)
 {
-  u3h_uni(u3R->jed.war_p, jed_u.war_p);
-  u3h_free(jed_u.war_p);
+  if ( jed_u.war_p ) {
+    u3h_uni(u3R->jed.war_p, jed_u.war_p);
+    u3h_free(jed_u.war_p);
+  }
 
-  u3h_uni(u3R->jed.cod_p, jed_u.cod_p);
-  u3h_free(jed_u.cod_p);
+  if ( jed_u.cod_p ) {
+    u3h_uni(u3R->jed.cod_p, jed_u.cod_p);
+    u3h_free(jed_u.cod_p);
+  }
 
-  u3h_walk_with(jed_u.han_p, _cj_merge_hank_cb, &u3R->jed.han_p);
-  u3h_free(jed_u.han_p);
+  if ( jed_u.han_p ) {
+    u3h_walk_with(jed_u.han_p, _cj_merge_hank_cb, &u3R->jed.han_p);
+    u3h_free(jed_u.han_p);
+  }
 
-  u3h_uni(u3R->jed.bas_p, jed_u.bas_p);
-  u3h_free(jed_u.bas_p);
+  if ( jed_u.bas_p ) {
+    u3h_uni(u3R->jed.bas_p, jed_u.bas_p);
+    u3h_free(jed_u.bas_p);
+  }
 }
 
 /* _cj_ream(): ream list of battery [bash registry] pairs. RETAIN.
