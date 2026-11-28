@@ -98,6 +98,22 @@ _jam(ur_jam_t   *j,
   return ur_bsw_done(&j->bsw, len, byt);
 }
 
+uint64_t
+ur_jam_sink(ur_root_t  *r,
+            ur_nref   ref,
+            ur_sink_t *sink)
+{
+  ur_jam_t   *j = ur_jam_init(r);
+  uint64_t bits;
+
+  ur_bsw_open(&j->bsw, sink);
+  ur_walk_fore_with(j->w, ref, j, _jam_atom, _jam_cell);
+  bits = ur_bsw_shut(&j->bsw);
+
+  ur_jam_done(j);
+  return bits;
+}
+
 ur_jam_t*
 ur_jam_init_with(ur_root_t    *r,
                  uint64_t d_prev,

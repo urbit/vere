@@ -1776,6 +1776,36 @@ _test_jam_spec(const char    *cap,
     ret = 1;
   }
 
+  //  the same bytes into a sink, not at its start
+  //
+  {
+    ur_sink_t sink;
+    uint64_t  bits, sin_len;
+    uint8_t  *sin;
+
+    ur_sink_mem(&sink, 1);
+    *sink.cursor++ = 0xff;
+    bits = ur_jam_sink(r, ref, &sink);
+
+    if ( ur_sink_sync(&sink) ) {
+      fprintf(stderr, "\033[31mjam %s sink fail\033[0m\r\n", cap);
+      ret = 0;
+    }
+
+    ur_sink_mem_done(&sink, &sin_len, &sin);
+
+    if (  (sin_len != (1 + out_len))
+       || (((bits + 7) >> 3) != out_len)
+       || (0xff != sin[0])
+       || (0 != memcmp(sin + 1, out, out_len)) )
+    {
+      fprintf(stderr, "\033[31mjam %s sink bytes fail\033[0m\r\n", cap);
+      ret = 0;
+    }
+
+    free(sin);
+  }
+
   free(out);
 
   return ret;
