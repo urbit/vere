@@ -15,14 +15,41 @@
 static void
 _bsw_reinit(ur_bsw_t *bsw, uint64_t prev, uint64_t size)
 {
-  bsw->prev = prev;
-  bsw->size = size;
-  bsw->bits = 0;
-  bsw->fill = 0;
-  bsw->off  = 0;
+  free(bsw->mem.start);
+  ur_bsw_init(bsw, prev, size);
+}
 
-  free(bsw->bytes);
-  bsw->bytes = calloc(size, 1);
+/*
+**  start a bitstream-writer test at a bit offset.
+*/
+static void
+_bsw_seek(ur_bsw_t *bsw, uint8_t off)
+{
+  while ( off-- ) {
+    ur_bsw_bit(bsw, 0);
+  }
+}
+
+/*
+**  whole bytes written by a (memory) bitstream-writer.
+*/
+static uint64_t
+_bsw_fill(ur_bsw_t *bsw)
+{
+  return (uint64_t)(bsw->cursor - bsw->mem.start);
+}
+
+/*
+**  a byte written by a (memory) bitstream-writer, or the pending bits.
+*/
+static uint8_t
+_bsw_peek(ur_bsw_t *bsw, uint64_t idx)
+{
+  uint64_t fill = _bsw_fill(bsw);
+
+  return ( idx < fill )  ? bsw->mem.start[idx]
+       : ( idx == fill ) ? (uint8_t)bsw->acc
+       : 0;
 }
 
 /*
@@ -35,12 +62,12 @@ _bsw_bit_check(const char* cap, ur_bsw_t *bsw, uint8_t byt, uint8_t off)
 
   if ( !ur_bsw_sane(bsw) ) {
     fprintf(stderr, "%s: insane off=%u fill=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, bsw->off, bsw->fill, bsw->bits);
+                    cap, bsw->off, _bsw_fill(bsw), bsw->bits);
     ret = 0;
   }
 
-  if ( byt != bsw->bytes[0] ) {
-    fprintf(stderr, "%s: bytes fail (%u, %u)\r\n", cap, byt, bsw->bytes[0]);
+  if ( byt != _bsw_peek(bsw, 0) ) {
+    fprintf(stderr, "%s: bytes fail (%u, %u)\r\n", cap, byt, _bsw_peek(bsw, 0));
     ret = 0;
   }
 
@@ -88,12 +115,7 @@ _test_bsw_bit_ones(void)
   ur_bsw_bit(&bsw, 1);
   ret &= _bsw_bit_check("bsw ones h", &bsw, 0xff, 0);
 
-  if ( bsw.size != 2 ) {
-    fprintf(stderr, "bsw ones grow: fail\r\n");
-    ret = 0;
-  }
-
-  free(bsw.bytes);
+  free(bsw.mem.start);
 
   return ret;
 }
@@ -134,12 +156,7 @@ _test_bsw_bit_zeros(void)
   ur_bsw_bit(&bsw, 0);
   ret &= _bsw_bit_check("bsw zeros h", &bsw, 0x0, 0);
 
-  if ( bsw.size != 2 ) {
-    fprintf(stderr, "bsw zeros grow: fail\r\n");
-    ret = 0;
-  }
-
-  free(bsw.bytes);
+  free(bsw.mem.start);
 
   return ret;
 }
@@ -180,12 +197,7 @@ _test_bsw_bit_alt(void)
   ur_bsw_bit(&bsw, 1);
   ret &= _bsw_bit_check("bsw alt h", &bsw, 0xaa, 0);
 
-  if ( bsw.size != 2 ) {
-    fprintf(stderr, "bsw alt grow: fail\r\n");
-    ret = 0;
-  }
-
-  free(bsw.bytes);
+  free(bsw.mem.start);
 
   return ret;
 }
@@ -215,12 +227,12 @@ _bsw_cmp_check(const char* cap, uint8_t val, uint8_t off, uint8_t len, ur_bsw_t 
 
   if ( !ur_bsw_sane(a) ) {
     fprintf(stderr, "%s: val 0x%02x off %u, len %u: a insane off=%u fill=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, val, off, len, a->off, a->fill, a->bits);
+                    cap, val, off, len, a->off, _bsw_fill(a), a->bits);
     ret = 0;
   }
   if ( !ur_bsw_sane(b) ) {
     fprintf(stderr, "%s: val 0x%02x off %u len %u: b insane off=%u fill=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, val, off, len, b->off, b->fill, b->bits);
+                    cap, val, off, len, b->off, _bsw_fill(b), b->bits);
     ret = 0;
   }
 
@@ -230,26 +242,31 @@ _bsw_cmp_check(const char* cap, uint8_t val, uint8_t off, uint8_t len, ur_bsw_t 
     ret = 0;
   }
 
-  if ( a->fill != b->fill ) {
+  if ( _bsw_fill(a) != _bsw_fill(b) ) {
     fprintf(stderr, "%s: val 0x%02x off %u len %u: fill fail (%" PRIu64 ", %" PRIu64 ")\r\n",
-                    cap, val, off, len, a->fill, b->fill);
+                    cap, val, off, len, _bsw_fill(a), _bsw_fill(b));
     ret = 0;
   }
 
   {
-    uint64_t k, len_byt = a->fill + !!a->off;
+    uint64_t k, len_byt = _bsw_fill(a) + !!a->off;
+    int    dif = 0;
 
-    if ( memcmp(a->bytes, b->bytes, len_byt) ) {
+    for ( k = 0; k < len_byt; k++ ) {
+      dif |= _bsw_peek(a, k) ^ _bsw_peek(b, k);
+    }
+
+    if ( dif ) {
       fprintf(stderr, "%s: val 0x%02x off %u, len %u not equal off=%u fill=%" PRIu64 "\r\n",
-                      cap, val, off, len, b->off, b->fill);
+                      cap, val, off, len, b->off, _bsw_fill(b));
       fprintf(stderr, "  a: { ");
       for ( k = 0; k < len_byt; k++ ) {
-        fprintf(stderr, "%02x, ", a->bytes[k]);
+        fprintf(stderr, "%02x, ", _bsw_peek(a, k));
       }
       fprintf(stderr, "}\r\n");
       fprintf(stderr, "  b: { ");
       for ( k = 0; k < len_byt; k++ ) {
-        fprintf(stderr, "%02x, ", b->bytes[k]);
+        fprintf(stderr, "%02x, ", _bsw_peek(b, k));
       }
       fprintf(stderr, "}\r\n");
       ret = 0;
@@ -290,7 +307,8 @@ _test_bsw8_loop(const char* cap, uint8_t val)
     for ( j = 0; j <= 8; j++ ) {
       _bsw_reinit(&a, 1, 1);
       _bsw_reinit(&b, 1, 1);
-      a.off = a.bits = b.off = b.bits = i;
+      _bsw_seek(&a, i);
+      _bsw_seek(&b, i);
 
       _bsw8_slow(&a, j, val);
       ur_bsw8(&b, j, val);
@@ -298,6 +316,9 @@ _test_bsw8_loop(const char* cap, uint8_t val)
       ret &= _bsw_cmp_check(cap, val, i, j, &a, &b);
     }
   }
+
+  free(a.mem.start);
+  free(b.mem.start);
 
   return ret;
 }
@@ -342,7 +363,8 @@ _test_bsw32_loop(const char* cap, uint32_t val)
     for ( j = 0; j <= 32; j++ ) {
       _bsw_reinit(&a, 1, 1);
       _bsw_reinit(&b, 1, 1);
-      a.off = a.bits = b.off = b.bits = i;
+      _bsw_seek(&a, i);
+      _bsw_seek(&b, i);
 
       _bsw32_slow(&a, j, val);
       ur_bsw32(&b, j, val);
@@ -350,6 +372,9 @@ _test_bsw32_loop(const char* cap, uint32_t val)
       ret &= _bsw_cmp_check(cap, val, i, j, &a, &b);
     }
   }
+
+  free(a.mem.start);
+  free(b.mem.start);
 
   return ret;
 }
@@ -394,7 +419,8 @@ _test_bsw64_loop(const char* cap, uint64_t val)
     for ( j = 0; j <= 64; j++ ) {
       _bsw_reinit(&a, 1, 1);
       _bsw_reinit(&b, 1, 1);
-      a.off = a.bits = b.off = b.bits = i;
+      _bsw_seek(&a, i);
+      _bsw_seek(&b, i);
 
       _bsw64_slow(&a, j, val);
       ur_bsw64(&b, j, val);
@@ -402,6 +428,9 @@ _test_bsw64_loop(const char* cap, uint64_t val)
       ret &= _bsw_cmp_check(cap, val, i, j, &a, &b);
     }
   }
+
+  free(a.mem.start);
+  free(b.mem.start);
 
   return ret;
 }
@@ -451,7 +480,8 @@ _test_bsw_bytes_loop(const char* cap, uint64_t len, uint8_t val)
     for ( j = 0; j < len_bit; j++ ) {
       _bsw_reinit(&a, 1, 1);
       _bsw_reinit(&b, 1, 1);
-      a.off = a.bits = b.off = b.bits = i;
+      _bsw_seek(&a, i);
+      _bsw_seek(&b, i);
 
       _bsw_bytes_slow(&a, j, byt);
       ur_bsw_bytes(&b, j, byt);
@@ -461,6 +491,9 @@ _test_bsw_bytes_loop(const char* cap, uint64_t len, uint8_t val)
   }
 
   free(byt);
+
+  free(a.mem.start);
+  free(b.mem.start);
 
   return ret;
 }
@@ -510,7 +543,8 @@ _test_bsw_bex()
     for ( j = 0; j < 256; j++ ) {
       _bsw_reinit(&a, 1, 1);
       _bsw_reinit(&b, 1, 1);
-      a.off = a.bits = b.off = b.bits = i;
+      _bsw_seek(&a, i);
+      _bsw_seek(&b, i);
 
       _bsw_bex_slow(&a, j);
       ur_bsw_bex(&b, j);
@@ -518,6 +552,9 @@ _test_bsw_bex()
       ret &= _bsw_cmp_check("bsw bex", j, i, j + 1, &a, &b);
     }
   }
+
+  free(a.mem.start);
+  free(b.mem.start);
 
   return ret;
 }
@@ -536,6 +573,28 @@ _test_bsw(void)
 /*
 **  check bitstream-reader test invariants.
 */
+/*
+**  bits left in the input of a bitstream-reader.
+*/
+static uint64_t
+_bsr_left(ur_bsr_t *bsr)
+{
+  return ( bsr->lim > bsr->bits ) ? bsr->lim - bsr->bits : 0;
+}
+
+/*
+**  start a bitstream-reader test at a bit offset.
+*/
+static void
+_bsr_at(ur_bsr_t *bsr, uint64_t len, const uint8_t *bytes, uint8_t off)
+{
+  ur_bsr_init(bsr, len, bytes);
+
+  while ( off-- ) {
+    ur_bsr_bit_any(bsr);
+  }
+}
+
 static int
 _bsr_bit_check(const char  *cap,
                ur_bsr_t    *bsr,
@@ -550,7 +609,7 @@ _bsr_bit_check(const char  *cap,
 
   if ( !ur_bsr_sane(bsr) ) {
     fprintf(stderr, "%s: insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, bsr->off, bsr->left, bsr->bits);
+                    cap, (uint8_t)(bsr->bits & 7), _bsr_left(bsr), bsr->bits);
     ret = 0;
   }
 
@@ -558,18 +617,13 @@ _bsr_bit_check(const char  *cap,
     fprintf(stderr, "%s: res not equal (%s, %s) off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
                     cap, (ur_cue_good == ser) ? "good" : "gone",
                     (ur_cue_good == res) ? "good" : "gone",
-                    bsr->off, bsr->left, bsr->left ? bsr->bytes[0] : 0, bsr->bits);
+                    (uint8_t)(bsr->bits & 7), _bsr_left(bsr), 0, bsr->bits);
     ret = 0;
   }
 
   if ( (ur_cue_good == res) && (exp != val) ) {
     fprintf(stderr, "%s: val not equal (%02x, %02x) off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
-                    cap, exp, val, bsr->off, bsr->left, bsr->left ? bsr->bytes[0] : 0, bsr->bits);
-    ret = 0;
-  }
-
-  if ( off != bsr->off ) {
-    fprintf(stderr, "%s: offset fail (%u, %u)\r\n", cap, off, bsr->off);
+                    cap, exp, val, (uint8_t)(bsr->bits & 7), _bsr_left(bsr), 0, bsr->bits);
     ret = 0;
   }
 
@@ -590,9 +644,11 @@ _test_bsr_bit_ones(void)
 {
   int          ret    = 1;
   uint8_t     ones[1] = { 0xff };
-  ur_bsr_t     bsr    = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t     bsr;
   uint8_t      out;
   ur_cue_res_e res;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   res  = ur_bsr_bit(&bsr, &out);
   ret &= _bsr_bit_check("bsr bit ones 1", &bsr, 1, 1, ur_cue_good, res, 1, out);
@@ -633,9 +689,11 @@ _test_bsr_bit_zeros(void)
 {
   int          ret    = 1;
   uint8_t     ones[1] = { 0x0 };
-  ur_bsr_t     bsr    = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t     bsr;
   uint8_t      out;
   ur_cue_res_e res;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   res  = ur_bsr_bit(&bsr, &out);
   ret &= _bsr_bit_check("bsr bit ones 1", &bsr, 1, 1, ur_cue_good, res, 0, out);
@@ -676,9 +734,11 @@ _test_bsr_bit_alt(void)
 {
   int          ret    = 1;
   uint8_t     ones[1] = { 0xaa };
-  ur_bsr_t     bsr    = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t     bsr;
   uint8_t      out;
   ur_cue_res_e res;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   res  = ur_bsr_bit(&bsr, &out);
   ret &= _bsr_bit_check("bsr bit ones 1", &bsr, 1, 1, ur_cue_good, res, 0, out);
@@ -729,18 +789,13 @@ _bsr_bit_any_check(const char* cap, ur_bsr_t *bsr, uint8_t off, uint64_t bits, u
 
   if ( !ur_bsr_sane(bsr) ) {
     fprintf(stderr, "%s: insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, bsr->off, bsr->left, bsr->bits);
+                    cap, (uint8_t)(bsr->bits & 7), _bsr_left(bsr), bsr->bits);
     ret = 0;
   }
 
   if ( exp != val ) {
     fprintf(stderr, "%s: not equal (%02x, %02x) off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
-                    cap, exp, val, bsr->off, bsr->left, bsr->left ? bsr->bytes[0] : 0, bsr->bits);
-    ret = 0;
-  }
-
-  if ( off != bsr->off ) {
-    fprintf(stderr, "%s: offset fail (%u, %u)\r\n", cap, off, bsr->off);
+                    cap, exp, val, (uint8_t)(bsr->bits & 7), _bsr_left(bsr), 0, bsr->bits);
     ret = 0;
   }
 
@@ -761,8 +816,10 @@ _test_bsr_bit_any_ones(void)
 {
   int      ret     = 1;
   uint8_t  ones[1] = { 0xff };
-  ur_bsr_t bsr     = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t bsr;
   uint8_t  out;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   ret &= _bsr_bit_any_check("bsr bit-any ones init", &bsr, 0, 0, 0, 0);
 
@@ -829,8 +886,10 @@ _test_bsr_bit_any_zeros(void)
 {
   int      ret     = 1;
   uint8_t  ones[1] = { 0x0 };
-  ur_bsr_t bsr     = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t bsr;
   uint8_t  out;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   ret &= _bsr_bit_any_check("bsr bit-any zeros init", &bsr, 0, 0, 0, 0);
 
@@ -897,8 +956,10 @@ _test_bsr_bit_any_alt(void)
 {
   int      ret     = 1;
   uint8_t  ones[1] = { 0xaa };
-  ur_bsr_t bsr     = { .left = sizeof(ones), .bytes = ones };
+  ur_bsr_t bsr;
   uint8_t  out;
+
+  ur_bsr_init(&bsr, sizeof(ones), ones);
 
   ret &= _bsr_bit_any_check("bsr bit-any alt init", &bsr, 0, 0, 0, 0);
 
@@ -981,37 +1042,19 @@ _bsr_cmp_any_check(const char* cap, uint8_t off, uint8_t len, ur_bsr_t *a, ur_bs
 
   if ( !ur_bsr_sane(a) ) {
     fprintf(stderr, "%s: off %u, len %u a insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, off, len, a->off, a->left, a->bits);
+                    cap, off, len, (uint8_t)(a->bits & 7), _bsr_left(a), a->bits);
     ret = 0;
   }
 
   if ( !ur_bsr_sane(b) ) {
     fprintf(stderr, "%s: off %u, len %u a insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, off, len, b->off, b->left, b->bits);
-    ret = 0;
-  }
-
-  if ( a->off != b->off ) {
-    fprintf(stderr, "%s: off %u len %u: offset fail (%u, %u)\r\n",
-                    cap, off, len, a->off, b->off);
-    ret = 0;
-  }
-
-  if ( a->left != b->left ) {
-    fprintf(stderr, "%s: off %u len %u: left fail (%" PRIu64 ", %" PRIu64 ")\r\n",
-                    cap, off, len, a->left, b->left);
+                    cap, off, len, (uint8_t)(b->bits & 7), _bsr_left(b), b->bits);
     ret = 0;
   }
 
   if ( a->bits != b->bits ) {
     fprintf(stderr, "%s: off %u len %u: bits fail (%" PRIu64 ", %" PRIu64 ")\r\n",
                     cap, off, len, a->bits, b->bits);
-    ret = 0;
-  }
-
-  if ( a->bytes != b->bytes ) {
-    fprintf(stderr, "%s: off %u len %u: bytes fail (%p, %p)\r\n",
-                    cap, off, len, a->bytes, b->bytes);
     ret = 0;
   }
 
@@ -1053,9 +1096,8 @@ _test_bsr8_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 0; j <= 8; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = bytes;
-      a.off = a.bits = b.off = b.bits = i;
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
 
       c = _bsr8_any_slow(&a, j);
       d = ur_bsr8_any(&b, j);
@@ -1064,7 +1106,7 @@ _test_bsr8_loop(const char *cap, uint8_t len, uint8_t val)
 
       if ( c != d ) {
         fprintf(stderr, "%s: off %u, len %u not equal (%02x, %02x) off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
-                        cap, i, j, c, d, b.off, b.left, b.left ? b.bytes[0] : 0, b.bits);
+                        cap, i, j, c, d, (uint8_t)(b.bits & 7), _bsr_left(&b), 0, b.bits);
         ret = 0;
       }
     }
@@ -1125,9 +1167,8 @@ _test_bsr32_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 0; j <= 32; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = bytes;
-      a.off = a.bits = b.off = b.bits = i;
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
 
       c = _bsr32_any_slow(&a, j);
       d = ur_bsr32_any(&b, j);
@@ -1136,7 +1177,7 @@ _test_bsr32_loop(const char *cap, uint8_t len, uint8_t val)
 
       if ( c != d ) {
         fprintf(stderr, "%s: off %u, len %u not equal (%08x, %08x) off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
-                        cap, i, j, c, d, b.off, b.left, b.left ? b.bytes[0] : 0, b.bits);
+                        cap, i, j, c, d, (uint8_t)(b.bits & 7), _bsr_left(&b), 0, b.bits);
         ret = 0;
       }
     }
@@ -1205,9 +1246,8 @@ _test_bsr64_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 0; j <= 64; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = bytes;
-      a.off = a.bits = b.off = b.bits = i;
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
 
       c = _bsr64_any_slow(&a, j);
       d = ur_bsr64_any(&b, j);
@@ -1216,7 +1256,7 @@ _test_bsr64_loop(const char *cap, uint8_t len, uint8_t val)
 
       if ( c != d ) {
         fprintf(stderr, "%s: off %u, len %u not equal (%016" PRIx64", %016" PRIx64") off=%u left=%" PRIu64 " byte=%02x bits=%" PRIu64 "\r\n",
-                        cap, i, j, c, d, b.off, b.left, b.left ? b.bytes[0] : 0, b.bits);
+                        cap, i, j, c, d, (uint8_t)(b.bits & 7), _bsr_left(&b), 0, b.bits);
         ret = 0;
       }
     }
@@ -1302,10 +1342,8 @@ _test_bsr_bytes_any_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 1; j <= max; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = len ? bytes : 0;
-      a.off   = b.off   = len ? i     : 0;
-      a.bits  = b.bits  = i;
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
       memset(c, 0x0, len);
       memset(d, 0x0, len);
 
@@ -1316,7 +1354,7 @@ _test_bsr_bytes_any_loop(const char *cap, uint8_t len, uint8_t val)
 
       if ( memcmp(c, d, len) ) {
         fprintf(stderr, "%s: off %u, len %u not equal off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                        cap, i, j, b.off, b.left, b.bits);
+                        cap, i, j, (uint8_t)(b.bits & 7), _bsr_left(&b), b.bits);
         fprintf(stderr, "  a: { ");
         for ( k = 0; k < len; k++ ) {
           fprintf(stderr, "%02x, ", c[k]);
@@ -1373,10 +1411,8 @@ _test_bsr_skip_any_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 1; j <= max; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = len ? bytes : 0;
-      a.off   = b.off   = len ? i     : 0;
-      a.bits  = b.bits  = i;
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
       memset(c, 0x0, len);
 
       _bsr_bytes_any_slow(&a, j, c);
@@ -1425,13 +1461,13 @@ _bsr_cmp_check(const char* cap,
 
   if ( !ur_bsr_sane(a) ) {
     fprintf(stderr, "%s: off %u, len %u a insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, off, len, a->off, a->left, a->bits);
+                    cap, off, len, (uint8_t)(a->bits & 7), _bsr_left(a), a->bits);
     ret = 0;
   }
 
   if ( !ur_bsr_sane(b) ) {
     fprintf(stderr, "%s: off %u, len %u a insane off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, off, len, b->off, b->left, b->bits);
+                    cap, off, len, (uint8_t)(b->bits & 7), _bsr_left(b), b->bits);
     ret = 0;
   }
 
@@ -1440,37 +1476,19 @@ _bsr_cmp_check(const char* cap,
                     cap, off, len,
                     (ur_cue_good == e) ? "good" : "gone",
                     (ur_cue_good == f) ? "good" : "gone",
-                    b->off, b->left, b->bits);
+                    (uint8_t)(b->bits & 7), _bsr_left(b), b->bits);
     ret = 0;
   }
 
   if ( (ur_cue_good == e) && (c != d) ) {
     fprintf(stderr, "%s: off %u, len %u val not equal (%02x, %02x) off=%u left=%" PRIu64 " bits=%" PRIu64 "\r\n",
-                    cap, off, len, c, d, b->off, b->left, b->bits);
-    ret = 0;
-  }
-
-  if ( a->off != b->off ) {
-    fprintf(stderr, "%s: off %u len %u: offset fail (%u, %u)\r\n",
-                    cap, off, len, a->off, b->off);
-    ret = 0;
-  }
-
-  if ( a->left != b->left ) {
-    fprintf(stderr, "%s: off %u len %u: left fail (%" PRIu64 ", %" PRIu64 ")\r\n",
-                    cap, off, len, a->left, b->left);
+                    cap, off, len, c, d, (uint8_t)(b->bits & 7), _bsr_left(b), b->bits);
     ret = 0;
   }
 
   if ( a->bits != b->bits ) {
     fprintf(stderr, "%s: off %u len %u: bits fail (%" PRIu64 ", %" PRIu64 ")\r\n",
                     cap, off, len, a->bits, b->bits);
-    ret = 0;
-  }
-
-  if ( a->bytes != b->bytes ) {
-    fprintf(stderr, "%s: off %u len %u: bytes fail (%p, %p)\r\n",
-                    cap, off, len, a->bytes, b->bytes);
     ret = 0;
   }
 
@@ -1519,12 +1537,11 @@ _test_bsr_log_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 0; j < len; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = bytes;
-      a.off = a.bits = b.off = b.bits = i;
-
       memset(bytes, 0x0, j);
       memset(bytes + j, val, len - j);
+
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
 
       e = _bsr_log_slow(&a, &c);
       f = ur_bsr_log(&b, &d);
@@ -1613,7 +1630,9 @@ _test_bsr_log_oob(void)
   uint8_t* byt = map + pag_z - len;
   memset(byt, 0, len);  // all-zero: log loop never finds a set bit, scans off end
 
-  ur_bsr_t     bsr = { .left = len, .bits = 0, .off = 0, .bytes = byt };
+  ur_bsr_t     bsr;
+  ur_bsr_init(&bsr, len, byt);
+
   uint8_t      out = 0;
   ur_cue_res_e res = ur_bsr_log(&bsr, &out);
 
@@ -1677,12 +1696,11 @@ _test_bsr_tag_loop(const char *cap, uint8_t len, uint8_t val)
 
   for ( i = 0; i < 8; i++) {
     for ( j = 0; j < len; j++ ) {
-      a.left = b.left = len;
-      a.bytes = b.bytes = bytes;
-      a.off = a.bits = b.off = b.bits = i;
-
       memset(bytes, 0x0, j);
       memset(bytes + j, val, len - j);
+
+      _bsr_at(&a, len, bytes, i);
+      _bsr_at(&b, len, bytes, i);
 
       e = _bsr_tag_slow(&a, &c);
       f = ur_bsr_tag(&b, &d);
@@ -1893,6 +1911,733 @@ _test_jam_cue(void)
   return ret;
 }
 
+/*
+**  a fixed pseudo-random sequence, for the stream tests.
+*/
+static uint64_t _rng_s;
+
+static uint64_t
+_rng(void)
+{
+  _rng_s ^= _rng_s << 13;
+  _rng_s ^= _rng_s >> 7;
+  _rng_s ^= _rng_s << 17;
+  return _rng_s;
+}
+
+/*
+**  write a sequence of every kind of write, set by [seed].
+*/
+static void
+_stream_write(ur_bsw_t *bsw, uint64_t seed, const uint8_t *src)
+{
+  uint32_t i;
+
+  _rng_s = seed;
+
+  for ( i = 0; i < 2000; i++ ) {
+    uint8_t  len = _rng() % 70;
+    uint64_t val = _rng() >> (_rng() % 64);
+    uint64_t lon = ( _rng() % 8 ) ? _rng() % 100 : _rng() % 3000;
+
+    switch ( _rng() % 12 ) {
+      case 0:  ur_bsw_bit(bsw, (uint8_t)val);           break;
+      case 1:  ur_bsw8(bsw, len, (uint8_t)val);         break;
+      case 2:  ur_bsw32(bsw, len, (uint32_t)val);       break;
+      case 3:  ur_bsw64(bsw, len, val);                 break;
+      case 4:  ur_bsw_mat64(bsw, len, val);             break;
+      case 5:  ur_bsw_back64(bsw, len, val);            break;
+      case 6:  ur_bsw_atom64(bsw, len, val);            break;
+      case 7:  ur_bsw_bytes(bsw, lon, src);             break;
+      case 8:  ur_bsw_mat_bytes(bsw, lon, src);         break;
+      case 9:  ur_bsw_atom_bytes(bsw, lon, src);        break;
+      case 10: ur_bsw_bex(bsw, (uint8_t)val);           break;
+      case 11: ur_bsw_cell(bsw);                        break;
+    }
+  }
+}
+
+/*
+**  the 32-bit and word-array writes produce the bytes of
+**  their 64-bit and byte-array forms.
+*/
+static int
+_test_bsw_forms(void)
+{
+  int       ret = 1;
+  ur_bsw_t    a = {0}, b = {0};
+  uint64_t  wor[4] = { 0x0123456789abcdefULL, 0xfedcba9876543210ULL,
+                       0x5555aaaa5555aaaaULL, 0x1ULL };
+  uint64_t len_a, len_b;
+  uint8_t *byt_a, *byt_b;
+  uint8_t  i;
+
+  ur_bsw_init(&a, 0, 1);
+  ur_bsw_init(&b, 0, 1);
+
+  for ( i = 0; i < 40; i++ ) {
+    uint32_t val = 0xdeadbeef >> (i & 31);
+
+    ur_bsw_atom64(&a, ur_min(32, i), val);
+    ur_bsw_atom32(&b, i, val);
+    ur_bsw_back64(&a, ur_min(32, i), val);
+    ur_bsw_back32(&b, i, val);
+
+    ur_bsw_atom_bytes(&a, 6 * i, (uint8_t*)wor);
+    ur_bsw_atom_words32(&b, 6 * i, (uint32_t*)wor);
+    ur_bsw_atom_bytes(&a, 5 * i, (uint8_t*)wor);
+    ur_bsw_atom_words64(&b, 5 * i, wor);
+  }
+
+  ur_bsw_done(&a, &len_a, &byt_a);
+  ur_bsw_done(&b, &len_b, &byt_b);
+
+  if ( (len_a != len_b) || memcmp(byt_a, byt_b, len_a) ) {
+    fprintf(stderr, "bsw forms: not equal\r\n");
+    ret = 0;
+  }
+
+  free(byt_a);
+  free(byt_b);
+
+  return ret;
+}
+
+/*
+**  reads that run far past the end of the stream: zeros, and gone.
+*/
+static int
+_test_bsr_past(void)
+{
+  int          ret = 1;
+  uint8_t     byt[3] = { 0xff, 0xff, 0xff };
+  uint8_t     out[64];
+  uint8_t     zer[40] = {0};
+  uint8_t      bit, len;
+  ur_cue_tag_e tag;
+  ur_bsr_t     bsr;
+
+  //  skip far past the end
+  //
+  ur_bsr_init(&bsr, sizeof(byt), byt);
+  ur_bsr_skip_any(&bsr, 4);
+  ur_bsr_skip_any(&bsr, 1ULL << 40);
+
+  if (  (((1ULL << 40) + 4) != bsr.bits)
+     || (ur_cue_gone != ur_bsr_bit(&bsr, &bit))
+     || (ur_cue_gone != ur_bsr_tag(&bsr, &tag))
+     || (ur_cue_gone != ur_bsr_log(&bsr, &len))
+     || (0 != ur_bsr64_any(&bsr, 64))
+     || (((1ULL << 40) + 68) != bsr.bits) )
+  {
+    fprintf(stderr, "bsr past: skip fail\r\n");
+    ret = 0;
+  }
+
+  //  read bytes far past the end: the bits there are, and nothing else
+  //
+  ur_bsr_init(&bsr, sizeof(byt), byt);
+  ur_bsr_skip_any(&bsr, 3);
+  memset(out, 0, sizeof(out));
+  ur_bsr_bytes_any(&bsr, 500, out);
+
+  if (  (503 != bsr.bits)
+     || (0xff != out[0]) || (0xff != out[1]) || (0x1f != out[2])
+     || memcmp(out + 3, zer, 37)
+     || (ur_cue_gone != ur_bsr_bit(&bsr, &bit))
+     || (0 != ur_bsr_bit_any(&bsr)) )
+  {
+    fprintf(stderr, "bsr past: bytes fail\r\n");
+    ret = 0;
+  }
+
+  //  a run of zeros to the end of the stream is gone, at the end
+  //
+  ur_bsr_init(&bsr, 32, zer);
+
+  if (  (ur_cue_gone != ur_bsr_log(&bsr, &len))
+     || (256 != bsr.bits) )
+  {
+    fprintf(stderr, "bsr past: log gone fail\r\n");
+    ret = 0;
+  }
+
+  //  and too long a run is meme, 256 bits on
+  //
+  ur_bsr_init(&bsr, 33, zer);
+
+  if (  (ur_cue_meme != ur_bsr_log(&bsr, &len))
+     || (256 != bsr.bits) )
+  {
+    fprintf(stderr, "bsr past: log meme fail\r\n");
+    ret = 0;
+  }
+
+  return ret;
+}
+
+#if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+#include <errno.h>
+
+/*
+**  read the stream that _stream_write() writes with every kind of read,
+**  from memory and from a descriptor at once, comparing as we go.
+*/
+static int
+_stream_read(ur_bsr_t *a, ur_bsr_t *b, uint64_t seed)
+{
+  uint8_t  out_a[512], out_b[512];
+  uint32_t i;
+
+  _rng_s = seed;
+
+  for ( i = 0; i < 4000; i++ ) {
+    uint8_t      len = _rng() % 70;
+    uint64_t     lon = _rng() % 3000;
+    uint64_t  va = 0, vb = 0;
+    ur_cue_res_e  ra = ur_cue_good, rb = ur_cue_good;
+
+    switch ( _rng() % 10 ) {
+      case 0: {
+        uint8_t x = 0, y = 0;
+        ra = ur_bsr_bit(a, &x);  rb = ur_bsr_bit(b, &y);
+        va = x;  vb = y;
+      } break;
+
+      case 1: va = ur_bsr_bit_any(a);    vb = ur_bsr_bit_any(b);    break;
+      case 2: va = ur_bsr8_any(a, len);  vb = ur_bsr8_any(b, len);  break;
+      case 3: va = ur_bsr32_any(a, len); vb = ur_bsr32_any(b, len); break;
+      case 4: va = ur_bsr64_any(a, len); vb = ur_bsr64_any(b, len); break;
+
+      case 5: {
+        memset(out_a, 0, sizeof(out_a));
+        memset(out_b, 0, sizeof(out_b));
+        ur_bsr_bytes_any(a, lon, out_a);
+        ur_bsr_bytes_any(b, lon, out_b);
+        va = vb = !!memcmp(out_a, out_b, sizeof(out_a));
+        vb = 0;
+      } break;
+
+      case 6: ur_bsr_skip_any(a, lon % 200);  ur_bsr_skip_any(b, lon % 200);  break;
+
+      case 7: {
+        ur_cue_tag_e x = ur_jam_atom, y = ur_jam_atom;
+        ra = ur_bsr_tag(a, &x);  rb = ur_bsr_tag(b, &y);
+        va = x;  vb = y;
+      } break;
+
+      case 8: {
+        uint8_t x = 0, y = 0;
+        ra = ur_bsr_log(a, &x);  rb = ur_bsr_log(b, &y);
+        va = x;  vb = y;
+      } break;
+
+      case 9: {
+        ra = ur_bsr_rub_len(a, &va);  rb = ur_bsr_rub_len(b, &vb);
+      } break;
+    }
+
+    if (  (ra != rb)
+       || ((ur_cue_good == ra) && (va != vb))
+       || (a->bits != b->bits)
+       || !ur_bsr_sane(a)
+       || !ur_bsr_sane(b) )
+    {
+      fprintf(stderr, "stream read: fail at %u, bits=%" PRIu64 "\r\n", i, a->bits);
+      return 0;
+    }
+  }
+
+  return 1;
+}
+
+/*
+**  write through a descriptor sink with a small buffer, and read back
+**  through a descriptor font with one: the bytes and the reads are
+**  those of the memory streams.
+*/
+static int
+_test_stream_fd(void)
+{
+  int        ret = 1;
+  FILE    *fil_u = tmpfile();
+  int         fd;
+  uint8_t    src[400], buf[96];
+  uint64_t   len, i;
+  uint8_t   *byt, *chk;
+  ur_bsw_t   bsw;
+  ur_bsr_t     a, b;
+  ur_sink_t sink;
+  ur_font_t font;
+
+  if ( !fil_u ) {
+    fprintf(stderr, "stream fd: tmpfile failed; skipping\r\n");
+    return 1;
+  }
+
+  fd = fileno(fil_u);
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  ur_sink_fd(&sink, fd, buf, ur_sink_min);
+  ur_bsw_open(&bsw, &sink);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_shut(&bsw);
+
+  if ( ur_sink_sync(&sink) || (len != ur_sink_tell(&sink)) ) {
+    fprintf(stderr, "stream fd: write fail (%d)\r\n", sink.error);
+    ret = 0;
+  }
+
+  chk = malloc(len + 1);
+
+  if (  ((ssize_t)len != pread(fd, chk, len + 1, 0))
+     || memcmp(byt, chk, len) )
+  {
+    fprintf(stderr, "stream fd: bytes not equal\r\n");
+    ret = 0;
+  }
+
+  if ( 0 != lseek(fd, 0, SEEK_SET) ) {
+    fprintf(stderr, "stream fd: seek fail\r\n");
+    ret = 0;
+  }
+
+  ur_bsr_init(&a, len, byt);
+  ur_font_fd(&font, fd, buf, 64);
+  ur_bsr_open(&b, &font);
+
+  ret &= _stream_read(&a, &b, 0x2545f4914f6cdd1dULL);
+
+  //  read to the end, and past it
+  //
+  ur_bsr_skip_any(&a, len << 3);
+  ur_bsr_skip_any(&b, len << 3);
+
+  {
+    uint8_t x, y;
+
+    if (  (ur_cue_gone != ur_bsr_bit(&a, &x))
+       || (ur_cue_gone != ur_bsr_bit(&b, &y))
+       || (0 != ur_bsr64_any(&b, 64))
+       || font.error
+       || !font.done
+       || (len != font.size) )
+    {
+      fprintf(stderr, "stream fd: end fail\r\n");
+      ret = 0;
+    }
+  }
+
+  free(byt);
+  free(chk);
+  fclose(fil_u);
+
+  return ret;
+}
+
+/*
+**  errors are sticky: a failed sink discards, a failed font has ended.
+*/
+static int
+_test_stream_err(void)
+{
+  int        ret = 1;
+  uint8_t    src[400] = {0}, buf[96];
+  uint8_t    bit;
+  ur_bsw_t   bsw;
+  ur_bsr_t   bsr;
+  ur_sink_t sink;
+  ur_font_t font;
+
+  ur_sink_fd(&sink, -1, buf, sizeof(buf));
+  ur_bsw_open(&bsw, &sink);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+
+  if ( !ur_bsw_sane(&bsw) ) {
+    fprintf(stderr, "stream err: bsw insane\r\n");
+    ret = 0;
+  }
+
+  ur_bsw_shut(&bsw);
+
+  if ( (EBADF != sink.error) || (EBADF != ur_sink_sync(&sink)) ) {
+    fprintf(stderr, "stream err: sink fail (%d)\r\n", sink.error);
+    ret = 0;
+  }
+
+  ur_font_fd(&font, -1, buf, sizeof(buf));
+  ur_bsr_open(&bsr, &font);
+
+  if (  (ur_cue_gone != ur_bsr_bit(&bsr, &bit))
+     || (0 != ur_bsr64_any(&bsr, 64))
+     || (EBADF != font.error)
+     || !font.done
+     || (0 != font.size) )
+  {
+    fprintf(stderr, "stream err: font fail (%d)\r\n", font.error);
+    ret = 0;
+  }
+
+  return ret;
+}
+
+/*
+**  a caller's own backend: a sink that fills a list of small chunks,
+**  up to a ceiling, and a font that reads one back. state is behind
+**  [ptr].
+*/
+#define OWN_CHK  100
+#define OWN_MAX  4096
+
+typedef struct {
+  uint8_t  *chk[OWN_MAX];
+  uint32_t  len[OWN_MAX];
+  uint32_t  num;                        //  chunks, the open one included
+  uint32_t  max;                        //  ceiling
+  uint32_t  syn;                        //  calls to [sync]
+  uint32_t  idx;                        //  font: next chunk
+  uint8_t   buf[ur_font_min + OWN_CHK]; //  font: splice
+} _own_t;
+
+static void
+_own_sync(ur_sink_t *sink)
+{
+  _own_t  *own = sink->ptr;
+  uint32_t len = (uint32_t)(sink->cursor - sink->start);
+
+  own->syn++;
+  own->len[own->num - 1] += len;
+  sink->base  += len;
+  sink->start  = sink->cursor;
+}
+
+static void
+_own_pour(ur_sink_t *sink, uint64_t want)
+{
+  _own_t *own = sink->ptr;
+
+  (void)want;
+
+  if ( own->num ) {
+    uint32_t len = (uint32_t)(sink->cursor - sink->start);
+
+    own->len[own->num - 1] += len;
+    sink->base += len;
+  }
+
+  if ( own->num == own->max ) {
+    ur_sink_fail(sink, ENOSPC);
+    return;
+  }
+
+  own->chk[own->num] = malloc(OWN_CHK);
+  own->len[own->num] = 0;
+
+  sink->start = sink->cursor = own->chk[own->num];
+  sink->end   = sink->start + OWN_CHK;
+  own->num++;
+}
+
+static void
+_own_sink(ur_sink_t *sink, _own_t *own, uint32_t max)
+{
+  memset(own, 0, sizeof(*own));
+  memset(sink, 0, sizeof(*sink));
+
+  own->max   = max;
+  sink->pour = _own_pour;
+  sink->sync = _own_sync;
+  sink->ptr  = own;
+  sink->pour(sink, 0);
+}
+
+static void
+_own_draw(ur_font_t *font)
+{
+  _own_t *own = font->ptr;
+  size_t  len = (size_t)(font->end - font->cursor);
+
+  if ( len >= ur_font_min ) {
+    return;
+  }
+
+  if ( own->idx < own->num ) {
+    font->base += (uint64_t)(font->cursor - font->start);
+    memmove(own->buf, font->cursor, len);
+
+    while ( (len < ur_font_min) && (own->idx < own->num) ) {
+      memcpy(own->buf + len, own->chk[own->idx], own->len[own->idx]);
+      len += own->len[own->idx++];
+    }
+
+    font->start = font->cursor = own->buf;
+    font->end   = own->buf + len;
+  }
+
+  if ( len < ur_font_min ) {
+    ur_font_end(font);
+  }
+}
+
+static void
+_own_free(_own_t *own)
+{
+  uint32_t i;
+
+  for ( i = 0; i < own->num; i++ ) {
+    free(own->chk[i]);
+  }
+}
+
+static int
+_test_stream_own(void)
+{
+  static _own_t own;
+  int        ret = 1;
+  uint8_t    src[400];
+  uint64_t   len, i, tot = 0;
+  uint8_t   *byt;
+  ur_bsw_t   bsw;
+  ur_bsr_t     a, b;
+  ur_sink_t sink;
+  ur_font_t font;
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  //  the bytes in the chunks are those of the memory stream
+  //
+  _own_sink(&sink, &own, OWN_MAX);
+  ur_bsw_open(&bsw, &sink);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+
+  if ( !ur_bsw_sane(&bsw) ) {
+    fprintf(stderr, "stream own: bsw insane\r\n");
+    ret = 0;
+  }
+
+  ur_bsw_shut(&bsw);
+
+  if (  ur_sink_sync(&sink)
+     || (1 != own.syn)
+     || (len != ur_sink_tell(&sink)) )
+  {
+    fprintf(stderr, "stream own: write fail (%d)\r\n", sink.error);
+    ret = 0;
+  }
+
+  for ( i = 0; i < own.num; i++ ) {
+    if (  (tot + own.len[i] > len)
+       || memcmp(byt + tot, own.chk[i], own.len[i]) )
+    {
+      fprintf(stderr, "stream own: bytes not equal in chunk %" PRIu64 "\r\n", i);
+      ret = 0;
+      break;
+    }
+    tot += own.len[i];
+  }
+
+  if ( (tot != len) || (own.num < 2) ) {
+    fprintf(stderr, "stream own: length not equal\r\n");
+    ret = 0;
+  }
+
+  //  and read back as the memory stream reads
+  //
+  memset(&font, 0, sizeof(font));
+  font.start = font.cursor = font.end = own.buf;
+  font.draw  = _own_draw;
+  font.ptr   = &own;
+
+  ur_bsr_init(&a, len, byt);
+  ur_bsr_open(&b, &font);
+
+  ret &= _stream_read(&a, &b, 0x2545f4914f6cdd1dULL);
+
+  ur_bsr_skip_any(&a, len << 3);
+  ur_bsr_skip_any(&b, len << 3);
+
+  {
+    uint8_t x, y;
+
+    if (  (ur_cue_gone != ur_bsr_bit(&a, &x))
+       || (ur_cue_gone != ur_bsr_bit(&b, &y))
+       || (0 != ur_bsr64_any(&b, 64))
+       || font.error
+       || !font.done
+       || (len != font.size) )
+    {
+      fprintf(stderr, "stream own: end fail\r\n");
+      ret = 0;
+    }
+  }
+
+  _own_free(&own);
+
+  //  at its ceiling the sink fails, once, and discards the rest:
+  //  no more chunks, no more syncs, and the bytes kept are a prefix
+  //
+  _own_sink(&sink, &own, 3);
+  ur_bsw_open(&bsw, &sink);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+
+  if ( !ur_bsw_sane(&bsw) ) {
+    fprintf(stderr, "stream own: bsw insane at ceiling\r\n");
+    ret = 0;
+  }
+
+  ur_bsw_shut(&bsw);
+  ur_sink_fail(&sink, EIO);
+
+  if (  (ENOSPC != ur_sink_sync(&sink))
+     || (ENOSPC != sink.error)
+     || (0 != own.syn)
+     || (3 != own.num) )
+  {
+    fprintf(stderr, "stream own: ceiling fail (%d)\r\n", sink.error);
+    ret = 0;
+  }
+
+  for ( i = 0, tot = 0; i < own.num; i++ ) {
+    if ( memcmp(byt + tot, own.chk[i], own.len[i]) ) {
+      fprintf(stderr, "stream own: prefix not equal in chunk %" PRIu64 "\r\n", i);
+      ret = 0;
+      break;
+    }
+    tot += own.len[i];
+  }
+
+  _own_free(&own);
+  free(byt);
+
+  return ret;
+}
+
+/*
+**  a memory sink with a ceiling: it holds a stream of exactly that
+**  many bytes, and fails on one byte more without keeping a buffer.
+*/
+static int
+_test_stream_max(void)
+{
+  int        ret = 1;
+  uint8_t    src[400];
+  uint64_t   len, i, cel[3];
+  uint8_t   *byt;
+  ur_bsw_t   bsw;
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  cel[0] = len;
+  cel[1] = len - 1;
+  cel[2] = 100;
+
+  for ( i = 0; i < 6; i++ ) {
+    uint64_t   max = cel[i >> 1];
+    int        big = (max < len);
+    uint64_t   out;
+    uint8_t   *chk;
+    int        err;
+    ur_sink_t sink;
+
+    //  a first buffer that is small, or far over the ceiling
+    //
+    ur_sink_mem_max(&sink, (i & 1) ? (len << 2) : 1, max);
+
+    if ( (uint64_t)(sink.end - sink.start) > (max + ur_sink_min) ) {
+      fprintf(stderr, "stream max: first buffer over the ceiling\r\n");
+      ret = 0;
+    }
+
+    ur_bsw_open(&bsw, &sink);
+    _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+
+    if ( !ur_bsw_sane(&bsw) ) {
+      fprintf(stderr, "stream max: bsw insane\r\n");
+      ret = 0;
+    }
+
+    ur_bsw_shut(&bsw);
+
+    //  the last bytes can pass the ceiling without a pour:
+    //  with and without a sync before the end
+    //
+    err = (i & 1) ? ur_sink_sync(&sink) : (big ? EFBIG : 0);
+    ur_sink_mem_done(&sink, &out, &chk);
+
+    if ( big ) {
+      if ( (EFBIG != err) || out || chk ) {
+        fprintf(stderr, "stream max: no failure at %" PRIu64 "\r\n", max);
+        ret = 0;
+      }
+    }
+    else if ( err || (out != len) || !chk || memcmp(byt, chk, len) ) {
+      fprintf(stderr, "stream max: failure at %" PRIu64 "\r\n", max);
+      ret = 0;
+    }
+
+    free(chk);
+  }
+
+  free(byt);
+
+  return ret;
+}
+#else
+static int
+_test_stream_fd(void)
+{
+  return 1;
+}
+
+static int
+_test_stream_err(void)
+{
+  return 1;
+}
+
+static int
+_test_stream_own(void)
+{
+  return 1;
+}
+
+static int
+_test_stream_max(void)
+{
+  return 1;
+}
+#endif
+
+static int
+_test_stream(void)
+{
+  return _test_bsw_forms()
+       & _test_bsr_past()
+       & _test_stream_fd()
+       & _test_stream_err()
+       & _test_stream_own()
+       & _test_stream_max();
+}
+
 static int
 _test_ur(void)
 {
@@ -1905,6 +2650,11 @@ _test_ur(void)
 
   if ( !_test_bsr() ) {
     fprintf(stderr, "ur test bsr failed\r\n");
+    ret = 0;
+  }
+
+  if ( !_test_stream() ) {
+    fprintf(stderr, "ur test stream failed\r\n");
     ret = 0;
   }
 

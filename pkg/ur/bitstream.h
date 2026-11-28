@@ -6,21 +6,33 @@
 #include <inttypes.h>
 
 #include "defs.h"
+#include "stream.h"
 
 /*
-**  stateful bitstream reader, backed by a byte-buffer,
-**  maintaing a 64-bit bit-cursor, and supporting a variety
-**  of read sizes and patterns.
+**  stateful bitstream reader on a font (a byte stream to read from,
+**  see stream.h), maintaing a 64-bit bit-cursor, and supporting a
+**  variety of read sizes and patterns.
+**
+**    [bits] is the bit-cursor. the reader looks ahead: [buf] holds
+**    the next [cnt] bits, and [cursor] is the next byte to load.
+**    [lim] is the length of the stream in bits, once the font knows it.
 **
 **    NB: ur_bsr*_any() functions behave as if the stream were infinite,
 **    subject to the overall limit of the bit-cursor.
 **
+**    NB: don't copy or move a reader that is in use.
+**
 */
 typedef struct ur_bsr_s {
-  uint64_t        left;
-  uint64_t        bits;
-  uint8_t          off;
-  const uint8_t *bytes;
+  uint64_t         bits;
+  uint64_t          lim;
+  uint64_t          buf;
+  uint8_t           cnt;
+  const uint8_t *cursor;
+  const uint8_t    *end;
+  uint64_t         from;      //  offset in the font of the first bit
+  ur_font_t       *font;      //  or null, for [mem]
+  ur_font_t         mem;
 } ur_bsr_t;
 
 /*
@@ -43,25 +55,42 @@ typedef enum {
 } ur_cue_tag_e;
 
 /*
-**  stateful bitstream writer, backed by a byte-buffer automatically
-**  reallocated with fibonacc growth, maintaing a 64-bit bit-cursor,
-**  and supporting a variety of write sizes and patterns.
+**  stateful bitstream writer on a sink (a byte stream to write to,
+**  see stream.h), maintaing a 64-bit bit-cursor, and supporting a
+**  variety of write sizes and patterns.
+**
+**    [bits] is the bit-cursor. the low [off] bits of [acc] are
+**    the bits written since the last whole byte.
+**
+**    NB: don't copy or move a writer that is in use.
 **
 */
 typedef struct ur_bsw_s {
-  uint64_t    prev;
-  uint64_t    size;
-  uint64_t    fill;
   uint64_t    bits;
+  uint64_t     acc;
   uint8_t      off;
-  uint8_t   *bytes;
+  uint8_t  *cursor;
+  uint8_t     *end;
+  uint64_t    from;           //  offset in the sink of the first bit
+  ur_sink_t  *sink;           //  or null, for [mem]
+  ur_sink_t    mem;
 } ur_bsw_t;
 
 /*
-**  initialize bitstream-reader and check for 64-bit bit-cursor overflow.
+**  initialize bitstream-reader on [len] bytes of memory,
+**  and check for 64-bit bit-cursor overflow.
 */
 ur_cue_res_e
 ur_bsr_init(ur_bsr_t *bsr, uint64_t len, const uint8_t *bytes);
+
+/*
+**  initialize bitstream-reader on a font, at its cursor.
+**
+**    the reader looks ahead: when it is done, the font's cursor
+**    is at or past the last byte it read from.
+*/
+void
+ur_bsr_open(ur_bsr_t *bsr, ur_font_t *font);
 
 /*
 **  validate bitstream-reader invariants.
@@ -135,13 +164,23 @@ ur_cue_res_e
 ur_bsr_rub_len(ur_bsr_t *bsr, uint64_t *out);
 
 /*
-**  initialize bitstream-writer with prev/size for fibonacci growth.
+**  initialize bitstream-writer on a memory buffer of [size] bytes,
+**  which grows as needed. finish with ur_bsw_done().
+**
+**    [prev] is unused (it was the previous size, for fibonacci growth).
 */
 void
 ur_bsw_init(ur_bsw_t *bsw, uint64_t prev, uint64_t size);
 
 /*
-**  reallocate bitstream write buffer with max(fibonacci, step) growth.
+**  initialize bitstream-writer on a sink, at its cursor.
+**  finish with ur_bsw_shut().
+*/
+void
+ur_bsw_open(ur_bsw_t *bsw, ur_sink_t *sink);
+
+/*
+**  make room for [step] more bytes, if the sink can.
 */
 void
 ur_bsw_grow(ur_bsw_t *bsw, uint64_t step);
@@ -153,10 +192,21 @@ ur_bool_t
 ur_bsw_sane(ur_bsw_t *bsw);
 
 /*
-**  return bit-length, produce byte-buffer.
+**  return bit-length, produce byte-buffer (to be freed by the caller).
+**
+**    for a writer from ur_bsw_init().
 */
 uint64_t
 ur_bsw_done(ur_bsw_t *bsw, uint64_t *len, uint8_t **byt);
+
+/*
+**  return bit-length; write the last partial byte and leave
+**  the sink's cursor after it. the sink is not synced.
+**
+**    for a writer from ur_bsw_open().
+*/
+uint64_t
+ur_bsw_shut(ur_bsw_t *bsw);
 
 /*
 **  write a bit
@@ -188,7 +238,7 @@ ur_bsw64(ur_bsw_t *bsw, uint8_t len, uint64_t val);
 **    NB: [byt] must contain at least N bits.
 */
 void
-ur_bsw_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt);
+ur_bsw_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt);
 
 /*
 **  write a binary exponent (N zero bits, followed by a 1).
@@ -208,7 +258,7 @@ ur_bsw_mat64(ur_bsw_t *bsw, uint8_t len, uint64_t val);
 **    NB: [byt] must contain at least N bits.
 */
 void
-ur_bsw_mat_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt);
+ur_bsw_mat_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt);
 
 /*
 **  write a backref tag (1, 1) and N (up to 64) run-length prefixed bits.
@@ -228,7 +278,31 @@ ur_bsw_atom64(ur_bsw_t *bsw, uint8_t len, uint64_t val);
 **    NB: [byt] must contain at least N bits.
 */
 void
-ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt);
+ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt);
+
+/*
+**  write a backref tag (1, 1) and N (up to 32) run-length prefixed bits.
+*/
+void
+ur_bsw_back32(ur_bsw_t *bsw, uint8_t len, uint32_t val);
+
+/*
+**  write an atom tag (0) and N (up to 32) run-length prefixed bits.
+*/
+void
+ur_bsw_atom32(ur_bsw_t *bsw, uint8_t len, uint32_t val);
+
+/*
+**  write an atom tag (0) and N run-length prefixed bits
+**  from an array of words, least-significant first.
+**
+**    NB: [wor] must contain at least N bits.
+*/
+void
+ur_bsw_atom_words32(ur_bsw_t *bsw, uint64_t len, const uint32_t *wor);
+
+void
+ur_bsw_atom_words64(ur_bsw_t *bsw, uint64_t len, const uint64_t *wor);
 
 /*
 **  write a cell tag (1, 0)
