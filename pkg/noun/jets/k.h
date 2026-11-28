@@ -113,6 +113,8 @@
   */
     u3_noun
     u3kdb_uni(u3_noun a, u3_noun b);
+    u3_noun
+    u3kdb_uni_135(u3_noun a, u3_noun b);
 
   /* u3kdi_gas(): list to map.
   */
@@ -138,6 +140,8 @@
   */
     u3_noun
     u3kdi_uni(u3_noun a, u3_noun b);
+    u3_noun
+    u3kdi_uni_135(u3_noun a, u3_noun b);
 
 #   define u3kdb_tap(a) u3kdi_tap(a)
 

@@ -98,6 +98,7 @@
     u3_noun u3qdb_bif(u3_noun, u3_noun);
     u3_noun u3qdb_del(u3_noun, u3_noun);
     u3_noun u3qdb_dif(u3_noun, u3_noun);
+    u3_noun u3qdb_dif_135(u3_noun, u3_noun);
     u3_noun u3qdb_gas(u3_noun, u3_noun);
     u3_noun u3qdb_get(u3_noun, u3_noun);
     //  +get: the value itself, not gained, or u3_none
@@ -105,11 +106,14 @@
     u3_weak u3qdb_git(u3_noun, u3_noun);
     u3_noun u3qdb_has(u3_noun, u3_noun);
     u3_noun u3qdb_int(u3_noun, u3_noun);
+    u3_noun u3qdb_int_135(u3_noun, u3_noun);
     u3_noun u3qdb_key(u3_noun);
+    u3_noun u3qdb_key_135(u3_noun);
     u3_noun u3qdb_put(u3_noun, u3_noun, u3_noun);
     u3_noun u3qdb_run(u3_noun, u3_noun);
 #   define u3qdb_tap u3qdi_tap
     u3_noun u3qdb_uni(u3_noun, u3_noun);
+    u3_noun u3qdb_uni_135(u3_noun, u3_noun);
     u3_noun u3qdb_urn(u3_noun, u3_noun);
 #   define u3qdb_wyt u3qdi_wyt
 
@@ -117,14 +121,17 @@
     u3_noun u3qdi_bif(u3_noun, u3_noun);
     u3_noun u3qdi_del(u3_noun, u3_noun);
     u3_noun u3qdi_dif(u3_noun, u3_noun);
+    u3_noun u3qdi_dif_135(u3_noun, u3_noun);
     u3_noun u3qdi_gas(u3_noun, u3_noun);
     u3_noun u3qdi_has(u3_noun, u3_noun);
     u3_noun u3qdi_int(u3_noun, u3_noun);
+    u3_noun u3qdi_int_135(u3_noun, u3_noun);
     u3_noun u3qdi_put(u3_noun, u3_noun);
     u3_noun u3qdi_rep(u3_noun, u3_noun);
     u3_noun u3qdi_run(u3_noun, u3_noun);
     u3_noun u3qdi_tap(u3_noun);
     u3_noun u3qdi_uni(u3_noun, u3_noun);
+    u3_noun u3qdi_uni_135(u3_noun, u3_noun);
     u3_noun u3qdi_wyt(u3_noun);
 
   /** Tier 5.

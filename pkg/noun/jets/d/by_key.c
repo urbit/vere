@@ -89,7 +89,7 @@ _by_key_project(u3_noun a)
 }
 
 u3_noun
-u3qdb_key(u3_noun a)
+u3qdb_key_135(u3_noun a)
 {
   if ( c3y == u3qdb_apt(a) ) {
     return _by_key_project(a);
@@ -99,7 +99,24 @@ u3qdb_key(u3_noun a)
 }
 
 u3_noun
+u3wdb_key_135(u3_noun cor)
+{
+  return u3qdb_key_135(u3x_at(u3x_con_sam, cor));
+}
+
+//  as of the kelvin after 135: the arm copies the map's shape
+//
+u3_noun
+u3qdb_key(u3_noun a)
+{
+  return _by_key_project(a);
+}
+
+//  the arm's core holds no accumulator now: its parent is at +3
+//  (register it so, as +wyt), and the map is at +14, not +30
+//
+u3_noun
 u3wdb_key(u3_noun cor)
 {
-  return u3qdb_key(u3x_at(u3x_con_sam, cor));
+  return u3qdb_key(u3x_at(u3x_con_2, cor));
 }

@@ -1126,13 +1126,15 @@ _test_tree(void)
 {
   c3_i ret_i = 1;
 
-  //  +int:in swaps when the root of [a] doesn't come first in +mor
+  //  through 135, +int:in swaps when the root of [a] doesn't come
+  //  first in +mor; after it, it splits [a] around the root of [b]
   //
   {
     u3_noun a = u3nt(4, u3nt(2, 0, 0), 0);
     u3_noun b = u3nt(3, 0, u3nt(2, 0, 0));
 
-    ret_i &= _tree_is("int:in", u3qdi_int(a, b), u3nt(2, 0, 0));
+    ret_i &= _tree_is("int:in 135", u3qdi_int_135(a, b), u3nt(2, 0, 0));
+    ret_i &= _tree_is("int:in", u3qdi_int(a, b), u3_nul);
     u3z(a); u3z(b);
   }
 
@@ -1264,12 +1266,17 @@ _test_bulk_trees(void)
   u3_assert(c3y == u3r_sing(tie_set, tie_want));
   u3z(tie_keys); u3z(tie_set); u3z(tie_want);
 
-  // A noncanonical map can place the same key on either side.
+  // A noncanonical map can place the same key on either side. Through
+  // 135 the arm inserts each key, and after it copies the map's shape.
   u3_noun list = u3nc(4, u3nc(7, 0));
   u3_noun expected = u3qdi_gas(0, list);
   u3_noun tree = u3nt(u3nc(7, 0), u3nt(u3nc(7, 1), 0, 0),
                                     u3nt(u3nc(4, 2), 0, 0));
-  u3_noun actual = u3qdb_key(tree);
+  u3_noun actual = u3qdb_key_135(tree);
+  u3_assert(c3y == u3r_sing(expected, actual));
+  u3z(expected); u3z(actual);
+  expected = u3nt(7, u3nt(7, 0, 0), u3nt(4, 0, 0));
+  actual   = u3qdb_key(tree);
   u3_assert(c3y == u3r_sing(expected, actual));
   u3z(list); u3z(expected); u3z(tree); u3z(actual);
 
@@ -1407,11 +1414,17 @@ _test_tree_difference(void)
     u3_noun lo = map_t ? u3nc(1, 11) : 1;
     u3_noun hi = map_t ? u3nc(4, 44) : 4;
     // gor orders 1, 2, 4. Joining across the absent key promotes 4 by mor.
+    // Through 135 the arm splits the tree around each key of the mask
+    // and joins it again; after it, a tree the mask takes nothing from
+    // is produced as it is.
     u3_noun tree = u3nt(u3k(lo), 0, u3nt(u3k(hi), 0, 0));
     u3_noun mask = u3nt(map_t ? u3nc(2, 22) : 2, 0, 0);
     u3_noun want = u3nt(hi, u3nt(lo, 0, 0), 0);
-    u3_noun got = map_t ? u3qdb_dif(tree, mask) : u3qdi_dif(tree, mask);
+    u3_noun got = map_t ? u3qdb_dif_135(tree, mask) : u3qdi_dif_135(tree, mask);
     u3_assert(c3y == u3r_sing(got, want));
+    u3z(got);
+    got = map_t ? u3qdb_dif(tree, mask) : u3qdi_dif(tree, mask);
+    u3_assert(got == tree);
     u3z(got); u3z(want); u3z(mask); u3z(tree);
   }
 }

@@ -715,34 +715,34 @@ static u3j_harm _135_two_xeb_a[] = {{".2", u3wc_xeb, c3y}, {}};
 
 static u3j_harm _135_two__in_bif_a[] = {{".2", u3wdi_bif}, {}};
 static u3j_harm _135_two__in_del_a[] = {{".2", u3wdi_del}, {}};
-static u3j_harm _135_two__in_dif_a[] = {{".2", u3wdi_dif}, {}};
+static u3j_harm _135_two__in_dif_a[] = {{".2", u3wdi_dif_135}, {}};
 static u3j_harm _135_two__in_gas_a[] = {{".2", u3wdi_gas}, {}};
 static u3j_harm _135_two__in_has_a[] = {{".2", u3wdi_has}, {}};
-static u3j_harm _135_two__in_int_a[] = {{".2", u3wdi_int}, {}};
+static u3j_harm _135_two__in_int_a[] = {{".2", u3wdi_int_135}, {}};
 static u3j_harm _135_two__in_put_a[] = {{".2", u3wdi_put}, {}};
 static u3j_harm _135_two__in_rep_a[] = {{".2", u3wdi_rep}, {}};
 static u3j_harm _135_two__in_run_a[] = {{".2", u3wdi_run}, {}};
 static u3j_harm _135_two__in_tap_a[] = {{".2", u3wdi_tap}, {}};
 static u3j_harm _135_two__in_wyt_a[] = {{".2", u3wdi_wyt}, {}};
-static u3j_harm _135_two__in_uni_a[] = {{".2", u3wdi_uni}, {}};
+static u3j_harm _135_two__in_uni_a[] = {{".2", u3wdi_uni_135}, {}};
 
 static u3j_harm _135_two__by_all_a[] = {{".2", u3wdb_all, c3y}, {}};
 static u3j_harm _135_two__by_any_a[] = {{".2", u3wdb_any, c3y}, {}};
 static u3j_harm _135_two__by_apt_a[] = {{".2", u3wdb_apt, c3y}, {}};
 
 static u3j_harm _135_two__by_del_a[] = {{".2", u3wdb_del, c3y}, {}};
-static u3j_harm _135_two__by_dif_a[] = {{".2", u3wdb_dif, c3y}, {}};
+static u3j_harm _135_two__by_dif_a[] = {{".2", u3wdb_dif_135, c3y}, {}};
 static u3j_harm _135_two__by_gas_a[] = {{".2", u3wdb_gas, c3y}, {}};
 static u3j_harm _135_two__by_get_a[] = {{".2", u3wdb_get, c3y}, {}};
 static u3j_harm _135_two__by_has_a[] = {{".2", u3wdb_has, c3y}, {}};
-static u3j_harm _135_two__by_int_a[] = {{".2", u3wdb_int, c3y}, {}};
+static u3j_harm _135_two__by_int_a[] = {{".2", u3wdb_int_135, c3y}, {}};
 static u3j_harm _135_two__by_jab_a[] = {{".2", u3wdb_jab, c3y}, {}};
-static u3j_harm _135_two__by_key_a[] = {{".2", u3wdb_key, c3y}, {}};
+static u3j_harm _135_two__by_key_a[] = {{".2", u3wdb_key_135, c3y}, {}};
 static u3j_harm _135_two__by_put_a[] = {{".2", u3wdb_put, c3y}, {}};
 static u3j_harm _135_two__by_rep_a[] = {{".2", u3wdb_rep, c3y}, {}};
 static u3j_harm _135_two__by_run_a[] = {{".2", u3wdb_run, c3y}, {}};
 static u3j_harm _135_two__by_tap_a[] = {{".2", u3wdb_tap, c3y}, {}};
-static u3j_harm _135_two__by_uni_a[] = {{".2", u3wdb_uni, c3y}, {}};
+static u3j_harm _135_two__by_uni_a[] = {{".2", u3wdb_uni_135, c3y}, {}};
 static u3j_harm _135_two__by_urn_a[] = {{".2", u3wdb_urn, c3y}, {}};
 static u3j_harm _135_two__by_wyt_a[] = {{".2", u3wdb_wyt, c3y}, {}};
 
