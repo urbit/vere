@@ -1216,6 +1216,239 @@ _test_tree(void)
   return ret_i;
 }
 
+// Individual puts independently specify the entire canonical tree and the
+// winning map value for every key, including distinct keys with equal mugs.
+static void
+_test_bulk_trees(void)
+{
+  const unsigned sizes[] = {0, 1, 2, 31, 32, 33, 255, 1024};
+  for ( size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); i++ ) {
+    u3_noun keys = u3_nul, pairs = u3_nul, set = u3_nul, map = u3_nul;
+    for ( unsigned j = sizes[i]; j > 0; --j ) {
+      u3_noun key;
+      switch ( j % 7 ) {
+        case 0: key = u3i_chub(UINT64_C(0xc001d00d0000b33f)); break;
+        case 1: key = u3i_chub(UINT64_C(0xc001d00d00012a3e)); break;
+        case 2: key = u3nc(j % 11, j % 5); break;
+        case 3: case 4: key = 0; break;
+        default: key = j; break;
+      }
+      keys = u3nc(u3k(key), keys);
+      pairs = u3nc(u3nc(key, j), pairs);
+    }
+    for ( u3_noun rest = pairs; rest; rest = u3t(rest) ) {
+      u3_noun pair = u3h(rest), key = u3h(pair);
+      u3_noun next_set = u3qdi_put(set, key);
+      u3_noun next_map = u3qdb_put(map, key, u3t(pair));
+      u3z(set); u3z(map);
+      set = next_set; map = next_map;
+    }
+    u3_noun built_set = u3qdi_gas(u3_nul, keys);
+    u3_noun built_map = u3qdb_gas(u3_nul, pairs);
+    u3_assert(c3y == u3r_sing(set, built_set));
+    u3_assert(c3y == u3r_sing(map, built_map));
+    u3_noun projected = u3qdb_key(map);
+    u3_assert(c3y == u3r_sing(projected, set));
+    u3z(projected);
+    u3z(built_set); u3z(built_map);
+    u3z(set); u3z(map); u3z(keys); u3z(pairs);
+  }
+  // Equal heap priorities for different mugs. gor places 136618 first,
+  // while the mor tie is decided by dor in favor of 114115.
+  u3_noun x = 114115, y = 136618;
+  u3_assert(u3r_mug(x) > u3r_mug(y));
+  u3_assert(u3r_mug_word(u3r_mug(x)) == u3r_mug_word(u3r_mug(y)));
+  u3_noun tie_keys = u3nc(y, u3nc(x, 0));
+  u3_noun tie_set = u3qdi_gas(0, tie_keys);
+  u3_noun tie_want = u3nt(x, u3nt(y, 0, 0), 0);
+  u3_assert(c3y == u3r_sing(tie_set, tie_want));
+  u3z(tie_keys); u3z(tie_set); u3z(tie_want);
+
+  // A noncanonical map can place the same key on either side.
+  u3_noun list = u3nc(4, u3nc(7, 0));
+  u3_noun expected = u3qdi_gas(0, list);
+  u3_noun tree = u3nt(u3nc(7, 0), u3nt(u3nc(7, 1), 0, 0),
+                                    u3nt(u3nc(4, 2), 0, 0));
+  u3_noun actual = u3qdb_key(tree);
+  u3_assert(c3y == u3r_sing(expected, actual));
+  u3z(list); u3z(expected); u3z(tree); u3z(actual);
+
+}
+
+static void
+_test_tree_find(void)
+{
+  u3_noun a = u3i_chub(UINT64_C(0xc001d00d0000b33f));
+  u3_noun b = u3i_chub(UINT64_C(0xc001d00d00012a3e));
+  u3_assert(u3r_mug(a) == u3r_mug(b));
+  u3_noun map = u3kdb_put(u3kdb_put(0, u3k(a), 0), u3k(b), u3k(b));
+  u3_assert(0 == u3qdb_git(map, a));
+  u3_assert(u3_none == u3qdb_git(map, 0));
+  u3_assert(c3y == u3qdb_has(map, b));
+
+  // Deletion distinguishes the keys even though both treap ranks collide.
+  u3_noun rest = u3qdb_del(map, a);
+  u3_noun want = u3qdb_put(0, b, b);
+  u3_assert(c3y == u3r_sing(rest, want));
+  u3z(rest); u3z(want);
+
+  // The result owns its value after both the map and the key are released.
+  u3_noun got = u3kdb_get(map, b);
+  u3_assert(u3r_chub(0, got) == UINT64_C(0xc001d00d00012a3e));
+  u3z(got);
+
+  // An equal root returns before its branches are inspected.
+  u3_noun set = u3nc(a, 17);
+  u3_noun key = u3i_chub(UINT64_C(0xc001d00d0000b33f));
+  u3_assert(c3y == u3qdi_has(set, key));
+  u3z(set); u3z(key);
+}
+
+static void
+_test_put_rotation(void)
+{
+  // An equal-key put still rotates an out-of-order ancestor.
+  u3_noun top = 1, key = 2;
+  if ( c3y == u3qc_mor(top, key) ) {
+    top = 2;
+    key = 1;
+  }
+  c3_o left_o = u3qc_gor(key, top);
+  for ( c3_t map_t = 0; map_t < 2; map_t++ ) {
+    u3_noun node = map_t ? u3nc(top, 10) : top;
+    u3_noun item = map_t ? u3nc(key, 20) : key;
+    u3_noun child = u3nt(u3k(item), 0, 0);
+    u3_noun tree = (c3y == left_o) ? u3nt(u3k(node), child, 0)
+                                   : u3nt(u3k(node), 0, child);
+    u3_noun leaf = u3nt(node, 0, 0);
+    u3_noun want = (c3y == left_o) ? u3nt(item, 0, leaf)
+                                   : u3nt(item, leaf, 0);
+    u3_noun got = map_t ? u3qdb_put(tree, key, 20) : u3qdi_put(tree, key);
+    u3_assert(c3y == u3r_sing(got, want));
+    u3z(got); u3z(want); u3z(tree);
+  }
+}
+
+static void
+_test_bif_del(void)
+{
+  u3_noun map = 0, set = 0;
+  for ( c3_w i = 0; i < 64; i++ ) {
+    map = u3kdb_put(map, i, i + 1);
+    set = u3kdi_put(set, i);
+  }
+
+  for ( c3_w key = 0; key <= 64; key++ ) {
+    u3_noun maps[2] = {0}, sets[2] = {0};
+    for ( c3_w i = 0; i < 64; i++ ) {
+      if ( i != key ) {
+        c3_o side = u3qc_gor(i, key);
+        maps[side] = u3kdb_put(maps[side], i, i + 1);
+        sets[side] = u3kdi_put(sets[side], i);
+      }
+    }
+    u3_noun m = u3qdb_bif(map, key);
+    u3_noun t = u3qdi_bif(set, key);
+    u3_assert(c3y == u3r_sing(u3h(m), maps[0]));
+    u3_assert(c3y == u3r_sing(u3t(m), maps[1]));
+    u3_assert(c3y == u3r_sing(u3h(t), sets[0]));
+    u3_assert(c3y == u3r_sing(u3t(t), sets[1]));
+    u3z(m); u3z(t);
+
+    m = u3qdb_del(map, key); t = u3qdi_del(set, key);
+    u3_noun want_m = u3qdb_uni(maps[0], maps[1]);
+    u3_noun want_t = u3qdi_uni(sets[0], sets[1]);
+    u3_assert(c3y == u3r_sing(m, want_m) && c3y == u3r_sing(t, want_t));
+    if ( key == 64 ) u3_assert(m == map && t == set);
+    u3z(m); u3z(t); u3z(want_m); u3z(want_t);
+    u3z(maps[0]); u3z(maps[1]); u3z(sets[0]); u3z(sets[1]);
+  }
+  u3z(map); u3z(set);
+}
+
+static void
+_test_map_union(void)
+{
+  u3_noun a = 0, b = 0, want = 0;
+  for ( c3_w i = 0; i < 2048; ++i ) {
+    u3_noun key = i;
+    switch ( i ) {
+      case 0: key = u3i_chub(UINT64_C(0xc001d00d0000b33f)); break;
+      case 1: key = u3i_chub(UINT64_C(0xc001d00d00012a3e)); break;
+      case 2: key = 114115; break;
+      case 3: key = 136618; break;
+    }
+    if ( !(i & 1) || !(i % 5) ) a = u3kdb_put(a, u3k(key), 11);
+    if ( (i & 1) || !(i % 5) ) b = u3kdb_put(b, u3k(key), 22);
+    want = u3kdb_put(want, key, ((i & 1) || !(i % 5)) ? 22 : 11);
+  }
+  u3_noun got = u3qdb_uni(a, b);
+  u3_assert(c3y == u3r_sing(got, want));
+  u3z(got);
+
+  // Independently allocated equal keys may exceed the streaming tie budget.
+  u3_noun ka = 0, kb = 0;
+  for ( c3_w i = 0; i < 96; ++i ) {
+    ka = u3nc(i, ka);
+    kb = u3nc(i, kb);
+  }
+  a = u3kdb_put(a, ka, 33);
+  b = u3kdb_put(b, u3k(kb), 44);
+  want = u3kdb_put(want, kb, 44);
+  got = u3kdb_uni(a, b);
+  u3_assert(c3y == u3r_sing(got, want));
+  u3z(got); u3z(want);
+}
+
+static void
+_test_tree_difference(void)
+{
+  for ( c3_t map_t = 0; map_t < 2; map_t++ ) {
+    u3_noun lo = map_t ? u3nc(1, 11) : 1;
+    u3_noun hi = map_t ? u3nc(4, 44) : 4;
+    // gor orders 1, 2, 4. Joining across the absent key promotes 4 by mor.
+    u3_noun tree = u3nt(u3k(lo), 0, u3nt(u3k(hi), 0, 0));
+    u3_noun mask = u3nt(map_t ? u3nc(2, 22) : 2, 0, 0);
+    u3_noun want = u3nt(hi, u3nt(lo, 0, 0), 0);
+    u3_noun got = map_t ? u3qdb_dif(tree, mask) : u3qdi_dif(tree, mask);
+    u3_assert(c3y == u3r_sing(got, want));
+    u3z(got); u3z(want); u3z(mask); u3z(tree);
+  }
+}
+
+static void
+_test_tree_intersection(void)
+{
+  u3_noun maps[2] = {0}, sets[2] = {0};
+  u3_noun common = 0, values[2] = {0};
+  for ( c3_w i = 0; i < 1024; ++i ) {
+    for ( c3_w side = 0; side < 2; ++side ) {
+      if ( (i & 1) == side || !(i % 3) ) {
+        maps[side] = u3kdb_put(maps[side], i, i + side);
+        sets[side] = u3kdi_put(sets[side], i);
+      }
+      if ( !(i % 3) ) values[side] = u3kdb_put(values[side], i, i + side);
+    }
+    if ( !(i % 3) ) common = u3kdi_put(common, i);
+  }
+  for ( c3_w side = 0; side < 2; ++side ) {
+    u3_noun map = u3qdb_int(maps[1 - side], maps[side]);
+    u3_noun set = u3qdi_int(sets[1 - side], sets[side]);
+    u3_assert(c3y == u3r_sing(map, values[side]));
+    u3_assert(c3y == u3r_sing(set, common));
+    u3z(map); u3z(set);
+  }
+  u3_noun leaf = u3kdb_put(0, 27, 42);
+  u3_noun from_tree = u3qdb_int(leaf, maps[0]);
+  u3_noun from_leaf = u3qdb_int(maps[0], leaf);
+  u3_assert(27 == u3t(u3h(from_tree)));
+  u3_assert(c3y == u3r_sing(from_leaf, leaf));
+  u3z(from_tree); u3z(from_leaf); u3z(leaf); u3z(common);
+  for ( c3_w side = 0; side < 2; ++side ) {
+    u3z(maps[side]); u3z(sets[side]); u3z(values[side]);
+  }
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -1225,6 +1458,14 @@ _test_jets(void)
     fprintf(stderr, "test jets: json_de_array: failed\r\n");
   }
   
+  _test_bulk_trees();
+  _test_map_union();
+  _test_tree_difference();
+  _test_tree_intersection();
+  _test_bif_del();
+  _test_put_rotation();
+  _test_tree_find();
+
   if ( !_test_cut() ) {
     fprintf(stderr, "test jets: cut: failed\r\n");
     ret_i = 0;
