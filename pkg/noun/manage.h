@@ -110,8 +110,8 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
 
       /* u3m_road_min: the fewest pages a new road can have (roads are
       **               page-aligned). a leap into less bails %meme on
-      **               the road it leaves, since building the new road's
-      **               tables (5 pages, with the emergency buffer) can't.
+      **               the road it leaves: the new road wouldn't have
+      **               room for its heap, cell cache and first tables.
       */
 #       define u3m_road_min  16
 

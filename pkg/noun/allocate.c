@@ -345,6 +345,32 @@ u3a_free(void* tox_v)
   u3a_wfree((c3_w*)tox_v);
 }
 
+/* u3a_cell_spare(): see allocate.h. each slot is cleared as its cell
+**   is handed over, so a second call (a bail's rebail) finds nothing.
+**   a cache with no room left for one has cells enough already.
+*/
+void
+u3a_cell_spare(void)
+{
+  u3_post* cel_p;
+  u3_post* mer_p;
+  c3_w     i_w;
+
+  if ( !u3R->cel.cel_p ) {
+    return;
+  }
+
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+  mer_p = cel_p + u3a_cell_cap;
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    if ( mer_p[i_w] && (u3R->cel.hav_w < u3a_cell_cap) ) {
+      cel_p[u3R->cel.hav_w++] = mer_p[i_w];
+    }
+    mer_p[i_w] = 0;
+  }
+}
+
 /* u3a_celloc_cold(): allocate a cell, out of line.
 */
 c3_w*
@@ -357,7 +383,7 @@ u3a_celloc_cold(void)
     cel_p = u3to(u3_post, u3R->cel.cel_p);
 
     if ( !u3R->cel.hav_w ) {
-      _rake_chunks(c3_wiseof(*cel_u), (((c3_w)1) << u3a_page),
+      _rake_chunks(c3_wiseof(*cel_u), u3a_cell_cap,
                    (u3R->cel.bat_w++ & 1), &u3R->cel.hav_w, cel_p);
     }
 
@@ -383,7 +409,7 @@ u3a_cfree(c3_w* cel_w)
   u3_post *cel_p;
 
   if ( u3R->cel.cel_p ) {
-    if ( u3R->cel.hav_w < (((c3_w)1) << u3a_page) ) {
+    if ( u3R->cel.hav_w < u3a_cell_cap ) {
       cel_p = u3to(u3_post, u3R->cel.cel_p);
       cel_p[u3R->cel.hav_w++] = u3a_outa(cel_w);
       return;
@@ -401,7 +427,7 @@ _ca_cfree(u3a_road* rod_u, u3a_cell* cel_u)
 {
   c3_w hav_w = rod_u->cel.hav_w;
 
-  if ( c3_likely(rod_u->cel.cel_p && (hav_w < (((c3_w)1) << u3a_page))) ) {
+  if ( c3_likely(rod_u->cel.cel_p && (hav_w < u3a_cell_cap)) ) {
     u3to(u3_post, rod_u->cel.cel_p)[hav_w] = u3a_outa(cel_u);
     rod_u->cel.hav_w = hav_w + 1;
   }
@@ -2977,6 +3003,14 @@ u3a_mark_road()
 
       for ( c3_w i_w = 0; i_w < u3R->cel.hav_w; i_w++ ) {
         cel_w += u3a_mark_ptr(u3a_into(cel_p[i_w]));
+      }
+
+      //  and the cells set aside for a bail (u3a_cell_spare())
+      //
+      for ( c3_w i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+        if ( cel_p[u3a_cell_cap + i_w] ) {
+          cel_w += u3a_mark_ptr(u3a_into(cel_p[u3a_cell_cap + i_w]));
+        }
       }
     }
 

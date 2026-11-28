@@ -651,8 +651,8 @@ u3m_mark(void)
   return qua_u;
 }
 
-/* u3m_Pave_f: called partway through building a new road's tables
-**             (tests).
+/* u3m_Pave_f: called as a new road is set up: on home, partway
+**             through building its tables (tests).
 */
 void (*u3m_Pave_f)(void);
 
@@ -660,16 +660,24 @@ void (*u3m_Pave_f)(void);
 */
 void (*u3m_Love_f)(void);
 
-/* _pave_parts(): build internal tables.
+/* _pave_parts(): build the home road's heap and tables. an inner
+**   road's parts are made when they're first used: its heap and cell
+**   cache (with the cells a bail needs, see u3a_cell_spare()) by its
+**   first allocation, each table by its first put. until then a root
+**   is 0, which reads as an empty table (u3h_need()).
 */
 static void
 _pave_parts(void)
 {
+  if ( &(u3H->rod_u) != u3R ) {
+    if ( c3_unlikely(0 != u3m_Pave_f) ) u3m_Pave_f();
+    u3R->tim       = u3_nul;
+    u3R->how.fag_w = 0;
+    return;
+  }
+
   u3a_init_heap();
 
-  if ( &(u3H->rod_u) != u3R ) {
-    u3R->cel.cel_p = u3of(u3_post, u3a_walloc(((c3_w)1) << u3a_page));
-  }
   u3R->cax.har_p = u3h_new_cache(u3C.hap_w);  //  transient
   u3R->cax.per_p = u3h_new_cache(u3C.per_w);  //  persistent
   u3R->cax.for_p = u3h_new_cache(u3C.per_w);  //  ford
@@ -1226,10 +1234,12 @@ u3m_bail(u3_noun how)
     }
   }
 
-  //  release the emergency buffer, ensuring space for cells
+  //  release the emergency buffer (home) or the cell cache's spare
+  //  cells (an inner road), ensuring space for the ball's cells
   //
   u3z(u3R->bug.mer);
   u3R->bug.mer = 0;
+  u3a_cell_spare();
 
   /* Reconstruct a correct error ball.
   */
@@ -1379,10 +1389,10 @@ u3m_leap(c3_w pad_w)
     }
   }
 
-  //  until its tables are built, the new road can't be exited, so a
-  //  signal that recovers it (u3m_love() on every live road) must wait.
-  //  nor can it bail: its escape isn't set, and there's room for what
-  //  _pave_parts() allocates (u3m_road_min)
+  //  the new road is attached and made current in one step: a signal
+  //  that recovers (u3m_love() on every live road) must not find a
+  //  parent whose child isn't the current road. nor can a bail land
+  //  here: the new road's escape isn't set
   //
   u3m_hold();
 
@@ -1492,8 +1502,6 @@ u3m_hate(c3_w pad_w)
   //  is allocated here, the emergency buffer included
   //
   u3R->how.fag_w |= u3a_flag_bare;
-
-  u3R->bug.mer = u3i_tape("emergency buffer");
 
   //  inherit forward-flowing flags
   //
@@ -1848,7 +1856,7 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   if ( for_p ) u3z_reap(u3z_memo_ford, for_p);
   u3e_Phase = u3e_pha_reap_dup;
   if ( dup_p ) {
-    u3h_uni(u3R->dup_p, dup_p);
+    u3h_uni(u3h_need(&u3R->dup_p, 0), dup_p);
     u3h_free(dup_p);
   }
 

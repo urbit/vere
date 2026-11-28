@@ -218,6 +218,33 @@ _extend_directory(c3_w siz_w)  // num pages
 #endif
 }
 
+static u3_post _alloc_pages(c3_w);
+static void    _rake_chunks(c3_w, c3_w, c3_t, c3_w*, u3_post*);
+
+/* _init_cells(): give an inner road its cell cache: a page of posts,
+**   filled with the cells of one fresh page, of which the last
+**   u3a_cell_spare_no go in the page's last slots, out of the
+**   allocator's reach until u3a_cell_spare() (a bail) hands them over.
+*/
+static void
+_init_cells(void)
+{
+  u3_post* cel_p;
+  c3_w     hav_w = 0;
+  c3_w     i_w;
+
+  u3R->cel.cel_p = _alloc_pages(1);
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+
+  _rake_chunks(c3_wiseof(u3a_cell), u3a_cell_cap, 0, &hav_w, cel_p);
+  u3_assert( hav_w >= u3a_cell_spare_no );
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    cel_p[u3a_cell_cap + i_w] = cel_p[--hav_w];
+  }
+  u3R->cel.hav_w = hav_w;
+}
+
 static u3_post
 _extend_heap(c3_w siz_w)  // num pages
 {
@@ -227,6 +254,16 @@ _extend_heap(c3_w siz_w)  // num pages
 #ifdef SANITY
   assert( HEAP.siz_w >= HEAP.len_w );
 #endif
+
+  //  an inner road gets its heap at its first allocation: with the
+  //  heap's struct zeroed, every allocation comes here (no free
+  //  pages, no chunks). its cell cache comes with it: a road that
+  //  allocates at all is likely to make cells
+  //
+  if ( c3_unlikely(!HEAP.siz_w) ) {
+    _init_heap();
+    _init_cells();
+  }
 
   if ( (HEAP.siz_w - HEAP.len_w) < siz_w ) {
     _extend_directory(siz_w);
