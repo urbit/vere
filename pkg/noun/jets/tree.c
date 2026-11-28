@@ -1722,7 +1722,7 @@ static c3_c* _140_two_xeb_ha[] = {
     "33a21e7aaf71105e2d48e1af61ff463fb8a0b7e04f8a8c30a6f6a2d1f967795f",
     0
   };
-  static u3j_harm _140_two__in_dif_a[] = {{".2", u3wdi_dif}, {}};
+  static u3j_harm _140_two__in_dif_a[] = {{".2", u3wdi_dif_135}, {}};
   static c3_c* _140_two__in_dif_ha[] = {
     "a488f0be5adbb1c04e2038a2315ac065591e7daadcafc1d47aea272979680468",
     0
@@ -1814,7 +1814,7 @@ static c3_c* _140_two__in_ha[] = {
     "09f78d6235d3fce8303c7bc663988349b7d4592abdacfb09b833d2f43629b6b6",
     0
   };
-  static u3j_harm _140_two__by_dif_a[] = {{".2", u3wdb_dif, c3y}, {}};
+  static u3j_harm _140_two__by_dif_a[] = {{".2", u3wdb_dif_135, c3y}, {}};
   static c3_c* _140_two__by_dif_ha[] = {
     "0334e6df6fd0bd5013b94a1b22c29e4c436da0a2d5573f1992faad1c8a059cc7",
     0

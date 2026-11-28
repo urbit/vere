@@ -3,12 +3,13 @@
 
 #include "tree_dif.h"
 
-/* +uni and +int by split and join, for sets and for maps ([map_t]).
+/* +uni, +int and +dif by split and join, for sets and for maps ([map_t]).
 **
 **   These follow the arms as of the kelvin after 135: split the tree
 **   whose root loses +mor around the other root in one walk (+cut),
 **   recurse on the two sides, keep the winning root; +int joins the
-**   two sides (+sew) when the root is in one tree only.
+**   two sides (+sew) when the root is in one tree only. +dif splits
+**   [b] around each root of [a], and joins where [b] has the root.
 **
 **   Like the arms, they take any noun: every read the arm makes, and
 **   no other, is made here, and bails %exit where the arm crashes.
@@ -231,6 +232,54 @@ _tree_int(u3_noun a, u3_noun b, c3_t map_t)
     else {
       pro = _tree_sew(d, e, map_t);
       u3z(d); u3z(e);
+    }
+
+    return pro;
+  }
+}
+
+/* _tree_dif(): +dif. [a] and [b] are retained.
+**
+**   [b] is split around the root of [a], and each side taken from
+**   the branch of [a] it falls under; a root that [b] has goes, and
+**   its two branches are joined.
+*/
+static u3_noun
+_tree_dif(u3_noun a, u3_noun b, c3_t map_t)
+{
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+  else if ( u3_nul == b ) {
+    return u3k(a);
+  }
+  else {
+    u3_noun n_a = u3h(a);
+    u3_noun l_c, r_c, d, e, pro;
+    u3_weak fon;
+
+    fon = _tree_cut(b, map_t ? u3h(n_a) : n_a, map_t, &l_c, &r_c);
+
+    d = _tree_dif(u3h(u3t(a)), l_c, map_t);
+    e = _tree_dif(u3t(u3t(a)), r_c, map_t);
+
+    u3z(l_c); u3z(r_c);
+
+    if ( u3_none != fon ) {
+      u3z(fon);
+      pro = _tree_sew(d, e, map_t);
+      u3z(d); u3z(e);
+    }
+    //  nothing of [b] under this root: [a] as it is
+    //
+    else if (  (d == u3h(u3t(a)))
+            && (e == u3t(u3t(a))) )
+    {
+      u3z(d); u3z(e);
+      pro = u3k(a);
+    }
+    else {
+      pro = u3nt(u3k(u3h(a)), d, e);
     }
 
     return pro;
