@@ -121,6 +121,56 @@ _test_cue_spec(const c3_c* cap_c,
   return ret_i;
 }
 
+/* _test_cue_short(): an atom that says it is longer than what is left
+**                    of the stream is the atom of the bits that are there.
+*/
+static c3_i
+_test_cue_short(void)
+{
+  //  an atom of 2^31 bits (more than the loom here holds),
+  //  of which 24 follow
+  //
+  c3_y byt_y[12] = { 0x0, 0x0, 0x0, 0x0, 0x2, 0x0, 0x0, 0x0,
+                     0xfe, 0xff, 0xff, 0x1 };
+
+  return _test_cue_spec("short", 0xffffff, sizeof(byt_y), byt_y);
+}
+
+/* _test_cue_widths(): atoms of every width up to a few words,
+**                     through both cues.
+*/
+static c3_i
+_test_cue_widths(void)
+{
+  c3_i ret_i = 1;
+  c3_w len_w;
+
+  for ( len_w = 1; len_w <= 200; len_w++ ) {
+    //  [2^(len-1) (2^len - 1) len]
+    //
+    u3_atom   a = u3qc_bex(len_w - 1);
+    u3_atom   c = u3qc_bex(len_w);
+    u3_atom   b = u3qa_dec(c);
+    u3_noun ref = u3nt(a, b, len_w);
+    u3_atom jam = u3qe_jam(ref);
+    c3_w  byt_w = u3r_met(3, jam);
+    c3_y* byt_y = c3_malloc(byt_w);
+    c3_c  cap_c[32];
+
+    u3r_bytes(0, byt_w, byt_y, jam);
+    snprintf(cap_c, sizeof(cap_c), "width %u", (unsigned)len_w);
+
+    ret_i &= _test_cue_spec(cap_c, ref, byt_w, byt_y);
+
+    c3_free(byt_y);
+    u3z(jam);
+    u3z(ref);
+    u3z(c);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jam_roundtrip(void)
 {
@@ -252,6 +302,16 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_roundtrip() ) {
     fprintf(stderr, "test jam: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_widths() ) {
+    fprintf(stderr, "test cue widths: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_short() ) {
+    fprintf(stderr, "test cue short: failed\r\n");
     exit(1);
   }
 

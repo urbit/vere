@@ -511,15 +511,15 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
   ur_root_t* rot_u = 0;
 
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
     ur_cue_res_e res_e;
 
-    if ( ur_cue_good != (res_e = ur_bsr_tag(red_u, &tag_e)) ) {
+    if ( ur_cue_good != (res_e = ur_bsr_next(red_u, &tok_u)) ) {
       return res_e;
     }
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -531,18 +531,14 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_back: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
         //  XX: not 63?
-        else if ( 62 < len_d ) {
+        if ( 62 < tok_u.len ) {
           return ur_cue_meme;
         }
         else {
-          c3_d bak_d = ur_bsr64_any(red_u, len_d);
           c3_w bak_w;
 
-          if ( !ur_dictn_get(rot_u, dic_u, bak_d, &bak_w) ) {
+          if ( !ur_dictn_get(rot_u, dic_u, tok_u.val, &bak_w) ) {
             return ur_cue_back;
           }
 
@@ -552,23 +548,34 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_atom: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
-
-        if ( (u3a_word_bits-1) >= len_d ) {
-          *out = (u3_noun)ur_bsrn_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          *out = ( (u3a_word_bits-1) >= tok_u.len )
+               ? (u3_noun)tok_u.val
+               : u3i_chub(tok_u.val);
         }
         else {
+          c3_d     len_d = tok_u.len;
           c3_d     byt_d = (len_d + 0x7) >> 3;
           u3i_slab sab_u;
 
           if ( c3_w_max < byt_d) {
             return ur_cue_meme;
           }
+          //  read no more than the stream has: the rest is zeros,
+          //  which the atom would lose anyway
+          //
           else {
-            u3i_slab_init(&sab_u, 3, byt_d);
-            ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+            c3_d red_d = c3_min(len_d, ur_bsr_left(red_u));
+
+            u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
+            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+            if ( red_d != len_d ) {
+              ur_bsr_skip_any(red_u, len_d - red_d);
+            }
+
             *out = u3i_slab_mint_bytes(&sab_u);
           }
         }
@@ -772,12 +779,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
                    ur_bsr_t*     red_u)
 {
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
 
-    _cs_cue_need(ur_bsr_tag(red_u, &tag_e));
+    _cs_cue_need(ur_bsr_next(red_u, &tok_u));
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -789,15 +796,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       }
 
       case ur_jam_back: {
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
         //  XX: not 63?
-        if ( 62 < len_d ) {
+        if ( 62 < tok_u.len ) {
           return u3m_bail(c3__meme);
         }
         else {
-          c3_d  bak_d = ur_bsr64_any(red_u, len_d);
-          u3_weak bak = _cs_cue_get(har_p, bak_d);
+          u3_weak bak = _cs_cue_get(har_p, tok_u.val);
           return u3x_good(bak);
         }
       }
@@ -805,16 +809,28 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       case ur_jam_atom: {
         u3_atom vat;
 
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
-        if ( (u3a_word_bits-1) >= len_d ) {
-          vat = (u3_noun)ur_bsrn_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          vat = ( (u3a_word_bits-1) >= tok_u.len )
+              ? (u3_noun)tok_u.val
+              : u3i_chub(tok_u.val);
         }
+        //  read no more than the stream has: the rest is zeros,
+        //  which the atom would lose anyway
+        //
         else {
+          c3_d     len_d = tok_u.len;
+          c3_d     red_d = c3_min(len_d, ur_bsr_left(red_u));
           u3i_slab sab_u;
-          u3i_slab_init(&sab_u, 0, len_d);
 
-          ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+          u3i_slab_init(&sab_u, 0, red_d);
+          ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+          if ( red_d != len_d ) {
+            ur_bsr_skip_any(red_u, len_d - red_d);
+          }
+
           vat = u3i_slab_mint_bytes(&sab_u);
         }
 
