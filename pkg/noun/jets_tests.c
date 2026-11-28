@@ -1126,13 +1126,15 @@ _test_tree(void)
 {
   c3_i ret_i = 1;
 
-  //  +int:in swaps when the root of [a] doesn't come first in +mor
+  //  through 135, +int:in swaps when the root of [a] doesn't come
+  //  first in +mor; after it, it splits [a] around the root of [b]
   //
   {
     u3_noun a = u3nt(4, u3nt(2, 0, 0), 0);
     u3_noun b = u3nt(3, 0, u3nt(2, 0, 0));
 
-    ret_i &= _tree_is("int:in", u3qdi_int(a, b), u3nt(2, 0, 0));
+    ret_i &= _tree_is("int:in 135", u3qdi_int_135(a, b), u3nt(2, 0, 0));
+    ret_i &= _tree_is("int:in", u3qdi_int(a, b), u3_nul);
     u3z(a); u3z(b);
   }
 
@@ -1264,12 +1266,17 @@ _test_bulk_trees(void)
   u3_assert(c3y == u3r_sing(tie_set, tie_want));
   u3z(tie_keys); u3z(tie_set); u3z(tie_want);
 
-  // A noncanonical map can place the same key on either side.
+  // A noncanonical map can place the same key on either side. Through
+  // 135 the arm inserts each key, and after it copies the map's shape.
   u3_noun list = u3nc(4, u3nc(7, 0));
   u3_noun expected = u3qdi_gas(0, list);
   u3_noun tree = u3nt(u3nc(7, 0), u3nt(u3nc(7, 1), 0, 0),
                                     u3nt(u3nc(4, 2), 0, 0));
-  u3_noun actual = u3qdb_key(tree);
+  u3_noun actual = u3qdb_key_135(tree);
+  u3_assert(c3y == u3r_sing(expected, actual));
+  u3z(expected); u3z(actual);
+  expected = u3nt(7, u3nt(7, 0, 0), u3nt(4, 0, 0));
+  actual   = u3qdb_key(tree);
   u3_assert(c3y == u3r_sing(expected, actual));
   u3z(list); u3z(expected); u3z(tree); u3z(actual);
 

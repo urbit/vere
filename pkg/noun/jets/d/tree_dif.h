@@ -3,11 +3,11 @@
 
 #include "bif.h"
 
-/* _dif_join(): join [a] and [b], where every key of [a] is before
+/* _tree_sew(): +sew. join [a] and [b], where every key of [a] is before
 ** every key of [b]. both retained.
 */
 static u3_noun
-_dif_join(u3_noun a, u3_noun b, c3_t map_t)
+_tree_sew(u3_noun a, u3_noun b, c3_t map_t)
 {
   if ( u3_nul == a ) {
     return u3k(b);
@@ -20,12 +20,12 @@ _dif_join(u3_noun a, u3_noun b, c3_t map_t)
     u3_noun n_b = u3h(b);
 
     if ( c3y == u3qc_mor(map_t ? u3h(n_a) : n_a, map_t ? u3h(n_b) : n_b) ) {
-      u3_noun r = _dif_join(u3t(u3t(a)), b, map_t);
+      u3_noun r = _tree_sew(u3t(u3t(a)), b, map_t);
 
       return u3nt(u3k(u3h(a)), u3k(u3h(u3t(a))), r);
     }
     else {
-      u3_noun l = _dif_join(a, u3h(u3t(b)), map_t);
+      u3_noun l = _tree_sew(a, u3h(u3t(b)), map_t);
 
       return u3nt(u3k(u3h(b)), l, u3k(u3t(u3t(b))));
     }
@@ -77,7 +77,7 @@ _tree_dif(u3_noun a, u3_noun b, c3_t map_t)
       return l;
     }
 
-    pro = _dif_join(l, r, map_t);
+    pro = _tree_sew(l, r, map_t);
     u3z(l); u3z(r);
     return pro;
   }
