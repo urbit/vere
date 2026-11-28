@@ -1670,6 +1670,17 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
     u3h_wyt(byc_p), u3h_wyt(per_p), u3h_wyt(for_p), u3h_wyt(dup_p)
   };
 
+  //  an empty junior table is left behind with its road: nothing to
+  //  take, nothing to merge, and nothing to free
+  //
+  if ( !wyt_w[0] ) jed_u.war_p = 0;
+  if ( !wyt_w[1] ) jed_u.cod_p = 0;
+  if ( !wyt_w[2] ) jed_u.han_p = 0;
+  if ( !wyt_w[3] ) jed_u.bas_p = 0;
+  if ( !wyt_w[5] ) per_p = 0;
+  if ( !wyt_w[6] ) for_p = 0;
+  if ( !wyt_w[7] ) dup_p = 0;
+
   //  are there any timers on the road?
   //
   c3_o tim_o = u3du(u3R->tim);
@@ -1760,9 +1771,9 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3R->kid_p = 0;
 
   u3e_Phase = u3e_pha_take_per;
-  per_p = u3h_take(per_p);
+  if ( per_p ) per_p = u3h_take(per_p);
   u3e_Phase = u3e_pha_take_for;
-  for_p = u3h_take(for_p);
+  if ( for_p ) for_p = u3h_take(for_p);
 
   if ( hom_t ) {
     u3a_Take_home_t = 0;
@@ -1803,7 +1814,7 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
     if ( u3e_Measuring ) _cm_love_time(&us_d, 1);
   }
   else {
-    dup_p = u3h_take(dup_p);
+    if ( dup_p ) dup_p = u3h_take(dup_p);
 
     //  the values senior unification unpointed from slots on this road,
     //  and the child's entries for older roads copied up
@@ -1837,9 +1848,9 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3e_Phase = u3e_pha_reap_jet;
   u3j_reap(jed_u);
   u3e_Phase = u3e_pha_reap_per;
-  u3z_reap(u3z_memo_keep, per_p);
+  if ( per_p ) u3z_reap(u3z_memo_keep, per_p);
   u3e_Phase = u3e_pha_reap_for;
-  u3z_reap(u3z_memo_ford, for_p);
+  if ( for_p ) u3z_reap(u3z_memo_ford, for_p);
   u3e_Phase = u3e_pha_reap_dup;
   if ( dup_p ) {
     u3h_uni(u3R->dup_p, dup_p);
