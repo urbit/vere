@@ -691,7 +691,7 @@ _cu_rock_path_make(c3_c* dir_c, c3_d eve_d, c3_c** out_c)
 /* _cu_rock_save(): jam [roc] into the rock file.
 **
 **    the jam is written as it is made, under a temporary name:
-**    the rock has its name only once it is whole.
+**    the rock has its name only once it is whole, and on disk.
 */
 static c3_o
 _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
@@ -723,7 +723,7 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
     }
   }
 
-  //  jam into [fid_i]
+  //  jam into [fid_i], and sync it
   //
   //    NB: a failed sink discards the rest of the jam;
   //    its error is the first one
@@ -731,6 +731,7 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
   {
     c3_w       len_w = 1 << 20;
     c3_y*      buf_y = c3_malloc(len_w);
+    c3_c*      wat_c = "write";
     ur_sink_t sin_u;
     c3_i      err_i;
 
@@ -739,10 +740,20 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
     err_i = ur_sink_sync(&sin_u);
 
     c3_free(buf_y);
-    close(fid_i);
+
+    if ( !err_i && (-1 == c3_sync(fid_i)) ) {
+      err_i = errno;
+      wat_c = "sync";
+    }
+
+    if ( (-1 == close(fid_i)) && !err_i ) {
+      err_i = errno;
+      wat_c = "close";
+    }
 
     if ( err_i ) {
-      fprintf(stderr, "rock: write failed %s\r\n", strerror(err_i));
+      fprintf(stderr, "rock: %s failed (%s, %" PRIu64 "): %s\r\n",
+                      wat_c, dir_c, eve_d, strerror(err_i));
       c3_unlink(tmp_c);
       c3_free(tmp_c);
       c3_free(nam_c);
@@ -768,6 +779,39 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
   }
 
   c3_free(tmp_c);
+
+  //  sync the directory, for the name
+  //
+  //    NB: if this fails the rock is whole and has its name,
+  //    but the name may not outlast a crash; the rock is left
+  //
+#ifndef U3_OS_windows
+  {
+    c3_c* sep_c = strrchr(nam_c, '/');
+    c3_i  roc_i;
+    c3_i  err_i = 0;
+
+    *sep_c = 0;
+
+    if ( -1 == (roc_i = c3_open(nam_c, O_RDONLY)) ) {
+      err_i = errno;
+    }
+    else {
+      if ( -1 == c3_sync(roc_i) ) {
+        err_i = errno;
+      }
+      close(roc_i);
+    }
+
+    if ( err_i ) {
+      fprintf(stderr, "rock: directory sync failed (%s, %" PRIu64 "): %s\r\n",
+                      dir_c, eve_d, strerror(err_i));
+      c3_free(nam_c);
+      return c3n;
+    }
+  }
+#endif
+
   c3_free(nam_c);
 
   return c3y;
