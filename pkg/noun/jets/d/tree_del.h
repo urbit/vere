@@ -3,71 +3,115 @@
 
 #include "tree_find.h"
 
-// Find the key, then join its children in heap order. Both walks leave
-// one child to replace in each ancestor. A miss keeps the original root.
-// https://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.html
+/* _tree_del(): +del. [a] without [key]; both retained.
+**
+**   find the node, join its branches in heap order, and rebuild the
+**   one path that changed: each ancestor gets one new child. a miss
+**   produces [a] itself.
+**
+**   https://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.html
+*/
 static u3_noun
-_tree_del(u3_noun root, u3_noun key, c3_t map_t)
+_tree_del(u3_noun a, u3_noun key, c3_t map_t)
 {
-  if ( !root ) return u3_nul;
+  typedef struct { u3_noun tre; c3_o lef_o; } _del_fram;
 
-  typedef struct { u3_noun tree; c3_o left_o; } frame;
-  u3a_pile pile;
-  u3a_pile_prep(&pile, sizeof(frame), alignof(frame));
-  u3_noun at = root;
-  c3_h mug = 0;
-  while ( at ) {
-    u3_noun item, left, right;
-    u3x_trel(at, &item, &left, &right);
-    u3_noun pivot = map_t ? u3h(item) : item;
-    if ( key == pivot ) break;
-    if ( !mug ) {
-      if ( c3y == u3r_sing(pivot, key) ) break;
-      if ( !left && !right ) {
-        at = u3_nul;
+  u3a_pile   pil_u;
+  _del_fram* fam_u;
+  u3_noun    n_t, l_t, r_t, lr_t, piv, l, r, pro;
+  u3_noun      tre = a;
+  c3_h       mug_h = 0;
+  c3_h       oth_h;
+  c3_o       lef_o;
+
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
+
+  //  down the search path
+  //
+  while ( u3_nul != tre ) {
+    u3x_trel(tre, &n_t, &l_t, &r_t);
+    piv = map_t ? u3h(n_t) : n_t;
+
+    if ( key == piv ) {
+      break;
+    }
+
+    if ( !mug_h ) {
+      if ( c3y == u3r_sing(piv, key) ) {
         break;
       }
-      mug = _find_mug(key);
+      if ( (u3_nul == l_t) && (u3_nul == r_t) ) {
+        tre = u3_nul;
+        break;
+      }
+      mug_h = u3r_mug(key);
     }
-    c3_h other = _find_mug(pivot);
-    c3_o before = __(mug < other);
-    if ( mug == other ) {
-      if ( c3y == u3r_sing(pivot, key) ) break;
-      before = u3qc_dor(key, pivot);
+
+    oth_h = u3r_mug(piv);
+    lef_o = __(mug_h < oth_h);
+
+    if ( mug_h == oth_h ) {
+      if ( c3y == u3r_sing(piv, key) ) {
+        break;
+      }
+      lef_o = u3qc_dor(key, piv);
     }
-    *(frame*)u3a_push(&pile) = (frame){at, before};
-    u3_noun branches = u3t(at);
-    at = (c3y == before) ? u3h(branches) : u3t(branches);
-  }
-  if ( !at ) {
-    u3R->cap_p = pile.beg_p;
-    return u3k(root);
+
+    fam_u  = u3a_push(&pil_u);
+    *fam_u = (_del_fram){ tre, lef_o };
+
+    lr_t = u3t(tre);
+    tre  = ( c3y == lef_o ) ? u3h(lr_t) : u3t(lr_t);
   }
 
-  u3_noun left, right;
-  u3x_cell(u3t(at), &left, &right);
-  while ( left && right ) {
-    u3_noun x, y;
-    u3x_trel(left, &x, NULL, NULL);
-    u3x_trel(right, &y, NULL, NULL);
-    if ( c3y == u3qc_mor(map_t ? u3h(x) : x, map_t ? u3h(y) : y) ) {
-      *(frame*)u3a_push(&pile) = (frame){left, c3n};
-      left = u3t(u3t(left));
+  if ( u3_nul == tre ) {
+    u3R->cap_p = pil_u.beg_p;
+    return u3k(a);
+  }
+
+  //  join the branches of the node: down the two inner spines,
+  //  the root that wins +mor goes onto the path
+  //
+  u3x_cell(u3t(tre), &l, &r);
+
+  while ( (u3_nul != l) && (u3_nul != r) ) {
+    //  the gate reads the branches of the side it takes only
+    //
+    u3_noun n_l = u3h(l);
+    u3_noun n_r = u3h(r);
+
+    if ( c3y == u3qc_mor(map_t ? u3h(n_l) : n_l, map_t ? u3h(n_r) : n_r) ) {
+      fam_u  = u3a_push(&pil_u);
+      *fam_u = (_del_fram){ l, c3n };
+      l      = u3t(u3t(l));
     }
     else {
-      *(frame*)u3a_push(&pile) = (frame){right, c3y};
-      right = u3h(u3t(right));
+      fam_u  = u3a_push(&pil_u);
+      *fam_u = (_del_fram){ r, c3y };
+      r      = u3h(u3t(r));
     }
   }
 
-  u3_noun out = u3k(left ? left : right);
-  while ( c3n == u3a_pile_done(&pile) ) {
-    frame f = *(frame*)u3a_peek(&pile);
-    u3a_drop(&pile);
-    // Key comparisons can unify inner nouns. Read the surviving sibling here.
-    u3_noun branches = u3t(f.tree), item = u3k(u3h(f.tree));
-    out = (c3y == f.left_o) ? u3nt(item, out, u3k(u3t(branches)))
-                            : u3nt(item, u3k(u3h(branches)), out);
+  pro = u3k(( u3_nul != l ) ? l : r);
+
+  //  back up the path. comparing keys can unify nouns, so the
+  //  branch that stays is read here, not on the way down
+  //
+  while ( c3n == u3a_pile_done(&pil_u) ) {
+    fam_u = u3a_peek(&pil_u);
+    tre   = fam_u->tre;
+    lef_o = fam_u->lef_o;
+    u3a_drop(&pil_u);
+
+    lr_t = u3t(tre);
+    pro  = ( c3y == lef_o )
+           ? u3nt(u3k(u3h(tre)), pro, u3k(u3t(lr_t)))
+           : u3nt(u3k(u3h(tre)), u3k(u3h(lr_t)), pro);
   }
-  return out;
+
+  return pro;
 }

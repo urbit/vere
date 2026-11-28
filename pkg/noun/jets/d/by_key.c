@@ -29,39 +29,61 @@ _by_key(u3_noun a, u3_noun set)
   }
 }
 
-// A map satisfying the same gor/mor invariants as a set already has
-// its canonical key-set topology. Project it in postorder.
+/* _by_key_project(): the set of the keys of [a], a valid map.
+**
+**   a map in +gor and +mor order has the shape of its set of keys:
+**   the shape is copied, in postorder.
+*/
 static u3_noun
-_by_key_project(u3_noun map)
+_by_key_project(u3_noun a)
 {
-  typedef struct {
-    u3_noun key, right, left;
-  } frame;
-  u3a_pile stack;
-  u3a_pile_prep(&stack, sizeof(frame), alignof(frame));
-  u3_noun set = u3_nul;
-  for (;;) {
-    while ( map ) {
-      u3_noun key = u3h(u3h(map)), branches = u3t(map);
-      u3_noun left = u3h(branches), right = u3t(branches);
-      if ( !left && !right ) {
-        set = u3nc(u3k(key), u3k(branches));
+  typedef struct { u3_noun key; u3_noun r_a; u3_weak lef; } _key_fram;
+
+  u3a_pile   pil_u;
+  _key_fram* fam_u;
+  u3_noun    key, lr_a, l_a, r_a;
+  u3_noun      pro = u3_nul;
+
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
+
+  while ( 1 ) {
+    //  down the left spine, to a leaf or off the tree
+    //
+    while ( u3_nul != a ) {
+      key  = u3h(u3h(a));
+      lr_a = u3t(a);
+      l_a  = u3h(lr_a);
+      r_a  = u3t(lr_a);
+
+      if ( (u3_nul == l_a) && (u3_nul == r_a) ) {
+        pro = u3nc(u3k(key), u3k(lr_a));
         break;
       }
-      *(frame*)u3a_push(&stack) = (frame){ key, right, u3_none };
-      map = left;
+
+      fam_u  = u3a_push(&pil_u);
+      *fam_u = (_key_fram){ key, r_a, u3_none };
+      a      = l_a;
     }
-    for (;;) {
-      if ( c3y == u3a_pile_done(&stack) ) return set;
-      frame* top = u3a_peek(&stack);
-      if ( u3_none == top->left ) {
-        top->left = set;
-        map = top->right;
-        set = u3_nul;
+
+    //  back up: a node without its left branch takes [pro] for it
+    //  and goes right; a node with one is finished
+    //
+    while ( 1 ) {
+      if ( c3y == u3a_pile_done(&pil_u) ) {
+        return pro;
+      }
+
+      fam_u = u3a_peek(&pil_u);
+
+      if ( u3_none == fam_u->lef ) {
+        fam_u->lef = pro;
+        a          = fam_u->r_a;
+        pro        = u3_nul;
         break;
       }
-      set = u3nt(u3k(top->key), top->left, set);
-      u3a_drop(&stack);
+
+      pro = u3nt(u3k(fam_u->key), fam_u->lef, pro);
+      u3a_drop(&pil_u);
     }
   }
 }
@@ -69,7 +91,10 @@ _by_key_project(u3_noun map)
 u3_noun
 u3qdb_key(u3_noun a)
 {
-  if ( c3y == u3qdb_apt(a) ) return _by_key_project(a);
+  if ( c3y == u3qdb_apt(a) ) {
+    return _by_key_project(a);
+  }
+
   return _by_key(a, u3_nul);
 }
 

@@ -3,81 +3,117 @@
 
 #include "tree_find.h"
 
-// Split on one search path. Rebuilding it from the pivot outwards lets
-// each partition retain the branches that already lie wholly on its side.
-// A root match returns the borrowed branch pair. Otherwise [parts] receives
-// two owned nouns and the caller decides whether to allocate a pair.
-// https://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.pdf
+/* _bif_parts(): split [a] around [key] along one search path.
+**
+**   [a] and [key] are retained. where [key] is at the root, the
+**   product is the root's own pair of branches, not gained, and
+**   [par] is left alone. otherwise the product is u3_none and [par]
+**   gets the two sides, produced: the path is rebuilt from the key
+**   outward, so each side keeps the branches of [a] that lie wholly
+**   within it.
+**
+**   https://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.pdf
+*/
 static u3_weak
-_bif_parts(u3_noun tree, u3_noun key, c3_t map_t, u3_noun parts[2])
+_bif_parts(u3_noun a, u3_noun key, c3_t map_t, u3_noun par[2])
 {
-  typedef struct { u3_noun tree; c3_o left_o; } frame;
-  u3a_pile pile;
-  u3a_pile_prep(&pile, sizeof(frame), alignof(frame));
+  typedef struct { u3_noun tre; c3_o lef_o; } _bif_fram;
 
-  c3_h mug = 0;
-  while ( u3_nul != tree ) {
-    u3_noun node, branches;
-    u3x_cell(tree, &node, &branches);
-    u3_noun pivot = map_t ? u3h(node) : node;
+  u3a_pile   pil_u;
+  _bif_fram* fam_u;
+  u3_noun    n_a, lr_a, piv;
+  u3_noun        l = u3_nul;
+  u3_noun        r = u3_nul;
+  c3_h       mug_h = 0;
+  c3_h       oth_h;
+  c3_o       lef_o;
 
-    if ( map_t && c3n == u3du(branches) ) return u3m_bail(c3__exit);
-    if ( !mug ) {
-      if ( key == pivot || c3y == u3r_sing(key, pivot) ) {
-        u3R->cap_p = pile.beg_p;
-        return u3t(tree);
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
+
+  //  down the search path
+  //
+  while ( u3_nul != a ) {
+    u3x_cell(a, &n_a, &lr_a);
+    piv = map_t ? u3h(n_a) : n_a;
+
+    if ( !mug_h ) {
+      if ( (key == piv) || (c3y == u3r_sing(key, piv)) ) {
+        u3R->cap_p = pil_u.beg_p;
+        return u3t(a);
       }
-      mug = _find_mug(key);
+      mug_h = u3r_mug(key);
     }
-    else if ( key == pivot ) break;
-    c3_h other = _find_mug(pivot);
-    c3_o left_o = __(mug < other);
-    if ( mug == other ) {
-      if ( c3y == u3r_sing(key, pivot) ) break;
-      left_o = u3qc_dor(key, pivot);
+    else if ( key == piv ) {
+      break;
     }
-    *(frame*)u3a_push(&pile) = (frame){tree, left_o};
-    branches = u3t(tree);
-    tree = (c3y == left_o) ? u3h(branches) : u3t(branches);
+
+    oth_h = u3r_mug(piv);
+    lef_o = __(mug_h < oth_h);
+
+    if ( mug_h == oth_h ) {
+      if ( c3y == u3r_sing(key, piv) ) {
+        break;
+      }
+      lef_o = u3qc_dor(key, piv);
+    }
+
+    fam_u  = u3a_push(&pil_u);
+    *fam_u = (_bif_fram){ a, lef_o };
+
+    lr_a = u3t(a);
+    a    = ( c3y == lef_o ) ? u3h(lr_a) : u3t(lr_a);
   }
 
-  u3_noun left = u3_nul, right = u3_nul;
-  if ( u3_nul != tree ) {
-    left = u3k(u3h(u3t(tree)));
-    right = u3k(u3t(u3t(tree)));
+  //  the branches of the node at [key] are the innermost sides
+  //
+  if ( u3_nul != a ) {
+    l = u3k(u3h(u3t(a)));
+    r = u3k(u3t(u3t(a)));
   }
-  while ( c3n == u3a_pile_done(&pile) ) {
-    frame f = *(frame*)u3a_peek(&pile);
-    u3a_drop(&pile);
-    u3_noun branches = u3t(f.tree);
-    if ( c3y == f.left_o ) {
-      if ( right == u3h(branches) ) {
-        u3z(right);
-        right = u3k(f.tree);
+
+  //  back up the path: each node joins the side away from [key],
+  //  whole if its branch on that side is the side so far
+  //
+  while ( c3n == u3a_pile_done(&pil_u) ) {
+    fam_u = u3a_peek(&pil_u);
+    a     = fam_u->tre;
+    lef_o = fam_u->lef_o;
+    u3a_drop(&pil_u);
+
+    lr_a = u3t(a);
+
+    if ( c3y == lef_o ) {
+      if ( r == u3h(lr_a) ) {
+        u3z(r);
+        r = u3k(a);
       }
       else {
-        right = u3nt(u3k(u3h(f.tree)), right, u3k(u3t(branches)));
+        r = u3nt(u3k(u3h(a)), r, u3k(u3t(lr_a)));
       }
     }
     else {
-      if ( left == u3t(branches) ) {
-        u3z(left);
-        left = u3k(f.tree);
+      if ( l == u3t(lr_a) ) {
+        u3z(l);
+        l = u3k(a);
       }
       else {
-        left = u3nt(u3k(u3h(f.tree)), u3k(u3h(branches)), left);
+        l = u3nt(u3k(u3h(a)), u3k(u3h(lr_a)), l);
       }
     }
   }
-  parts[0] = left;
-  parts[1] = right;
+
+  par[0] = l;
+  par[1] = r;
   return u3_none;
 }
 
+/* _bif_split(): +bif. the two sides of [a] around [key], as a cell.
+*/
 static inline u3_noun
-_bif_split(u3_noun tree, u3_noun key, c3_t map_t)
+_bif_split(u3_noun a, u3_noun key, c3_t map_t)
 {
-  u3_noun parts[2];
-  u3_weak pair = _bif_parts(tree, key, map_t, parts);
-  return (u3_none == pair) ? u3nc(parts[0], parts[1]) : u3k(pair);
+  u3_noun par[2];
+  u3_weak lr_a = _bif_parts(a, key, map_t, par);
+
+  return ( u3_none == lr_a ) ? u3nc(par[0], par[1]) : u3k(lr_a);
 }

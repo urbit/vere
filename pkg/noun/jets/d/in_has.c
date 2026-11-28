@@ -10,7 +10,7 @@ u3_noun
 u3qdi_has(u3_noun a,
           u3_noun b)
 {
-  return __(_tree_find(a, b, 0) != u3_none);
+  return __(u3_none != _tree_find(a, b, 0));
 }
 
 u3_noun

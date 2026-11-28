@@ -3,42 +3,82 @@
 
 #include "bif.h"
 
-// Split around the right root, subtract each child, then join the survivors.
-// https://arxiv.org/abs/1602.02120
+/* _dif_join(): join [a] and [b], where every key of [a] is before
+** every key of [b]. both retained.
+*/
 static u3_noun
 _dif_join(u3_noun a, u3_noun b, c3_t map_t)
 {
-  if ( !a || !b ) return u3k(a ? a : b);
-
-  u3_noun x = u3h(a), y = u3h(b);
-  if ( c3y == u3qc_mor(map_t ? u3h(x) : x, map_t ? u3h(y) : y) ) {
-    u3_noun right = _dif_join(u3t(u3t(a)), b, map_t);
-    return u3nt(u3k(u3h(a)), u3k(u3h(u3t(a))), right);
+  if ( u3_nul == a ) {
+    return u3k(b);
   }
-  u3_noun left = _dif_join(a, u3h(u3t(b)), map_t);
-  return u3nt(u3k(u3h(b)), left, u3k(u3t(u3t(b))));
+  else if ( u3_nul == b ) {
+    return u3k(a);
+  }
+  else {
+    u3_noun n_a = u3h(a);
+    u3_noun n_b = u3h(b);
+
+    if ( c3y == u3qc_mor(map_t ? u3h(n_a) : n_a, map_t ? u3h(n_b) : n_b) ) {
+      u3_noun r = _dif_join(u3t(u3t(a)), b, map_t);
+
+      return u3nt(u3k(u3h(a)), u3k(u3h(u3t(a))), r);
+    }
+    else {
+      u3_noun l = _dif_join(a, u3h(u3t(b)), map_t);
+
+      return u3nt(u3k(u3h(b)), l, u3k(u3t(u3t(b))));
+    }
+  }
 }
 
+/* _tree_dif(): +dif. [a] without the keys of [b]; both retained.
+**
+**   split [a] around the root of [b], take each branch of [b] from
+**   its side, and join what is left.
+**
+**   https://arxiv.org/abs/1602.02120
+*/
 static u3_noun
 _tree_dif(u3_noun a, u3_noun b, c3_t map_t)
 {
-  if ( !b ) return u3k(a);
-
-  u3_noun item;
-  u3x_trel(b, &item, 0, 0);
-  u3_noun key = map_t ? u3h(item) : item;
-  u3_noun parts[2];
-  u3_weak pair = _bif_parts(a, key, map_t, parts);
-  if ( u3_none != pair ) u3x_cell(pair, &parts[0], &parts[1]);
-  u3_noun left = _tree_dif(parts[0], u3h(u3t(b)), map_t);
-  // Equality in the left subtree can unify children. Read borrowed fields again.
-  u3_noun ra = (u3_none == pair) ? parts[1] : u3t(u3t(a));
-  u3_noun right = _tree_dif(ra, u3t(u3t(b)), map_t);
-  if ( u3_none == pair ) {
-    u3z(parts[0]); u3z(parts[1]);
+  if ( u3_nul == b ) {
+    return u3k(a);
   }
-  if ( !left || !right ) return left ? left : right;
-  u3_noun out = _dif_join(left, right, map_t);
-  u3z(left); u3z(right);
-  return out;
+  else {
+    u3_noun n_b, key, r_a, l, r, pro;
+    u3_noun par[2];
+    u3_weak lr_a;
+
+    u3x_trel(b, &n_b, 0, 0);
+    key  = map_t ? u3h(n_b) : n_b;
+    lr_a = _bif_parts(a, key, map_t, par);
+
+    if ( u3_none != lr_a ) {
+      u3x_cell(lr_a, &par[0], &par[1]);
+    }
+
+    l = _tree_dif(par[0], u3h(u3t(b)), map_t);
+
+    //  comparing keys on the left can unify nouns: a branch that
+    //  was not gained is read again
+    //
+    r_a = ( u3_none == lr_a ) ? par[1] : u3t(u3t(a));
+    r   = _tree_dif(r_a, u3t(u3t(b)), map_t);
+
+    if ( u3_none == lr_a ) {
+      u3z(par[0]); u3z(par[1]);
+    }
+
+    if ( u3_nul == l ) {
+      return r;
+    }
+    else if ( u3_nul == r ) {
+      return l;
+    }
+
+    pro = _dif_join(l, r, map_t);
+    u3z(l); u3z(r);
+    return pro;
+  }
 }

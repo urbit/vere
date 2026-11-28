@@ -4,45 +4,59 @@
 #include "jets/q.h"
 #include "noun.h"
 
-// A pivot often already has the mug that placed it in the tree.
-// A forwarding pointer in the mug slot is resolved by the noun reader.
-static inline c3_h
-_find_mug(u3_noun key)
-{
-  if ( c3y == u3a_is_cat(key) ) return u3r_mug_word(key);
-  c3_w mug = ((u3a_noun*)u3a_to_ptr(key))->mug_w;
-  return (mug && !(mug >> 31)) ? (c3_h)mug : u3r_mug(key);
-}
-
-// Return the borrowed item. Different mugs select a branch immediately.
-// Equal mugs still require noun equality and dor order, as in gor.
+/* _tree_find(): the node of [a] at [key], or u3_none.
+**
+**   [a] and [key] are retained, and the product is not gained.
+**   one mug of [key] serves the whole search: different mugs choose
+**   a side; equal mugs need equality and then +dor, as in +gor.
+*/
 static u3_weak
-_tree_find(u3_noun tree, u3_noun key, c3_t map_t)
+_tree_find(u3_noun a, u3_noun key, c3_t map_t)
 {
-  c3_h mug = 0;
-  while ( u3_nul != tree ) {
-    u3_noun item, branches;
-    u3x_cell(tree, &item, &branches);
-    u3_noun pivot = map_t ? u3h(item) : item;
-    if ( key == pivot ) return item;
-    if ( !mug ) {
-      // A root match or identical branches need no search hash.
-      if ( c3y == u3r_sing(key, pivot) ) return item;
-      u3_noun left, right;
-      u3x_cell(branches, &left, &right);
-      if ( left == right ) {
-        tree = left;
+  u3_noun n_a, lr_a, piv;
+  c3_h    mug_h = 0;
+  c3_h    oth_h;
+  c3_o    lef_o;
+
+  while ( u3_nul != a ) {
+    u3x_cell(a, &n_a, &lr_a);
+    piv = map_t ? u3h(n_a) : n_a;
+
+    if ( key == piv ) {
+      return n_a;
+    }
+
+    if ( !mug_h ) {
+      u3_noun l_a, r_a;
+
+      //  a match at the root, or two identical branches, need no mug
+      //
+      if ( c3y == u3r_sing(key, piv) ) {
+        return n_a;
+      }
+
+      u3x_cell(lr_a, &l_a, &r_a);
+
+      if ( l_a == r_a ) {
+        a = l_a;
         continue;
       }
-      mug = _find_mug(key);
+
+      mug_h = u3r_mug(key);
     }
-    c3_h other = _find_mug(pivot);
-    c3_o left_o = __(mug < other);
-    if ( mug == other ) {
-      if ( c3y == u3r_sing(key, pivot) ) return item;
-      left_o = u3qc_dor(key, pivot);
+
+    oth_h = u3r_mug(piv);
+    lef_o = __(mug_h < oth_h);
+
+    if ( mug_h == oth_h ) {
+      if ( c3y == u3r_sing(key, piv) ) {
+        return n_a;
+      }
+      lef_o = u3qc_dor(key, piv);
     }
-    tree = (c3y == left_o) ? u3h(branches) : u3t(branches);
+
+    a = ( c3y == lef_o ) ? u3h(lr_a) : u3t(lr_a);
   }
+
   return u3_none;
 }

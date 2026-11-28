@@ -9,16 +9,18 @@
 u3_weak
 u3qdb_git(u3_noun a, u3_noun b)
 {
-  u3_weak item = _tree_find(a, b, 1);
-  return (u3_none == item) ? u3_none : u3t(item);
+  u3_weak n_a = _tree_find(a, b, 1);
+
+  return ( u3_none == n_a ) ? u3_none : u3t(n_a);
 }
 
 u3_noun
 u3qdb_get(u3_noun a,
           u3_noun b)
 {
-  u3_weak value = u3qdb_git(a, b);
-  return (u3_none == value) ? u3_nul : u3nc(u3_nul, u3k(value));
+  u3_weak val = u3qdb_git(a, b);
+
+  return ( u3_none == val ) ? u3_nul : u3nc(u3_nul, u3k(val));
 }
 
 u3_noun
@@ -33,10 +35,14 @@ u3_weak
 u3kdb_get(u3_noun a,
           u3_noun b)
 {
-  u3_weak value = u3qdb_git(a, b);
-  if ( u3_none != value ) value = u3k(value);
+  u3_weak val = u3qdb_git(a, b);
+
+  if ( u3_none != val ) {
+    u3k(val);
+  }
+
   u3z(a); u3z(b);
-  return value;
+  return val;
 }
 
 u3_noun
