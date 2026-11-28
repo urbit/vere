@@ -136,19 +136,30 @@ _tree_uni(u3_noun a, u3_noun b, c3_t map_t)
     u3_noun n_b = u3h(b);
     u3_noun k_a = map_t ? u3h(n_a) : n_a;
     u3_noun k_b = map_t ? u3h(n_b) : n_b;
-    u3_noun l_c, r_c, l, r, n;
+    u3_noun l_c, r_c, l, r, n, old;
     u3_weak fon;
 
     if ( c3y == u3qc_mor(k_a, k_b) ) {
       fon = _tree_cut(b, k_a, map_t, &l_c, &r_c);
 
       //  the root of [a] stays, with the value of [b] if it has one
-      //  (the node found has the same key: it is the node to keep)
+      //  (the node found has the same key: it is the node to keep,
+      //  unless its value is the same noun. the arm compares no
+      //  values, so nor does this: equal copies get a new node)
       //
-      n = ( map_t && (u3_none != fon) ) ? u3k(fon) : u3k(u3h(a));
+      if (  map_t
+         && (u3_none != fon)
+         && (u3t(fon) != u3t(u3h(a))) )
+      {
+        n = u3k(fon);
+      }
+      else {
+        n = u3k(u3h(a));
+      }
 
       l = _tree_uni(u3h(u3t(a)), l_c, map_t);
       r = _tree_uni(u3t(u3t(a)), r_c, map_t);
+      old = a;
     }
     else {
       fon = _tree_cut(a, k_b, map_t, &l_c, &r_c);
@@ -156,12 +167,23 @@ _tree_uni(u3_noun a, u3_noun b, c3_t map_t)
       l = _tree_uni(l_c, u3h(u3t(b)), map_t);
       r = _tree_uni(r_c, u3t(u3t(b)), map_t);
       n = u3k(u3h(b));
+      old = b;
     }
 
     if ( u3_none != fon ) {
       u3z(fon);
     }
     u3z(l_c); u3z(r_c);
+
+    //  nothing new under the root that stays: the tree it roots, as it is
+    //
+    if (  (n == u3h(old))
+       && (l == u3h(u3t(old)))
+       && (r == u3t(u3t(old))) )
+    {
+      u3z(n); u3z(l); u3z(r);
+      return u3k(old);
+    }
 
     return u3nt(n, l, r);
   }
@@ -193,7 +215,18 @@ _tree_int(u3_noun a, u3_noun b, c3_t map_t)
 
     if ( u3_none != fon ) {
       u3z(fon);
-      pro = u3nt(u3k(u3h(b)), d, e);
+
+      //  all of [b] here is in [a]: [b] as it is
+      //
+      if (  (d == u3h(u3t(b)))
+         && (e == u3t(u3t(b))) )
+      {
+        u3z(d); u3z(e);
+        pro = u3k(b);
+      }
+      else {
+        pro = u3nt(u3k(u3h(b)), d, e);
+      }
     }
     else {
       pro = _tree_sew(d, e, map_t);
