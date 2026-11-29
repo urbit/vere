@@ -1,6 +1,7 @@
 /// @file
 
 #include "noun.h"
+#include "ur/ur.h"
 
 /* _setup(): prepare for tests.
 */
@@ -73,6 +74,97 @@ _test_jam_spec(const c3_c* cap_c,
   return ret_i;
 }
 
+#if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+#include <unistd.h>
+
+/* _test_cue_font(): cue from a file, through a descriptor font
+**                   that knows its length and has a small window.
+*/
+static c3_i
+_test_cue_font(const c3_c* cap_c,
+               u3_noun       ref,
+               c3_w        len_w,
+               const c3_y* byt_y)
+{
+  c3_i         ret_i = 1;
+  FILE*        fil_u = tmpfile();
+  u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+  c3_y         buf_y[64];
+  ur_font_t    fon_u;
+  u3_weak        out;
+  c3_i         fid_i;
+
+  if ( !fil_u ) {
+    fprintf(stderr, "cue %s: tmpfile failed; skipping\r\n", cap_c);
+    u3s_cue_xeno_done(sil_u);
+    return 1;
+  }
+
+  fid_i = fileno(fil_u);
+
+  if ( (ssize_t)len_w != pwrite(fid_i, byt_y, len_w, 0) ) {
+    fprintf(stderr, "\033[31mcue %s fail 5\033[0m\r\n", cap_c);
+    ret_i = 0;
+  }
+
+  ur_font_fd_len(&fon_u, fid_i, buf_y, sizeof(buf_y), len_w);
+
+  if ( u3_none == (out = u3s_cue_xeno_font(sil_u, &fon_u)) ) {
+    fprintf(stderr, "\033[31mcue %s fail 6\033[0m\r\n", cap_c);
+    ret_i = 0;
+  }
+  else if ( (c3n == u3r_sing(ref, out)) || fon_u.error ) {
+    fprintf(stderr, "\033[31mcue %s fail 7\033[0m\r\n", cap_c);
+    u3m_p("ref", ref);
+    u3m_p("out", out);
+    ret_i = 0;
+  }
+
+  if ( u3_none != out ) {
+    u3z(out);
+  }
+
+  //  a file that ends before the font was told it would:
+  //  the cue fails, and the font says why. the handle is used again
+  //
+  if ( len_w > 1 ) {
+    if (  (0 != lseek(fid_i, 0, SEEK_SET))
+       || (0 != ftruncate(fid_i, len_w - 1)) )
+    {
+      fprintf(stderr, "\033[31mcue %s fail 9\033[0m\r\n", cap_c);
+      ret_i = 0;
+    }
+
+    ur_font_fd_len(&fon_u, fid_i, buf_y, sizeof(buf_y), len_w);
+
+    if (  (u3_none != (out = u3s_cue_xeno_font(sil_u, &fon_u)))
+       || (EIO != fon_u.error) )
+    {
+      fprintf(stderr, "\033[31mcue %s fail 8\033[0m\r\n", cap_c);
+      ret_i = 0;
+
+      if ( u3_none != out ) {
+        u3z(out);
+      }
+    }
+  }
+
+  u3s_cue_xeno_done(sil_u);
+  fclose(fil_u);
+
+  return ret_i;
+}
+#else
+static c3_i
+_test_cue_font(const c3_c* cap_c,
+               u3_noun       ref,
+               c3_w        len_w,
+               const c3_y* byt_y)
+{
+  return 1;
+}
+#endif
+
 static c3_i
 _test_cue_spec(const c3_c* cap_c,
                u3_noun       ref,
@@ -117,6 +209,8 @@ _test_cue_spec(const c3_c* cap_c,
 
     u3z(out);
   }
+
+  ret_i &= _test_cue_font(cap_c, ref, len_w, byt_y);
 
   return ret_i;
 }

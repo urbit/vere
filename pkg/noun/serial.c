@@ -591,14 +591,12 @@ struct _u3_cue_xeno {
   ur_dictn_t dic_u;
 };
 
-/* _cs_cue_xeno(): cue on-loom, with off-loom dictionary in handle.
+/* _cs_cue_xeno(): cue on-loom from an open reader,
+**                 with off-loom dictionary in handle.
 */
 static u3_weak
-_cs_cue_xeno(u3_cue_xeno* sil_u,
-             c3_d         len_d,
-             const c3_y*  byt_y)
+_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 {
-  ur_bsr_t      red_u = {0};
   ur_dictn_t*  dic_u = &sil_u->dic_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
@@ -609,21 +607,9 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
   //
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
-  //  init bitstream-reader
-  //
-  if ( ur_cue_good != (res_e = ur_bsr_init(&red_u, len_d, byt_y)) ) {
-    return c3n;
-  }
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //
-  //  XX: not 63?
-  else if ( 0x7ffffffffffffffULL < len_d ) {
-    return c3n;
-  }
-
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
 
   //  process cell results
   //
@@ -637,7 +623,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -672,6 +658,31 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
   return u3_none;
 }
 
+/* _cs_cue_xeno_bytes(): cue on-loom from bytes,
+**                       with off-loom dictionary in handle.
+*/
+static u3_weak
+_cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
+                   c3_d         len_d,
+                   const c3_y*  byt_y)
+{
+  ur_bsr_t red_u = {0};
+
+  //  init bitstream-reader
+  //
+  if ( ur_cue_good != ur_bsr_init(&red_u, len_d, byt_y) ) {
+    return u3_none;
+  }
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
+  //
+  //  XX: not 63?
+  else if ( 0x7ffffffffffffffULL < len_d ) {
+    return u3_none;
+  }
+
+  return _cs_cue_xeno(sil_u, &red_u);
+}
+
 /* u3s_cue_xeno_init_with(): initialize a cue_xeno handle as specified.
 */
 u3_cue_xeno*
@@ -704,8 +715,42 @@ u3s_cue_xeno_with(u3_cue_xeno* sil_u,
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  som = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   ur_dictn_wipe(&sil_u->dic_u);
+  return som;
+}
+
+/* u3s_cue_xeno_font(): cue on-loom from a font,
+**                      with off-loom dictionary in handle.
+*/
+u3_weak
+u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
+{
+  ur_bsr_t red_u;
+  u3_weak    som;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  ur_bsr_open(&red_u, fon_u);
+
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms,
+  //  which can be said in advance only of a font that knows its length
+  //
+  if ( fon_u->done && ((0x7ffffffffffffffULL << 3) < ur_bsr_left(&red_u)) ) {
+    return u3_none;
+  }
+
+  som = _cs_cue_xeno(sil_u, &red_u);
+  ur_dictn_wipe(&sil_u->dic_u);
+
+  //  a font that failed has served zeros for what it could not read,
+  //  and the unchecked reads (an atom's bytes) took them
+  //
+  if ( fon_u->error && (u3_none != som) ) {
+    u3z(som);
+    som = u3_none;
+  }
+
   return som;
 }
 
@@ -730,7 +775,7 @@ u3s_cue_xeno(c3_d        len_d,
   u3_assert( &(u3H->rod_u) == u3R );
 
   sil_u = u3s_cue_xeno_init();
-  som   = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som   = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   u3s_cue_xeno_done(sil_u);
   return som;
 }
