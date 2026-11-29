@@ -27,6 +27,55 @@
 #define _mask64(len)  ( (64 <= (len)) ? ~0ULL : _mask(len) )
 
 /*
+**  a 64-bit word at any address (the host is little-endian, as
+**  everywhere in this file)
+*/
+typedef uint64_t __attribute__((aligned(1), may_alias)) _word_t;
+
+/*
+**  copy [len] bytes from [src] to [dst], [off] (1 to 7) bits further
+**  along: the low [off] bits of the first byte out are those of [acc]
+**  (which has no others set). returns the bits left over, the high
+**  [off] of the last byte in.
+**
+**    each word out is made of two words in and nothing else: the
+**    loop carries nothing from one word to the next, and compilers
+**    vectorize it. [dst] and [src] must not overlap.
+*/
+static inline uint64_t
+_shift_bytes(uint8_t       *dst,
+             const uint8_t *src,
+             uint64_t       len,
+             uint8_t        off,
+             uint64_t       acc)
+{
+  uint64_t i = 0, n = len >> 3;
+
+  if ( n ) {
+    const _word_t *wor = (const _word_t*)src;
+    _word_t       *out = (_word_t*)dst;
+    uint8_t       rest = 64 - off;
+
+    out[0] = acc | (wor[0] << off);
+
+    for ( i = 1; i < n; i++ ) {
+      out[i] = (wor[i] << off) | (wor[i - 1] >> rest);
+    }
+
+    acc = wor[n - 1] >> rest;
+    i   = n << 3;
+  }
+
+  for ( ; i < len; i++ ) {
+    acc   |= (uint64_t)src[i] << off;
+    dst[i] = (uint8_t)acc;
+    acc  >>= 8;
+  }
+
+  return acc;
+}
+
+/*
 **  the reader looks ahead in a 64-bit word: [buf] holds the next
 **  [cnt] bits of the stream, least-significant first. bits of [buf]
 **  above [cnt] are either zero or the bits that follow in the stream
@@ -287,21 +336,7 @@ ur_bsr_bytes_any(ur_bsr_t *bsr, uint64_t len, uint8_t *out)
         memcpy(out, bsr->cursor, max);
       }
       else {
-        const uint8_t *src = bsr->cursor;
-        uint64_t   i, x, y;
-
-        for ( i = 0; (i + 8) <= max; i += 8 ) {
-          memcpy(&x, src + i, 8);
-          y   = buf | (x << cnt);
-          buf = x >> (64 - cnt);
-          memcpy(out + i, &y, 8);
-        }
-
-        for ( ; i < max; i++ ) {
-          y      = buf | ((uint64_t)src[i] << cnt);
-          buf    = y >> 8;
-          out[i] = (uint8_t)y;
-        }
+        buf = _shift_bytes(out, bsr->cursor, max, cnt, buf);
       }
 
       bsr->cursor += max;
@@ -793,24 +828,7 @@ _bsw_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *src)
       memcpy(bsw->cursor, src, max);
     }
     else {
-      uint8_t *dst = bsw->cursor;
-      uint64_t acc = bsw->acc;
-      uint64_t i, x;
-
-      for ( i = 0; (i + 8) <= max; i += 8 ) {
-        memcpy(&x, src + i, 8);
-        acc |= x << off;
-        memcpy(dst + i, &acc, 8);
-        acc  = x >> (64 - off);
-      }
-
-      for ( ; i < max; i++ ) {
-        acc   |= (uint64_t)src[i] << off;
-        dst[i] = (uint8_t)acc;
-        acc  >>= 8;
-      }
-
-      bsw->acc = acc;
+      bsw->acc = _shift_bytes(bsw->cursor, src, max, off, bsw->acc);
     }
 
     bsw->cursor += max;
