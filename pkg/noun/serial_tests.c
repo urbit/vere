@@ -55,15 +55,15 @@ _test_jam_spec(const c3_c* cap_c,
 
   {
     u3i_slab sab_u;
-    c3_w     bit_w = u3s_jam_fib(&sab_u, ref);
+    c3_d     bit_d = u3s_jam(&sab_u, ref);
 
-    out_d = ((c3_d)bit_w + 0x7) >> 3;
+    out_d = (bit_d + 0x7) >> 3;
     //  XX assumes little-endian
     //
     out_y = sab_u.buf_y;
 
     if ( 0 != memcmp(out_y, byt_y, len_w) ) {
-      fprintf(stderr, "\033[31mjam fib %s fail\033[0m\r\n", cap_c);
+      fprintf(stderr, "\033[31mjam %s fail\033[0m\r\n", cap_c);
       _byte_print(out_d, out_y, len_w, byt_y);
       ret_i = 0;
     }
