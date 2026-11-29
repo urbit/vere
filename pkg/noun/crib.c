@@ -150,7 +150,12 @@ u3a_crib_shrink(u3a_crib* cib_u, size_t len_i)
   }
 }
 
-#define _YARD_MIN  (64 * 1024)
+/* a yard's floor: what stays committed once it's been used. a user
+** that grows past it faults that memory in again every time, so it is
+** above what the common ones take: the jam's numbers are 16 or 24
+** bytes each (see jam_numb.h), and most jams are far smaller.
+*/
+#define _YARD_MIN  (1024 * 1024)
 
 u3a_yard u3a_Yard_wok;
 u3a_yard u3a_Yard_res;
