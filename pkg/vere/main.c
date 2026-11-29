@@ -1450,8 +1450,9 @@ _cw_eval(c3_i argc, c3_c* argv[])
         u3_newt_send(&std_u, len_d, byt_y);
       } else {
         for ( size_t p=0; p < len_d; p++ ) {
-          fprintf(stdout,"\\x%2x", byt_y[p++]);
+          fprintf(stdout,"\\x%02x", byt_y[p]);
         }
+        c3_free(byt_y);
       }
     } else {                              //  error, print stack trace
       u3_pier_punt_goof("eval", u3k(res));
