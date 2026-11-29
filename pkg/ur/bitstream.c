@@ -930,11 +930,21 @@ _bsw_mat_bytes(ur_bsw_t  *bsw,
     _bsw_put(bsw, tag_len + 1, tag | (1ULL << tag_len));
   }
   else {
-    uint8_t nel = ur_met0_64(len);
+    uint8_t     nel = ur_met0_64(len);
+    uint8_t pre_len = tag_len + (2 * nel);
 
-    _bsw_put(bsw, tag_len, tag);
-    _bsw_bex_unsafe(bsw, nel);
-    _bsw_put64(bsw, nel - 1, len & _mask(nel - 1));
+    //  the tag and the prefix in one write, if they fit
+    //
+    if ( 56 >= pre_len ) {
+      uint64_t pre = (1ULL << nel) | ((len & _mask(nel - 1)) << (nel + 1));
+
+      _bsw_put(bsw, pre_len, tag | (pre << tag_len));
+    }
+    else {
+      _bsw_put(bsw, tag_len, tag);
+      _bsw_bex_unsafe(bsw, nel);
+      _bsw_put64(bsw, nel - 1, len & _mask(nel - 1));
+    }
 
     _bsw_bytes(bsw, len, byt);
   }
