@@ -6,6 +6,7 @@
 #include <fcntl.h>
 
 #include "allocate.h"
+#include "crib.h"
 #include "hashtable.h"
 #include "jets/k.h"
 #include "jets/q.h"
@@ -156,7 +157,7 @@ u3s_jam(u3i_slab* sab_u, u3_noun a)
   _cs_numbs   nus_u;
   ur_bsw_t    rit_u;
   ur_sink_t   sik_u = {0};
-  c3_w        num_w = _cs_numb_open(&nus_u, a);
+  c3_h        num_h = _cs_numb_open(&nus_u, a);
   c3_d        bit_d = nus_u.bit_d;
   c3_d        fil_d;
 
@@ -171,7 +172,7 @@ u3s_jam(u3i_slab* sab_u, u3_noun a)
   sik_u.fd    = -1;
 
   ur_bsw_open(&rit_u, &sik_u);
-  _cs_numb_emit(&nus_u, num_w, &rit_u);
+  _cs_numb_emit(&nus_u, num_h, &rit_u);
   ur_bsw_shut(&rit_u);
 
   fil_d = (c3_d)(sik_u.cursor - sik_u.start);
