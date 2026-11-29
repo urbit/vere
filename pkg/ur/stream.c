@@ -96,7 +96,24 @@ _font_draw_fd(ur_font_t *font)
   font->end   = font->buf + len;
 
   while ( len < ur_font_min ) {
-    ssize_t ret = read(font->fd, font->buf + len, font->cap - len);
+    size_t  max = font->cap - len;
+    ssize_t ret;
+
+    //  [done] already: the length was given, read no further
+    //
+    if ( font->done ) {
+      uint64_t lef = font->size - (font->base + len);
+
+      if ( !lef ) {
+        ur_font_end(font);
+        return;
+      }
+      else if ( lef < max ) {
+        max = (size_t)lef;
+      }
+    }
+
+    ret = read(font->fd, font->buf + len, max);
 
     if ( ret > 0 ) {
       len       += (size_t)ret;
@@ -108,6 +125,9 @@ _font_draw_fd(ur_font_t *font)
     else {
       if ( ret < 0 ) {
         font->error = errno;
+      }
+      else if ( font->done ) {
+        font->error = EIO;
       }
       ur_font_end(font);
       return;
@@ -127,6 +147,16 @@ ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap)
   font->fd    = fd;
   font->buf   = buf;
   font->cap   = cap;
+}
+
+void
+ur_font_fd_len(ur_font_t *font, int fd, uint8_t *buf, size_t cap,
+               uint64_t len)
+{
+  ur_font_fd(font, fd, buf, cap);
+
+  font->size = len;
+  font->done = 1;
 }
 
 /*

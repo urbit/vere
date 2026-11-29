@@ -74,6 +74,18 @@ void
 ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap);
 
 /*
+**  read [len] bytes from a blocking descriptor, as ur_font_fd():
+**  the font knows where its input ends from the start ([done] and
+**  [size] are set), as a memory font does, and reads no further.
+**
+**    if the descriptor ends first, [error] is EIO and [size]
+**    is what was read.
+*/
+void
+ur_font_fd_len(ur_font_t *font, int fd, uint8_t *buf, size_t cap,
+               uint64_t len);
+
+/*
 **  for a backend's [draw]: the input ends at [end], with fewer than
 **  [ur_font_min] bytes unread. serves those, then zeros; sets [done]
 **  and [size], and replaces [draw]. if an error ended the input,

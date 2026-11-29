@@ -2436,6 +2436,100 @@ _test_stream_fd(void)
 }
 
 /*
+**  a descriptor font that is told its length: the reader knows where
+**  the stream ends from the start, the font reads no further, and a
+**  descriptor that ends first is an error.
+*/
+static int
+_test_stream_fd_len(void)
+{
+  int        ret = 1;
+  FILE    *fil_u = tmpfile();
+  int         fd;
+  uint8_t    src[400], buf[96];
+  uint64_t   len, i;
+  uint8_t   *byt;
+  ur_bsw_t   bsw;
+
+  if ( !fil_u ) {
+    fprintf(stderr, "stream fd len: tmpfile failed; skipping\r\n");
+    return 1;
+  }
+
+  fd = fileno(fil_u);
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  if ( (ssize_t)len != pwrite(fd, byt, len, 0) ) {
+    fprintf(stderr, "stream fd len: write fail\r\n");
+    ret = 0;
+  }
+
+  //  the whole file, 100 bytes less, and 100 bytes more than it has
+  //
+  for ( i = 0; i < 3; i++ ) {
+    uint64_t   say = (0 == i) ? len : (1 == i) ? (len - 100) : (len + 100);
+    uint64_t   has = (say < len) ? say : len;
+    uint8_t    bit;
+    ur_bsr_t     a, b;
+    ur_font_t font;
+
+    if ( 0 != lseek(fd, 0, SEEK_SET) ) {
+      fprintf(stderr, "stream fd len: seek fail\r\n");
+      ret = 0;
+    }
+
+    ur_bsr_init(&a, has, byt);
+    ur_font_fd_len(&font, fd, buf, 64, say);
+    ur_bsr_open(&b, &font);
+
+    if ( (say << 3) != ur_bsr_left(&b) ) {
+      fprintf(stderr, "stream fd len: length not known at %" PRIu64 "\r\n", say);
+      ret = 0;
+    }
+
+    //  the reads are those of the memory stream while both have input
+    //
+    if ( say >= len ) {
+      ret &= _stream_read(&a, &b, 0x2545f4914f6cdd1dULL);
+    }
+
+    ur_bsr_skip_any(&a, has << 3);
+    ur_bsr_skip_any(&b, has << 3);
+
+    if (  (ur_cue_gone != ur_bsr_bit(&b, &bit))
+       || (0 != ur_bsr64_any(&b, 64))
+       || (0 != ur_bsr_left(&b))
+       || !font.done
+       || (has != font.size)
+       || (((say > len) ? EIO : 0) != font.error) )
+    {
+      fprintf(stderr, "stream fd len: end fail at %" PRIu64 " (%d)\r\n",
+                      say, font.error);
+      ret = 0;
+    }
+
+    //  no further: the descriptor is where the font was told to stop
+    //
+    if ( (off_t)has != lseek(fd, 0, SEEK_CUR) ) {
+      fprintf(stderr, "stream fd len: read past %" PRIu64 "\r\n", say);
+      ret = 0;
+    }
+  }
+
+  free(byt);
+  fclose(fil_u);
+
+  return ret;
+}
+
+/*
 **  errors are sticky: a failed sink discards, a failed font has ended.
 */
 static int
@@ -2802,6 +2896,12 @@ _test_stream_fd(void)
 }
 
 static int
+_test_stream_fd_len(void)
+{
+  return 1;
+}
+
+static int
 _test_stream_err(void)
 {
   return 1;
@@ -2828,6 +2928,7 @@ _test_stream(void)
        & _test_bsr_next()
        & _test_cue_short()
        & _test_stream_fd()
+       & _test_stream_fd_len()
        & _test_stream_err()
        & _test_stream_own()
        & _test_stream_max();
