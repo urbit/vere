@@ -8,7 +8,7 @@
 static void
 _setup(void)
 {
-  u3m_boot_lite(1 << 24);
+  u3m_boot_lite(1 << 27);
 }
 
 static void
@@ -631,6 +631,200 @@ _test_slab_trim(void)
   return ret_i;
 }
 
+static c3_d _rng_d;
+
+static c3_d
+_rng(void)
+{
+  _rng_d ^= _rng_d << 13;
+  _rng_d ^= _rng_d >> 7;
+  _rng_d ^= _rng_d << 17;
+  return _rng_d;
+}
+
+/* _test_noun(): a noun of depth up to [dep_w]: atoms of every width
+**   about the word boundaries, long atoms, and subtrees shared both by
+**   reference and by value.
+*/
+static u3_noun
+_test_noun(c3_w dep_w)
+{
+  static const c3_w wid_w[12] = { 0, 1, 7, 8, 30, 31, 32, 33, 62, 63, 64, 65 };
+  c3_w pic_w = _rng() % 16;
+
+  if ( !dep_w || (4 > pic_w) ) {
+    c3_w bit_w = ( 0 == pic_w ) ? (200 + (_rng() % 3000))
+                                : wid_w[_rng() % 12];
+    c3_y byt_y[512] = {0};
+    c3_w   i_w;
+
+    if ( !bit_w ) {
+      return 0;
+    }
+    //  few distinct values, so atoms repeat
+    //
+    for ( i_w = 0; i_w < ((bit_w + 7) >> 3); i_w++ ) {
+      byt_y[i_w] = (c3_y)(0x5a + (bit_w * 7) + i_w + (_rng() % 2));
+    }
+    byt_y[(bit_w - 1) >> 3] &= (c3_y)((1 << (((bit_w - 1) & 7) + 1)) - 1);
+    byt_y[(bit_w - 1) >> 3] |= (c3_y)(1 << ((bit_w - 1) & 7));
+    return u3i_bytes((bit_w + 7) >> 3, byt_y);
+  }
+  else {
+    u3_noun hed = _test_noun(dep_w - 1);
+
+    switch ( pic_w ) {
+      //  shared by reference
+      //
+      case 4: case 5: {
+        return u3nc(u3k(hed), hed);
+      }
+      //  shared by value: a second copy
+      //
+      case 6: case 7: {
+        c3_d    old_d = _rng_d;
+        u3_noun   mid = _test_noun(dep_w - 1);
+        u3_noun   tel;
+
+        _rng_d = old_d;
+        tel    = _test_noun(dep_w - 1);
+        return u3nt(mid, hed, tel);
+      }
+      default: {
+        return u3nc(hed, _test_noun(dep_w - 1));
+      }
+    }
+  }
+}
+
+/* _test_jam_same(): u3s_jam() and u3s_jam_xeno() agree on [som],
+**   and it comes back from a cue.
+*/
+static c3_i
+_test_jam_same(const c3_c* cap_c, c3_w i_w, u3_noun som)
+{
+  c3_i     ret_i = 1;
+  u3i_slab sab_u;
+  c3_d     jam_d = u3s_jam(&sab_u, som);
+  c3_d     len_d, bit_d;
+  c3_y*    byt_y;
+
+  bit_d = u3s_jam_xeno(som, &len_d, &byt_y);
+
+  if (  (bit_d != jam_d)
+     || (len_d != ((jam_d + 7) >> 3))
+     || memcmp(byt_y, sab_u.buf_y, len_d) )
+  {
+    fprintf(stderr, "\033[31mjam %s %u: jam and xeno differ\033[0m\r\n",
+                    cap_c, (unsigned)i_w);
+    ret_i = 0;
+  }
+  else {
+    u3_noun pro = u3s_cue_bytes(len_d, sab_u.buf_y);
+
+    if ( c3n == u3r_sing(pro, som) ) {
+      fprintf(stderr, "\033[31mjam %s %u: cue differs\033[0m\r\n",
+                      cap_c, (unsigned)i_w);
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  c3_free(byt_y);
+  u3i_slab_free(&sab_u);
+  return ret_i;
+}
+
+/* _test_jam_senior(): [arg] is senior to the road this runs on.
+*/
+static u3_noun
+_test_jam_senior(u3_noun arg)
+{
+  return _test_jam_same("senior", 0, arg) ? c3y : c3n;
+}
+
+/* _test_jam_numbs(): the two-pass jam against the one-pass.
+*/
+static c3_i
+_test_jam_numbs(void)
+{
+  c3_i ret_i = 1;
+  c3_w  i_w;
+
+  _rng_d = 0x9e3779b97f4a7c15ULL;
+
+  for ( i_w = 0; i_w < 2000; i_w++ ) {
+    u3_noun som = _test_noun(1 + (i_w % 12));
+
+    //  on its own road
+    //
+    ret_i &= _test_jam_same("own", i_w, som);
+
+    //  from a road above it: every cell can be reached again
+    //
+    if ( 0 == (i_w % 8) ) {
+      u3_noun pro = u3m_soft(0, _test_jam_senior, u3k(som));
+
+      if ( (u3_blip != u3h(pro)) || (c3y != u3t(pro)) ) {
+        fprintf(stderr, "\033[31mjam senior %u fail\033[0m\r\n", (unsigned)i_w);
+        ret_i = 0;
+      }
+      u3z(pro);
+    }
+
+    //  with gains deferred: no count is exact
+    //
+    if ( 0 == (i_w % 8) ) {
+      u3a_defer_open();
+      ret_i &= _test_jam_same("deferred", i_w, som);
+      u3a_defer_close();
+    }
+
+    u3z(som);
+  }
+
+  return ret_i;
+}
+
+/* _test_jam_long(): a list of 200.000 zeros. its tails' mugs collide,
+**   which made a jam that compares nouns quadratic.
+*/
+static c3_i
+_test_jam_long(void)
+{
+  c3_i     ret_i = 1;
+  u3_noun    som = u3_nul;
+  u3i_slab sab_u;
+  c3_d     bit_d;
+  c3_w     i_w;
+
+  for ( i_w = 0; i_w < 200000; i_w++ ) {
+    som = u3nc(0, som);
+  }
+
+  bit_d = u3s_jam(&sab_u, som);
+
+  //  [0 [0 ...]]: a cell and a zero each, and the last zero
+  //
+  if ( bit_d != ((4 * 200000) + 2) ) {
+    fprintf(stderr, "\033[31mjam long: %u bits\033[0m\r\n", (unsigned)bit_d);
+    ret_i = 0;
+  }
+  else {
+    u3_noun pro = u3s_cue_bytes((bit_d + 7) >> 3, sab_u.buf_y);
+
+    if ( c3n == u3r_sing(pro, som) ) {
+      fprintf(stderr, "\033[31mjam long: cue differs\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  u3i_slab_free(&sab_u);
+  u3z(som);
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -640,6 +834,16 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_roundtrip() ) {
     fprintf(stderr, "test jam: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_numbs() ) {
+    fprintf(stderr, "test jam numbers: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_long() ) {
+    fprintf(stderr, "test jam long: failed\r\n");
     exit(1);
   }
 
