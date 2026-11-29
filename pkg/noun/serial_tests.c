@@ -1388,6 +1388,98 @@ _test_jam_long(void)
   return ret_i;
 }
 
+/* _test_jam_wide(): 100.000 atoms, none twice: the numbers grow in the
+**   result yard, and their slots through whole pages.
+*/
+static c3_i
+_test_jam_wide(void)
+{
+  u3_noun som = u3_nul;
+  c3_w    i_w;
+  c3_i  ret_i;
+
+  for ( i_w = 0; i_w < 100000; i_w++ ) {
+    som = u3nc(( i_w & 1 ) ? u3i_chub(0xfeedface00000000ULL + i_w)
+                           : (1000 + i_w),
+               som);
+  }
+
+  ret_i = _test_jam_same("wide", 0, som);
+
+  if ( u3a_Yard_res.use_i ) {
+    fprintf(stderr, "\033[31mjam wide: yard not put back\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  u3z(som);
+  return ret_i;
+}
+
+/* _test_jam_fill(): jam [arg] for its length.
+*/
+static u3_noun
+_test_jam_fill(u3_noun arg)
+{
+  u3i_slab sab_u;
+  c3_d     bit_d = u3s_jam(&sab_u, arg);
+
+  u3i_slab_free(&sab_u);
+  u3z(arg);
+  return u3i_chub(bit_d);
+}
+
+/* _test_jam_ceiling(): more numbers than the result yard has room
+**   for: a %meme, with the yard's end put back; and the same noun
+**   jams once there's room.
+*/
+static c3_i
+_test_jam_ceiling(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun som = u3_nul;
+  u3_noun pro;
+  c3_w    i_w;
+
+  for ( i_w = 0; i_w < 5000; i_w++ ) {
+    som = u3nc(1000 + i_w, som);
+  }
+
+  //  room for a few thousand numbers
+  //
+  u3m_yard_size(0, 4096 * 3 * sizeof(c3_d));
+
+  pro = u3m_soft(0, _test_jam_fill, u3k(som));
+
+  if ( c3__meme != u3h(pro) ) {
+    fprintf(stderr, "\033[31mjam ceiling: no %%meme\033[0m\r\n");
+    ret_i = 0;
+  }
+  if ( u3a_Yard_res.use_i ) {
+    fprintf(stderr, "\033[31mjam ceiling: yard not put back\033[0m\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+
+  //  a noun under it
+  //
+  {
+    u3_noun sam = u3_nul;
+
+    for ( i_w = 0; i_w < 1000; i_w++ ) {
+      sam = u3nc(1000 + i_w, sam);
+    }
+    ret_i &= _test_jam_same("under the ceiling", 0, sam);
+    u3z(sam);
+  }
+
+  u3m_yard_size(0, 0);
+
+  ret_i &= _test_jam_same("ceiling lifted", 0, som);
+
+  u3z(som);
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -1414,6 +1506,16 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_long() ) {
     fprintf(stderr, "test jam long: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_wide() ) {
+    fprintf(stderr, "test jam wide: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_ceiling() ) {
+    fprintf(stderr, "test jam ceiling: failed\r\n");
     exit(1);
   }
 

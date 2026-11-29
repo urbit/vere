@@ -16,7 +16,21 @@
 **    depend on nothing but the noun's value. cells are only read.
 **    indirect atoms are mugged.
 **
-**    the tables are on the road's heap; a bail leaves them to the road.
+**    a small noun's tables are in the caller's frame. past that:
+**
+**      - the numbers, which only grow at the end and are read by both
+**        passes, are in the result yard (see crib.h): they grow in
+**        place, where the road's heap would copy them at every
+**        doubling. the jam is a scope of the yard, on any road: it
+**        takes nothing from a yard that another user is growing in,
+**        and puts the end back when it's done. more numbers than the
+**        yard has room for is a %meme.
+**      - the two hash tables of the first pass are on the road's heap,
+**        in whole pages. a table is rebuilt at every doubling, so it
+**        needs the old and the new at once wherever it is.
+**
+**    a bail leaves the tables to the road, and the yard's end to the
+**    reset that an excursion's end or a signal brings.
 */
 
 #ifndef U3_JAM_NUMB_H
@@ -34,7 +48,7 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a);
 */
 typedef struct {
   c3_w lef_w;  //  head's number; for an atom, the atom
-  c3_w rit_w;  //  tail's number; for an atom, 0
+  c3_h rit_h;  //  tail's number; for an atom, 0
   c3_d fis_d;  //  the first bit position it has; c3_d_max until it has one
 } _cs_numb;
 
@@ -42,33 +56,37 @@ typedef struct {
 */
 typedef struct {
   u3_noun som;
-  c3_w  num_w;
+  c3_h  num_h;
 } _cs_numb_seen;
 
 /* _cs_numb_slot: a number, by its hash.
 */
 typedef struct {
-  c3_w num_w;
+  c3_h num_h;
   c3_h has_h;
 } _cs_numb_slot;
 
 /* _cs_numbs: the numbers of a noun.
 **
 **   a small noun's tables are the ones in here: nothing is allocated.
+**   [sma_h] is not cleared: [smb_d] says which of it is set.
 */
 typedef struct {
   _cs_numb*       num_u;       //  numbers, in postorder
   _cs_numb_seen*  sen_u;       //  cells seen, by address
   _cs_numb_slot*  sot_u;       //  numbers, by hash
-  c3_w            len_w;       //  numbers
-  c3_w            cap_w;       //  room for numbers
+  c3_z            res_z;       //  the result yard's end under the numbers
+  c3_h            len_h;       //  numbers
+  c3_h            cap_h;       //  room for numbers
   c3_w            sel_w;       //  cells seen
   c3_w            sec_w;       //  slots for them, a power of two
   c3_w            sol_w;       //  numbers that have a slot
   c3_w            soc_w;       //  slots for them, a power of two
   c3_d            bit_d;       //  bit position
   c3_t            def_t;       //  a deferral window is open
-  c3_w            sma_w[256];  //  numbers of the atoms under 256
+  c3_t            yar_t;       //  the numbers are in the yard
+  c3_d            smb_d[4];    //  the atoms under 256 that have a number
+  c3_h            sma_h[256];  //  their numbers
   _cs_numb        loc_u[32];
   _cs_numb_seen   los_u[64];
   _cs_numb_slot   lot_u[32];
@@ -85,19 +103,6 @@ _cs_numb_mix(c3_d x_d)
   return (c3_h)x_d;
 }
 
-/* _cs_numb_twice(): twice [len_w] entries of [wid_z] bytes, or bail.
-*/
-static c3_w
-_cs_numb_twice(c3_w len_w, c3_z wid_z)
-{
-  if (  (len_w > (c3_w_max / 2))
-     || (len_w > ((SIZE_MAX - 64) / wid_z / 2)) )
-  {
-    return (c3_w)u3m_bail(c3__meme);
-  }
-  return len_w * 2;
-}
-
 /* _cs_numb_drop(): free a table, unless it is the one in the struct.
 */
 static inline void
@@ -108,6 +113,79 @@ _cs_numb_drop(void* tab_v, void* loc_v)
   }
 }
 
+/* _cs_numb_done(): free the numbers.
+*/
+static void
+_cs_numb_done(_cs_numbs* nus_u)
+{
+  if ( nus_u->yar_t ) {
+    u3a_yard_back(&u3a_Yard_res, nus_u->res_z);
+    nus_u->yar_t = 0;
+  }
+}
+
+/* _cs_numb_wide(): the slots after [len_w] of [wid_z] bytes, a table
+**   of the first pass: from the one in the struct to a page of them
+**   (anything less is a chunk of another size at every doubling, and
+**   a page made for each), then twice as many. a slot is found by 32
+**   bits of hash, so there are 2^31 at most.
+*/
+static c3_w
+_cs_numb_wide(c3_w len_w, c3_z wid_z, c3_t loc_t)
+{
+  c3_z pag_z = ((c3_z)1 << u3a_page) * sizeof(c3_w);
+
+  if ( loc_t && (len_w < (pag_z / wid_z)) ) {
+    return (c3_w)(pag_z / wid_z);
+  }
+  if ( len_w > ((c3_w)1 << 30) ) {
+    return (c3_w)u3m_bail(c3__meme);
+  }
+  return len_w * 2;
+}
+
+/* _cs_numb_more(): room for more numbers: twice as many, in the yard.
+*/
+static void
+_cs_numb_more(_cs_numbs* nus_u)
+{
+  u3a_yard*  yar_u = &u3a_Yard_res;
+  c3_h       add_h = c3_min(nus_u->cap_h, c3_h_max - nus_u->cap_h);
+  _cs_numb*  new_u = 0;
+
+  if ( !add_h ) {
+    //  a number is 32 bits
+  }
+  else if ( !nus_u->yar_t ) {
+    nus_u->res_z = u3a_yard_here(yar_u);
+    new_u = u3a_yard_take(yar_u, ((c3_z)nus_u->cap_h + add_h) * sizeof(*new_u),
+                                 alignof(_cs_numb));
+    if ( new_u ) {
+      memcpy(new_u, nus_u->num_u, (c3_z)nus_u->len_h * sizeof(*new_u));
+      nus_u->num_u = new_u;
+      nus_u->yar_t = 1;
+    }
+  }
+  else {
+    new_u = u3a_yard_take(yar_u, (c3_z)add_h * sizeof(*new_u),
+                                 alignof(_cs_numb));
+
+    //  nothing else grows in the yard while the jam does
+    //
+    u3_assert( !new_u || (new_u == (nus_u->num_u + nus_u->cap_h)) );
+  }
+
+  if ( !new_u ) {
+    _cs_numb_drop(nus_u->sen_u, nus_u->los_u);
+    _cs_numb_drop(nus_u->sot_u, nus_u->lot_u);
+    _cs_numb_done(nus_u);
+    u3m_bail(c3__meme);
+    return;
+  }
+
+  nus_u->cap_h += add_h;
+}
+
 /* _cs_numb_seek(): the slot of cell [som], or the empty one it goes in.
 */
 static inline _cs_numb_seen*
@@ -116,7 +194,7 @@ _cs_numb_seek(_cs_numbs* nus_u, u3_noun som)
   c3_w mas_w = nus_u->sec_w - 1;
   c3_w   i_w = _cs_numb_mix(som) & mas_w;
 
-  while (  nus_u->sen_u[i_w].num_w
+  while (  nus_u->sen_u[i_w].num_h
         && (nus_u->sen_u[i_w].som != som) )
   {
     i_w = (i_w + 1) & mas_w;
@@ -125,21 +203,22 @@ _cs_numb_seek(_cs_numbs* nus_u, u3_noun som)
   return &nus_u->sen_u[i_w];
 }
 
-/* _cs_numb_note(): cell [som], not seen before, has number [num_w].
+/* _cs_numb_note(): cell [som], not seen before, has number [num_h].
 */
 static void
-_cs_numb_note(_cs_numbs* nus_u, u3_noun som, c3_w num_w)
+_cs_numb_note(_cs_numbs* nus_u, u3_noun som, c3_h num_h)
 {
   if ( nus_u->sel_w == (nus_u->sec_w - (nus_u->sec_w / 4)) ) {
     _cs_numb_seen*  old_u = nus_u->sen_u;
     c3_w            old_w = nus_u->sec_w;
     c3_w              i_w;
 
-    nus_u->sec_w = _cs_numb_twice(old_w, sizeof(*old_u));
+    nus_u->sec_w = _cs_numb_wide(old_w, sizeof(*old_u),
+                                 old_u == nus_u->los_u);
     nus_u->sen_u = u3a_calloc(nus_u->sec_w, sizeof(*old_u));
 
     for ( i_w = 0; i_w < old_w; i_w++ ) {
-      if ( old_u[i_w].num_w ) {
+      if ( old_u[i_w].num_h ) {
         *_cs_numb_seek(nus_u, old_u[i_w].som) = old_u[i_w];
       }
     }
@@ -147,17 +226,17 @@ _cs_numb_note(_cs_numbs* nus_u, u3_noun som, c3_w num_w)
     _cs_numb_drop(old_u, nus_u->los_u);
   }
 
-  *_cs_numb_seek(nus_u, som) = (_cs_numb_seen){ som, num_w };
+  *_cs_numb_seek(nus_u, som) = (_cs_numb_seen){ som, num_h };
   nus_u->sel_w++;
 }
 
-/* _cs_numb_hash(): hash a pair of numbers, or an atom ([rit_w] 0).
+/* _cs_numb_hash(): hash a pair of numbers, or an atom ([rit_h] 0).
 */
 static inline c3_h
-_cs_numb_hash(c3_w lef_w, c3_w rit_w)
+_cs_numb_hash(c3_w lef_w, c3_h rit_h)
 {
-  if ( rit_w ) {
-    return _cs_numb_mix(((c3_d)lef_w << 32) ^ rit_w);
+  if ( rit_h ) {
+    return _cs_numb_mix(((c3_d)lef_w << 32) ^ rit_h);
   }
 
   return ( c3y == u3a_is_cat(lef_w) )
@@ -165,19 +244,19 @@ _cs_numb_hash(c3_w lef_w, c3_w rit_w)
          : u3r_mug(lef_w);
 }
 
-/* _cs_numb_same(): is [num_u] the pair, or the atom ([rit_w] 0)?
+/* _cs_numb_same(): is [num_u] the pair, or the atom ([rit_h] 0)?
 **   atoms that reach here have been through _cs_numb_hash().
 */
 static inline c3_t
-_cs_numb_same(const _cs_numb* num_u, c3_w lef_w, c3_w rit_w)
+_cs_numb_same(const _cs_numb* num_u, c3_w lef_w, c3_h rit_h)
 {
-  if ( num_u->rit_w != rit_w ) {
+  if ( num_u->rit_h != rit_h ) {
     return 0;
   }
   else if ( num_u->lef_w == lef_w ) {
     return 1;
   }
-  else if (  rit_w
+  else if (  rit_h
           || (c3y == u3a_is_cat(lef_w))
           || (c3y == u3a_is_cat(num_u->lef_w)) )
   {
@@ -193,22 +272,23 @@ _cs_numb_same(const _cs_numb* num_u, c3_w lef_w, c3_w rit_w)
   }
 }
 
-/* _cs_numb_grow(): double the slots.
+/* _cs_numb_grow(): more slots.
 */
 static void
 _cs_numb_grow(_cs_numbs* nus_u)
 {
-  c3_w            new_w = _cs_numb_twice(nus_u->soc_w, sizeof(*nus_u->sot_u));
+  c3_w            new_w = _cs_numb_wide(nus_u->soc_w, sizeof(*nus_u->sot_u),
+                                        nus_u->sot_u == nus_u->lot_u);
   _cs_numb_slot*  new_u = u3a_calloc(new_w, sizeof(*new_u));
   c3_w        i_w, j_w;
 
   for ( i_w = 0; i_w < nus_u->soc_w; i_w++ ) {
     _cs_numb_slot  sot_u = nus_u->sot_u[i_w];
 
-    if ( sot_u.num_w ) {
+    if ( sot_u.num_h ) {
       j_w = sot_u.has_h & (new_w - 1);
 
-      while ( new_u[j_w].num_w ) {
+      while ( new_u[j_w].num_h ) {
         j_w = (j_w + 1) & (new_w - 1);
       }
       new_u[j_w] = sot_u;
@@ -220,8 +300,8 @@ _cs_numb_grow(_cs_numbs* nus_u)
   nus_u->soc_w = new_w;
 }
 
-/* _cs_numb_make(): the number of the pair of numbers [lef_w] and [rit_w];
-**   or of the atom [lef_w], with [rit_w] 0. a new one if there is none.
+/* _cs_numb_make(): the number of the pair of numbers [lef_w] and [rit_h];
+**   or of the atom [lef_w], with [rit_h] 0. a new one if there is none.
 **
 **   three ways to find a number:
 **
@@ -231,74 +311,69 @@ _cs_numb_grow(_cs_numbs* nus_u)
 **       (the cell whose tail was just finished), and it needs no slot.
 **     - anything else, by its hash.
 */
-static c3_w
-_cs_numb_make(_cs_numbs* nus_u, c3_w lef_w, c3_w rit_w)
+static c3_h
+_cs_numb_make(_cs_numbs* nus_u, c3_w lef_w, c3_h rit_h)
 {
-  c3_t sma_t = !rit_w && (256 > lef_w);
-  c3_w kid_w = rit_w ? c3_max(lef_w, rit_w) : 0;
-  c3_t sot_t = !sma_t && (!rit_w || (kid_w < nus_u->len_w));
+  c3_t sma_t = !rit_h && (256 > lef_w);
+  c3_h kid_h = rit_h ? c3_max((c3_h)lef_w, rit_h) : 0;
+  c3_t sot_t = !sma_t && (!rit_h || (kid_h < nus_u->len_h));
   c3_h has_h = 0;
   c3_w   i_w = 0;
-  c3_w num_w;
+  c3_h num_h;
 
   if ( sma_t ) {
-    if ( nus_u->sma_w[lef_w] ) {
-      return nus_u->sma_w[lef_w];
+    if ( (nus_u->smb_d[lef_w >> 6] >> (lef_w & 63)) & 1 ) {
+      return nus_u->sma_h[lef_w];
     }
   }
   else if ( sot_t ) {
-    if ( rit_w ) {
-      const _cs_numb* num_u = &nus_u->num_u[kid_w];
+    if ( rit_h ) {
+      const _cs_numb* num_u = &nus_u->num_u[kid_h];
 
-      if ( (num_u->lef_w == lef_w) && (num_u->rit_w == rit_w) ) {
-        return kid_w + 1;
+      if ( (num_u->lef_w == lef_w) && (num_u->rit_h == rit_h) ) {
+        return kid_h + 1;
       }
     }
 
     {
       c3_w mas_w = nus_u->soc_w - 1;
 
-      has_h = _cs_numb_hash(lef_w, rit_w);
+      has_h = _cs_numb_hash(lef_w, rit_h);
       i_w   = has_h & mas_w;
 
-      while ( nus_u->sot_u[i_w].num_w ) {
+      while ( nus_u->sot_u[i_w].num_h ) {
         _cs_numb_slot  sot_u = nus_u->sot_u[i_w];
 
         if (  (sot_u.has_h == has_h)
-           && _cs_numb_same(&nus_u->num_u[sot_u.num_w - 1], lef_w, rit_w) )
+           && _cs_numb_same(&nus_u->num_u[sot_u.num_h - 1], lef_w, rit_h) )
         {
-          return sot_u.num_w;
+          return sot_u.num_h;
         }
         i_w = (i_w + 1) & mas_w;
       }
     }
   }
 
-  if ( nus_u->len_w == nus_u->cap_w ) {
-    c3_w       new_w = _cs_numb_twice(nus_u->cap_w, sizeof(*nus_u->num_u));
-    _cs_numb*  new_u = u3a_malloc((c3_z)new_w * sizeof(*new_u));
-
-    memcpy(new_u, nus_u->num_u, (c3_z)nus_u->len_w * sizeof(*new_u));
-    _cs_numb_drop(nus_u->num_u, nus_u->loc_u);
-    nus_u->num_u = new_u;
-    nus_u->cap_w = new_w;
+  if ( nus_u->len_h == nus_u->cap_h ) {
+    _cs_numb_more(nus_u);
   }
 
-  num_w = ++nus_u->len_w;
-  nus_u->num_u[num_w - 1] = (_cs_numb){ lef_w, rit_w, c3_d_max };
+  num_h = ++nus_u->len_h;
+  nus_u->num_u[num_h - 1] = (_cs_numb){ lef_w, rit_h, c3_d_max };
 
   if ( sma_t ) {
-    nus_u->sma_w[lef_w] = num_w;
+    nus_u->sma_h[lef_w]       = num_h;
+    nus_u->smb_d[lef_w >> 6] |= (c3_d)1 << (lef_w & 63);
   }
   else if ( sot_t ) {
-    nus_u->sot_u[i_w] = (_cs_numb_slot){ num_w, has_h };
+    nus_u->sot_u[i_w] = (_cs_numb_slot){ num_h, has_h };
 
     if ( ++nus_u->sol_w == (nus_u->soc_w - (nus_u->soc_w / 4)) ) {
       _cs_numb_grow(nus_u);
     }
   }
 
-  return num_w;
+  return num_h;
 }
 
 /* _cs_numb_step(): the bit position after a token at [sat_d]: [tag_d]
@@ -322,7 +397,7 @@ _cs_numb_step(c3_d sat_d, c3_d tag_d, c3_d wid_d)
 */
 typedef struct {
   u3_noun som;    //  the cell
-  c3_w  hed_w;    //  its head's number; 0 while the head is under way
+  c3_h  hed_h;    //  its head's number; 0 while the head is under way
   c3_d  sat_d;    //  the bit position it starts at
   c3_t  sen_t;    //  it can be reached again: note its number
 } _cs_numb_fore;
@@ -330,13 +405,13 @@ typedef struct {
 /* _cs_numb_count(): the first pass. produces the number of [som]; sets
 **   every number's first position, and [bit_d] to the length in bits.
 */
-static c3_w
+static c3_h
 _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
 {
   u3a_pile        pil_u;
   _cs_numb_fore*  fam_u;
   _cs_numb*       num_u;
-  c3_w            num_w;
+  c3_h            num_h;
 
   u3a_pile_prep(&pil_u, sizeof(*fam_u), alignof(*fam_u));
 
@@ -352,14 +427,14 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
                 || (c3y == u3a_is_junior(u3R, som))
                 || (1 != u3a_use(som));
 
-      num_w = sen_t ? _cs_numb_seek(nus_u, som)->num_w : 0;
+      num_h = sen_t ? _cs_numb_seek(nus_u, som)->num_h : 0;
 
-      if ( !num_w ) {
+      if ( !num_h ) {
         fam_u  = u3a_push(&pil_u);
         *fam_u = (_cs_numb_fore){ som, 0, nus_u->bit_d, sen_t };
 
         if ( nus_u->bit_d > (c3_d_max - 2) ) {
-          return (c3_w)u3m_bail(c3__fail);
+          return (c3_h)u3m_bail(c3__fail);
         }
         nus_u->bit_d += 2;
         som = u3h(som);
@@ -367,7 +442,7 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
       }
     }
     else {
-      num_w = _cs_numb_make(nus_u, som, 0);
+      num_h = _cs_numb_make(nus_u, som, 0);
     }
 
     //  [som] is an atom, or a cell met before: a token
@@ -375,11 +450,11 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
     {
       c3_w met_w;
 
-      num_u = &nus_u->num_u[num_w - 1];
-      met_w = num_u->rit_w ? 0 : u3r_met(0, som);
+      num_u = &nus_u->num_u[num_h - 1];
+      met_w = num_u->rit_h ? 0 : u3r_met(0, som);
 
       if (  (c3_d_max != num_u->fis_d)
-         && (num_u->rit_w || (met_w > c3_bits_chub(num_u->fis_d))) )
+         && (num_u->rit_h || (met_w > c3_bits_chub(num_u->fis_d))) )
       {
         nus_u->bit_d = _cs_numb_step(nus_u->bit_d, 2,
                                      c3_bits_chub(num_u->fis_d));
@@ -396,24 +471,24 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
     //
     while ( 1 ) {
       if ( c3y == u3a_pile_done(&pil_u) ) {
-        return num_w;
+        return num_h;
       }
 
       fam_u = u3a_peek(&pil_u);
 
-      if ( !fam_u->hed_w ) {
-        fam_u->hed_w = num_w;
+      if ( !fam_u->hed_h ) {
+        fam_u->hed_h = num_h;
         som = u3t(fam_u->som);
         break;
       }
 
-      num_w = _cs_numb_make(nus_u, fam_u->hed_w, num_w);
+      num_h = _cs_numb_make(nus_u, fam_u->hed_h, num_h);
 
       if ( fam_u->sen_t ) {
-        _cs_numb_note(nus_u, fam_u->som, num_w);
+        _cs_numb_note(nus_u, fam_u->som, num_h);
       }
 
-      num_u = &nus_u->num_u[num_w - 1];
+      num_u = &nus_u->num_u[num_h - 1];
 
       if ( c3_d_max == num_u->fis_d ) {
         num_u->fis_d = fam_u->sat_d;
@@ -436,12 +511,12 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
 /* _cs_numb_open(): number [som]: the first pass. produces its number.
 **   finish with _cs_numb_emit(), or _cs_numb_done().
 */
-static c3_w
+static c3_h
 _cs_numb_open(_cs_numbs* nus_u, u3_noun som)
 {
-  c3_w num_w;
+  c3_h num_h;
 
-  memset(nus_u, 0, offsetof(_cs_numbs, loc_u));
+  memset(nus_u, 0, offsetof(_cs_numbs, sma_h));
   memset(nus_u->los_u, 0, sizeof(nus_u->los_u));
   memset(nus_u->lot_u, 0, sizeof(nus_u->lot_u));
 
@@ -449,50 +524,46 @@ _cs_numb_open(_cs_numbs* nus_u, u3_noun som)
   nus_u->num_u = nus_u->loc_u;
   nus_u->sen_u = nus_u->los_u;
   nus_u->sot_u = nus_u->lot_u;
-  nus_u->cap_w = sizeof(nus_u->loc_u) / sizeof(*nus_u->loc_u);
+  nus_u->cap_h = sizeof(nus_u->loc_u) / sizeof(*nus_u->loc_u);
   nus_u->sec_w = sizeof(nus_u->los_u) / sizeof(*nus_u->los_u);
   nus_u->soc_w = sizeof(nus_u->lot_u) / sizeof(*nus_u->lot_u);
 
-  num_w = _cs_numb_count(nus_u, som);
+  num_h = _cs_numb_count(nus_u, som);
 
   //  the second pass reads the numbers alone
   //
   _cs_numb_drop(nus_u->sen_u, nus_u->los_u);
   _cs_numb_drop(nus_u->sot_u, nus_u->lot_u);
+  nus_u->sen_u = nus_u->los_u;
+  nus_u->sot_u = nus_u->lot_u;
 
-  return num_w;
+  return num_h;
 }
 
-/* _cs_numb_done(): free the numbers.
-*/
-static void
-_cs_numb_done(_cs_numbs* nus_u)
-{
-  _cs_numb_drop(nus_u->num_u, nus_u->loc_u);
-}
-
-/* _cs_numb_emit(): the second pass: write the numbers from [num_w]
+/* _cs_numb_emit(): the second pass: write the numbers from [num_h]
 **   down through [rit_u], which is at bit 0, and free them.
 **
 **   a number is written in full where the writer is at its first
 **   position, which the first pass found by taking the same steps.
 */
 static void
-_cs_numb_emit(_cs_numbs* nus_u, c3_w num_w, ur_bsw_t* rit_u)
+_cs_numb_emit(_cs_numbs* nus_u, c3_h num_h, ur_bsw_t* rit_u)
 {
   u3a_pile pil_u;
 
+  //  a frame is a number, in a word
+  //
   u3a_pile_prep(&pil_u, sizeof(c3_w), alignof(c3_w));
 
   while ( 1 ) {
-    _cs_numb*  num_u = &nus_u->num_u[num_w - 1];
+    _cs_numb*  num_u = &nus_u->num_u[num_h - 1];
     c3_d       fis_d = num_u->fis_d;
 
-    if ( num_u->rit_w ) {
+    if ( num_u->rit_h ) {
       if ( rit_u->bits == fis_d ) {
         ur_bsw_cell(rit_u);
-        *(c3_w*)u3a_push(&pil_u) = num_u->rit_w;
-        num_w = num_u->lef_w;
+        *(c3_w*)u3a_push(&pil_u) = num_u->rit_h;
+        num_h = (c3_h)num_u->lef_w;
         continue;
       }
 
@@ -513,7 +584,7 @@ _cs_numb_emit(_cs_numbs* nus_u, c3_w num_w, ur_bsw_t* rit_u)
     if ( c3y == u3a_pile_done(&pil_u) ) {
       break;
     }
-    num_w = *(c3_w*)u3a_peek(&pil_u);
+    num_h = (c3_h)*(c3_w*)u3a_peek(&pil_u);
     u3a_drop(&pil_u);
   }
 
