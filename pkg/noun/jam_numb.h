@@ -393,14 +393,20 @@ _cs_numb_step(c3_d sat_d, c3_d tag_d, c3_d wid_d)
   return sat_d + pre_d + wid_d;
 }
 
-/* _cs_numb_fore: a cell under way in the first pass.
+/* _cs_numb_fore: a cell under way in the first pass. there is one for
+**   every cell from the root to where the walk is, so a list has one
+**   for each of its elements at its end: it is kept to two words and
+**   a position (16 bytes at 32 bits, 24 at 64).
 */
 typedef struct {
   u3_noun som;    //  the cell
   c3_h  hed_h;    //  its head's number; 0 while the head is under way
-  c3_d  sat_d;    //  the bit position it starts at
-  c3_t  sen_t;    //  it can be reached again: note its number
+  c3_d  sat_d;    //  the bit position it starts at, under 2^63; and
+                  //  in the high bit, that it can be reached again:
+                  //  its number is to be noted
 } _cs_numb_fore;
+
+#define _cs_numb_fore_sen  ((c3_d)1 << 63)
 
 /* _cs_numb_count(): the first pass. produces the number of [som]; sets
 **   every number's first position, and [bit_d] to the length in bits.
@@ -431,9 +437,11 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
 
       if ( !num_h ) {
         fam_u  = u3a_push(&pil_u);
-        *fam_u = (_cs_numb_fore){ som, 0, nus_u->bit_d, sen_t };
+        *fam_u = (_cs_numb_fore){ som, 0,
+                                   nus_u->bit_d
+                                   | (sen_t ? _cs_numb_fore_sen : 0) };
 
-        if ( nus_u->bit_d > (c3_d_max - 2) ) {
+        if ( nus_u->bit_d > ((_cs_numb_fore_sen - 1) - 2) ) {
           return (c3_h)u3m_bail(c3__fail);
         }
         nus_u->bit_d += 2;
@@ -484,14 +492,14 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
 
       num_h = _cs_numb_make(nus_u, fam_u->hed_h, num_h);
 
-      if ( fam_u->sen_t ) {
+      if ( fam_u->sat_d & _cs_numb_fore_sen ) {
         _cs_numb_note(nus_u, fam_u->som, num_h);
       }
 
       num_u = &nus_u->num_u[num_h - 1];
 
       if ( c3_d_max == num_u->fis_d ) {
-        num_u->fis_d = fam_u->sat_d;
+        num_u->fis_d = fam_u->sat_d & ~_cs_numb_fore_sen;
       }
       //  an equal cell was finished before this one was begun, and
       //  everything under it had its first position then: this one
@@ -499,7 +507,7 @@ _cs_numb_count(_cs_numbs* nus_u, u3_noun som)
       //  is taken back
       //
       else {
-        nus_u->bit_d = _cs_numb_step(fam_u->sat_d, 2,
+        nus_u->bit_d = _cs_numb_step(fam_u->sat_d & ~_cs_numb_fore_sen, 2,
                                      c3_bits_chub(num_u->fis_d));
       }
 
