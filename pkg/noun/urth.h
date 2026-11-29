@@ -31,16 +31,6 @@
         c3_o
         u3u_mmap_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d, c3_y** out_y);
 
-      /* u3u_mmap(): open/create file-backed mmap at [pat_c] for read/write.
-      */
-        c3_o
-        u3u_mmap(c3_c* cap_c, c3_c* pat_c, c3_d len_d, c3_y** out_y);
-
-      /* u3u_mmap_save(): sync file-backed mmap.
-      */
-        c3_o
-        u3u_mmap_save(c3_c* cap_c, c3_c* pat_c, c3_d len_d, c3_y* byt_y);
-
       /* u3u_munmap(): unmap the region at [byt_y].
       */
         c3_o
