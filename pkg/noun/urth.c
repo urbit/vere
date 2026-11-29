@@ -874,20 +874,21 @@ u3u_cram(c3_c* dir_c, c3_d eve_d)
 }
 #endif
 
-/* u3u_mmap_read(): open and mmap the file at [pat_c] for reading.
+/* u3u_open_read(): open the file at [pat_c] for reading, and measure it.
+**
+**    produces the descriptor, or -1.
 */
-c3_o
-u3u_mmap_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d, c3_y** out_y)
+c3_i
+u3u_open_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d)
 {
   c3_i fid_i;
-  c3_d len_d;
 
   //  open file
   //
   if ( -1 == (fid_i = c3_open(pat_c, O_RDONLY, 0644)) ) {
     fprintf(stderr, "%s: c3_open failed (%s): %s\r\n",
                     cap_c, pat_c, strerror(errno));
-    return c3n;
+    return -1;
   }
 
   //  measure file
@@ -899,45 +900,13 @@ u3u_mmap_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d, c3_y** out_y)
       fprintf(stderr, "%s: stat failed (%s): %s\r\n",
                       cap_c, pat_c, strerror(errno));
       close(fid_i);
-      return c3n;
+      return -1;
     }
 
-    len_d = buf_b.st_size;
+    *out_d = buf_b.st_size;
   }
 
-  //  mmap file
-  //
-  {
-    void* ptr_v;
-
-    if ( MAP_FAILED == (ptr_v = mmap(0, len_d, PROT_READ, MAP_SHARED, fid_i, 0)) ) {
-      fprintf(stderr, "%s: mmap failed (%s): %s\r\n",
-                      cap_c, pat_c, strerror(errno));
-      close(fid_i);
-      return c3n;
-    }
-
-    *out_d = len_d;
-    *out_y = (c3_y*)ptr_v;
-  }
-
-  //  close file
-  //
-  close(fid_i);
-
-  return c3y;
-}
-
-/* u3u_munmap(): unmap the region at [byt_y].
-*/
-c3_o
-u3u_munmap(c3_d len_d, c3_y* byt_y)
-{
-  if ( 0 != munmap(byt_y, len_d) ) {
-    return c3n;
-  }
-
-  return c3y;
+  return fid_i;
 }
 
 /* u3u_uncram(): restore persistent state from a rock.
@@ -947,16 +916,16 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
 {
   c3_c* nam_c;
   c3_d  len_d;
-  c3_y* byt_y;
+  c3_i  fid_i;
 
-  //  load rock file into buffer
+  //  open rock file
   //
   if ( c3n == _cu_rock_path(dir_c, eve_d, &nam_c) ) {
     fprintf(stderr, "uncram: failed to make rock path (%s, %" PRIu64 ")\r\n",
                     dir_c, eve_d);
     return c3n;
   }
-  else if ( c3n == u3u_mmap_read("rock", nam_c, &len_d, &byt_y) ) {
+  else if ( -1 == (fid_i = u3u_open_read("rock", nam_c, &len_d)) ) {
     c3_free(nam_c);
     return c3n;
   }
@@ -982,13 +951,29 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
     //  XX tune the initial dictionary size for less reallocation
     //
     u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib33, ur_fib34);
-    u3_weak        ref = u3s_cue_xeno_with(sil_u, len_d, byt_y);
+    c3_w         buf_w = 1 << 20;
+    c3_y*        buf_y = c3_malloc(buf_w);
+    ur_font_t    fon_u;
+    u3_weak        ref;
     u3_noun   roc, doc, tag, cod;
 
+    //  read the rock as it is cued, through [buf_y]
+    //
+    ur_font_fd_len(&fon_u, fid_i, buf_y, buf_w, len_d);
+    ref = u3s_cue_xeno_font(sil_u, &fon_u);
+
     u3s_cue_xeno_done(sil_u);
+    c3_free(buf_y);
+    close(fid_i);
 
     if ( u3_none == ref ) {
-      fprintf(stderr, "uncram: failed to cue rock\r\n");
+      if ( fon_u.error ) {
+        fprintf(stderr, "uncram: failed to read rock: %s\r\n",
+                        strerror(fon_u.error));
+      }
+      else {
+        fprintf(stderr, "uncram: failed to cue rock\r\n");
+      }
       c3_free(nam_c);
       return c3n;
     }
@@ -1007,8 +992,6 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
 
     u3z(ref);
   }
-
-  u3u_munmap(len_d, byt_y);
 
   //  allocate new hot jet state; re-establish warm
   //
