@@ -39,10 +39,6 @@
       c3_h             des_h;         //  slot for the product; none in tail position
       c3_o             mon_o;         //  call by subject: the one argument is
                                       //  the whole subject, pog_p its unary program
-      c3_o             ice_o;         //  compiled trusting the jet arm: its
-                                      //  array driver runs unchecked (CAF);
-                                      //  else under the flags of the arm
-                                      //  (CAC).  For u3nc_stale()
       u3j_harm*        ham_u;         //  jet arm in the hot state: its flags
       const u3u_harm*  arm_u;         //  its array driver, or NULL
     } u3nc_dire;
@@ -53,9 +49,6 @@
       c3_h       tot_h;               //  number of slots
       c3_h       arg_h;               //  number of arguments (first slots)
       u3_noun    ned;                 //  need-ordered shape of the arguments
-      u3_noun    jet;                 //  (list ring): the jets the ops that
-                                      //  stand in for calls (DEC, ADD) trust,
-                                      //  for u3nc_stale()
       struct {
         c3_h       len_h;             //  length of bytecode (bytes)
         c3_y*      ops_y;             //  bytecode
@@ -331,16 +324,6 @@
     */
       void
       u3nc_drop(u3_noun lis);
-
-    /* u3nc_stale(): the rings of the total array jets whose trust (the ice
-    **               flag of their arm) changed since the programs on the
-    **               home road compiled calls through them: trusting a
-    **               driver that is checked now, or the other way around.
-    **               For u3d_hot(), which drops those programs.  Produces
-    **               a (list ring).
-    */
-      u3_noun
-      u3nc_stale(void);
 
     /* u3nc_rewrite_compact(): rewrite the SKA state for compaction.
     */

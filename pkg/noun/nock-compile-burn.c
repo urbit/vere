@@ -1015,9 +1015,9 @@ _nc_cat(_nc_burn, _check)(u3nc_dire* dir_u, u3_noun* nex, c3_h len_h)
 //  callee on the core rebuilt from the arguments, by subject, as CAP
 //  without a driver; trusted, the driver alone, as CAF; else the driver
 //  tested against the program (_nc_burn_check()).  Compiled where the arm
-//  isn't trusted, and recompiled when its flags change (u3nc_stale()):
-//  the flags are read here for the test, which turns the arm off while
-//  the program runs, and for the sites compiled before a change.
+//  isn't trusted, and kept for the life of the program: the flags are read
+//  here for the test, which turns the arm off while the program runs, and
+//  for a change of them since the site compiled.
 //
 #define BODY_CAC()                                                              \
   u3nc_dire* dir_u;                                                             \

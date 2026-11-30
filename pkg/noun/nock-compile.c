@@ -356,13 +356,7 @@ typedef struct {
   c3_h    kid_h[2]; //  successors: the jump target first, then the yes
                     //  block of a branch (_nc_kids())
   c3_y    kin_y;    //    and their number
-  c3_y    col_y;    //  cold: laid out last (_nc_emit())
 } nc_blk;
-
-/* _nc_late(): whether the library marked the block with this id as one
-**             that runs when a try has failed (+emit-cold): bit 30.
-*/
-#define _nc_late(id)  ( (c3y == u3a_is_cat(id)) && (((id) >> 30) & 1) )
 
 /* nc_jet: a ring [path axis], resolved to its drivers.
 */
@@ -380,7 +374,6 @@ typedef struct {
   c3_h    cid_h;
   c3_h    des_h;  //  destination slot, set by _nc_emit() from the op
   c3_o    mon_o;  //  call by subject: the one argument is the whole subject
-  c3_o    ice_o;  //  compiled trusting the jet arm (u3nc_dire)
   c3_h    sot_h;
   c3_h    len_h;
 } nc_dir;
@@ -404,7 +397,6 @@ typedef struct {
   c3_h          pon_h;    //    and its length
   c3_y*         pok_y;    //  consume flags of the argument registers
   c3_h          pkc_h;    //    and its capacity (grows with pol_h)
-  u3_noun       jet;      //  (list ring) of the jets ops stand in for
   u3p(u3h_root) lit_p;    //  literal -> index
   c3_h          lit_h;
   u3_noun*      lin;      //  index -> literal, borrowed from lit_p
@@ -686,11 +678,14 @@ _nc_ring(u3_noun ring)
 **             fit the driver: the %jets table of the SKA core and u3u_Harm
 **             then disagree.
 **
-**             The flags of the arm are compile-time: an arm that is off
-**             has no driver here (u3j_ring()), and the SKA core isn't told
-**             of it, so a call of it is plain; one that isn't trusted
-**             compiles to a checked call.  A change of the flags drops the
-**             programs compiled under the old ones (u3d_hot(), u3nc_stale()).
+**             The flags of the arm are read here: an arm that is off has
+**             no driver here (u3j_ring()), and the SKA core isn't told of
+**             it, so a call of it is plain; one that isn't trusted
+**             compiles to a checked call.  Turning an arm on or off drops
+**             the programs compiled before (u3d_hot()); a change of its
+**             trust doesn't: a checked call reads the flags as it runs
+**             (CAC), and a trusted one keeps trusting for the life of the
+**             program.
 */
 typedef enum {
   _nc_kind_plain,
@@ -760,7 +755,6 @@ _nc_dir(nc_gen* gen_u, u3_noun bell, nc_jet jet_u, u3_weak clu, u3_noun arg,
   dir_u->cid_h = ( u3_none == clu ) ? 0 : _nc_cid(clu);
   dir_u->des_h = _nc_none;
   dir_u->mon_o = mon_o;
-  dir_u->ice_o = ( jet_u.ham_u ) ? jet_u.ham_u->ice : c3y;
   dir_u->sot_h = gen_u->pon_h;
   dir_u->len_h = 0;
   u3k(jet_u.ring);
@@ -792,23 +786,6 @@ _nc_dir_sub(nc_gen* gen_u, u3_noun bell, nc_jet jet_u, u3_weak clu, u3_noun sub)
   return dir_h;
 }
 
-/* _nc_opjet(): record the ring of a jet an op stands in for, once.
-**              RETAINS.
-*/
-static void
-_nc_opjet(nc_gen* gen_u, u3_noun ring)
-{
-  u3_noun i;
-
-  for ( i = gen_u->jet; u3_nul != i; i = u3t(i) ) {
-    if ( c3y == u3r_sing(u3h(i), ring) ) {
-      return;
-    }
-  }
-
-  gen_u->jet = u3nc(u3k(ring), gen_u->jet);
-}
-
 /* _nc_call(): translate a call with arguments through a ring, in tail
 **             position if tal_t, as an op for its kind (_nc_kind()): a
 **             plain call; a call of the total array jet, trusted (or the
@@ -816,10 +793,6 @@ _nc_opjet(nc_gen* gen_u, u3_noun ring)
 **             has a driver that takes the consumed arguments) or checked
 **             (CAC/JMC); or a call by subject, of its one argument.
 **             RETAINS.
-**
-**             The ring of an op standing in for a jet goes in the
-**             program's list of them: the record of the jets it trusts,
-**             for u3nc_stale().
 */
 static nc_op*
 _nc_call(nc_gen* gen_u, u3_noun bell, u3_noun ring, u3_noun arg, c3_t tal_t)
@@ -837,7 +810,6 @@ _nc_call(nc_gen* gen_u, u3_noun bell, u3_noun ring, u3_noun arg, c3_t tal_t)
 
     case _nc_kind_total: {
       if ( !tal_t && (op_u = _nc_jet_op(gen_u, jet_u.arm_u, arg)) ) {
-        _nc_opjet(gen_u, ring);
         break;
       }
       op_u = _nc_op(gen_u, jet_u.arm_u->own_f
@@ -932,7 +904,6 @@ _nc_blocks(nc_gen* gen_u, u3_noun map)
       //  and `straight` noun outlives this reference
       gen_u->blk_u[gen_u->blk_h].blob  = u3t(n);
       gen_u->blk_u[gen_u->blk_h].lay_h = _nc_none;
-      gen_u->blk_u[gen_u->blk_h].col_y = _nc_late(u3h(n));
       u3h_put(gen_u->idx_p, u3h(n), _nc_cat(gen_u->blk_h));
       gen_u->blk_h++;
 
@@ -2779,7 +2750,6 @@ _nc_lives(nc_gen* gen_u, c3_h arg_h)
                         ? ndt_h[n_h]
                         : ndb_h[ndp_h[n_h]];
         nod_u->kid_h[1] = _nc_none;
-        nod_u->col_y    = 0;
       }
     }
 
@@ -2874,7 +2844,6 @@ _nc_lives(nc_gen* gen_u, c3_h arg_h)
           edg_u->kin_y    = 1;
           edg_u->kid_h[0] = kid_h;
           edg_u->kid_h[1] = _nc_none;
-          edg_u->col_y    = blk_u->col_y;
 
           if ( hop_u ) {
             u3_assert( (hop_u->tar_h == kid_h)
@@ -3739,16 +3708,13 @@ _nc_print(u3nc_prog* pog_u)
     u3nc_dire* dir_u = &(pog_u->dir_u.dat_u[i_h]);
     c3_h       j_h;
 
-    fprintf(stderr, "  site %u: bell %08x %s%s%s cid %u args",
+    fprintf(stderr, "  site %u: bell %08x %s%s cid %u args",
             i_h, u3r_mug(dir_u->bell),
             ( c3y == dir_u->mon_o ) ? "subject" : "direct",
             !dir_u->arm_u ? ""
               : dir_u->arm_u->pun_t ? " punt-jet"
-              : ( dir_u->arm_u->own_f && (c3y == dir_u->ice_o) )
-              ? " owning-jet"
+              : dir_u->arm_u->own_f ? " owning-jet"
               : " array-jet",
-            ( dir_u->arm_u && !dir_u->arm_u->pun_t && (c3n == dir_u->ice_o) )
-              ? " checked" : "",
             dir_u->cid_h);
 
     for ( j_h = 0; j_h < dir_u->len_h; j_h++ ) {
@@ -3945,7 +3911,6 @@ _nc_prog_new(c3_h byc_h, c3_h lit_h, c3_h dir_h, c3_h sot_h)
   pog_u->lit_u.len_h = lit_h;
   pog_u->dir_u.len_h = dir_h;
   pog_u->sot_u.len_h = sot_h;
-  pog_u->jet         = u3_nul;
   _nc_prog_fix(pog_u);
 #ifdef U3NC_STAT
   pog_u->ent_d = 0;
@@ -4382,49 +4347,6 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
 {
   u3nc_prog* pog_u;
   c3_h       byc_h, i_h, j_h;
-  c3_h*      fal_h = NULL;    //  by block: the one it was laid out before
-
-  //  the blocks that run when a try has failed (col_y) go last, in the
-  //  order they had, out of the way of the code that falls through.  A
-  //  block that fell through to the next one jumps there if another
-  //  follows it now, and a jump to the block that follows now goes (in
-  //  the loop below).  The layout is no topological order from here on:
-  //  the passes that walk it as one are over.
-  //
-  {
-    c3_h col_h = 0;
-
-    for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-      col_h += gen_u->blk_u[gen_u->lay_h[i_h]].col_y;
-    }
-
-    if ( col_h ) {
-      c3_h* lay_h = u3a_malloc(gen_u->lan_h * sizeof(c3_h));
-      c3_h  lan_h = 0;
-      c3_y  col_y;
-
-      fal_h = u3a_malloc(gen_u->blk_h * sizeof(c3_h));
-
-      for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-        fal_h[gen_u->lay_h[i_h]] = ( (i_h + 1) < gen_u->lan_h )
-                                 ? gen_u->lay_h[i_h + 1]
-                                 : _nc_none;
-      }
-      for ( col_y = 0; col_y < 2; col_y++ ) {
-        for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-          if ( col_y == gen_u->blk_u[gen_u->lay_h[i_h]].col_y ) {
-            lay_h[lan_h++] = gen_u->lay_h[i_h];
-          }
-        }
-      }
-      for ( i_h = 0; i_h < lan_h; i_h++ ) {
-        gen_u->blk_u[lay_h[i_h]].lay_h = i_h;
-      }
-
-      u3a_free(gen_u->lay_h);
-      gen_u->lay_h = lay_h;
-    }
-  }
 
   //  a self call that doesn't sweep starts over: a jump to the entry,
   //  after the moves that put its arguments in their parameter slots
@@ -4463,35 +4385,8 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
         }
       }
 
-      //  where control goes past the last op, if the layout changed
-      //
-      if ( fal_h ) {
-        c3_h   was_h = fal_h[gen_u->lay_h[i_h]];
-        c3_h   fol_h = ( (i_h + 1) < gen_u->lan_h ) ? gen_u->lay_h[i_h + 1]
-                                                    : _nc_none;
-        nc_op* las_u = ( new_h > fir_h ) ? &(new_u[new_h - 1]) : NULL;
-
-        if ( las_u && (_nc_hop == las_u->fam_y) ) {
-          if ( las_u->tar_h == fol_h ) {
-            new_h--;
-          }
-        }
-        else if ( blk_u->kin_y && (was_h != fol_h) ) {
-          nc_op* hop_u;
-
-          u3_assert( _nc_none != was_h );
-          _nc_grow(new_u, new_h, cap_h, nc_op);
-          hop_u = _nc_op_init(&(new_u[new_h++]), _nc_hop);
-          hop_u->tar_h = was_h;
-        }
-      }
-
       blk_u->fir_h = fir_h;
       blk_u->len_h = new_h - fir_h;
-    }
-
-    if ( fal_h ) {
-      u3a_free(fal_h);
     }
 
     u3a_free(gen_u->ops_u);
@@ -4542,8 +4437,6 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
   pog_u->tot_h = gen_u->tot_h;
   pog_u->arg_h = arg_h;
   pog_u->ned   = u3k(ned);
-  pog_u->jet   = gen_u->jet;
-  gen_u->jet   = u3_nul;
 
   {
     c3_y* buf_y = pog_u->byc_u.ops_y;
@@ -4602,7 +4495,6 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
     dat_u->cid_h = dir_u->cid_h;
     dat_u->des_h = dir_u->des_h;
     dat_u->mon_o = dir_u->mon_o;
-    dat_u->ice_o = dir_u->ice_o;
     dat_u->ham_u = dir_u->jet_u.ham_u;
     dat_u->arm_u = dir_u->jet_u.arm_u;
   }
@@ -7074,7 +6966,6 @@ _nc_prog_free(u3nc_prog* pog_u)
   c3_h i_h;
 
   u3z(pog_u->ned);
-  u3z(pog_u->jet);
 
   for ( i_h = 0; i_h < pog_u->lit_u.len_h; i_h++ ) {
     u3z(pog_u->lit_u.non[i_h]);
@@ -7102,7 +6993,6 @@ _nc_prog_take(u3nc_prog* pog_u)
   gop_u->tot_h = pog_u->tot_h;
   gop_u->arg_h = pog_u->arg_h;
   gop_u->ned   = u3a_take(pog_u->ned);
-  gop_u->jet   = u3a_take(pog_u->jet);
 
   memcpy(gop_u->byc_u.ops_y, pog_u->byc_u.ops_y, pog_u->byc_u.len_h);
   memcpy(gop_u->sot_u.sot_h, pog_u->sot_u.sot_h,
@@ -7250,7 +7140,6 @@ _nc_prog_mark(u3nc_prog* pog_u)
   c3_w tot_w = u3a_mark_mptr(pog_u);
 
   tot_w += u3a_mark_noun(pog_u->ned);
-  tot_w += u3a_mark_noun(pog_u->jet);
 
   for ( i_h = 0; i_h < pog_u->lit_u.len_h; i_h++ ) {
     tot_w += u3a_mark_noun(pog_u->lit_u.non[i_h]);
@@ -7450,83 +7339,6 @@ u3nc_drop(u3_noun lis)
     _nc_drop_dir(_nc_dir_key(u3h(lis), c3y));
     _nc_drop_ent(u3h(lis));
   }
-}
-
-/* _nc_stale_prog(): put in the set set_p the rings of the sites of a
-**                   program compiled trusting a jet arm that isn't trusted
-**                   now, or checking one that is; and of the ops standing
-**                   in for jets, which trust them, that aren't trusted now.
-*/
-static void
-_nc_stale_prog(u3p(u3h_root) set_p, u3nc_prog* pog_u)
-{
-  u3_noun lis;
-  c3_h    i_h;
-
-  for ( lis = pog_u->jet; u3_nul != lis; lis = u3t(lis) ) {
-    u3j_harm*       ham_u;
-    const u3u_harm* arm_u;
-
-    if (  (c3y == u3j_ring(u3h(lis), &ham_u, &arm_u))
-       && (c3n == ham_u->ice) )
-    {
-      u3h_put(set_p, u3h(lis), u3_nul);
-    }
-  }
-
-  for ( i_h = 0; i_h < pog_u->dir_u.len_h; i_h++ ) {
-    u3nc_dire* dir_u = &(pog_u->dir_u.dat_u[i_h]);
-
-    if (  dir_u->arm_u && !dir_u->arm_u->pun_t && (c3n == dir_u->mon_o)
-       && (dir_u->ice_o != dir_u->ham_u->ice) )
-    {
-      u3h_put(set_p, dir_u->ring, u3_nul);
-    }
-  }
-}
-
-static void
-_nc_stale_dir_cb(u3_noun kev, void* ptr_v)
-{
-  _nc_stale_prog(*(u3p(u3h_root)*)ptr_v, _nc_to(u3t(kev)));
-}
-
-static void
-_nc_stale_ent_cb(u3_noun kev, void* ptr_v)
-{
-  u3_noun lis = u3t(kev), i;
-
-  while ( u3_nul != lis ) {
-    u3x_cell(lis, &i, &lis);
-    _nc_stale_prog(*(u3p(u3h_root)*)ptr_v, _nc_to(u3t(i)));
-  }
-}
-
-static void
-_nc_stale_set_cb(u3_noun kev, void* ptr_v)
-{
-  u3_noun* lis = ptr_v;
-  *lis = u3nc(u3k(u3h(kev)), *lis);
-}
-
-/* u3nc_stale(): the rings of the total array jets whose trust changed since
-**               the programs on the home road compiled calls through them.
-**               Produces a (list ring).
-*/
-u3_noun
-u3nc_stale(void)
-{
-  u3p(u3h_root) set_p = u3h_new();
-  u3_noun       lis   = u3_nul;
-
-  u3_assert( u3R == &(u3H->rod_u) );
-
-  u3h_walk_with(u3R->ska.dir_p, _nc_stale_dir_cb, &set_p);
-  u3h_walk_with(u3R->ska.ent_p, _nc_stale_ent_cb, &set_p);
-  u3h_walk_with(set_p, _nc_stale_set_cb, &lis);
-  u3h_free(set_p);
-
-  return lis;
 }
 
 /* u3nc_rewrite_compact(): rewrite the SKA state for compaction.
