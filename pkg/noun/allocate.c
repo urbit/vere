@@ -2398,6 +2398,13 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
   u3a_noun* box_u = u3a_to_ptr(kep);
   u3_noun   old   = *sot;
 
+  //  [kep] is in home memory: it has a count to gain, and the slot
+  //  gets no junior pointer. a noun in an inner road's sand zone reads
+  //  as home's to u3a_wed(), but is never kept over a home noun (see
+  //  _ca_wed_keep(): it's no member, and lies past the home heap)
+  //
+  c3_dessert( _ca_slot_on(&(u3H->rod_u), (u3_noun*)u3a_to_ptr(kep)) );
+
   if ( !lis_u && u3a_dbg_ram() ) {
     u3e_Meter.wsk_d++;
     return;
