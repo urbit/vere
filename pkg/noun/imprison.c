@@ -87,7 +87,8 @@ static void
 _ci_slab_grow(u3i_slab* sab_u, c3_w len_w)
 {
   c3_w*     old_w = (void*)sab_u->_._vat_u;
-  c3_w*     nov_w = u3a_wealloc(old_w, sab_u->len_w + c3_wiseof(u3a_atom),
+  c3_w      pre_w = sab_u->_._vat_u->len_w;
+  c3_w*     nov_w = u3a_wealloc(old_w, pre_w + c3_wiseof(u3a_atom),
                                        len_w + c3_wiseof(u3a_atom));
   u3a_atom* vat_u = (void *)nov_w;
 
@@ -96,6 +97,41 @@ _ci_slab_grow(u3i_slab* sab_u, c3_w len_w)
   sab_u->_._vat_u = vat_u;
   sab_u->buf_w    = vat_u->buf_w;
   sab_u->len_w    = len_w;
+}
+
+/* _ci_slab_fit(): set the slab's length to [len_w] words, with storage
+**                for them. keeps the words it had, up to [len_w].
+**
+**   a slab is on its static word if it has no allocation, whatever
+**   its length: one that was allocated stays so when it shrinks,
+**   and its allocation (the atom's [len_w]) is its room to grow in.
+*/
+static void
+_ci_slab_fit(u3i_slab* sab_u, c3_w len_w)
+{
+  u3a_atom* vat_u = sab_u->_._vat_u;
+
+  if ( !vat_u ) {
+    //  upgrade from static storage
+    //
+    if ( 1 < len_w ) {
+      c3_w dat_w = sab_u->_._sat_w;
+
+      _ci_slab_init(sab_u, len_w);
+      sab_u->buf_w[0] = dat_w;
+      return;
+    }
+  }
+  //  reallocate
+  //
+  else if ( len_w > vat_u->len_w ) {
+    _ci_slab_grow(sab_u, len_w);
+    return;
+  }
+
+  //  XX actually shrink?
+  //
+  sab_u->len_w = len_w;
 }
 
 /* _ci_atom_mint(): finalize a heap-allocated atom at specified length.
@@ -209,31 +245,12 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
   {
     c3_w wor_w = _ci_slab_size(met_g, len_d);
 
-    //  XX actually shrink?
-    //
-    if ( wor_w <= old_w ) {
-      sab_u->len_w = wor_w;
-    }
-    else {
-      //  upgrade from static storage
-      //
-      if ( 1 == old_w ) {
-        c3_w dat_w = *sab_u->buf_w;
+    _ci_slab_fit(sab_u, wor_w);
 
-        _ci_slab_init(sab_u, wor_w);
-        sab_u->buf_w[0] = dat_w;
-      }
-      //  reallocate
-      //
-      else {
-        _ci_slab_grow(sab_u, wor_w);
-      }
-
-      {
-        c3_y*  buf_y = (void*)(sab_u->buf_w + old_w);
-        size_t dif_i = wor_w - old_w;
-        memset(buf_y, 0, dif_i * u3a_word_bytes);
-      }
+    if ( wor_w > old_w ) {
+      c3_y*  buf_y = (void*)(sab_u->buf_w + old_w);
+      c3_z   dif_z = wor_w - old_w;
+      memset(buf_y, 0, dif_z * u3a_word_bytes);
     }
   }
   u3t_off(mal_o);
@@ -249,8 +266,8 @@ u3i_slab_free(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w ) {
-    u3_assert( !vat_u );
+  if ( !vat_u ) {
+    u3_assert( 1 >= len_w );
   }
   else {
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
@@ -272,17 +289,16 @@ u3i_slab_mint(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w ) {
-    c3_w dat_w = *sab_u->buf_w;
+  if ( !vat_u ) {
+    c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
-    u3_assert( !vat_u );
+    u3_assert( 1 >= len_w );
 
     u3t_off(mal_o);
     pro = u3i_word(dat_w);
     u3t_on(mal_o);
   }
   else {
-    u3a_atom* vat_u = sab_u->_._vat_u;
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
     u3_assert( tav_w == (c3_w*)vat_u );
 
@@ -306,21 +322,21 @@ u3_atom
 u3i_slab_moot(u3i_slab* sab_u)
 {
   c3_w      len_w = sab_u->len_w;
+  u3a_atom* vat_u = sab_u->_._vat_u;
   u3_atom     pro;
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w) {
-    c3_w dat_w = *sab_u->buf_w;
+  if ( !vat_u ) {
+    c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
-    u3_assert( !sab_u->_._vat_u );
+    u3_assert( 1 >= len_w );
 
     u3t_off(mal_o);
     pro = u3i_word(dat_w);
     u3t_on(mal_o);
   }
   else {
-    u3a_atom* vat_u = sab_u->_._vat_u;
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
     u3_assert( tav_w == (c3_w*)vat_u );
 

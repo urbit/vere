@@ -387,6 +387,133 @@ _test_jam_roundtrip(void)
   return ret_i;
 }
 
+/* _test_slab_grow(): a slab keeps its allocation when it shrinks, to
+**                    any length, and can then grow, be minted or freed.
+*/
+static c3_i
+_test_slab_grow(void)
+{
+  c3_i     ret_i = 1;
+  u3i_slab sab_u;
+  c3_w       i_w;
+
+#define _SLAB_FILL(len)                                 \
+  u3i_slab_init(&sab_u, u3a_word_bits_log, (len));      \
+  for ( i_w = 0; i_w < (len); i_w++ ) {                 \
+    sab_u.buf_w[i_w] = 7 + i_w;                         \
+  }
+
+  //  an allocated slab, shrunk to one word and to none
+  //
+  {
+    _SLAB_FILL(8);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 1);
+
+    if ( 7 != u3i_slab_mint(&sab_u) ) {
+      fprintf(stderr, "slab: shrink to 1, mint\r\n");
+      ret_i = 0;
+    }
+
+    _SLAB_FILL(8);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 1);
+
+    if ( 7 != u3i_slab_moot(&sab_u) ) {
+      fprintf(stderr, "slab: shrink to 1, moot\r\n");
+      ret_i = 0;
+    }
+
+    _SLAB_FILL(8);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 1);
+    u3i_slab_free(&sab_u);
+
+    _SLAB_FILL(8);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 0);
+
+    if ( 0 != u3i_slab_mint(&sab_u) ) {
+      fprintf(stderr, "slab: shrink to 0, mint\r\n");
+      ret_i = 0;
+    }
+
+    _SLAB_FILL(8);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 0);
+    u3i_slab_free(&sab_u);
+  }
+
+  //  shrunk, then grown: in its allocation, and past it.
+  //  what was cut off comes back as zeros
+  //
+  {
+    c3_w len_w[4] = { 0, 1, 2, 5 };
+    c3_w   j_w, k_w;
+
+    for ( j_w = 0; j_w < 4; j_w++ ) {
+      for ( k_w = 6; k_w <= 24; k_w += 18 ) {
+        _SLAB_FILL(8);
+        u3i_slab_grow(&sab_u, u3a_word_bits_log, len_w[j_w]);
+        u3i_slab_grow(&sab_u, u3a_word_bits_log, k_w);
+
+        if ( k_w != sab_u.len_w ) {
+          fprintf(stderr, "slab: regrow: length\r\n");
+          ret_i = 0;
+        }
+
+        for ( i_w = 0; i_w < k_w; i_w++ ) {
+          if ( sab_u.buf_w[i_w] != ((i_w < len_w[j_w]) ? (7 + i_w) : 0) ) {
+            fprintf(stderr, "slab: regrow %" PRIc3_w " to %" PRIc3_w
+                            ": word %" PRIc3_w "\r\n",
+                            len_w[j_w], k_w, i_w);
+            ret_i = 0;
+            break;
+          }
+        }
+
+        u3i_slab_free(&sab_u);
+      }
+    }
+  }
+
+  //  a slab on its static word: shrunk to none, and grown from there
+  //
+  {
+    _SLAB_FILL(1);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 0);
+
+    if ( 0 != u3i_slab_mint(&sab_u) ) {
+      fprintf(stderr, "slab: static to 0, mint\r\n");
+      ret_i = 0;
+    }
+
+    _SLAB_FILL(1);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 0);
+    u3i_slab_free(&sab_u);
+
+    _SLAB_FILL(1);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 0);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 3);
+
+    if ( sab_u.buf_w[0] || sab_u.buf_w[1] || sab_u.buf_w[2] ) {
+      fprintf(stderr, "slab: static to 0 to 3\r\n");
+      ret_i = 0;
+    }
+
+    u3i_slab_free(&sab_u);
+
+    _SLAB_FILL(1);
+    u3i_slab_grow(&sab_u, u3a_word_bits_log, 3);
+
+    if ( (7 != sab_u.buf_w[0]) || sab_u.buf_w[1] || sab_u.buf_w[2] ) {
+      fprintf(stderr, "slab: static to 3\r\n");
+      ret_i = 0;
+    }
+
+    u3i_slab_free(&sab_u);
+  }
+
+#undef _SLAB_FILL
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -406,6 +533,11 @@ main(int argc, char* argv[])
 
   if ( !_test_cue_short() ) {
     fprintf(stderr, "test cue short: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_slab_grow() ) {
+    fprintf(stderr, "test slab grow: failed\r\n");
     exit(1);
   }
 
