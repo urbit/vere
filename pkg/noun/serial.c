@@ -399,7 +399,24 @@ u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   return bit_d;
 }
 
+#include "ent/ent.h"
 #include "jam_numb.h"
+
+/* u3s_init(): draw the key of the jam's hashes. once a process.
+*/
+void
+u3s_init(void)
+{
+  c3_d key_d[2];
+
+  if ( 0 != ent_getentropy(key_d, sizeof(key_d)) ) {
+    u3l_log("jam: no entropy for a key: %s", strerror(errno));
+    exit(1);
+  }
+
+  _cs_numb_key_d[0] = key_d[0];
+  _cs_numb_key_d[1] = key_d[1] | 1;
+}
 
 /* _cs_jam_slab_full(): the slab under the sink was sized for the jam.
 */
