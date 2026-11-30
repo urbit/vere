@@ -2430,10 +2430,15 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
 /* _ca_wed_stow(): store [kep] to [sot], which holds [old] of [rod_u];
 **   [kep] is more senior or preferred (also on [rod_u] if [sam_t]).
 **   [rod_u] is home only if [u3R] is. [sot] is in some road's heap, or
-**   is u3R's (see u3r_sing_wed()).
+**   is u3R's (see u3r_sing_wed()). [met_t]: measurement counts the
+**   merge, if on a senior road.
 */
 static void
-_ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
+_ca_wed_stow(u3_noun*    sot,
+             u3_noun     kep,
+             u3a_road* rod_u,
+             c3_t      sam_t,
+             c3_t      met_t)
 {
   u3_noun old = *sot;
   c3_t  our_t = (u3R == rod_u);
@@ -2462,7 +2467,7 @@ _ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
     *sot = kep;
   }
 
-  if ( !our_t ) {
+  if ( !our_t && met_t ) {
     u3e_Meter.wvm_d++;
   }
 }
@@ -2490,6 +2495,7 @@ u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
 {
   //  XX assume( *a != *b )
   u3a_road *rod_u = u3R;
+  u3a_road *kid_u = 0;
   c3_t      our_t = 1;
 
   if ( rod_u->kid_p ) {
@@ -2518,25 +2524,37 @@ u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
       u3_noun* sot = kep_t ?  b :  a;
       u3_noun  kep = kep_t ? *a : *b;
 
+      //  measurement: a noun in the sand of [kid_u], the road walked
+      //  before [rod_u], reads as on [rod_u]. a merge with one is a
+      //  merge on [kid_u]: not counted if that's u3R, and a merge on
+      //  a senior inner road if not, even when [rod_u] is home
+      //
+      c3_t san_t = !our_t
+                && (  u3a_in_sand(kid_u, *a)
+                   || u3a_in_sand(kid_u, *b) );
+      c3_t met_t = !san_t || (u3R != kid_u);
+
       //  [*a] and [*b] are both at home and we are not
       //
       if ( !our_t && (&(u3H->rod_u) == rod_u) ) {
-        u3e_Meter.wsg_d++;
+        if      ( !san_t ) u3e_Meter.wsg_d++;
+        else if (  met_t ) u3e_Meter.wvm_d++;
 
         if ( _ca_slot_on(rod_u, sot) ) {  //  [sot] owns [*sot], defer
           _ca_wed_home(sot, kep);
         }
         else {                            //  [sot] borrows
           *sot = kep;
-          u3e_Meter.wsw_d[0]++;
+          if ( !san_t ) u3e_Meter.wsw_d[0]++;
         }
         return;
       }
 
-      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t);
+      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t, met_t);
       return;
     }
 
+    kid_u = rod_u;
     our_t = 0;
   }
   while ( (rod_u = u3tn(u3a_road, rod_u->par_p)) );
