@@ -761,6 +761,12 @@ main(int argc, char* argv[])
   }
   fprintf(stderr, "test defer: ok\r\n");
 
+  //  a failure at the top level asks for a grab (u3o_check_corrupt),
+  //  and until it runs a leak is expected, and not a crash: run it
+  //  here, so that the check at the end holds for the tests after
+  //
+  u3m_vgrab_check(0, 0);
+
   if ( !_test_reap() ) {
     fprintf(stderr, "test reap: failed\r\n");
     exit(1);
@@ -775,6 +781,20 @@ main(int argc, char* argv[])
 
   if ( !_test_take_fail() ) {
     fprintf(stderr, "test take fail: failed\r\n");
+    exit(1);
+  }
+
+  //  the failed exit left part of what it took on the home road, and
+  //  asked for the grab that frees it
+  //
+  if ( !(u3C.wag_h & u3o_check_corrupt) ) {
+    fprintf(stderr, "test take fail: no grab asked for\r\n");
+    exit(1);
+  }
+  u3m_vgrab_check(0, 0);
+
+  if ( !u3a_sweep_leaked() ) {
+    fprintf(stderr, "test take fail: nothing left by the failed takes\r\n");
     exit(1);
   }
   fprintf(stderr, "test take fail: ok\r\n");
