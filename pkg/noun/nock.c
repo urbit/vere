@@ -1537,7 +1537,7 @@ _n_comp(u3_noun* ops, u3_noun fol, c3_o los_o, c3_o tel_o)
 static inline void
 _n_push(c3_ys mov, c3_ys off, u3_noun a)
 {
-  u3R->cap_p += mov;
+  u3a_tell(u3R->cap_p + mov);
 
   //  XX switch to u3a_push()
   //
@@ -2478,7 +2478,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
     nock_in:
       x          = _n_pep(mov, off);
       fam        = u3to(burnframe, u3R->cap_p) + off + mov;
-      u3R->cap_p = u3of(burnframe, fam - off);
+      u3a_tell(u3of(burnframe, fam - off));
       fam->ip_w  = ip_w;
       fam->pog_u = pog_u;
       _n_push(mov, off, x);
@@ -2639,7 +2639,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
         _n_pop(mov);
 
         fam         = u3to(burnframe, u3R->cap_p) + off + mov;
-        u3R->cap_p  = u3of(burnframe, fam - off);
+        u3a_tell(u3of(burnframe, fam - off));
         fam->ip_w   = ip_w;
         fam->pog_u  = pog_u;
 
