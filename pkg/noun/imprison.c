@@ -256,6 +256,16 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
   u3t_off(mal_o);
 }
 
+/* u3i_slab_grow_bare(): resize slab, new space uninitialized.
+*/
+void
+u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
+{
+  u3t_on(mal_o);
+  _ci_slab_fit(sab_u, _ci_slab_size(met_g, len_d));
+  u3t_off(mal_o);
+}
+
 /* u3i_slab_free(): dispose memory backing slab.
 */
 void

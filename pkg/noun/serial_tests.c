@@ -509,6 +509,41 @@ _test_slab_grow(void)
     u3i_slab_free(&sab_u);
   }
 
+  //  grown bare: the words it had are kept, on its static word, in
+  //  its allocation and past it
+  //
+  {
+    c3_w len_w[3] = { 1, 8, 8 };
+    c3_w cut_w[3] = { 1, 3, 8 };
+    c3_w   j_w;
+
+    for ( j_w = 0; j_w < 3; j_w++ ) {
+      _SLAB_FILL(len_w[j_w]);
+      u3i_slab_grow_bare(&sab_u, u3a_word_bits_log, cut_w[j_w]);
+      u3i_slab_grow_bare(&sab_u, u3a_word_bits_log, 6);
+      u3i_slab_grow_bare(&sab_u, u3a_word_bits_log, 40);
+
+      if ( 40 != sab_u.len_w ) {
+        fprintf(stderr, "slab: grow bare: length\r\n");
+        ret_i = 0;
+      }
+
+      for ( i_w = 0; i_w < c3_min(cut_w[j_w], 6); i_w++ ) {
+        if ( sab_u.buf_w[i_w] != (7 + i_w) ) {
+          fprintf(stderr, "slab: grow bare %" PRIc3_w ": word %" PRIc3_w "\r\n",
+                          j_w, i_w);
+          ret_i = 0;
+          break;
+        }
+      }
+
+      //  all of it can be written
+      //
+      memset(sab_u.buf_w, 0xff, (c3_z)sab_u.len_w * u3a_word_bytes);
+      u3i_slab_free(&sab_u);
+    }
+  }
+
 #undef _SLAB_FILL
 
   return ret_i;
