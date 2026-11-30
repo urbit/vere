@@ -1312,6 +1312,17 @@ u3m_leap(c3_w pad_w)
     }
   }
 
+  //  leaving the home road: what compiled nock remembers of its nouns
+  //  by address is stale from here (u3nc_Era_d)
+  //
+  //    before the hold: u3nc_road() loses the nouns it held, and a loss
+  //    can free, which is no work for a section that signals wait for
+  //
+  if ( &(u3H->rod_u) == u3R ) {
+    u3nc_Era_d++;
+  }
+  u3nc_road();
+
   //  until its tables are built, the new road can't be exited, so a
   //  signal that recovers it (u3m_love() on every live road) must wait.
   //  nor can it bail: its escape isn't set, and there's room for what
@@ -1326,14 +1337,6 @@ u3m_leap(c3_w pad_w)
     rod_u->par_p = u3of(u3_road, u3R);
     u3R->kid_p = u3of(u3_road, rod_u);
   }
-
-  //  leaving the home road: what compiled nock remembers of its nouns
-  //  by address is stale from here (u3nc_Era_d)
-  //
-  if ( &(u3H->rod_u) == u3R ) {
-    u3nc_Era_d++;
-  }
-  u3nc_road();
 
   // Stash slow stack pointer
   if ( NULL != u3t_Spin ) {
