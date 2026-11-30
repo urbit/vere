@@ -1192,12 +1192,12 @@ _irealloc(u3_post som_p, c3_w len_w)
 
       old_w = siz_w << u3a_page;
 
-      //  it fits where it is: the pages past it go back. one page
-      //  that a chunk would hold is the exception, and is copied
+      //  it fits where it is, and would be pages if it were new: the
+      //  pages past it go back. what a chunk would hold is copied
+      //  into one, below
       //
       if (  (len_w <= old_w)
-         && (  (1 < siz_w)
-            || (len_w > (((c3_w)1) << (u3a_page - 1))) ) )
+         && (len_w > (((c3_w)1) << (u3a_page - 1))) )
       {
         _pages_trim(pag_w, siz_w, len_w);
 
