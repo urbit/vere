@@ -332,11 +332,16 @@ _cm_yards_back(_cm_yards end_u)
 //
 static _cm_yards _cm_yards_top;
 
+//  a bail is making its ball (see u3m_bail())
+//
+static c3_t _cm_bail_bal_t;
+
 /* _cm_signal_reset(): reset top road after signal longjmp.
 */
 static void
 _cm_signal_reset(void)
 {
+  _cm_bail_bal_t = 0;
   u3R = &u3H->rod_u;
   u3R->cap_p = u3R->mat_p;
   u3R->ear_p = 0;
@@ -746,6 +751,12 @@ STATIC_ASSERT( ((c3_wiseof(u3v_home) * sizeof(c3_w)) == sizeof(u3v_home)),
                "home road alignment" );
 
 STATIC_ASSERT( U3N_VERLAT < (1U << 5), "5-bit bytecode version" );
+
+//  a sand zone takes at most half of a new road, and what is left must
+//  hold the heap and cell cache with a page of cells (see u3m_bail())
+//
+STATIC_ASSERT( ((u3m_road_min / 2) > u3a_heap_init_no),
+               "a road's room for its first heap" );
 
 /* _find_home(): in restored image, point to home road.
 */
@@ -1236,6 +1247,27 @@ u3m_bail(u3_noun how)
     }
   }
 
+  //  the ball's two cells must not fail to be made: a bail from here
+  //  would come back here, with the same lack, until the C stack ran
+  //  out. so:
+  //
+  //  - the road's stack is given back. nothing returns to its frames:
+  //    every u3m_trap() is set on an empty stack, and a road with no
+  //    trap is left (_cm_bail_bare()).
+  //  - a road with a cell cache has the cells it set aside
+  //    (u3a_cell_spare()).
+  //  - a road with none has no heap (_extend_heap() makes both or
+  //    neither), so beyond its sand zone it has all its room, which
+  //    is enough to make them (u3m_road_min, below).
+  //
+  //  should one fail all the same, that is a bug, and it stops here.
+  //  (a signal can take the ball's place: _cm_signal_reset())
+  //
+  u3_assert( !_cm_bail_bal_t );
+  _cm_bail_bal_t = 1;
+
+  u3R->cap_p = u3R->mat_p;
+
   //  release the emergency buffer (home) or the cell cache's spare
   //  cells (an inner road), ensuring space for the ball's cells
   //
@@ -1256,6 +1288,8 @@ u3m_bail(u3_noun how)
       } break;
     }
   }
+
+  _cm_bail_bal_t = 0;
 
   // Reset the spin stack pointer
   if ( NULL != u3t_Spin ) {

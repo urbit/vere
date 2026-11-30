@@ -919,6 +919,85 @@ _test_bare_bail(void)
   return ret_i;
 }
 
+/* _tight_bail(): u3m_soft_top() test fn: a bail on a road that has no
+**   heap, no room left in its sand zone if it has one, and its stack
+**   half a page from its hat. [arg] is the mote: %exit bails outright,
+**   %meme by making a cell there is no room for.
+*/
+static c3_t _tight_zon_t;
+
+static u3_noun
+_tight_bail(u3_noun arg)
+{
+  c3_w gap_w = ((c3_w)1) << (u3a_page - 1);
+
+  if ( u3R->hep.siz_w || u3R->cel.cel_p ) {
+    return c3n;
+  }
+
+  _tight_zon_t = !!(u3R->how.fag_w & u3a_flag_sand);
+
+  if ( _tight_zon_t ) {
+    u3R->san_p = u3R->rut_p;
+  }
+
+  u3R->cap_p = ( c3y == u3a_is_north(u3R) )
+             ? (u3R->hat_p + gap_w)
+             : (u3R->hat_p - gap_w);
+
+  if ( c3__exit == arg ) {
+    return u3m_bail(c3__exit);
+  }
+  return u3nc(1, 2);
+}
+
+/* _test_tight_bail(): the ball of a bail is made where nothing else
+**   can be: the road's stack is given back first, and a road with no
+**   heap has room for one then. The mote is the bail's own: an %exit
+**   stays an %exit.
+*/
+static c3_i
+_test_tight_bail(void)
+{
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 2; i_w++ ) {
+    c3_t    zon_t = !i_w;
+    u3_noun gon;
+
+    u3C.san_w = zon_t ? 64 : 0;
+
+    gon = u3m_soft_top(0, (1 << 18), _tight_bail, c3__exit, 0);
+
+    if (  (2 != u3h(gon)) || (zon_t != _tight_zon_t)
+       || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "tight bail: exit, zone %d\r\n", (c3_i)zon_t);
+      ret_i = 0;
+    }
+    u3z(gon);
+
+    gon = u3m_soft_top(0, (1 << 18), _tight_bail, c3__meme, 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (zon_t != _tight_zon_t) || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "tight bail: meme, zone %d\r\n", (c3_i)zon_t);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -995,6 +1074,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test bare bail: ok\r\n");
+
+  if ( !_test_tight_bail() ) {
+    fprintf(stderr, "test tight bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test tight bail: ok\r\n");
 
   if ( !_test_sand() ) {
     fprintf(stderr, "test sand: failed\r\n");
