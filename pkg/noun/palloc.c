@@ -1236,6 +1236,40 @@ _irealloc(u3_post som_p, c3_w len_w)
   }
 }
 
+/* _itrim(): give back the whole pages of an allocation past its first
+**           [len_w] words, where it is. a chunk is left as it is: its
+**           page holds chunks of one size, so it is only cut by a copy.
+*/
+static void
+_itrim(u3_post som_p, c3_w len_w)
+{
+  u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_w pag_w = post_to_page(som_p);
+
+  if ( pag_w >= HEAP.len_w ) {
+    fprintf(stderr, "\033[31m"
+                    "palloc: trim page out of heap som_p=0x%"PRIxc3_w" pag_w=%"PRIc3_w"\r\n"
+                    "\033[0m",
+                    som_p, pag_w);
+    u3_assert(!"loom: corrupt"); return;
+  }
+
+  if ( u3a_head_pg == dir_u[pag_w] ) {
+    c3_w siz_w = _pages_size(pag_w);
+    c3_w kep_w = (len_w >> u3a_page)
+               + !!(len_w & (((c3_w)1 << u3a_page) - 1));
+
+    if ( !kep_w ) {
+      kep_w = 1;
+    }
+
+    if ( kep_w < siz_w ) {
+      pag_w += HEAP.dir_ws * kep_w;
+      (void)_free_pages(page_to_post(pag_w), pag_w, u3a_head_pg);
+    }
+  }
+}
+
 static void
 _post_status(u3_post som_p)
 {

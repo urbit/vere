@@ -272,15 +272,21 @@ u3a_wfree(void* tox_v)
   }
 }
 
-/* u3a_wtrim(): trim storage.
+/* u3a_wtrim(): trim storage, in place.
 
+   an allocation of whole pages gives back the pages past [len_w];
+   a smaller one keeps what it has.
+
+   tox_v - the allocation
    old_w - old length
    len_w - new length
 */
 void
 u3a_wtrim(void* tox_v, c3_w old_w, c3_w len_w)
 {
-  // XX realloc?
+  (void)old_w;
+
+  _itrim(u3a_outa(tox_v), len_w);
 }
 
 /* u3a_calloc(): allocate and zero-initialize array

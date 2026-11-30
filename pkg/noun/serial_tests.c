@@ -549,6 +549,88 @@ _test_slab_grow(void)
   return ret_i;
 }
 
+/* _test_slab_trim_road(): on this road, a slab of pages minted short
+**                         gives back the pages past its atom.
+*/
+static c3_i
+_test_slab_trim_road(const c3_c* cap_c)
+{
+  c3_i  ret_i = 1;
+  c3_w  pag_w = (c3_w)1 << u3a_page;
+  //  words kept: over a page, and under half of one
+  //
+  c3_w  kep_w[2] = { pag_w + 3, 5 };
+  c3_w  pgs_w[2] = { 2, 1 };
+  c3_w    i_w, j_w;
+
+  for ( i_w = 0; i_w < 2; i_w++ ) {
+    u3i_slab sab_u;
+    u3_atom    vat;
+    c3_w*    vat_w;
+    c3_w*    new_w;
+
+    u3i_slab_init(&sab_u, u3a_word_bits_log, 64 * pag_w);
+
+    for ( j_w = 0; j_w < kep_w[i_w]; j_w++ ) {
+      sab_u.buf_w[j_w] = 7 + j_w;
+    }
+
+    vat   = u3i_slab_mint(&sab_u);
+    vat_w = (c3_w*)u3a_to_ptr(vat);
+
+    //  the next 32 pages fit in what was given back
+    //
+    new_w = u3a_walloc(32 * pag_w);
+
+    if (  (new_w < vat_w)
+       || ((new_w - vat_w) >= (64 * (c3_z)pag_w)) )
+    {
+      fprintf(stderr, "slab trim: %s: %" PRIc3_w ": nothing given back\r\n",
+                      cap_c, kep_w[i_w]);
+      ret_i = 0;
+    }
+    else if ( (c3_z)(new_w - vat_w) < (pgs_w[i_w] * (c3_z)pag_w) ) {
+      fprintf(stderr, "slab trim: %s: %" PRIc3_w ": the atom's pages given back\r\n",
+                      cap_c, kep_w[i_w]);
+      ret_i = 0;
+    }
+
+    memset(new_w, 0xff, 32 * (c3_z)pag_w * sizeof(c3_w));
+
+    if ( kep_w[i_w] != u3r_met(u3a_word_bits_log, vat) ) {
+      fprintf(stderr, "slab trim: %s: length\r\n", cap_c);
+      ret_i = 0;
+    }
+
+    for ( j_w = 0; j_w < kep_w[i_w]; j_w++ ) {
+      if ( (7 + j_w) != u3r_word(j_w, vat) ) {
+        fprintf(stderr, "slab trim: %s: word %" PRIc3_w "\r\n", cap_c, j_w);
+        ret_i = 0;
+        break;
+      }
+    }
+
+    u3a_wfree(new_w);
+    u3z(vat);
+  }
+
+  return ret_i;
+}
+
+/* _test_slab_trim(): on the home road and an inner one.
+*/
+static c3_i
+_test_slab_trim(void)
+{
+  c3_i ret_i = _test_slab_trim_road("home");
+
+  u3m_hate(0);
+  ret_i &= _test_slab_trim_road("inner");
+  u3m_love(0);
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -573,6 +655,11 @@ main(int argc, char* argv[])
 
   if ( !_test_slab_grow() ) {
     fprintf(stderr, "test slab grow: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_slab_trim() ) {
+    fprintf(stderr, "test slab trim: failed\r\n");
     exit(1);
   }
 
