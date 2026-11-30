@@ -922,7 +922,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-R, --versions                Report urbit build info\n",
     "-S, --skip-battery-hashes     Disable battery hashing\n",
     "    --sand-zone MB            Megabytes a computation allocates before it\n"
-    "                              counts references (default 64, or 128 on\n"
+    "                              counts references (default 4, or 8 on\n"
     "                              the 64-bit loom; 0 for none)\n",
     // XX find a way to re-enable
     // "-s, --autoselect-pill      Pill URL from arvo git hash\n",

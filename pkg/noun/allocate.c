@@ -317,7 +317,16 @@ u3a_sand_open(void)
 
   //  Deeply nested roads run out of memory much faster with sand zones
   //
-  if ( u3m_road_depth() > 10 ) return;
+  {
+    c3_w dep_w = 0;
+    for ( u3a_road* r_u = rod_u;
+          r_u->par_p && dep_w <= 10;
+          r_u = u3to(u3a_road, r_u->par_p) )
+    {
+      dep_w++;
+    }
+    if ( dep_w > 10 ) return;
+  }
 
   u3_assert( rod_u->par_p && (rod_u->hat_p == rod_u->rut_p) );
 
