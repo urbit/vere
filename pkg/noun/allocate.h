@@ -88,6 +88,22 @@
 #     define u3a_page_d    11ULL
 #     define u3a_page      U3_NATIVE(u3a_page)
 
+    /* u3a_cell_spare_no: cells an inner road's cell cache sets aside for
+    **                    u3m_bail(), in the last slots of its page: the
+    **                    two of the largest ball, [3 mote trace]. the
+    **                    road makes nothing else before it is left.
+    ** u3a_cell_cap: the cells the cache holds besides.
+    */
+#     define u3a_cell_spare_no  2
+#     define u3a_cell_cap       ((((c3_w)1) << u3a_page) - u3a_cell_spare_no)
+
+    /* u3a_heap_init_no: the most pages an inner road's heap and cell
+    **                   cache take when they're made (_extend_heap()):
+    **                   the page directory, the cache, a page of cells,
+    **                   and the pages of what describes them.
+    */
+#     define u3a_heap_init_no  6
+
     /* u3a_pages: maximum number of pages in memory.
     */
 #     define u3a_pages   (1ULL << (u3a_bits + u3a_vits - u3a_page) )
@@ -819,6 +835,18 @@ u3a_post_info(u3_post);
         */
           void*
           u3a_walloc(c3_w len_w);
+
+        /* u3a_cell_spare(): on an inner road, put the cells its cell
+        **                   cache set aside (u3a_cell_spare_no of them,
+        **                   when the cache was made) where the next
+        **                   allocations find them. u3m_bail() calls it,
+        **                   so that building the error ball can't run
+        **                   out of memory in turn. a road with no cache
+        **                   has allocated nothing outside its sand zone,
+        **                   and has all the room of its counted heap.
+        */
+          void
+          u3a_cell_spare(void);
 
         /* u3a_sand_big: a block of this many words or more is not sand:
         **               it is counted, freed and resized in place.

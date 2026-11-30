@@ -218,6 +218,55 @@ _extend_directory(c3_w siz_w)  // num pages
 #endif
 }
 
+static u3_post _alloc_pages(c3_w);
+static void    _rake_chunks(c3_w, c3_w, c3_t, c3_w*, u3_post*);
+
+/* _init_cells(): give an inner road its cell cache: a page of posts,
+**   filled with the cells of one fresh page, of which the last
+**   u3a_cell_spare_no go in the page's last slots, out of the
+**   allocator's reach until u3a_cell_spare() (a bail) hands them over.
+**
+**   a road whose sand zone has room gets those spare cells and an
+**   empty cache: its cells come from the zone, and a cell in the cache
+**   would be taken first (u3a_celloc_try()) and counted. the cache
+**   stays empty while the zone has room, since no counted cell is made
+**   to be freed into it; when the zone is full, u3a_celloc_cold() fills
+**   it as it does any empty cache.
+*/
+static void
+_init_cells(void)
+{
+  u3_post* cel_p;
+  c3_w     hav_w = 0;
+  c3_w     i_w;
+
+  u3R->cel.cel_p = _alloc_pages(1);
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+
+  //  the page isn't zeroed, and u3a_cell_spare() reads these slots
+  //  whenever there's a cache
+  //
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    cel_p[u3a_cell_cap + i_w] = 0;
+  }
+
+  if ( u3R->how.fag_w & u3a_flag_sand ) {
+    for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+      cel_p[u3a_cell_cap + i_w] = _imalloc(c3_wiseof(u3a_cell));
+    }
+    u3R->cel.hav_w = 0;
+    return;
+  }
+
+  _rake_chunks(c3_wiseof(u3a_cell), u3a_cell_cap, 0, &hav_w, cel_p);
+  u3_assert( hav_w >= u3a_cell_spare_no );
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    cel_p[u3a_cell_cap + i_w] = cel_p[--hav_w];
+  }
+  u3R->cel.hav_w = hav_w;
+}
+
 static u3_post
 _extend_heap(c3_w siz_w)  // num pages
 {
@@ -227,6 +276,26 @@ _extend_heap(c3_w siz_w)  // num pages
 #ifdef SANITY
   assert( HEAP.siz_w >= HEAP.len_w );
 #endif
+
+  //  an inner road gets its heap at its first allocation: with the
+  //  heap's struct zeroed, every allocation comes here (no free
+  //  pages, no chunks). its cell cache comes with it: a road that
+  //  allocates at all is likely to make cells
+  //
+  //
+  //  whole or not at all: _init_heap() writes its directory before it
+  //  asks for room, and the stack of a road with no heap can be right
+  //  at the hat. so the room is asked for first, and a road that
+  //  hasn't got it keeps no heap (u3m_bail() relies on that)
+  //
+  if ( c3_unlikely(!HEAP.siz_w) ) {
+    if ( (u3a_open(u3R) >> u3a_page) < ((c3_d)u3a_heap_init_no + siz_w) ) {
+      return u3m_bail(c3__meme);
+    }
+    _init_heap();
+    _init_cells();
+    u3_assert( (u3a_heap(u3R) >> u3a_page) <= u3a_heap_init_no );
+  }
 
   if ( (HEAP.siz_w - HEAP.len_w) < siz_w ) {
     _extend_directory(siz_w);

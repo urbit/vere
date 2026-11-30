@@ -104,6 +104,113 @@ _test_soft_cax(void)
   return ret_i;
 }
 
+/* _road_made(): the parts of the current road that have been made: bit
+**   0 its heap, bit 1 its cell cache, bits 2 and up its ten tables.
+*/
+static c3_w
+_road_made(void)
+{
+  c3_w tab_w[12] = {
+    u3R->hep.siz_w,    u3R->cel.cel_p,
+    u3R->cax.har_p,    u3R->cax.per_p,    u3R->cax.for_p,
+    u3R->jed.war_p,    u3R->jed.cod_p,    u3R->jed.han_p,
+    u3R->jed.bas_p,    u3R->byc.har_p,    u3R->lop_p,
+    u3R->dup_p
+  };
+  c3_w mad_w = 0, i_w;
+
+  for ( i_w = 0; i_w < 12; i_w++ ) {
+    if ( tab_w[i_w] ) mad_w |= ((c3_w)1 << i_w);
+  }
+  return mad_w;
+}
+
+/* _test_road_lazy(): an inner road is entered with nothing made. its
+**   first allocation makes its heap and its cell cache, with the spare
+**   cells a bail hands over; reading a table makes nothing, and a put
+**   makes that table alone, a memo cache with its bound.
+*/
+static c3_i
+_test_road_lazy(void)
+{
+  c3_i ret_i = 1;
+
+  u3m_hate(0);
+
+  if ( _road_made() || u3R->bug.mer || (u3R->hat_p != u3R->rut_p) ) {
+    fprintf(stderr, "road lazy: made at entry: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  //  reads make nothing
+  //
+  if (  (u3_none != u3h_get(u3R->jed.cod_p, 5))
+     || (u3_none != u3z_find(u3z_memo_keep, 7))
+     || (0 != u3h_wyt(u3R->byc.har_p))
+     || _road_made() )
+  {
+    fprintf(stderr, "road lazy: made by a read: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  //  the first allocation: the heap and the cell cache
+  //
+  {
+    u3_noun  som = u3nc(1, 2);
+    u3_post* mer_p;
+    c3_w     hav_w, i_w;
+
+    if ( 0x3 != _road_made() ) {
+      fprintf(stderr, "road lazy: after a cell: %" PRIxc3_w "\r\n", _road_made());
+      ret_i = 0;
+    }
+    u3z(som);
+
+    mer_p = u3to(u3_post, u3R->cel.cel_p) + u3a_cell_cap;
+    for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+      if ( !mer_p[i_w] ) {
+        fprintf(stderr, "road lazy: spare cell %" PRIc3_w " missing\r\n", i_w);
+        ret_i = 0;
+      }
+    }
+
+    //  handed over once, as a bail does
+    //
+    hav_w = u3R->cel.hav_w;
+    u3a_cell_spare();
+    if ( (hav_w + u3a_cell_spare_no) != u3R->cel.hav_w ) {
+      fprintf(stderr, "road lazy: spare cells not handed over\r\n");
+      ret_i = 0;
+    }
+    u3a_cell_spare();
+    if ( (hav_w + u3a_cell_spare_no) != u3R->cel.hav_w ) {
+      fprintf(stderr, "road lazy: spare cells handed over twice\r\n");
+      ret_i = 0;
+    }
+  }
+
+  //  a put: that table alone, bounded
+  //
+  u3z_save(u3z_memo_keep, 7, 8);
+
+  if (  (0xb != _road_made())
+     || (u3C.per_w != u3to(u3h_root, u3R->cax.per_p)->max_w)
+     || (8 != u3z_find(u3z_memo_keep, 7)) )
+  {
+    fprintf(stderr, "road lazy: after a memo save: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  u3m_love(u3_nul);
+
+  if ( 8 != u3z_find(u3z_memo_keep, 7) ) {
+    fprintf(stderr, "road lazy: memo not promoted\r\n");
+    ret_i = 0;
+  }
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 /* _defer_pair(): u3m_soft() test fn, produces [arg arg].
@@ -395,7 +502,10 @@ _test_edit_road(void)
 **               they should be: with a sand zone (the tail of [arg]) a
 **               cell and a small atom are in the zone and senior to the
 **               road, and an atom of u3a_sand_big words or more is
-**               counted; without one everything is counted.  In either
+**               counted; without one everything is counted.  The
+**               counted atom brings the road's heap and its cell cache:
+**               with a zone the cache is empty but for the cells a bail
+**               needs, and the next cell is in the zone still.  In either
 **               case the home road has no zone.  If the head of [arg] is
 **               yes, the same again on a road within this one.
 */
@@ -429,6 +539,20 @@ _sand_work(u3_noun arg)
   ok_t = ok_t && !u3a_in_sand(u3R, big);
   ok_t = ok_t && ( 1 == u3a_use(big) );
   ok_t = ok_t && !(u3H->rod_u.how.fag_w & u3a_flag_zone);
+
+  if ( zon_t ) {
+    u3_noun  nex   = u3nc(3, 4);
+    u3_post* mer_p = u3to(u3_post, u3R->cel.cel_p) + u3a_cell_cap;
+
+    ok_t = ok_t && u3R->cel.cel_p && !u3R->cel.hav_w;
+    ok_t = ok_t && (u3R->how.fag_w & u3a_flag_sand);
+    ok_t = ok_t && u3a_in_sand(u3R, nex);
+
+    for ( c3_w i_w = 0; ok_t && (i_w < u3a_cell_spare_no); i_w++ ) {
+      ok_t = ok_t && mer_p[i_w];
+    }
+    u3z(nex);
+  }
 
   //  a road within this one
   //
@@ -802,6 +926,11 @@ main(int argc, char* argv[])
 
   if ( !_test_meme() ) {
     fprintf(stderr, "test meme: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_road_lazy() ) {
+    fprintf(stderr, "test road lazy: failed\r\n");
     exit(1);
   }
 

@@ -483,8 +483,8 @@ _test_take_mend(void)
   //
   u3m_hate(0);
   pro = u3nc(u3k(old), 0x7d00);
-  u3h_put(u3R->cax.per_p, 50, u3k(pro));
-  u3h_put(u3R->cax.per_p, 51, u3k(dup));
+  u3h_put(u3h_need(&u3R->cax.per_p, u3C.per_w), 50, u3k(pro));
+  u3h_put(u3h_need(&u3R->cax.per_p, u3C.per_w), 51, u3k(dup));
   pro = u3m_love(pro);
 
   if ( 2 != (u3e_Meter.ctr_d - ctr_d) ) {
@@ -587,7 +587,7 @@ _test_take_mend_full(void)
     u3_noun lis = old;
 
     for ( i_w = 0; i_w < num_w; i_w++ ) {
-      u3h_put(u3R->cax.per_p, 100 + i_w, u3nc(u3k(u3h(lis)), 0x7f00));
+      u3h_put(u3h_need(&u3R->cax.per_p, u3C.per_w), 100 + i_w, u3nc(u3k(u3h(lis)), 0x7f00));
       lis = u3t(lis);
     }
   }
@@ -1049,7 +1049,7 @@ _test_sole_set(void)
   //
   p = u3m_sole_try(u3nc(40, 41));
   m = u3m_sole_try(u3nc(42, 43));
-  u3h_put(u3R->cax.per_p, 44, u3k(p));
+  u3h_put(u3h_need(&u3R->cax.per_p, u3C.per_w), 44, u3k(p));
   u3m_sole_ream();
   if ( !u3a_sole_has(p) || u3a_sole_has(m) ) {
     fprintf(stderr, "test: sole set: ream kept the wrong members\r\n");

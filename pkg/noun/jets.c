@@ -130,7 +130,7 @@ _cj_bash(u3_noun bat)
 
       pro = u3i_bytes(32, dig_y);
       u3_noun bat_sole = u3m_sole_home(u3k(bat));
-      u3h_put(u3R->jed.bas_p, bat_sole, u3m_sole_home(u3k(pro)));
+      u3h_put(u3h_need(&u3R->jed.bas_p, 0), bat_sole, u3m_sole_home(u3k(pro)));
       u3z(bat_sole);
       u3i_slab_free(&sab_u);
       break;
@@ -650,7 +650,7 @@ _cj_spot(u3_noun cor, u3_weak* bas)
         reg = _cj_gust(reg, _cj_loc_axe(loc), _cj_loc_pel(loc), u3k(loc));
         u3_noun bat_sole = u3m_sole_home(u3k(u3h(cor)));
         u3_noun val = u3m_sole_home(u3nc(u3k(*bas), u3k(reg)));
-        u3h_put(u3R->jed.cod_p, bat_sole, val);
+        u3h_put(u3h_need(&u3R->jed.cod_p, 0), bat_sole, val);
         u3z(bat_sole);
         /* caution: could overwrites old value, debug batteries etc.
         **          old value contains old _cj_jit (from different
@@ -658,7 +658,7 @@ _cj_spot(u3_noun cor, u3_weak* bas)
         **          will need to merge with that map here.
         */
         loc = u3m_sole_home(loc);
-        u3h_put(u3R->jed.war_p, loc, u3m_sole_home(act));
+        u3h_put(u3h_need(&u3R->jed.war_p, 0), loc, u3m_sole_home(act));
       }
     }
   }
@@ -1123,7 +1123,7 @@ _cj_hank_find(u3_noun pre, u3_noun tam)
       }
     }
     key = u3m_sole_home(key);
-    u3h_put(u3R->jed.han_p, key, _cj_of_hank(new_u));
+    u3h_put(u3h_need(&u3R->jed.han_p, 0), key, _cj_of_hank(new_u));
     u3z(key);
     return new_u;
   }
@@ -1979,8 +1979,8 @@ _cj_mine(u3_noun cey, u3_noun cor, u3_noun bas)
     hap   = _cj_warm_hump(jax_l, u3t(u3t(loc)));
     u3_noun bat_sole = u3m_sole_home(u3k(bat));
     act   = u3nq(jax_l, hap, bal, _cj_jit(jax_l, bat_sole));
-    u3h_put(u3R->jed.cod_p, bat_sole, u3m_sole_home(u3nc(u3k(bas), reg)));
-    u3h_put(u3R->jed.war_p, loc, u3m_sole_home(act)); // see note in _cj_spot
+    u3h_put(u3h_need(&u3R->jed.cod_p, 0), bat_sole, u3m_sole_home(u3nc(u3k(bas), reg)));
+    u3h_put(u3h_need(&u3R->jed.war_p, 0), loc, u3m_sole_home(act)); // see note in _cj_spot
     u3z(pel); u3z(axe); u3z(bat_sole);
   }
 
@@ -2190,22 +2190,23 @@ void
 u3j_reap(u3a_jets jed_u)
 {
   if ( jed_u.war_p ) {
-    u3h_uni(u3R->jed.war_p, jed_u.war_p);
+    u3h_uni(u3h_need(&u3R->jed.war_p, 0), jed_u.war_p);
     u3h_free(jed_u.war_p);
   }
 
   if ( jed_u.cod_p ) {
-    u3h_uni(u3R->jed.cod_p, jed_u.cod_p);
+    u3h_uni(u3h_need(&u3R->jed.cod_p, 0), jed_u.cod_p);
     u3h_free(jed_u.cod_p);
   }
 
   if ( jed_u.han_p ) {
+    (void)u3h_need(&u3R->jed.han_p, 0);
     u3h_walk_with(jed_u.han_p, _cj_merge_hank_cb, &u3R->jed.han_p);
     u3h_free(jed_u.han_p);
   }
 
   if ( jed_u.bas_p ) {
-    u3h_uni(u3R->jed.bas_p, jed_u.bas_p);
+    u3h_uni(u3h_need(&u3R->jed.bas_p, 0), jed_u.bas_p);
     u3h_free(jed_u.bas_p);
   }
 }
@@ -2240,7 +2241,7 @@ _cj_ream(u3_noun all)
       u3l_log("  bat %"PRIxc3_w", jax %"PRIc3_w, u3r_mug(bat), jax_l);
 #endif
       u3_noun loc_sole = u3m_sole_home(u3k(loc));
-      u3h_put(u3R->jed.war_p, loc_sole, u3m_sole_home(act));
+      u3h_put(u3h_need(&u3R->jed.war_p, 0), loc_sole, u3m_sole_home(act));
       u3z(loc_sole);
     }
     u3z(rul);
@@ -2281,7 +2282,7 @@ _cj_ream(u3_noun all)
         u3l_log("  bat %"PRIxc3_w", jax %"PRIc3_w, u3r_mug(bat), jax_l);
 #endif
         u3_noun loc_sole = u3m_sole_home(u3k(loc));
-        u3h_put(u3R->jed.war_p, loc_sole, u3m_sole_home(act));
+        u3h_put(u3h_need(&u3R->jed.war_p, 0), loc_sole, u3m_sole_home(act));
         u3z(loc_sole);
       }
     }
@@ -2530,7 +2531,7 @@ u3j_load(u3_noun rel)
   while ( u3_nul != ler ) {
     u3x_cell(ler, &lor, &ler);
     u3_noun key = u3m_sole_home(u3k(u3h(lor)));
-    u3h_put(u3R->jed.cod_p, key, u3m_sole_home(u3k(u3t(lor))));
+    u3h_put(u3h_need(&u3R->jed.cod_p, 0), key, u3m_sole_home(u3k(u3t(lor))));
     u3z(key);
   }
 

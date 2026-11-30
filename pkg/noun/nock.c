@@ -1773,7 +1773,7 @@ _n_find(u3_noun pre, u3_noun fol)
           sit_u->pog_p = 0;
           sit_u->fon_o = c3n;
         }
-        u3h_put(u3R->byc.har_p, key, _cn_of_prog(old));
+        u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(old));
         u3z(key);
         return old;
       }
@@ -1788,7 +1788,7 @@ _n_find(u3_noun pre, u3_noun fol)
     if ( &u3H->rod_u == u3R ) {
       u3e_Meter.bca_d++;
     }
-    u3h_put(u3R->byc.har_p, key, _cn_of_prog(gop));
+    u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(gop));
     u3z(key);
     return gop;
   }
@@ -1980,7 +1980,7 @@ _n_hilt_fore(u3_noun hin, u3_noun bus, u3_noun* out)
       if ( u3_none != u3h_git(u3R->lop_p, key) ) {
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       *out = u3nc(tag, key);
     } break;
 
@@ -2102,7 +2102,7 @@ _n_hint_fore(u3_cell hin, u3_noun bus, u3_noun* clu)
         u3t_mean(*clu);
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       u3z(*clu);
       *clu = u3nc(tag, key);
     } break;
@@ -3284,6 +3284,9 @@ u3n_meas(c3_d* num_d, c3_d* byt_d, c3_d* ded_d, c3_d* use_d)
 void
 u3n_reap(u3p(u3h_root) har_p)
 {
+  if ( !u3h_wyt(har_p) ) return;
+
+  (void)u3h_need(&u3R->byc.har_p, 0);
   u3h_walk_with(har_p, _cn_reap_prog_cb, &u3R->byc.har_p);
 }
 
