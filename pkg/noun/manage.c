@@ -31,6 +31,7 @@
 #include "nock.h"
 #include "options.h"
 #include "retrieve.h"
+#include "serial.h"
 #include "trace.h"
 #include "urcrypt.h"
 #include "vortex.h"
@@ -2961,6 +2962,8 @@ u3m_init(size_t len_i)
   _cm_limits();
   _cm_signals();
   _cm_crypto();
+
+  u3s_init();
 
   u3a_init_once();
 

@@ -3,6 +3,8 @@
 #include "noun.h"
 #include "ur/ur.h"
 
+#include <time.h>
+
 /* _setup(): prepare for tests.
 */
 static void
@@ -852,6 +854,222 @@ _test_jam_wide(void)
   return ret_i;
 }
 
+/* _test_jam_time(): the least of three timings of a jam of [som], in ns.
+*/
+static c3_d
+_test_jam_time(u3_noun som)
+{
+  c3_d  bes_d = c3_d_max;
+  c3_w    i_w;
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    struct timespec tim_u;
+    u3i_slab        sab_u;
+    c3_d            ber_d;
+
+    clock_gettime(CLOCK_MONOTONIC, &tim_u);
+    ber_d = ((c3_d)tim_u.tv_sec * 1000000000ULL) + (c3_d)tim_u.tv_nsec;
+
+    u3s_jam(&sab_u, som);
+
+    clock_gettime(CLOCK_MONOTONIC, &tim_u);
+    ber_d = ((c3_d)tim_u.tv_sec * 1000000000ULL) + (c3_d)tim_u.tv_nsec - ber_d;
+
+    u3i_slab_free(&sab_u);
+    bes_d = c3_min(bes_d, ber_d);
+  }
+
+  return bes_d;
+}
+
+/* _test_jam_slow(): is the jam of [bad] out of proportion to the jam of
+**   [con], a noun of its shape? both tests below were over 50 times
+**   slower before the hashes were keyed; 20 times is the line.
+*/
+static c3_i
+_test_jam_slow(const c3_c* cap_c, u3_noun bad, u3_noun con)
+{
+  c3_d con_d = _test_jam_time(con);
+  c3_d bad_d = _test_jam_time(bad);
+
+  if ( bad_d > (20 * con_d) + 1000000 ) {
+    fprintf(stderr, "\033[31mjam %s: %" PRIu64 " us, against %" PRIu64 "\033[0m\r\n",
+                    cap_c, bad_d / 1000, con_d / 1000);
+    return 1;
+  }
+  return 0;
+}
+
+static c3_h _test_rotl(c3_h x_h, c3_w r_w) { return (x_h << r_w) | (x_h >> (32 - r_w)); }
+static c3_h _test_rotr(c3_h x_h, c3_w r_w) { return (x_h >> r_w) | (x_h << (32 - r_w)); }
+
+/* _test_inv(): the inverse of an odd number, mod 2^32.
+*/
+static c3_h
+_test_inv(c3_h a_h)
+{
+  c3_h x_h = a_h;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 6; i_w++ ) {
+    x_h *= 2 - (a_h * x_h);
+  }
+  return x_h;
+}
+
+/* _test_jam_mug_atom(): a 12-byte atom that starts with [fir_h]. its
+**   second block is solved to bring murmur3 to one state for any
+**   [fir_h], so every such atom has one mug; or, for [sam_t] 0, isn't.
+*/
+static u3_atom
+_test_jam_mug_atom(c3_h fir_h, c3_t sam_t)
+{
+  const c3_h c1_h = 0xcc9e2d51, c2_h = 0x1b873593;
+  c3_h has_h = 0xcafebabe, k_h = fir_h, x_h, sec_h;
+  c3_y byt_y[12];
+  c3_w   i_w;
+
+  k_h   *= c1_h; k_h = _test_rotl(k_h, 15); k_h *= c2_h;
+  has_h ^= k_h;  has_h = _test_rotl(has_h, 13); has_h = (has_h * 5) + 0xe6546b64;
+
+  x_h   = _test_rotr((0x1234567 - 0xe6546b64) * _test_inv(5), 13) ^ has_h;
+  sec_h = _test_rotr(x_h * _test_inv(c2_h), 15) * _test_inv(c1_h);
+
+  if ( !sam_t ) {
+    sec_h = fir_h * 0x9e3779b9;
+  }
+
+  for ( i_w = 0; i_w < 4; i_w++ ) {
+    byt_y[i_w]     = fir_h >> (8 * i_w);
+    byt_y[4 + i_w] = sec_h >> (8 * i_w);
+    byt_y[8 + i_w] = 0x81;
+  }
+  return u3i_bytes(12, byt_y);
+}
+
+/* _test_jam_mugs(): 32.000 indirect atoms with one mug. a mug can be
+**   chosen, so the jam can't keep atoms by their mugs alone.
+*/
+static c3_i
+_test_jam_mugs(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun bad = u3_nul, con = u3_nul;
+  c3_h    fir_h = 12345;
+  c3_l    mug_l = 0;
+  c3_w    i_w, dif_w = 0;
+
+  for ( i_w = 0; i_w < 32000; i_w++ ) {
+    u3_atom a = _test_jam_mug_atom(fir_h, 1);
+    u3_atom b = _test_jam_mug_atom(fir_h, 0);
+
+    if ( !i_w ) {
+      mug_l = u3r_mug(a);
+    }
+    else if ( u3r_mug(a) != mug_l ) {
+      fprintf(stderr, "\033[31mjam mugs: not one mug\033[0m\r\n");
+      ret_i = 0;
+    }
+    dif_w += ( u3r_mug(b) != mug_l );
+
+    bad   = u3nc(a, bad);
+    con   = u3nc(b, con);
+    fir_h = (fir_h * 1664525) + 1013904223;
+  }
+
+  if ( dif_w < 31000 ) {
+    fprintf(stderr, "\033[31mjam mugs: the other list shares mugs\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  if ( ret_i && _test_jam_slow("mugs", bad, con) ) {
+    ret_i = 0;
+  }
+
+  //  the one pass is quadratic here: compare through a cue
+  //
+  if ( ret_i ) {
+    u3i_slab sab_u;
+    c3_d     bit_d = u3s_jam(&sab_u, bad);
+    u3_noun    pro = u3s_cue_bytes((bit_d + 7) >> 3, sab_u.buf_y);
+
+    //  u3r_sing() on atoms with one mug compares their words
+    //
+    if ( c3n == u3r_sing(pro, bad) ) {
+      fprintf(stderr, "\033[31mjam mugs: cue differs\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+    u3i_slab_free(&sab_u);
+  }
+
+  u3z(bad); u3z(con);
+  return ret_i;
+}
+
+/* _test_jam_pairs(): [atoms pairs], 16.000 direct atoms and 16.000
+**   cells of two of them. an atom's number is its place in the list, so
+**   the pairs can be picked by the hash of their two numbers: here,
+**   the ones that an unkeyed hash put in the first 64 of the slots.
+**   under a key these are pairs like any others; what it tests is that
+**   the hash is no longer that one.
+*/
+static c3_h
+_test_jam_pair_mix(c3_d x_d)
+{
+  x_d ^= x_d >> 33;
+  x_d *= 0xff51afd7ed558ccdULL;
+  x_d ^= x_d >> 33;
+  return (c3_h)x_d;
+}
+
+static c3_i
+_test_jam_pairs(void)
+{
+  const c3_w siz_w = 16000, sot_w = 65536;
+  u3_noun*     ato = c3_malloc(sizeof(u3_noun) * (siz_w + 1));
+  u3_noun      lis = u3_nul, bap = u3_nul, cop = u3_nul;
+  u3_noun      bad, con;
+  c3_w         i_w, j_w, got_w = 0;
+  c3_i       ret_i = 1;
+
+  for ( i_w = siz_w; i_w >= 1; i_w-- ) {
+    ato[i_w] = 1000 + i_w;
+    lis = u3nc(ato[i_w], lis);
+  }
+
+  for ( i_w = 1; (i_w <= siz_w) && (got_w < siz_w); i_w++ ) {
+    for ( j_w = 1; (j_w <= siz_w) && (got_w < siz_w); j_w++ ) {
+      if ( (_test_jam_pair_mix(((c3_d)i_w << 32) ^ j_w) & (sot_w - 1)) < 64 ) {
+        bap = u3nc(u3nc(ato[i_w], ato[j_w]), bap);
+        got_w++;
+      }
+    }
+  }
+
+  for ( i_w = 1; i_w <= siz_w; i_w++ ) {
+    cop = u3nc(u3nc(ato[i_w], ato[1 + (((c3_d)i_w * 7919) % siz_w)]), cop);
+  }
+
+  c3_free(ato);
+  bad = u3nc(u3k(lis), bap);
+  con = u3nc(lis, cop);
+
+  if ( got_w < siz_w ) {
+    fprintf(stderr, "\033[31mjam pairs: too few\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  if ( ret_i && _test_jam_slow("pairs", bad, con) ) {
+    ret_i = 0;
+  }
+
+  ret_i &= _test_jam_same("pairs", 0, bad);
+
+  u3z(bad); u3z(con);
+  return ret_i;
+}
+
 /* _test_jam_fill(): jam [arg] for its length.
 */
 static u3_noun
@@ -941,6 +1159,16 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_wide() ) {
     fprintf(stderr, "test jam wide: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_mugs() ) {
+    fprintf(stderr, "test jam mugs: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_pairs() ) {
+    fprintf(stderr, "test jam pairs: failed\r\n");
     exit(1);
   }
 

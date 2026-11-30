@@ -16,6 +16,12 @@
 **    depend on nothing but the noun's value. cells are only read.
 **    indirect atoms are mugged.
 **
+**    the hashes are keyed, once a process (u3s_init()): where a number
+**    lands among the slots can't be chosen by whoever makes the noun.
+**    a mug can be chosen, so only one indirect atom is kept under a
+**    hash of its mug, and any other that has that hash is kept under
+**    a keyed hash of its words.
+**
 **    a small noun's tables are in the caller's frame. past that:
 **
 **      - the numbers, which only grow at the end and are read by both
@@ -92,15 +98,40 @@ typedef struct {
   _cs_numb_slot   lot_u[32];
 } _cs_numbs;
 
-/* _cs_numb_mix(): hash a word or two.
+/* _cs_numb_key_d: the key of the hashes below: a word to xor and an
+**   odd multiplier, drawn once a process by u3s_init(). without one,
+**   a noun can be built whose numbers all meet in one run of slots.
+*/
+static c3_d _cs_numb_key_d[2] = { 0, 1 };
+
+/* _cs_numb_mix(): hash a word or two, under the key.
 */
 static inline c3_h
 _cs_numb_mix(c3_d x_d)
 {
+  x_d ^= _cs_numb_key_d[0];
+  x_d *= _cs_numb_key_d[1];
   x_d ^= x_d >> 33;
   x_d *= 0xff51afd7ed558ccdULL;
   x_d ^= x_d >> 33;
   return (c3_h)x_d;
+}
+
+/* _cs_numb_deep(): hash an indirect atom by its words, under the key.
+**   the high bit is set: no hash of a mug has it (_cs_numb_hash()).
+*/
+static c3_h
+_cs_numb_deep(u3_atom a)
+{
+  u3a_atom* a_u = u3a_to_ptr(a);
+  c3_d      h_d = _cs_numb_key_d[0] ^ a_u->len_w;
+  c3_w      i_w;
+
+  for ( i_w = 0; i_w < a_u->len_w; i_w++ ) {
+    h_d  = (h_d ^ a_u->buf_w[i_w]) * _cs_numb_key_d[1];
+    h_d ^= h_d >> 29;
+  }
+  return _cs_numb_mix(h_d) | 0x80000000;
 }
 
 /* _cs_numb_drop(): free a table, unless it is the one in the struct.
@@ -241,7 +272,7 @@ _cs_numb_hash(c3_w lef_w, c3_h rit_h)
 
   return ( c3y == u3a_is_cat(lef_w) )
          ? _cs_numb_mix(lef_w)
-         : u3r_mug(lef_w);
+         : (_cs_numb_mix(u3r_mug(lef_w)) & 0x7fffffff);
 }
 
 /* _cs_numb_same(): is [num_u] the pair, or the atom ([rit_h] 0)?
@@ -341,13 +372,27 @@ _cs_numb_make(_cs_numbs* nus_u, c3_w lef_w, c3_h rit_h)
       has_h = _cs_numb_hash(lef_w, rit_h);
       i_w   = has_h & mas_w;
 
+      c3_t ind_t = !rit_h && (c3n == u3a_is_cat(lef_w));
+
       while ( nus_u->sot_u[i_w].num_h ) {
         _cs_numb_slot  sot_u = nus_u->sot_u[i_w];
 
-        if (  (sot_u.has_h == has_h)
-           && _cs_numb_same(&nus_u->num_u[sot_u.num_h - 1], lef_w, rit_h) )
-        {
-          return sot_u.num_h;
+        if ( sot_u.has_h == has_h ) {
+          const _cs_numb* num_u = &nus_u->num_u[sot_u.num_h - 1];
+
+          if ( _cs_numb_same(num_u, lef_w, rit_h) ) {
+            return sot_u.num_h;
+          }
+          //  one indirect atom at most is kept under a hash of its mug:
+          //  another with that hash is kept under a hash of its words
+          //
+          if (  ind_t && !(has_h >> 31)
+             && !num_u->rit_h && (c3n == u3a_is_cat(num_u->lef_w)) )
+          {
+            has_h = _cs_numb_deep(lef_w);
+            i_w   = has_h & mas_w;
+            continue;
+          }
         }
         i_w = (i_w + 1) & mas_w;
       }
