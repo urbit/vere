@@ -94,7 +94,7 @@ _bsr_font(ur_bsr_t *bsr)
 }
 
 /*
-**  move the font's window along: at least ur_font_min bytes at [cursor].
+**  move the font's window along, from its end: at least a byte at [cursor].
 */
 static __attribute__((noinline)) void
 _bsr_draw(ur_bsr_t *bsr)
@@ -114,6 +114,23 @@ _bsr_draw(ur_bsr_t *bsr)
 }
 
 /*
+**  look ahead, where the window holds fewer than 8 bytes: a byte at
+**  a time, across as many windows as it takes.
+*/
+static __attribute__((noinline)) void
+_bsr_fill_slow(ur_bsr_t *bsr)
+{
+  while ( bsr->cnt < 56 ) {
+    if ( bsr->cursor == bsr->end ) {
+      _bsr_draw(bsr);
+    }
+
+    bsr->buf |= (uint64_t)*bsr->cursor++ << bsr->cnt;
+    bsr->cnt += 8;
+  }
+}
+
+/*
 **  look ahead: [cnt] is at least 56 afterwards.
 */
 static inline void
@@ -122,7 +139,8 @@ _bsr_fill(ur_bsr_t *bsr)
   uint64_t x;
 
   if ( (bsr->end - bsr->cursor) < 8 ) {
-    _bsr_draw(bsr);
+    _bsr_fill_slow(bsr);
+    return;
   }
 
   memcpy(&x, bsr->cursor, 8);

@@ -2590,7 +2590,6 @@ typedef struct {
   uint32_t  max;                        //  ceiling
   uint32_t  syn;                        //  calls to [sync]
   uint32_t  idx;                        //  font: next chunk
-  uint8_t   buf[ur_font_min + OWN_CHK]; //  font: splice
 } _own_t;
 
 static void
@@ -2649,28 +2648,21 @@ static void
 _own_draw(ur_font_t *font)
 {
   _own_t *own = font->ptr;
-  size_t  len = (size_t)(font->end - font->cursor);
 
-  if ( len >= ur_font_min ) {
-    return;
-  }
+  //  the next chunk that has bytes is the window, as it lies
+  //
+  while ( own->idx < own->num ) {
+    uint32_t idx = own->idx++;
 
-  if ( own->idx < own->num ) {
-    font->base += (uint64_t)(font->cursor - font->start);
-    memmove(own->buf, font->cursor, len);
-
-    while ( (len < ur_font_min) && (own->idx < own->num) ) {
-      memcpy(own->buf + len, own->chk[own->idx], own->len[own->idx]);
-      len += own->len[own->idx++];
+    if ( own->len[idx] ) {
+      font->base  += (uint64_t)(font->cursor - font->start);
+      font->start  = font->cursor = own->chk[idx];
+      font->end    = font->start + own->len[idx];
+      return;
     }
-
-    font->start = font->cursor = own->buf;
-    font->end   = own->buf + len;
   }
 
-  if ( len < ur_font_min ) {
-    ur_font_end(font);
-  }
+  ur_font_end(font);
 }
 
 static void
@@ -2744,7 +2736,7 @@ _test_stream_own(void)
   //  and read back as the memory stream reads
   //
   memset(&font, 0, sizeof(font));
-  font.start = font.cursor = font.end = own.buf;
+  font.start = font.cursor = font.end = own.chk[0];
   font.draw  = _own_draw;
   font.ptr   = &own;
 
@@ -2807,6 +2799,128 @@ _test_stream_own(void)
   }
 
   _own_free(&own);
+  free(byt);
+
+  return ret;
+}
+
+/*
+**  a reader and its font are plain values: a reader that is moved
+**  between reads, its old place scribbled over, reads what one left
+**  alone does, to the end and past it; a copy of a memory reader goes
+**  on reading the same bytes by itself. through a descriptor font
+**  with a buffer of one byte or of seven, every look ahead crosses
+**  windows.
+*/
+static int
+_test_stream_move(void)
+{
+  int        ret = 1;
+  FILE    *fil_u = tmpfile();
+  int         fd = fil_u ? fileno(fil_u) : -1;
+  uint8_t    src[400], buf[7];
+  uint64_t   len, i, x = 0x9e3779b97f4a7c15ULL;
+  uint8_t   *byt;
+  ur_bsw_t   bsw;
+  ur_bsr_t     a, pos[2], cop;
+  ur_font_t  fon[2];
+  uint32_t  mode, cur;
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  if ( !fil_u || ((ssize_t)len != write(fd, byt, len)) ) {
+    fprintf(stderr, "stream move: tmpfile failed; skipping\r\n");
+    free(byt);
+    return 1;
+  }
+
+  //  modes: a memory reader; a reader on a descriptor font, whose
+  //  buffer is one byte, then seven. the font moves with its reader
+  //
+  for ( mode = 0; mode < 3; mode++ ) {
+    int cop_t = 0;
+
+    ur_bsr_init(&a, len, byt);
+    cur = 0;
+
+    if ( !mode ) {
+      ur_bsr_init(&pos[0], len, byt);
+    }
+    else {
+      if ( 0 != lseek(fd, 0, SEEK_SET) ) {
+        fprintf(stderr, "stream move: seek fail\r\n");
+        ret = 0;
+        break;
+      }
+      ur_font_fd(&fon[0], fd, buf, (1 == mode) ? 1 : sizeof(buf));
+      ur_bsr_open(&pos[0], &fon[0]);
+    }
+
+    while ( a.bits < ((len << 3) + 300) ) {
+      uint8_t  wid;
+      uint64_t va, vb;
+
+      x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+      wid = (uint8_t)(x % 65);
+
+      va = ur_bsr64_any(&a, wid);
+      vb = ur_bsr64_any(&pos[cur], wid);
+
+      if ( (va != vb) || (a.bits != pos[cur].bits) || !ur_bsr_sane(&pos[cur]) ) {
+        fprintf(stderr, "stream move: mode %u fail at bits=%" PRIu64 "\r\n",
+                        mode, a.bits);
+        ret = 0;
+        break;
+      }
+
+      if ( cop_t ) {
+        if ( (va != ur_bsr64_any(&cop, wid)) || !ur_bsr_sane(&cop) ) {
+          fprintf(stderr, "stream move: copy fail at bits=%" PRIu64 "\r\n",
+                          a.bits);
+          ret = 0;
+          break;
+        }
+      }
+      //  a copy, taken a third of the way in
+      //
+      else if ( !mode && (a.bits > ((len << 3) / 3)) ) {
+        cop   = pos[cur];
+        cop_t = 1;
+      }
+
+      //  move the reader (and its font), and scribble where it was
+      //
+      if ( !(x & 3) ) {
+        pos[!cur] = pos[cur];
+        memset(&pos[cur], 0xff, sizeof(pos[cur]));
+
+        if ( mode ) {
+          fon[!cur] = fon[cur];
+          memset(&fon[cur], 0xff, sizeof(fon[cur]));
+          pos[!cur].font = &fon[!cur];
+        }
+        cur = !cur;
+      }
+    }
+
+    if ( !mode && !cop_t ) {
+      fprintf(stderr, "stream move: no copy taken\r\n");
+      ret = 0;
+    }
+
+    if ( mode && (fon[cur].error || !fon[cur].done || (len != fon[cur].size)) ) {
+      fprintf(stderr, "stream move: mode %u end fail\r\n", mode);
+      ret = 0;
+    }
+  }
+
+  fclose(fil_u);
   free(byt);
 
   return ret;
@@ -2914,6 +3028,12 @@ _test_stream_own(void)
 }
 
 static int
+_test_stream_move(void)
+{
+  return 1;
+}
+
+static int
 _test_stream_max(void)
 {
   return 1;
@@ -2931,6 +3051,7 @@ _test_stream(void)
        & _test_stream_fd_len()
        & _test_stream_err()
        & _test_stream_own()
+       & _test_stream_move()
        & _test_stream_max();
 }
 

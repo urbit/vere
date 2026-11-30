@@ -24,9 +24,8 @@
 /*
 **  a font is a stream to read from.
 **
-**    [draw] is called when the window holds less than the consumer
-**    wants. when it returns, at least [ur_font_min] bytes are readable
-**    at [cursor], starting with the bytes that were unread before.
+**    [draw] is called when the window is empty ([cursor] is [end]).
+**    when it returns, at least one byte is readable at [cursor].
 **    past the end of the input the bytes are zeros, without end.
 **
 **    [size] is the length of the input in bytes, valid once [done]
@@ -35,11 +34,11 @@
 **    [error] is zero or an errno. it is sticky: once set, the input
 **    has ended. check it when the read is finished.
 **
-**    NB: the window can point into the font itself.
-**    don't copy or move a font that is in use.
+**    the window never points into the font, so a font can be moved.
+**    a copy of a memory font reads the same bytes on its own. a copy
+**    of a descriptor font shares the descriptor and the buffer: it is
+**    good only until either of the two draws.
 */
-#define ur_font_min  16
-
 typedef struct ur_font_s ur_font_t;
 
 typedef void (*ur_draw_f)(ur_font_t*);
@@ -57,7 +56,6 @@ struct ur_font_s {
   int                fd;      //  descriptor backend
   uint8_t          *buf;      //  descriptor backend: caller's buffer
   size_t            cap;      //  descriptor backend: its size
-  uint8_t      tail[32];      //  the last bytes of the input, then zeros
 };
 
 /*
@@ -67,7 +65,7 @@ void
 ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt);
 
 /*
-**  read from a blocking descriptor, through [buf] ([cap] >= 64 bytes).
+**  read from a blocking descriptor, through [buf] ([cap] not zero).
 **  reads until the descriptor reports its end.
 */
 void
@@ -86,10 +84,9 @@ ur_font_fd_len(ur_font_t *font, int fd, uint8_t *buf, size_t cap,
                uint64_t len);
 
 /*
-**  for a backend's [draw]: the input ends at [end], with fewer than
-**  [ur_font_min] bytes unread. serves those, then zeros; sets [done]
-**  and [size], and replaces [draw]. if an error ended the input,
-**  set [error] first.
+**  for a backend's [draw]: the input ends at [end], and the window
+**  is empty. serves zeros from here on; sets [done] and [size], and
+**  replaces [draw]. if an error ended the input, set [error] first.
 */
 void
 ur_font_end(ur_font_t *font);

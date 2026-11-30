@@ -20,7 +20,8 @@
 **    NB: ur_bsr*_any() functions behave as if the stream were infinite,
 **    subject to the overall limit of the bit-cursor.
 **
-**    NB: don't copy or move a reader that is in use.
+**    NB: a reader can be moved. a copy is as good as a copy
+**    of its font (see stream.h).
 **
 */
 typedef struct ur_bsr_s {

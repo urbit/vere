@@ -23,49 +23,24 @@ _font_draw_zeros(ur_font_t *font)
 }
 
 /*
-**  in [tail]: the unread bytes there are at least the minimum
-**  until the cursor is well into its zeros.
-*/
-static void
-_font_draw_tail(ur_font_t *font)
-{
-  if ( (font->end - font->cursor) < ur_font_min ) {
-    font->draw = _font_draw_zeros;
-    _font_draw_zeros(font);
-  }
-}
-
-/*
-**  the input ends at [end]: move the unread bytes
-**  (fewer than the minimum) into [tail], followed by zeros.
+**  the input ends at [end], and all of it has been read.
 */
 void
 ur_font_end(ur_font_t *font)
 {
-  size_t len = (size_t)(font->end - font->cursor);
+  assert( font->cursor == font->end );
 
-  assert( len < ur_font_min );
+  font->size = font->base + (uint64_t)(font->cursor - font->start);
+  font->done = 1;
+  font->draw = _font_draw_zeros;
 
-  font->base += (uint64_t)(font->cursor - font->start);
-  font->size  = font->base + len;
-  font->done  = 1;
-
-  //  NB: [cursor] may already point into [tail]
-  //
-  memmove(font->tail, font->cursor, len);
-  memset(font->tail + len, 0, sizeof(font->tail) - len);
-
-  font->start = font->cursor = font->tail;
-  font->end   = font->tail + sizeof(font->tail);
-  font->draw  = _font_draw_tail;
+  _font_draw_zeros(font);
 }
 
 static void
 _font_draw_mem(ur_font_t *font)
 {
-  if ( (font->end - font->cursor) < ur_font_min ) {
-    ur_font_end(font);
-  }
+  ur_font_end(font);
 }
 
 void
@@ -84,25 +59,16 @@ ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt)
 static void
 _font_draw_fd(ur_font_t *font)
 {
-  size_t len = (size_t)(font->end - font->cursor);
+  assert( font->cursor == font->end );
 
-  if ( len >= ur_font_min ) {
-    return;
-  }
-
-  font->base += (uint64_t)(font->cursor - font->start);
-  memmove(font->buf, font->cursor, len);
-  font->start = font->cursor = font->buf;
-  font->end   = font->buf + len;
-
-  while ( len < ur_font_min ) {
-    size_t  max = font->cap - len;
+  while ( 1 ) {
+    size_t  max = font->cap;
     ssize_t ret;
 
     //  [done] already: the length was given, read no further
     //
     if ( font->done ) {
-      uint64_t lef = font->size - (font->base + len);
+      uint64_t lef = font->size - ur_font_tell(font);
 
       if ( !lef ) {
         ur_font_end(font);
@@ -113,11 +79,13 @@ _font_draw_fd(ur_font_t *font)
       }
     }
 
-    ret = read(font->fd, font->buf + len, max);
+    ret = read(font->fd, font->buf, max);
 
     if ( ret > 0 ) {
-      len       += (size_t)ret;
-      font->end += ret;
+      font->base  += (uint64_t)(font->cursor - font->start);
+      font->start  = font->cursor = font->buf;
+      font->end    = font->buf + ret;
+      return;
     }
     else if ( (ret < 0) && (EINTR == errno) ) {
       continue;
@@ -138,7 +106,7 @@ _font_draw_fd(ur_font_t *font)
 void
 ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap)
 {
-  assert( cap >= 64 );
+  assert( cap );
 
   memset(font, 0, sizeof(*font));
 
