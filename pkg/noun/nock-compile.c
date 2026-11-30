@@ -1326,67 +1326,56 @@ _nc_fold(nc_gen* gen_u)
     nc_op* op_u = &(gen_u->ops_u[i_h]);
     nc_op* def_u;
 
-    if ( _nc_eqq != op_u->fam_y ) {
-      continue;
-    }
+    if ( _nc_eqq == op_u->fam_y ) {
+      if ( _nc_none == def_h[op_u->src_h[1]] ) {
+        c3_h tmp_h;
 
-    if ( _nc_none == def_h[op_u->src_h[1]] ) {
-      c3_h tmp_h;
+        if ( _nc_none == def_h[op_u->src_h[0]] ) {
+          continue;
+        }
+        tmp_h          = op_u->src_h[0];
+        op_u->src_h[0] = op_u->src_h[1];
+        op_u->src_h[1] = tmp_h;
+      }
+
+      def_u = &(gen_u->ops_u[def_h[op_u->src_h[1]]]);
+
+      if ( _nc_imm != def_u->fam_y ) {
+        op_u->fam_y = _nc_eql;
+        op_u->imm_h = def_u->imm_h;
+      }
+      else if ( 0 == def_u->imm_h ) {
+        op_u->fam_y = _nc_brz;
+        op_u->imm_h = 0;
+      }
+      else {
+        op_u->fam_y = _nc_eqi;
+        op_u->imm_h = def_u->imm_h;
+      }
+      op_u->src_h[1] = _nc_none;
+    }
+    else if ( _nc_hdp == op_u->fam_y ) {
+      u3_noun clu, lit, tag = gen_u->lin[op_u->imm_h];
+      if (  (c3__hunk != tag) && (c3__lose != tag)
+         && (c3__mean != tag) && (c3__spot != tag) )
+      {
+        continue;
+      }
 
       if ( _nc_none == def_h[op_u->src_h[0]] ) {
         continue;
       }
-      tmp_h          = op_u->src_h[0];
-      op_u->src_h[0] = op_u->src_h[1];
-      op_u->src_h[1] = tmp_h;
+
+      def_u = &(gen_u->ops_u[def_h[op_u->src_h[0]]]);
+      clu   = ( _nc_imm == def_u->fam_y ) ? def_u->imm_h
+                                          : gen_u->lin[def_u->imm_h];
+      lit   = u3nc(tag, u3k(clu));
+
+      op_u->fam_y    = _nc_hlp;
+      op_u->imm_h    = _nc_lit(gen_u, lit);
+      op_u->src_h[0] = _nc_none;
+      u3z(lit);
     }
-
-    def_u = &(gen_u->ops_u[def_h[op_u->src_h[1]]]);
-
-    if ( _nc_imm != def_u->fam_y ) {
-      op_u->fam_y = _nc_eql;
-      op_u->imm_h = def_u->imm_h;
-    }
-    else if ( 0 == def_u->imm_h ) {
-      op_u->fam_y = _nc_brz;
-      op_u->imm_h = 0;
-    }
-    else {
-      op_u->fam_y = _nc_eqi;
-      op_u->imm_h = def_u->imm_h;
-    }
-    op_u->src_h[1] = _nc_none;
-  }
-
-  for ( i_h = 0; i_h < gen_u->opn_h; i_h++ ) {
-    nc_op*  op_u = &(gen_u->ops_u[i_h]);
-    nc_op*  def_u;
-    u3_noun tag, clu, lit;
-
-    if ( _nc_hdp != op_u->fam_y ) {
-      continue;
-    }
-
-    tag = gen_u->lin[op_u->imm_h];
-    if (  (c3__hunk != tag) && (c3__lose != tag)
-       && (c3__mean != tag) && (c3__spot != tag) )
-    {
-      continue;
-    }
-
-    if ( _nc_none == def_h[op_u->src_h[0]] ) {
-      continue;
-    }
-
-    def_u = &(gen_u->ops_u[def_h[op_u->src_h[0]]]);
-    clu   = ( _nc_imm == def_u->fam_y ) ? def_u->imm_h
-                                        : gen_u->lin[def_u->imm_h];
-    lit   = u3nc(tag, u3k(clu));
-
-    op_u->fam_y    = _nc_hlp;
-    op_u->imm_h    = _nc_lit(gen_u, lit);
-    op_u->src_h[0] = _nc_none;
-    u3z(lit);
   }
 
   u3a_free(def_h);
