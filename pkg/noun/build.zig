@@ -230,8 +230,10 @@ pub fn build(b: *std.Build) !void {
 
     for (install_headers) |h| pkg_noun.installHeader(b.path(h), h);
 
-    if (t.os.tag == .windows)
+    if (t.os.tag == .windows) {
         pkg_noun.installHeader(b.path("platform/windows/wloom.h"), "wloom.h");
+        pkg_noun.installHeader(b.path("platform/windows/setjmp.h"), "setjmp.h");
+    }
 
     pkg_noun.installHeader(b.path(switch (t.os.tag) {
         .macos => "platform/darwin/rsignal.h",
@@ -245,6 +247,7 @@ pub fn build(b: *std.Build) !void {
 
 const c_source_files = [_][]const u8{
     "allocate.c",
+    "crib.c",
     "direct.c",
     "events.c",
     "hashtable.c",
@@ -467,6 +470,7 @@ const install_headers = [_][]const u8{
     "canon.h",
     "direct.h",
     "copy_migrate.h",
+    "crib.h",
     "error.h",
     "events.h",
     "hashtable.h",

@@ -560,7 +560,7 @@ static u3_noun
 _d_load(u3_atom pil)
 {
   u3_noun old   = u3R->ska.cor;
-  u3_noun steel = u3m_dedup(u3s_cue_atom(pil));
+  u3_noun steel = u3m_sole_try(u3s_cue_atom(pil));
   u3_noun tag, nok, trap, nul, cor, ver, ole;
 
   u3x_qual(steel, &tag, &nok, &trap, &nul);

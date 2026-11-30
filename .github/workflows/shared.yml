@@ -89,6 +89,21 @@ jobs:
           # 8GB cache limit chosen at random
           cache-size-limit: 8192
 
+      #  the dependencies come from half a dozen hosts, and one failed
+      #  download loses the job: fetch them first, and try again. what
+      #  is fetched is cached, so a retry only repeats what failed.
+      #  (all of them here: -Dall builds for macos, whose sdk is lazy.)
+      #
+      - name: Fetch dependencies
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if zig build --fetch=all; then exit 0; fi
+            echo "fetch failed, attempt $i" >&2
+            sleep 20
+          done
+          echo "::error title=dependencies did not download::six attempts"
+          exit 1
+
       - name: Build binaries
         run: |
           # Add -Dvere64 flag for 64-bit builds
@@ -138,11 +153,20 @@ jobs:
             palloc-test events-test    \
             bytestream-test mesa-test  \
             nock-compile-test          \
-            benchmarks                 \
+            soft-test benchmarks       \
             -Doptimize=ReleaseFast     \
             -Dpace=${{inputs.pace}}    \
             $VERE64_FLAG               \
             --summary all
+
+      #  soft-test again, booting from an ivory pill that isn't
+      #  canonicalized, so that home holds equal nouns at different
+      #  addresses for inner roads to unify (the step above canonicalizes
+      #  the pill at boot). run the installed binary directly, so that a
+      #  cached run step can't stand in for it.
+      #
+      - name: Run soft-test (uncanonicalized pill)
+        run: SOFT_TEST_RAW=1 ./zig-out/bin/soft-test
 
       - name: Build test binary
         if: ${{ inputs.fake_tests }}
@@ -304,6 +328,21 @@ jobs:
           version: 0.15.2
           cache-size-limit: 8192
 
+      #  the dependencies come from half a dozen hosts, and one failed
+      #  download loses the job: fetch them first, and try again. what
+      #  is fetched is cached, so a retry only repeats what failed.
+      #
+      - name: Fetch dependencies
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if zig build --fetch; then exit 0; fi
+            echo "fetch failed, attempt $i" >&2
+            sleep 20
+          done
+          echo "::error title=dependencies did not download::six attempts"
+          exit 1
+
       #  NB: -Dtarget is explicit even though this is a windows host. a
       #  native build would default to the msvc abi, and we ship gnu --
       #  pkg/c3/platform/windows and pkg/noun/platform/windows are mingw
@@ -368,6 +407,7 @@ jobs:
             pact-test newt-test              \
             unix-test boot-test              \
             vere-noun-test wloom-test        \
+            soft-test                        \
             -Dtarget=x86_64-windows-gnu      \
             -Doptimize=ReleaseFast           \
             -Dpace=${{ inputs.pace }}        \
@@ -395,6 +435,13 @@ jobs:
             "${b}"
           done
 
+      #  soft-test again, from a pill that isn't canonicalized (see the
+      #  linux job)
+      #
+      - name: Run soft-test (uncanonicalized pill)
+        shell: bash
+        run: SOFT_TEST_RAW=1 zig-out/bin/soft-test.exe
+
   windows-migration-test:
     name: Windows migration roundtrip
     runs-on: windows-2022
@@ -410,6 +457,21 @@ jobs:
         with:
           version: 0.15.2
           cache-size-limit: 8192
+
+      #  the dependencies come from half a dozen hosts, and one failed
+      #  download loses the job: fetch them first, and try again. what
+      #  is fetched is cached, so a retry only repeats what failed.
+      #
+      - name: Fetch dependencies
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if zig build --fetch; then exit 0; fi
+            echo "fetch failed, attempt $i" >&2
+            sleep 20
+          done
+          echo "::error title=dependencies did not download::six attempts"
+          exit 1
 
       - name: Build 64-bit migration binary
         shell: bash
@@ -467,6 +529,21 @@ jobs:
         with:
           version: 0.15.2
           cache-size-limit: 8192
+
+      #  the dependencies come from half a dozen hosts, and one failed
+      #  download loses the job: fetch them first, and try again. what
+      #  is fetched is cached, so a retry only repeats what failed.
+      #
+      - name: Fetch dependencies
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if zig build --fetch; then exit 0; fi
+            echo "fetch failed, attempt $i" >&2
+            sleep 20
+          done
+          echo "::error title=dependencies did not download::six attempts"
+          exit 1
 
       - name: Build
         shell: bash
@@ -526,6 +603,20 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.15.2
+
+      #  the dependencies come from half a dozen hosts, and one failed
+      #  download loses the job: fetch them first, and try again. what
+      #  is fetched is cached, so a retry only repeats what failed.
+      #
+      - name: Fetch dependencies
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if zig build --fetch; then exit 0; fi
+            echo "fetch failed, attempt $i" >&2
+            sleep 20
+          done
+          echo "::error title=dependencies did not download::six attempts"
+          exit 1
 
       - name: Build 64-bit migration binary
         run: |

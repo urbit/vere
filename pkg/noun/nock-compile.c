@@ -4799,8 +4799,10 @@ _nc_las_key(u3_noun sub, u3_noun fol)
 **   - it is filled and read off the home road only, and holds nouns of the
 **     home road only (the formula, the context unless it is a direct atom,
 **     the entry [sock program] of the home road's table).  While any other
-**     road runs, nothing on the home road is freed, moved or unified
-**     (u3a_wed() stops below it), and no program of it is dropped;
+**     road runs, nothing on the home road is freed or moved, and no
+**     program of it is dropped: u3a_wed() may point a slot of the home
+**     road at an equal noun, but what the slot held is kept until the exit
+**     home (the home lose list), so an address stays the noun it was;
 **   - u3nc_Era_d counts the departures from the home road (u3m_leap()), and
 **     an entry of another era is no entry: what the home road frees while
 **     it runs is never compared with;
@@ -5892,7 +5894,7 @@ _nc_save(c3_h cid_h, u3_noun key, u3_noun pro)
        ? (&(u3H->rod_u) != u3R)
        : (0 == u3R->ski.gul) )
   {
-    pro = u3z_save_dedup(cid_h, key, pro);
+    pro = u3z_save_sole(cid_h, key, pro);
   }
   else {
     u3z(key);
