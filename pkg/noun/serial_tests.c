@@ -617,16 +617,90 @@ _test_slab_trim_road(const c3_c* cap_c)
   return ret_i;
 }
 
-/* _test_slab_trim(): on the home road and an inner one.
+/* _test_slab_trim_sand(): on this road, a slab that is sand, minted
+**                         short, is left where it is.
+*/
+static c3_i
+_test_slab_trim_sand(void)
+{
+  c3_i     ret_i = 1;
+  u3i_slab sab_u;
+  u3_atom    vat;
+  c3_w       i_w;
+
+  u3i_slab_init(&sab_u, u3a_word_bits_log, u3a_sand_big / 2);
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    sab_u.buf_w[i_w] = 7 + i_w;
+  }
+
+  if ( !u3a_in_sand(u3R, u3a_to_pug(u3a_outa(sab_u._._vat_u))) ) {
+    fprintf(stderr, "slab trim: sand: the slab is not sand\r\n");
+    ret_i = 0;
+  }
+
+  vat = u3i_slab_mint(&sab_u);
+
+  if (  (3 != u3r_met(u3a_word_bits_log, vat))
+     || (7 != u3r_word(0, vat))
+     || (9 != u3r_word(2, vat)) )
+  {
+    fprintf(stderr, "slab trim: sand: words\r\n");
+    ret_i = 0;
+  }
+
+  u3z(vat);
+
+  //  a jam's slab has room past its bytes
+  //
+  {
+    u3_noun som = u3nc(u3i_string("a jam of sand"), 0x7fffffff);
+    u3_atom jam;
+
+    u3s_jam(&sab_u, som);
+    jam = u3i_slab_mint(&sab_u);
+
+    {
+      u3_noun pro = u3s_cue_atom(jam);
+
+      if ( c3n == u3r_sing(pro, som) ) {
+        fprintf(stderr, "slab trim: sand: jam\r\n");
+        ret_i = 0;
+      }
+      u3z(pro);
+    }
+
+    u3z(jam);
+    u3z(som);
+  }
+
+  return ret_i;
+}
+
+/* _test_slab_trim(): on the home road and an inner one, and on an
+**                    inner one with a sand zone.
 */
 static c3_i
 _test_slab_trim(void)
 {
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
   c3_i ret_i = _test_slab_trim_road("home");
 
   u3m_hate(0);
   ret_i &= _test_slab_trim_road("inner");
   u3m_love(0);
+
+  u3C.san_w  = 64;
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  u3m_hate(0);
+  ret_i &= _test_slab_trim_road("inner, with sand");
+  ret_i &= _test_slab_trim_sand();
+  u3m_love(0);
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
 
   return ret_i;
 }

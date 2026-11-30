@@ -511,6 +511,14 @@ u3a_wtrim(void* tox_v, c3_w old_w, c3_w len_w)
 {
   (void)old_w;
 
+  //  sand is not freed, and is never whole pages
+  //
+  if (  c3_unlikely(u3R->how.fag_w & u3a_flag_zone)
+     && !_ca_counted(u3a_outa(tox_v)) )
+  {
+    return;
+  }
+
   _itrim(u3a_outa(tox_v), len_w);
 }
 
