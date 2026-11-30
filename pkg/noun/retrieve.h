@@ -180,10 +180,35 @@
         c3_l
         u3r_mug_word(c3_w key_w);
 
-      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      /* u3r_mug_cold(): mug a noun, whatever its mug slot holds.
       */
         c3_h
-        u3r_mug(u3_noun veb);
+        u3r_mug_cold(u3_noun veb);
+
+      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      **
+      **   the mug a noun already has is read here; a noun without one,
+      **   or one that has left for a copy elsewhere (its slot holds the
+      **   copy's address, above 31 bits), goes to u3r_mug_cold().
+      */
+        inline c3_h
+        u3r_mug(u3_noun veb)
+        {
+          if ( c3y == u3a_is_cat(veb) ) {
+            return u3r_mug_word(veb);
+          }
+          else {
+            c3_w mug_w;
+
+            u3_assert( u3_none != veb );
+
+            mug_w = ((u3a_noun*)u3a_to_ptr(veb))->mug_w;
+
+            return ( c3_likely(mug_w && !(mug_w >> 31)) )
+                   ? (c3_h)mug_w
+                   : u3r_mug_cold(veb);
+          }
+        }
 
       /* u3r_fing():
       **
