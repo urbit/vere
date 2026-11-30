@@ -2477,6 +2477,13 @@ _ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
 **   a) both nouns are junior to u3R, b) the relevant deferred lose-list
 **   is full and the reference cannot be leaked (under memory debugging),
 **   or c) a home refcount is saturated.
+**
+**   Note on sand zones: u3a_wed walk misatributes a noun in a sand zone of a
+**   road to that road's parent. That's fine: the slot that holds it is never in
+**   the parent's heap, so from walk's POV it is borrowed and not counted, which
+**   is true for nouns in sand zone. _ca_wed_keep never prefers that noun to a
+**   noun that is actually in the parent's road, since the parent's noun either
+**   has a deeper address or it is in the off-loom hashcons set.
 */
 void
 u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
