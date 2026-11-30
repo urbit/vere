@@ -552,7 +552,8 @@ _test_slab_grow(void)
 }
 
 /* _test_slab_trim_road(): on this road, a slab of pages minted short
-**                         gives back the pages past its atom.
+**                         gives back the pages past its atom; all of
+**                         them, if a chunk holds the atom.
 */
 static c3_i
 _test_slab_trim_road(const c3_c* cap_c)
@@ -562,16 +563,18 @@ _test_slab_trim_road(const c3_c* cap_c)
   //  words kept: over a page, and under half of one
   //
   c3_w  kep_w[2] = { pag_w + 3, 5 };
-  c3_w  pgs_w[2] = { 2, 1 };
+  c3_w  pgs_w[2] = { 2, 0 };
   c3_w    i_w, j_w;
 
   for ( i_w = 0; i_w < 2; i_w++ ) {
     u3i_slab sab_u;
     u3_atom    vat;
     c3_w*    vat_w;
+    c3_w*    old_w;
     c3_w*    new_w;
 
     u3i_slab_init(&sab_u, u3a_word_bits_log, 64 * pag_w);
+    old_w = (c3_w*)sab_u._._vat_u;
 
     for ( j_w = 0; j_w < kep_w[i_w]; j_w++ ) {
       sab_u.buf_w[j_w] = 7 + j_w;
@@ -584,14 +587,20 @@ _test_slab_trim_road(const c3_c* cap_c)
     //
     new_w = u3a_walloc(32 * pag_w);
 
-    if (  (new_w < vat_w)
-       || ((new_w - vat_w) >= (64 * (c3_z)pag_w)) )
+    if ( (vat_w == old_w) != !!pgs_w[i_w] ) {
+      fprintf(stderr, "slab trim: %s: %" PRIc3_w ": the atom %s\r\n",
+                      cap_c, kep_w[i_w], pgs_w[i_w] ? "moved" : "kept a page");
+      ret_i = 0;
+    }
+
+    if (  (new_w < old_w)
+       || ((new_w - old_w) >= (64 * (c3_z)pag_w)) )
     {
       fprintf(stderr, "slab trim: %s: %" PRIc3_w ": nothing given back\r\n",
                       cap_c, kep_w[i_w]);
       ret_i = 0;
     }
-    else if ( (c3_z)(new_w - vat_w) < (pgs_w[i_w] * (c3_z)pag_w) ) {
+    else if ( (c3_z)(new_w - old_w) < (pgs_w[i_w] * (c3_z)pag_w) ) {
       fprintf(stderr, "slab trim: %s: %" PRIc3_w ": the atom's pages given back\r\n",
                       cap_c, kep_w[i_w]);
       ret_i = 0;

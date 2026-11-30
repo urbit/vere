@@ -1192,12 +1192,12 @@ _irealloc(u3_post som_p, c3_w len_w)
 
       old_w = siz_w << u3a_page;
 
-      //  it fits where it is: the pages past it go back. one page
-      //  that a chunk would hold is the exception, and is copied
+      //  it fits where it is, and would be pages if it were new: the
+      //  pages past it go back. what a chunk would hold is copied
+      //  into one, below
       //
       if (  (len_w <= old_w)
-         && (  (1 < siz_w)
-            || (len_w > (((c3_w)1) << (u3a_page - 1))) ) )
+         && (len_w > (((c3_w)1) << (u3a_page - 1))) )
       {
         _pages_trim(pag_w, siz_w, len_w);
 
@@ -1258,11 +1258,12 @@ _irealloc(u3_post som_p, c3_w len_w)
   }
 }
 
-/* _itrim(): give back the whole pages of an allocation past its first
-**           [len_w] words, where it is. a chunk is left as it is: its
-**           page holds chunks of one size, so it is only cut by a copy.
+/* _itrim(): cut an allocation of pages to [len_w] words, as a
+**           reallocation would: the whole pages past them go back, or
+**           all of them, if a chunk holds the words (a copy). a chunk
+**           is left as it is. produces where the words are.
 */
-static void
+static u3_post
 _itrim(u3_post som_p, c3_w len_w)
 {
   u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
@@ -1273,12 +1274,14 @@ _itrim(u3_post som_p, c3_w len_w)
                     "palloc: trim page out of heap som_p=0x%"PRIxc3_w" pag_w=%"PRIc3_w"\r\n"
                     "\033[0m",
                     som_p, pag_w);
-    u3_assert(!"loom: corrupt"); return;
+    u3_assert(!"loom: corrupt"); return 0;
   }
 
   if ( u3a_head_pg == dir_u[pag_w] ) {
-    _pages_trim(pag_w, _pages_size(pag_w), len_w);
+    return _irealloc(som_p, len_w);
   }
+
+  return som_p;
 }
 
 static void

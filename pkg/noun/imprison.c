@@ -161,7 +161,8 @@ _ci_atom_mint(u3a_atom* vat_u, c3_w len_w)
 
     if ( old_w > len_w ) {
       c3_y wiz_y = c3_wiseof(u3a_atom);
-      u3a_wtrim(nov_w, old_w + wiz_y, len_w + wiz_y);
+      nov_w = u3a_wtrim(nov_w, old_w + wiz_y, len_w + wiz_y);
+      vat_u = (void*)nov_w;
     }
   }
 
