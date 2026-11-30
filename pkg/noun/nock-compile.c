@@ -4469,7 +4469,9 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
 #endif
   }
 
-  u3h_walk_with(gen_u->lit_p, _nc_lit_cb, pog_u->lit_u.non);
+  for ( i_h = 0; i_h < gen_u->lit_h; i_h++ ) {
+    pog_u->lit_u.non[i_h] = u3k(gen_u->lin[i_h]);
+  }
 
   //  the destination slot of a call is in its site
   //  not done in _nc_encode to avoid the destination slot's value affecting
