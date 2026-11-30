@@ -286,6 +286,12 @@ static const struct {
 */
 #define _nc_edgy(fam)  (_nc_fam[fam].tar_y && _nc_fam[fam].src_y)
 
+/* _nc_lity(): whether the immediate of a family is a literal index: not
+**             a call site's, nor the atom itself (IMM, EQI).
+*/
+#define _nc_lity(fam)  (  _nc_fam[fam].imm_y && !_nc_fam[fam].sot_y            \
+                       && (_nc_imm != (fam)) && (_nc_eqi != (fam)) )
+
 /* _nc_bas_y: first opcode of a family in OPCODES: the opcode of an op is
 **            _nc_bas_y[fam] + 2 * variant bits + width, for the widths
 **            _B (0) and _S (1).  _nc_vas_y: the first in WIDES: the _V
@@ -854,7 +860,7 @@ _nc_kids(nc_gen* gen_u, u3_noun blob, c3_h* kid_h)
     }
 
     case c3__eqq:
-    case c3_s3('l','t','i'): {
+    case c3__lti: {
       u3x_qual(a, NULL, NULL, &z, &o);
       break;
     }
@@ -1216,7 +1222,7 @@ _nc_fin(nc_gen* gen_u, u3_noun fin, c3_h nex_h)
       op_u->tar_h    = _nc_bare(gen_u, d);
     } break;
 
-    case c3_s3('l','t','i'): {
+    case c3__lti: {
       u3x_qual(arg, &a, &b, &c, &d);
       if ( c3n == u3a_is_cat(a) ) {
         u3m_bail(c3__fail);
@@ -3922,15 +3928,6 @@ _nc_prog_new(c3_h byc_h, c3_h lit_h, c3_h dir_h, c3_h sot_h)
   return pog_u;
 }
 
-/* _nc_lit_cb(): put a literal in its place.
-*/
-static void
-_nc_lit_cb(u3_noun kev, void* ptr_v)
-{
-  u3_noun* non = ptr_v;
-  non[u3t(kev)] = u3k(u3h(kev));
-}
-
 /* _nc_dire_jet(): resolve the jet of a restored call site.
 */
 static void
@@ -4396,6 +4393,37 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
   }
 
   _nc_reuse(gen_u);
+
+  //  the literals the ops still read, in the order they were made: dead
+  //  code elimination and _nc_fold() leave others behind.  An index only
+  //  shrinks, so lin compacts in place; lit_p is stale from here on.
+  //
+  {
+    c3_h* ren_h = u3a_calloc(c3_max(gen_u->lit_h, 1), sizeof(c3_h));
+    c3_h  lit_h = 0;
+
+    for ( i_h = 0; i_h < gen_u->opn_h; i_h++ ) {
+      if ( _nc_lity(gen_u->ops_u[i_h].fam_y) ) {
+        ren_h[gen_u->ops_u[i_h].imm_h] = 1;
+      }
+    }
+    for ( i_h = 0; i_h < gen_u->lit_h; i_h++ ) {
+      if ( ren_h[i_h] ) {
+        gen_u->lin[lit_h] = gen_u->lin[i_h];
+        ren_h[i_h] = lit_h++;
+      }
+    }
+    for ( i_h = 0; i_h < gen_u->opn_h; i_h++ ) {
+      nc_op* op_u = &(gen_u->ops_u[i_h]);
+
+      if ( _nc_lity(op_u->fam_y) ) {
+        op_u->imm_h = ren_h[op_u->imm_h];
+      }
+    }
+
+    gen_u->lit_h = lit_h;
+    u3a_free(ren_h);
+  }
 
 #ifdef U3NC_STAT
   c3_d bor_d = _nc_stat_borrow(gen_u, arg_h);
