@@ -635,7 +635,11 @@ _pave_parts(void)
 {
   u3a_init_heap();
 
-  if ( &(u3H->rod_u) != u3R ) {
+  //  a road with a sand zone gets its cell cache with its counted heap
+  //
+  if (  (&(u3H->rod_u) != u3R)
+     && !(u3R->how.fag_w & u3a_flag_sand) )
+  {
     u3R->cel.cel_p = u3of(u3_post, u3a_walloc(((c3_w)1) << u3a_page));
   }
   u3R->cax.har_p = u3h_new_cache(u3C.hap_w);  //  transient
@@ -650,7 +654,7 @@ _pave_parts(void)
   u3R->lop_p     = u3h_new();
   u3R->tim       = u3_nul;
   u3R->dup_p     = u3h_new();
-  u3R->how.fag_w = 0;
+  u3R->how.fag_w &= u3a_flag_zone;
 }
 
 static c3_d
@@ -1339,6 +1343,7 @@ u3m_leap(c3_w pad_w)
   */
   {
     u3R = rod_u;
+    u3a_sand_open();
     _pave_parts();
   }
   u3m_hold_done();
@@ -4997,7 +5002,7 @@ _cm_sole_next(u3a_pile* pil_u, u3_noun som)
       return _cm_sole_found(som, _cm_sole_get(som), 0);
     }
 
-    jun_t = ( c3n == u3a_is_senior(u3R, som) );
+    jun_t = ( c3n == u3a_is_senior(u3R, som) ) || u3a_in_sand(u3R, som);
 
     //  a junior cell already canonicalized
     //
