@@ -3530,6 +3530,24 @@ main(c3_i   argc,
       */
       if ( _(u3_Host.ops_u.tos) ) {
         u3C.wag_h |= u3o_toss;
+
+        //  the toss after each event keeps [tos_w] words at each end of
+        //  the home road's free memory. an event's road puts its sand
+        //  zone at one end: if the zone is larger, its pages are
+        //  discarded after every event, and fault back in on the next
+        //
+        //    no zone when debugging memory (see u3a_sand_open())
+        //
+        if ( !(u3C.wag_h & u3o_debug_ram) ) {
+          c3_d san_d = (c3_d)u3C.san_w << (20 - u3a_word_bytes_shift);
+
+          if ( san_d > u3C.tos_w ) {
+            fprintf(stderr, "boot: --toss %" PRIc3_w " is less than the sand "
+                            "zone (%" PRIc3_w " MB, %" PRIu64 " words): "
+                            "each event will fault the zone back in\r\n",
+                            u3C.tos_w, u3C.san_w, san_d);
+          }
+        }
       }
 
       /*  Set yolo flog
