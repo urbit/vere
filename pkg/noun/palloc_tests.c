@@ -169,6 +169,93 @@ _test_palloc(void)
   _ifree(sop_p);
 }
 
+/* _test_realloc(): a page allocation that still fits is left where it
+**                  is, and gives back only the whole pages past it.
+*/
+static void
+_test_realloc(void)
+{
+  c3_w    pag_w = (c3_w)1 << u3a_page;
+  u3_post pos_p, new_p, nex_p;
+  c3_w*   wor_w;
+  c3_w    i_w;
+  //  from 8 pages: [words asked for, pages kept]
+  //
+  c3_w    cas_w[7][2] = {
+    { (8 * pag_w),     8 },   //  the same
+    { (8 * pag_w) - 1, 8 },   //  shorter, in the last page
+    { (7 * pag_w) + 1, 8 },
+    { (7 * pag_w),     7 },   //  a page shorter
+    { (2 * pag_w) + 5, 3 },
+    { 5,               1 },   //  what a chunk would hold: one page stays
+    { 0,               1 }
+  };
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+
+  for ( i_w = 0; i_w < 7; i_w++ ) {
+    pos_p = _imalloc(8 * pag_w);
+    wor_w = u3a_into(pos_p);
+    wor_w[0] = 0xcafe;
+    wor_w[3] = 0xbeef;
+
+    new_p = _irealloc(pos_p, cas_w[i_w][0]);
+
+    if ( new_p != pos_p ) {
+      fprintf(stderr, "palloc: realloc %"PRIc3_w": moved\r\n", cas_w[i_w][0]);
+      exit(1);
+    }
+
+    if ( cas_w[i_w][1] != _pages_size(post_to_page(new_p)) ) {
+      fprintf(stderr, "palloc: realloc %"PRIc3_w": %"PRIc3_w" pages\r\n",
+                      cas_w[i_w][0], _pages_size(post_to_page(new_p)));
+      exit(1);
+    }
+
+    if ( (0xcafe != wor_w[0]) || (0xbeef != wor_w[3]) ) {
+      fprintf(stderr, "palloc: realloc %"PRIc3_w": words\r\n", cas_w[i_w][0]);
+      exit(1);
+    }
+
+    //  grown again inside its pages: where it is
+    //
+    nex_p = _irealloc(new_p, cas_w[i_w][1] * pag_w);
+
+    if ( nex_p != new_p ) {
+      fprintf(stderr, "palloc: realloc %"PRIc3_w": moved to grow\r\n",
+                      cas_w[i_w][0]);
+      exit(1);
+    }
+
+    _ifree(nex_p);
+  }
+
+  //  one page shrunk to what a chunk holds is copied into one
+  //
+  {
+    pos_p = _imalloc(pag_w);
+    wor_w = u3a_into(pos_p);
+    wor_w[0] = 0xcafe;
+    wor_w[3] = 0xbeef;
+
+    new_p = _irealloc(pos_p, 5);
+    wor_w = u3a_into(new_p);
+
+    if (  (new_p == pos_p)
+       || (0xcafe != wor_w[0])
+       || (0xbeef != wor_w[3]) )
+    {
+      fprintf(stderr, "palloc: realloc: page to chunk\r\n");
+      exit(1);
+    }
+
+    _ifree(new_p);
+  }
+}
+
 /* _test_jump_check(): class [bit_g]'s list holds exactly its chunk pages
 **                     with a free chunk; returns out-of-order links.
 */
@@ -397,6 +484,9 @@ main(int argc, char* argv[])
 
   _test_palloc();
   fprintf(stderr, "palloc okeedokee\n\n");
+
+  _test_realloc();
+  fprintf(stderr, "palloc realloc okeedokee\n\n");
 
 #ifdef VERE64
   _test_palloc_d();

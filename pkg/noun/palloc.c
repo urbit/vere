@@ -1142,6 +1142,25 @@ _ifree(u3_post som_p)
   }
 }
 
+/* _pages_trim(): give back the whole pages of the [siz_w] at [pag_w]
+**               that [len_w] words don't reach. the first is kept.
+*/
+static void
+_pages_trim(c3_w pag_w, c3_w siz_w, c3_w len_w)
+{
+  c3_w kep_w = (len_w >> u3a_page)
+             + !!(len_w & (((c3_w)1 << u3a_page) - 1));
+
+  if ( !kep_w ) {
+    kep_w = 1;
+  }
+
+  if ( kep_w < siz_w ) {
+    pag_w += HEAP.dir_ws * kep_w;
+    (void)_free_pages(page_to_post(pag_w), pag_w, u3a_head_pg);
+  }
+}
+
 static u3_post
 _irealloc(u3_post som_p, c3_w len_w)
 {
@@ -1169,15 +1188,18 @@ _irealloc(u3_post som_p, c3_w len_w)
     }
 
     {
-      c3_w dif_w, siz_w = _pages_size(pag_w);
+      c3_w siz_w = _pages_size(pag_w);
 
       old_w = siz_w << u3a_page;
 
-      if (  (len_w < old_w)
-         && (dif_w = (old_w - len_w) >> u3a_page) )
+      //  it fits where it is: the pages past it go back. one page
+      //  that a chunk would hold is the exception, and is copied
+      //
+      if (  (len_w <= old_w)
+         && (  (1 < siz_w)
+            || (len_w > (((c3_w)1) << (u3a_page - 1))) ) )
       {
-        pag_w += HEAP.dir_ws * (siz_w - dif_w);
-        (void)_free_pages(page_to_post(pag_w), pag_w, u3a_head_pg);
+        _pages_trim(pag_w, siz_w, len_w);
 
         // XX junk
         //  XX unpoison prefix, poison suffix
@@ -1255,18 +1277,7 @@ _itrim(u3_post som_p, c3_w len_w)
   }
 
   if ( u3a_head_pg == dir_u[pag_w] ) {
-    c3_w siz_w = _pages_size(pag_w);
-    c3_w kep_w = (len_w >> u3a_page)
-               + !!(len_w & (((c3_w)1 << u3a_page) - 1));
-
-    if ( !kep_w ) {
-      kep_w = 1;
-    }
-
-    if ( kep_w < siz_w ) {
-      pag_w += HEAP.dir_ws * kep_w;
-      (void)_free_pages(page_to_post(pag_w), pag_w, u3a_head_pg);
-    }
+    _pages_trim(pag_w, _pages_size(pag_w), len_w);
   }
 }
 
