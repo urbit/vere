@@ -2590,6 +2590,7 @@ typedef struct {
   uint32_t  max;                        //  ceiling
   uint32_t  syn;                        //  calls to [sync]
   uint32_t  idx;                        //  font: next chunk
+  uint8_t   bin[ur_sink_min];           //  sink: discarded writes
 } _own_t;
 
 static void
@@ -2618,7 +2619,11 @@ _own_pour(ur_sink_t *sink, uint64_t want)
     sink->base += len;
   }
 
+  //  the chunks are kept: discard into something else
+  //
   if ( own->num == own->max ) {
+    sink->start = sink->cursor = own->bin;
+    sink->end   = own->bin + sizeof(own->bin);
     ur_sink_fail(sink, ENOSPC);
     return;
   }
@@ -2927,6 +2932,125 @@ _test_stream_move(void)
 }
 
 /*
+**  a sink and its writer can be moved, failed or not: a memory sink
+**  moved between writes holds the bytes of one left alone; a sink
+**  that has failed and is then moved discards into its own buffer,
+**  and writes nothing where it used to be.
+*/
+static int
+_test_stream_move_sink(void)
+{
+  int        ret = 1;
+  uint8_t    src[400], buf[ur_sink_min];
+  uint64_t   len, out, i;
+  uint8_t   *byt, *chk;
+  ur_bsw_t   bsw, pos[2];
+  ur_sink_t  sin[2];
+  uint32_t   cur = 0;
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  _stream_write(&bsw, 0x2545f4914f6cdd1dULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  //  a writer on its own memory sink, moved halfway
+  //
+  ur_bsw_init(&pos[0], 0, 1);
+  _stream_write(&pos[0], 0x9e3779b97f4a7c15ULL, src);
+
+  pos[1] = pos[0];
+  memset(&pos[0], 0xff, sizeof(pos[0]));
+
+  _stream_write(&pos[1], 0x2545f4914f6cdd1dULL, src);
+
+  if ( !ur_bsw_sane(&pos[1]) ) {
+    fprintf(stderr, "stream move sink: bsw insane\r\n");
+    ret = 0;
+  }
+
+  ur_bsw_done(&pos[1], &out, &chk);
+
+  if ( (out != len) || memcmp(byt, chk, len) ) {
+    fprintf(stderr, "stream move sink: bytes not equal\r\n");
+    ret = 0;
+  }
+
+  free(chk);
+  free(byt);
+
+  //  a descriptor sink that fails at its first write, and a memory
+  //  sink that passes its ceiling: each moved after the failure
+  //
+  for ( i = 0; i < 2; i++ ) {
+    if ( !i ) {
+      ur_sink_fd(&sin[cur], -1, buf, sizeof(buf));
+    }
+    else {
+      ur_sink_mem_max(&sin[cur], 1, 100);
+    }
+
+    ur_bsw_open(&pos[cur], &sin[cur]);
+    _stream_write(&pos[cur], 0x9e3779b97f4a7c15ULL, src);
+
+    if ( !sin[cur].error ) {
+      ur_bsw_shut(&pos[cur]);
+      (void)ur_sink_sync(&sin[cur]);
+      ur_bsw_open(&pos[cur], &sin[cur]);
+    }
+
+    if ( (i ? EFBIG : EBADF) != sin[cur].error ) {
+      fprintf(stderr, "stream move sink: %" PRIu64 ": no failure (%d)\r\n",
+                      i, sin[cur].error);
+      ret = 0;
+    }
+
+    sin[!cur] = sin[cur];
+    pos[!cur] = pos[cur];
+    memset(&sin[cur], 0xff, sizeof(sin[cur]));
+    memset(&pos[cur], 0xff, sizeof(pos[cur]));
+    pos[!cur].sink = &sin[!cur];
+
+    _stream_write(&pos[!cur], 0x2545f4914f6cdd1dULL, src);
+    ur_bsw_shut(&pos[!cur]);
+
+    {
+      const uint8_t *old = (const uint8_t*)&sin[cur];
+      size_t           j;
+
+      for ( j = 0; j < sizeof(sin[cur]); j++ ) {
+        if ( 0xff != old[j] ) {
+          fprintf(stderr, "stream move sink: %" PRIu64 ": wrote to its old place\r\n", i);
+          ret = 0;
+          break;
+        }
+      }
+    }
+
+    if ( (i ? EFBIG : EBADF) != ur_sink_sync(&sin[!cur]) ) {
+      fprintf(stderr, "stream move sink: %" PRIu64 ": error lost\r\n", i);
+      ret = 0;
+    }
+
+    if ( i ) {
+      ur_sink_mem_done(&sin[!cur], &out, &chk);
+
+      if ( out || chk ) {
+        fprintf(stderr, "stream move sink: a buffer from a failed sink\r\n");
+        ret = 0;
+      }
+    }
+
+    cur = !cur;
+  }
+
+  return ret;
+}
+
+/*
 **  a memory sink with a ceiling: it holds a stream of exactly that
 **  many bytes, and fails on one byte more without keeping a buffer.
 */
@@ -3034,6 +3158,12 @@ _test_stream_move(void)
 }
 
 static int
+_test_stream_move_sink(void)
+{
+  return 1;
+}
+
+static int
 _test_stream_max(void)
 {
   return 1;
@@ -3052,6 +3182,7 @@ _test_stream(void)
        & _test_stream_err()
        & _test_stream_own()
        & _test_stream_move()
+       & _test_stream_move_sink()
        & _test_stream_max();
 }
 

@@ -142,18 +142,20 @@ ur_sink_fail(ur_sink_t *sink, int err)
 {
   assert( err );
 
+  assert( (sink->end - sink->start) >= ur_sink_min );
+
   if ( !sink->error ) {
     sink->error = err;
   }
 
-  sink->start = sink->cursor = sink->junk;
-  sink->end   = sink->junk + sizeof(sink->junk);
-  sink->pour  = _sink_pour_junk;
-  sink->sync  = 0;
+  sink->cursor = sink->start;
+  sink->pour   = _sink_pour_junk;
+  sink->sync   = 0;
 }
 
 /*
-**  past the ceiling: drop the buffer and fail.
+**  past the ceiling: fail, and keep only enough of the buffer
+**  to discard into.
 */
 static int
 _sink_mem_over(ur_sink_t *sink)
@@ -161,7 +163,15 @@ _sink_mem_over(ur_sink_t *sink)
   if (  sink->max
      && ((uint64_t)(sink->cursor - sink->start) > sink->max) )
   {
-    free(sink->start);
+    uint8_t *byt = realloc(sink->start, ur_sink_min);
+
+    //  if it can't be cut down, its start will do
+    //
+    if ( byt ) {
+      sink->start = byt;
+    }
+
+    sink->end = sink->start + ur_sink_min;
     ur_sink_fail(sink, EFBIG);
     return 1;
   }
@@ -258,6 +268,7 @@ ur_sink_mem_done(ur_sink_t *sink, uint64_t *len, uint8_t **byt)
   uint8_t  *out;
 
   if ( sink->error || _sink_mem_over(sink) ) {
+    free(sink->start);
     *len = 0;
     *byt = 0;
     memset(sink, 0, sizeof(*sink));

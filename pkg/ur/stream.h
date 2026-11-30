@@ -116,8 +116,8 @@ ur_font_tell(const ur_font_t *font)
 **    discards everything written to it. check it when the write is
 **    finished.
 **
-**    NB: the window can point into the sink itself.
-**    don't copy or move a sink that is in use.
+**    the window never points into the sink, so a sink can be moved.
+**    a sink owns what it writes to: don't use a copy beside it.
 */
 #define ur_sink_min  64
 
@@ -137,7 +137,6 @@ struct ur_sink_s {
   void       *ptr;            //  the backend's own state
   int          fd;            //  descriptor backend
   uint64_t    max;            //  memory backend: ceiling, or zero
-  uint8_t    junk[ur_sink_min];
 };
 
 /*
@@ -150,8 +149,8 @@ ur_sink_mem(ur_sink_t *sink, uint64_t size);
 /*
 **  write to memory, as ur_sink_mem(), but no more than [max] bytes
 **  (not zero). a sink that is written past its ceiling fails with
-**  EFBIG and frees its buffer: it never holds more than [max] and
-**  [ur_sink_min] bytes.
+**  EFBIG and cuts its buffer down to [ur_sink_min] bytes, to discard
+**  into: it never holds more than [max] and [ur_sink_min] bytes.
 **
 **    NB: the last bytes can pass the ceiling without a [pour].
 **    ur_sink_sync() and ur_sink_mem_done() check for that.
@@ -163,7 +162,7 @@ ur_sink_mem_max(ur_sink_t *sink, uint64_t size, uint64_t max);
 **  finish a memory sink: produce its buffer (to be freed by the
 **  caller), trimmed to the [len] bytes written.
 **
-**    if the sink has failed there is no buffer: [byt] is null
+**    if the sink has failed its buffer is freed: [byt] is null
 **    and [len] zero.
 */
 void
@@ -178,9 +177,12 @@ ur_sink_fd(ur_sink_t *sink, int fd, uint8_t *buf, size_t cap);
 /*
 **  for a backend's [pour] or [sync]: the sink has failed with [err]
 **  (an errno, not zero). sets [error], unless one is set already, and
-**  replaces the window and both functions: everything written from
-**  here on is discarded. the bytes before [cursor] are the backend's
-**  to keep or drop first; ur_sink_tell() means nothing afterwards.
+**  replaces both functions: everything written from here on is
+**  discarded, into the window as it stands ([start] to [end], at
+**  least [ur_sink_min] bytes), over and over. the bytes before
+**  [cursor] are the backend's to keep or drop first: a backend that
+**  keeps what is in its window sets another one before it calls
+**  this. ur_sink_tell() means nothing afterwards.
 */
 void
 ur_sink_fail(ur_sink_t *sink, int err);

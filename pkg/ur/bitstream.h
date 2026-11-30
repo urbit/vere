@@ -63,7 +63,7 @@ typedef enum {
 **    [bits] is the bit-cursor. the low [off] bits of [acc] are
 **    the bits written since the last whole byte.
 **
-**    NB: don't copy or move a writer that is in use.
+**    NB: a writer can be moved, but not copied (see stream.h).
 **
 */
 typedef struct ur_bsw_s {
