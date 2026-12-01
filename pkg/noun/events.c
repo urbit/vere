@@ -361,7 +361,7 @@ _ce_meas_kind(c3_w pag_w, u3_post off_p, c3_y* log_y)
     u3_post cag_p = (u3to(u3_post, dir_p))[pag_w - off_w];
 
     if ( u3a_free_pg == cag_p ) return _ce_kin_free;
-    if ( (u3a_head_pg == cag_p) || (u3a_rest_pg == cag_p) ) {
+    if ( (u3a_free_pg < cag_p) && (u3a_last_pg >= cag_p) ) {
       return _ce_kin_large;
     }
 
@@ -2120,6 +2120,23 @@ _ce_patch_write_page(u3_ce_patch* pat_u,
   }
 }
 
+/* _ce_page_idle(): page [pag_w] holds nothing the image must keep: the
+**                  heap directory (whose first page is [off_w]) lists it
+**                  as free, or as the body of a clob, which is a mapping
+**                  of the clob's own file (see u3e_veil()).
+*/
+static inline c3_t
+_ce_page_idle(c3_w pag_w, c3_w off_w)
+{
+  if ( (pag_w >= off_w) && (u3R->hep.len_w > (pag_w - off_w)) ) {
+    u3_post dir_p = (u3to(u3_post, u3R->hep.pag_p))[pag_w - off_w];
+
+    return (u3a_free_pg == dir_p) || (u3a_body_pg == dir_p);
+  }
+
+  return 0;
+}
+
 /* _ce_patch_count_page(): count a page, producing new counter.
 */
 static c3_w
@@ -2131,9 +2148,7 @@ _ce_patch_count_page(c3_w pag_w,
   c3_w bit_w = (pag_w & (u3a_chub_bits-1));
 
   if (  (u3P.dit_d[blk_w] & ((c3_d)1 << bit_w))
-     && (  (pag_w < off_w)
-     || (u3R->hep.len_w <= (pag_w - off_w))
-     || (u3a_free_pg != (u3to(u3_post, u3R->hep.pag_p))[pag_w - off_w]) ) )
+     && !_ce_page_idle(pag_w, off_w) )
   {
     pgc_w += 1;
   }
@@ -2153,10 +2168,7 @@ _ce_patch_save_page(u3_ce_patch* pat_u,
   c3_w  bit_w = (pag_w & (u3a_chub_bits-1));
 
   if ( u3P.dit_d[blk_w] & ((c3_d)1 << bit_w) ) {
-    if (  (pag_w >= off_w)
-       && (u3R->hep.len_w > (pag_w - off_w))
-       && (u3a_free_pg == (u3to(u3_post, u3R->hep.pag_p))[pag_w - off_w]) )
-    {
+    if ( _ce_page_idle(pag_w, off_w) ) {
       // fprintf(stderr, "save: skip %"PRIc3_w"\r\n", pag_w);
       pat_u->sip_w++;
       return pgc_w;
@@ -2355,6 +2367,79 @@ _ce_patch_apply(u3_ce_patch* pat_u)
     u3l_log("apply: %"PRIc3_w", %"PRIxc3_w"", pag_w, _ce_muk_page(buf_y));
 #endif
   }
+
+#ifndef U3_OS_windows
+  //  the image is as long as its page count says, though its last pages
+  //  may be ones that are never written (see _ce_page_idle()): the next
+  //  boot measures the loom by the file
+  //
+  {
+    struct stat buf_u;
+    off_t       len_i = (off_t)_ce_len(pat_u->con_u->tot_w);
+
+    if (  (0 != fstat(fid_i, &buf_u))
+       || (  (buf_u.st_size < len_i)
+          && (0 != ftruncate(fid_i, len_i)) ) )
+    {
+      fprintf(stderr, "loom: patch apply extend: %s\r\n", strerror(errno));
+      u3_assert(0);
+    }
+  }
+#endif
+}
+
+/* _ce_image_punch(): release the image's storage for the pages below
+**                    [max_w] that are the bodies of clobs.
+**
+**   those pages are never written (see _ce_page_idle()), but the image
+**   spans them, and may hold what they held before a clob was put
+**   there; some filesystems also store a gap as zeros unless it's
+**   large. a hole reads as zeros either way. best effort: a filesystem
+**   that can't punch one costs space, and nothing else.
+*/
+static void
+_ce_image_punch(c3_w max_w)
+{
+#if defined(U3_OS_osx) || defined(U3_OS_linux)
+  c3_w off_w = u3R->rut_p >> u3a_page;
+  c3_w pag_w = off_w;
+
+  if ( !u3R->hep.pag_p ) {
+    return;
+  }
+
+  max_w = c3_min(max_w, off_w + u3R->hep.len_w);
+
+  while ( pag_w < max_w ) {
+    c3_w run_w = 0;
+
+    while (  ((pag_w + run_w) < max_w)
+          && (u3a_body_pg ==
+              (u3to(u3_post, u3R->hep.pag_p))[pag_w + run_w - off_w]) )
+    {
+      run_w++;
+    }
+
+    if ( run_w ) {
+#  if defined(U3_OS_osx)
+      fpunchhole_t pun_u = { .fp_flags  = 0,
+                             .reserved  = 0,
+                             .fp_offset = (off_t)_ce_len(pag_w),
+                             .fp_length = (off_t)_ce_len(run_w) };
+
+      (void)fcntl(u3P.img_u.fid_i, F_PUNCHHOLE, &pun_u);
+#  else
+      (void)fallocate(u3P.img_u.fid_i,
+                      FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                      (off_t)_ce_len(pag_w), (off_t)_ce_len(run_w));
+#  endif
+    }
+
+    pag_w += run_w + 1;
+  }
+#else
+  (void)max_w;
+#endif
 }
 
 /* _ce_loom_track_sane(): quiescent page state invariants.
@@ -2713,9 +2798,7 @@ _ce_loom_fine(void)
     bit_w = pag_w & (u3a_chub_bits-1);
 
     if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w))
-       && (  (pag_w < off_w)
-          || (u3R->hep.len_w <= (pag_w - off_w))
-          || (u3a_free_pg != (u3to(u3_post, u3R->hep.pag_p))[pag_w - off_w]) ) )
+       && !_ce_page_idle(pag_w, off_w) )
     {
       fin_o = c3a(fin_o, _ce_page_fine(&u3P.img_u, pag_w, _ce_len(pag_w)));
     }
@@ -2736,6 +2819,15 @@ _ce_image_copy(u3e_image* fom_u, u3e_image* tou_u)
   //  resize images
   //
   _ce_image_resize(tou_u, fom_u->pgs_w);
+
+#ifndef U3_OS_windows
+  //  empty the destination, so that a page we skip below reads as zeros
+  //
+  if ( ftruncate(tou_u->fid_i, 0) ) {
+    fprintf(stderr, "loom: image copy truncate: %s\r\n", strerror(errno));
+    return c3n;
+  }
+#endif
 
   //  seek to begining of patch and images
   //
@@ -2764,6 +2856,15 @@ _ce_image_copy(u3e_image* fom_u, u3e_image* tou_u)
       return c3n;
     }
     else {
+#ifndef U3_OS_windows
+      //  a page of zeros stays a hole: the body of a clob is never
+      //  written to the image (see u3e_veil()), and a copy that filled
+      //  it in would spend the clob's size on disk again.
+      //
+      if ( !buf_y[0] && !memcmp(buf_y, buf_y + 1, _ce_page - 1) ) {
+        continue;
+      }
+#endif
       if ( -1 == lseek(tou_u->fid_i, _ce_len(off_w), SEEK_SET) ) {
         fprintf(stderr, "loom: image copy seek: %s\r\n", strerror(errno));
         return c3n;
@@ -2781,6 +2882,15 @@ _ce_image_copy(u3e_image* fom_u, u3e_image* tou_u)
       }
     }
   }
+
+#ifndef U3_OS_windows
+  //  restore the length, which trailing holes left short
+  //
+  if ( ftruncate(tou_u->fid_i, (off_t)_ce_len(fom_u->pgs_w)) ) {
+    fprintf(stderr, "loom: image copy extend: %s\r\n", strerror(errno));
+    return c3n;
+  }
+#endif
 
   return c3y;
 }
@@ -2844,6 +2954,135 @@ u3e_backup(c3_c* pux_c, c3_c* pax_c, c3_o ovw_o)
   return c3y;
 }
 
+/* u3e_bare(): return [pgs_w] pages at [pag_w] to ordinary loom memory,
+**             whatever was mapped there.
+**
+**   the contents are lost: these are pages the heap has freed, or is
+**   about to fill. each page is left as the invariants above describe
+**   it. a dirty page is writable (and in the ephemeral file, if there
+**   is one). a clean page is read-only, and mapped from the image where
+**   the loom is.
+*/
+void
+u3e_bare(c3_w pag_w, c3_w pgs_w)
+{
+#ifdef U3_OS_windows
+  (void)pag_w; (void)pgs_w;
+#else
+  c3_w end_w = pag_w + pgs_w;
+
+  u3_assert( end_w <= u3P.pag_w );
+
+  while ( pag_w < end_w ) {
+    c3_t   dit_t = !!(u3P.dit_d[pag_w >> u3a_chub_bits_log]
+                      & ((c3_d)1 << (pag_w & (u3a_chub_bits-1))));
+    c3_w   run_w = 1;
+    void*  map_v;
+
+    while (  ((pag_w + run_w) < end_w)
+          && (dit_t == !!(u3P.dit_d[(pag_w + run_w) >> u3a_chub_bits_log]
+                          & ((c3_d)1 << ((pag_w + run_w) & (u3a_chub_bits-1))))) )
+    {
+      run_w++;
+    }
+
+    if ( dit_t ) {
+      map_v = ( u3P.eph_i )
+            ? mmap(_ce_ptr(pag_w), _ce_len(run_w),
+                   (PROT_READ | PROT_WRITE),
+                   (MAP_FIXED | MAP_SHARED),
+                   u3P.eph_i, _ce_len(pag_w))
+            : mmap(_ce_ptr(pag_w), _ce_len(run_w),
+                   (PROT_READ | PROT_WRITE),
+                   (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                   -1, 0);
+    }
+    else if (  !(u3C.wag_h & u3o_no_demand)
+            && (-1 != u3P.img_u.fid_i)
+            && ((pag_w + run_w) <= u3P.img_u.pgs_w) )
+    {
+      map_v = mmap(_ce_ptr(pag_w), _ce_len(run_w),
+                   PROT_READ,
+                   (MAP_FIXED | MAP_PRIVATE),
+                   u3P.img_u.fid_i, _ce_len(pag_w));
+    }
+    else {
+      map_v = mmap(_ce_ptr(pag_w), _ce_len(run_w),
+                   PROT_READ,
+                   (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                   -1, 0);
+    }
+
+    if ( MAP_FAILED == map_v ) {
+      fprintf(stderr, "loom: bare mmap failed (%"PRIc3_w" pages at %"PRIc3_w"): %s\r\n",
+                      run_w, pag_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    pag_w += run_w;
+  }
+#endif
+}
+
+/* u3e_veil(): map the first [len_d] bytes of [fid_i] over [pgs_w] pages
+**             at [pag_w], read-only; what the file doesn't reach reads
+**             as zeros. on failure, the pages are bare.
+**
+**   the mapping is private, so nothing written through the loom can
+**   reach the file. dirty bits are left alone: u3e_save() skips these
+**   pages by the heap directory, and a store into one that's still
+**   marked dirty is caught by u3e_fault() as strange.
+*/
+c3_o
+u3e_veil(c3_w pag_w, c3_w pgs_w, c3_i fid_i, c3_d len_d)
+{
+#ifdef U3_OS_windows
+  //  a view is placed at the allocation granularity (64KB), which is
+  //  coarser than a loom page.
+  //
+  (void)pag_w; (void)pgs_w; (void)fid_i; (void)len_d;
+  return c3n;
+#else
+  size_t sys_i = sysconf(_SC_PAGESIZE);
+  size_t all_i = _ce_len(pgs_w);
+  size_t map_i = (size_t)((len_d + (sys_i - 1)) & ~((c3_d)sys_i - 1));
+
+  u3_assert( (pag_w + pgs_w) <= u3P.pag_w );
+
+  if ( !len_d || (len_d > all_i) ) {
+    return c3n;
+  }
+
+  if ( MAP_FAILED == mmap(_ce_ptr(pag_w), map_i,
+                          PROT_READ,
+                          (MAP_FIXED | MAP_PRIVATE),
+                          fid_i, 0) )
+  {
+    fprintf(stderr, "loom: veil mmap failed (%"PRIc3_w" pages at %"PRIc3_w"): %s\r\n",
+                    pgs_w, pag_w, strerror(errno));
+    u3e_bare(pag_w, pgs_w);
+    return c3n;
+  }
+
+  //  the system pages of the last loom page that lie past the file's
+  //  end: a file mapping there faults on access
+  //
+  if (  (map_i < all_i)
+     && (MAP_FAILED == mmap((c3_y*)_ce_ptr(pag_w) + map_i, all_i - map_i,
+                            PROT_READ,
+                            (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                            -1, 0)) )
+  {
+    fprintf(stderr, "loom: veil tail mmap failed (%"PRIc3_w" pages at %"PRIc3_w"): %s\r\n",
+                    pgs_w, pag_w, strerror(errno));
+    u3e_bare(pag_w, pgs_w);
+    return c3n;
+  }
+
+  return c3y;
+#endif
+}
+
 /*
   u3e_save(): save current changes.
 
@@ -2863,8 +3102,12 @@ u3e_backup(c3_c* pux_c, c3_c* pax_c, c3_o ovw_o)
   and protection flags), we *could* handle the rest of the checkpointing
   process in a separate thread, but we'd need to wait until that finishes
   before we try to make another snapshot.
+
+  Produces yes if the loom was mapped from the image again: whatever
+  else was mapped over its pages (see u3e_veil()) is gone, and the
+  caller must put it back.
 */
-void
+c3_o
 u3e_save(u3_post low_p, u3_post hig_p)
 {
   u3_ce_patch* pat_u;
@@ -2873,7 +3116,7 @@ u3e_save(u3_post low_p, u3_post hig_p)
   c3_d bef_d;
 
   if ( u3C.wag_h & u3o_dryrun ) {
-    return;
+    return c3n;
   }
 
   bef_d = _ce_meas.on_t ? _ce_meas_us() : 0;
@@ -2891,7 +3134,7 @@ u3e_save(u3_post low_p, u3_post hig_p)
     u3_assert( (u3P.gar_w > nop_w) && (u3P.gar_w < sop_w) );
 
     if ( !(pat_u = _ce_patch_compose(nor_w)) ) {
-      return;
+      return c3n;
     }
   }
 
@@ -2925,6 +3168,7 @@ u3e_save(u3_post low_p, u3_post hig_p)
   _ce_loom_unmapf();
 
   _ce_patch_apply(pat_u);
+  _ce_image_punch(pat_u->con_u->tot_w);
 
   u3_assert( c3y == _ce_image_sync(&u3P.img_u) );
 
@@ -2965,6 +3209,8 @@ u3e_save(u3_post low_p, u3_post hig_p)
   _ce_meas_save(sav_w, sip_w, bef_d);
 
   u3e_toss(low_p, hig_p);
+
+  return __( !(u3C.wag_h & u3o_no_demand) );
 }
 
 /* _ce_toss_pages(): discard ephemeral pages.

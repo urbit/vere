@@ -4,6 +4,7 @@
 #define U3_SERIAL_H
 
 #include "c3/c3.h"
+#include "clob.h"
 #include "imprison.h"
 #include "types.h"
     /*  constants
@@ -66,6 +67,62 @@
         u3_weak
         u3s_cue_xeno(c3_d        len_d,
                      const c3_y* byt_y);
+
+    /*  Serialization that leaves clobs out (see clob.h).
+    **
+    **    u3s_jam_hole() writes 0 in place of each atom [put_f] agrees to
+    **    leave out, and lists them. u3s_cue_hole() puts back what
+    **    [get_f] makes of each. the jam is an ordinary one: only the
+    **    list says that a 0 in it stands for something else.
+    */
+      /* u3s_hole_put: describe [a] in [hol_u] (but for [bit_d]) and
+      **               leave it out; or no, and it's written.
+      */
+        typedef c3_o (*u3s_hole_put)(void* ptr_v, u3_atom a, u3a_hole* hol_u);
+
+      /* u3s_hole_get: the atom [hol_u] describes, or none. called once
+      **               for every hole, met or not.
+      */
+        typedef u3_weak (*u3s_hole_get)(void* ptr_v, const u3a_hole* hol_u);
+
+      /* u3s_jam_hole(): u3s_jam_xeno(), offering each large atom to
+      **                 [put_f]. [hol_u] is malloc'd, or null.
+      */
+        c3_d
+        u3s_jam_hole(u3_noun       a,
+                     u3s_hole_put  put_f,
+                     void*         ptr_v,
+                     c3_d*         len_d,
+                     c3_y**        byt_y,
+                     u3a_hole**    hol_u,
+                     c3_w*         num_w);
+
+      /* u3s_cue_hole(): u3s_cue_xeno_with(), getting the [num_w] atoms
+      **                 that [hol_u] says were left out from [get_f].
+      */
+        u3_weak
+        u3s_cue_hole(u3_cue_xeno*    sil_u,
+                     c3_d            len_d,
+                     const c3_y*     byt_y,
+                     const u3a_hole* hol_u,
+                     c3_w            num_w,
+                     u3s_hole_get    get_f,
+                     void*           ptr_v);
+
+      /* u3s_jam_wire(): jam a message for another process of this pier:
+      **                 a jam, the holes of the clobs linked for the
+      **                 receiver, and their count in four bytes.
+      */
+        void
+        u3s_jam_wire(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+      /* u3s_cue_wire(): cue a message from another process of this
+      **                 pier, adopting its clobs.
+      */
+        u3_weak
+        u3s_cue_wire(u3_cue_xeno* sil_u,
+                     c3_d         len_d,
+                     const c3_y*  byt_y);
 
       /* u3s_cue_bytes(): cue bytes onto the loom.
       */

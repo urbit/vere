@@ -233,6 +233,10 @@ u3s_jam_fib(u3i_slab* sab_u, u3_noun a)
 typedef struct _jam_xeno_s {
   u3p(u3h_root) har_p;
   ur_bsw_t      rit_u;
+  u3s_hole_put  put_f;  //  leave an atom out, or null
+  void*         put_v;  //
+  u3a_hole*     hol_u;  //  atoms left out, in order
+  c3_w          num_w;  //
 } _jam_xeno_t;
 
 /* _cs_coin_chub(): shortcircuit u3i_chubs().
@@ -288,6 +292,27 @@ _cs_jam_xeno_atom(u3_atom a, void* ptr_v)
   c3_w         met_w = u3r_met(0, a);
 
   if ( u3_none == bak ) {
+    //  an atom of a page or more may be a clob: offer to leave it out,
+    //  and write 0 where it stood. a later copy of it is a backreference
+    //  to here like any other.
+    //
+    if (  jam_u->put_f
+       && (met_w >= ((c3_w)u3a_word_bits << u3a_page)) )
+    {
+      u3a_hole hol_u;
+
+      if ( c3y == jam_u->put_f(jam_u->put_v, a, &hol_u) ) {
+        hol_u.bit_d  = rit_u->bits;
+        jam_u->hol_u = c3_realloc(jam_u->hol_u,
+                                  (jam_u->num_w + 1) * sizeof(*jam_u->hol_u));
+        jam_u->hol_u[jam_u->num_w++] = hol_u;
+
+        u3h_put(jam_u->har_p, a, _cs_coin_chub(rit_u->bits));
+        ur_bsw_atom64(rit_u, 0, 0);
+        return;
+      }
+    }
+
     u3h_put(jam_u->har_p, a, _cs_coin_chub(rit_u->bits));
     _cs_jam_bsw_atom(rit_u, met_w, a);
   }
@@ -336,6 +361,75 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 
   u3h_free(jam_u.har_p);
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* u3s_jam_hole(): u3s_jam_xeno(), offering each large atom to [put_f].
+*/
+c3_d
+u3s_jam_hole(u3_noun       a,
+             u3s_hole_put  put_f,
+             void*         ptr_v,
+             c3_d*         len_d,
+             c3_y**        byt_y,
+             u3a_hole**    hol_u,
+             c3_w*         num_w)
+{
+  _jam_xeno_t jam_u = {0};
+  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+  jam_u.har_p = u3h_new();
+  jam_u.put_f = put_f;
+  jam_u.put_v = ptr_v;
+
+  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
+
+  u3h_free(jam_u.har_p);
+
+  *hol_u = jam_u.hol_u;
+  *num_w = jam_u.num_w;
+  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* _cs_wire_put(): leave a clob out of a message to another process.
+*/
+static c3_o
+_cs_wire_put(void* ptr_v, u3_atom a, u3a_hole* hol_u)
+{
+  (void)ptr_v;
+  return u3a_clob_gift(a, hol_u);
+}
+
+/* u3s_jam_wire(): jam a message for another process of this pier.
+*/
+void
+u3s_jam_wire(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  u3a_hole* hol_u = 0;
+  c3_w      num_w = 0;
+  c3_d      jam_d;
+  c3_y*     jam_y;
+
+  u3s_jam_hole(a, ( c3y == u3a_clob_live() ) ? _cs_wire_put : 0, 0,
+               &jam_d, &jam_y, &hol_u, &num_w);
+
+  //  the holes follow the jam, and their count ends the message
+  //
+  {
+    c3_d  all_d = jam_d + ((c3_d)num_w * u3a_hole_size) + 4;
+    c3_y* all_y = c3_realloc(jam_y, all_d);
+    c3_y* cur_y = all_y + jam_d;
+
+    for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+      u3a_hole_etch(&hol_u[i_w], cur_y);
+      cur_y += u3a_hole_size;
+    }
+
+    c3_etch_half(cur_y, (c3_h)num_w);
+
+    *len_d = all_d;
+    *byt_y = all_y;
+  }
+
+  c3_free(hol_u);
 }
 
 /* _cs_cue: stack frame for tracking intermediate cell results
@@ -500,12 +594,24 @@ typedef struct _cue_frame_s {
   c3_d  bit_d;
 } _cue_frame_t;
 
+/*
+**  the atoms a jam left out, and where to get them
+*/
+typedef struct _cue_hole_s {
+  const u3a_hole* hol_u;
+  c3_w            num_w;
+  c3_w            cur_w;  //  next to be met
+  u3s_hole_get    get_f;
+  void*           get_v;
+} _cue_hole_t;
+
 /* _cs_cue_xeno_next(): read next value from bitstream, dictionary off-loom.
 */
 static inline ur_cue_res_e
 _cs_cue_xeno_next(u3a_pile*    pil_u,
                   ur_bsr_t*    red_u,
                   ur_dictn_t* dic_u,
+                  _cue_hole_t* ole_u,
                   u3_noun*       out)
 {
   ur_root_t* rot_u = 0;
@@ -556,7 +662,30 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
           return res_e;
         }
 
-        if ( (u3a_word_bits-1) >= len_d ) {
+        //  an atom left out stands here as 0. holes are met in order.
+        //
+        if (  ole_u
+           && (ole_u->cur_w < ole_u->num_w)
+           && (ole_u->hol_u[ole_u->cur_w].bit_d == bit_d) )
+        {
+          u3_weak cob;
+
+          if (  len_d
+             || (u3_none == (cob = ole_u->get_f(ole_u->get_v,
+                                                &ole_u->hol_u[ole_u->cur_w]))) )
+          {
+            //  whether or not it was got, it's been asked for
+            //
+            if ( !len_d ) {
+              ole_u->cur_w++;
+            }
+            return ur_cue_gone;
+          }
+
+          ole_u->cur_w++;
+          *out = cob;
+        }
+        else if ( (u3a_word_bits-1) >= len_d ) {
           *out = (u3_noun)ur_bsrn_any(red_u, len_d);
         }
         else {
@@ -589,7 +718,8 @@ struct _u3_cue_xeno {
 static u3_weak
 _cs_cue_xeno(u3_cue_xeno* sil_u,
              c3_d         len_d,
-             const c3_y*  byt_y)
+             const c3_y*  byt_y,
+             _cue_hole_t* ole_u)
 {
   ur_bsr_t      red_u = {0};
   ur_dictn_t*  dic_u = &sil_u->dic_u;
@@ -616,7 +746,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
 
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, ole_u, &ref);
 
   //  process cell results
   //
@@ -630,7 +760,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, ole_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -697,9 +827,101 @@ u3s_cue_xeno_with(u3_cue_xeno* sil_u,
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  som = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som = _cs_cue_xeno(sil_u, len_d, byt_y, 0);
   ur_dictn_wipe(&sil_u->dic_u);
   return som;
+}
+
+/* u3s_cue_hole(): u3s_cue_xeno_with(), getting the [num_w] atoms that
+**                 [hol_u] says were left out from [get_f].
+*/
+u3_weak
+u3s_cue_hole(u3_cue_xeno*    sil_u,
+             c3_d            len_d,
+             const c3_y*     byt_y,
+             const u3a_hole* hol_u,
+             c3_w            num_w,
+             u3s_hole_get    get_f,
+             void*           ptr_v)
+{
+  _cue_hole_t ole_u = { .hol_u = hol_u, .num_w = num_w, .cur_w = 0,
+                        .get_f = get_f, .get_v = ptr_v };
+  u3_weak     som;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  som = _cs_cue_xeno(sil_u, len_d, byt_y, &ole_u);
+  ur_dictn_wipe(&sil_u->dic_u);
+
+  //  a hole that was never met names nothing in this noun
+  //
+  if ( (u3_none != som) && (ole_u.cur_w != num_w) ) {
+    u3z(som);
+    som = u3_none;
+  }
+
+  //  on failure, get what's left anyway, so that what was made for us
+  //  is let go
+  //
+  if ( u3_none == som ) {
+    while ( ole_u.cur_w < num_w ) {
+      u3_weak cob = get_f(ptr_v, &hol_u[ole_u.cur_w++]);
+
+      if ( u3_none != cob ) {
+        u3z(cob);
+      }
+    }
+  }
+
+  return som;
+}
+
+/* _cs_wire_get(): adopt a clob another process left out for us.
+*/
+static u3_weak
+_cs_wire_get(void* ptr_v, const u3a_hole* hol_u)
+{
+  (void)ptr_v;
+  return u3a_clob_take(hol_u);
+}
+
+/* u3s_cue_wire(): cue a message from another process of this pier.
+*/
+u3_weak
+u3s_cue_wire(u3_cue_xeno* sil_u,
+             c3_d         len_d,
+             const c3_y*  byt_y)
+{
+  c3_w num_w;
+  c3_d hol_d;
+
+  if ( len_d < 4 ) {
+    return u3_none;
+  }
+
+  num_w = c3_sift_half((c3_y*)byt_y + (len_d - 4));
+  hol_d = (c3_d)num_w * u3a_hole_size;
+
+  if ( (len_d - 4) <= hol_d ) {
+    return u3_none;
+  }
+
+  if ( !num_w ) {
+    return u3s_cue_xeno_with(sil_u, len_d - 4, byt_y);
+  }
+  else {
+    c3_d      jam_d = len_d - 4 - hol_d;
+    u3a_hole* hol_u = c3_malloc(num_w * sizeof(*hol_u));
+    u3_weak     som;
+
+    for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+      u3a_hole_sift(&hol_u[i_w], byt_y + jam_d + ((c3_d)i_w * u3a_hole_size));
+    }
+
+    som = u3s_cue_hole(sil_u, jam_d, byt_y, hol_u, num_w, _cs_wire_get, 0);
+    c3_free(hol_u);
+    return som;
+  }
 }
 
 /* u3s_cue_xeno_init(): dispose cue_xeno handle.
@@ -723,7 +945,7 @@ u3s_cue_xeno(c3_d        len_d,
   u3_assert( &(u3H->rod_u) == u3R );
 
   sil_u = u3s_cue_xeno_init();
-  som   = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som   = _cs_cue_xeno(sil_u, len_d, byt_y, 0);
   u3s_cue_xeno_done(sil_u);
   return som;
 }

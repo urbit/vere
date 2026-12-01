@@ -136,6 +136,9 @@
 #     define u3a_free_pg  (u3p(u3a_crag))0
 #     define u3a_head_pg  (u3p(u3a_crag))1
 #     define u3a_rest_pg  (u3p(u3a_crag))2
+#     define u3a_clob_pg  (u3p(u3a_crag))3  //  head page of a clob
+#     define u3a_body_pg  (u3p(u3a_crag))4  //  file-backed page of a clob
+#     define u3a_last_pg  u3a_body_pg       //  anything greater is a u3a_crag
 
   /**  Structures.
   **/

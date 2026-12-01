@@ -234,6 +234,7 @@ pub fn build(b: *std.Build) !void {
 
 const c_source_files = [_][]const u8{
     "allocate.c",
+    "clob.c",
     "crib.c",
     "events.c",
     "hashtable.c",
@@ -449,6 +450,7 @@ const c_source_files = [_][]const u8{
 const install_headers = [_][]const u8{
     "allocate.h",
     "canon.h",
+    "clob.h",
     "copy_migrate.h",
     "crib.h",
     "error.h",
