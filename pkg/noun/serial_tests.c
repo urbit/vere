@@ -396,6 +396,149 @@ _test_cue_xeno_fail(void)
   return ret_i;
 }
 
+/* _rank_atom(): an atom of [bit_w] bits, unlike any other of its size
+**               that has another [tag_w].
+*/
+static u3_atom
+_rank_atom(c3_w bit_w, c3_w tag_w)
+{
+  c3_w  byt_w = (bit_w + 7) >> 3;
+  c3_y* byt_y = c3_malloc(byt_w);
+  c3_w    i_w;
+  u3_atom pro;
+
+  for ( i_w = 0; i_w < byt_w; i_w++ ) {
+    byt_y[i_w] = (c3_y)((i_w * 31) + tag_w + (tag_w >> 8));
+  }
+  byt_y[byt_w - 1] = (c3_y)(1 << ((bit_w - 1) & 7));
+
+  pro = u3i_bytes(byt_w, byt_y);
+  c3_free(byt_y);
+  return pro;
+}
+
+/* _rank_jam(): the bytes of [ref]'s jam.
+*/
+static c3_y*
+_rank_jam(u3_noun ref, c3_w* byt_w)
+{
+  u3_atom jam = u3qe_jam(ref);
+  c3_y* byt_y;
+
+  *byt_w = u3r_met(3, jam);
+  byt_y  = c3_malloc(*byt_w);
+  u3r_bytes(0, *byt_w, byt_y, jam);
+  u3z(jam);
+  return byt_y;
+}
+
+/* _test_cue_rank(): references back across the pages that no token
+**                   begins in: one gap, many, and gaps wide enough to
+**                   need two and three tiers above the pages
+**                   (see cue_rank.h); and one handle over all of them.
+*/
+static c3_i
+_test_cue_rank(void)
+{
+  //  atoms that cover 1, 2, 70 and 5,078 pages of 512 bits
+  //
+  static const c3_w bit_w[] = { 700, 1200, 36000, 2600000 };
+  c3_i   ret_i = 1;
+  c3_w   num_w = sizeof(bit_w) / sizeof(bit_w[0]);
+  c3_w   i_w, wid_w, den_w, man_w;
+  c3_y  *wid_y, *den_y, *man_y;
+  u3_noun wid, den, man;
+
+  //  wide: for each atom [x a x y a y], x and y cells of their own,
+  //  so every reference is to a noun that began beside a gap; and
+  //  the first cell again at the end, from before every gap
+  //
+  {
+    u3_noun fir = u3nc(7, 8);
+
+    wid = u3k(fir);
+    for ( i_w = 0; i_w < num_w; i_w++ ) {
+      u3_noun x = u3nc(i_w, 1000 + i_w);
+      u3_noun y = u3nc(2000 + i_w, i_w);
+      u3_atom a = _rank_atom(bit_w[i_w], i_w);
+
+      wid = u3nc(u3k(x), u3nc(u3k(a), u3nc(x,
+            u3nc(u3k(y), u3nc(a, u3nc(y, wid))))));
+    }
+    wid = u3nc(fir, wid);
+  }
+
+  //  many: 3,000 gaps of a page or two, a reference across each
+  //
+  man = u3_nul;
+  for ( i_w = 0; i_w < 3000; i_w++ ) {
+    u3_noun x = u3nc(i_w, 5000 + i_w);
+
+    man = u3nc(u3k(x), u3nc(_rank_atom(1100 + (i_w % 500), i_w), u3nc(x, man)));
+  }
+
+  //  dense: no gap
+  //
+  den = u3_nul;
+  for ( i_w = 0; i_w < 300; i_w++ ) {
+    u3_noun x = u3nc(i_w, 9000 + i_w);
+
+    den = u3nc(u3k(x), u3nc(x, den));
+  }
+
+  wid_y = _rank_jam(wid, &wid_w);
+  man_y = _rank_jam(man, &man_w);
+  den_y = _rank_jam(den, &den_w);
+
+  ret_i &= _test_cue_spec("rank wide", wid, wid_w, wid_y);
+  ret_i &= _test_cue_spec("rank many", man, man_w, man_y);
+  ret_i &= _test_cue_spec("rank dense", den, den_w, den_y);
+
+  //  one handle: its tables are as good after a cue with gaps,
+  //  and after one that failed
+  //
+  {
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    const struct { const c3_c* cap_c; u3_noun ref; c3_w len_w; c3_y* byt_y; }
+      cas_u[] = {
+        { "wide",  wid, wid_w, wid_y }, { "dense", den, den_w, den_y },
+        { "many",  man, man_w, man_y }, { "cut",   u3_none, man_w / 2, man_y },
+        { "wide",  wid, wid_w, wid_y }, { "many",  man, man_w, man_y },
+        { "dense", den, den_w, den_y },
+      };
+
+    for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+      u3_weak out = u3s_cue_xeno_with(sil_u, cas_u[i_w].len_w, cas_u[i_w].byt_y);
+
+      if ( u3_none == cas_u[i_w].ref ) {
+        if ( u3_none != out ) {
+          fprintf(stderr, "cue rank handle %u (%s): a noun\r\n",
+                          (unsigned)i_w, cas_u[i_w].cap_c);
+          ret_i = 0;
+        }
+      }
+      else if (  (u3_none == out)
+              || (c3n == u3r_sing(cas_u[i_w].ref, out)) )
+      {
+        fprintf(stderr, "cue rank handle %u (%s): not the noun\r\n",
+                        (unsigned)i_w, cas_u[i_w].cap_c);
+        ret_i = 0;
+      }
+
+      if ( u3_none != out ) {
+        u3z(out);
+      }
+    }
+
+    u3s_cue_xeno_done(sil_u);
+  }
+
+  c3_free(wid_y); c3_free(man_y); c3_free(den_y);
+  u3z(wid); u3z(man); u3z(den);
+
+  return ret_i;
+}
+
 /* _test_cue_widths(): atoms of every width up to a few words,
 **                     through both cues.
 */
@@ -1786,6 +1929,11 @@ main(int argc, char* argv[])
 
   if ( !_test_cue_xeno_fail() ) {
     fprintf(stderr, "test cue xeno fail: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_rank() ) {
+    fprintf(stderr, "test cue rank: failed\r\n");
     exit(1);
   }
 
