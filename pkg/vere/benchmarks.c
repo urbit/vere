@@ -152,6 +152,217 @@ _jam_bench(void)
   u3z(wit);
 }
 
+/* _jam_mold(): a noun to jam, of shape [kin_w] and size [siz_w]:
+**
+**     0: the ames event
+**     1: a list of small atoms, all distinct
+**     2: a list of 256-bit atoms, all distinct
+**     3: a list of small cells, most of them equal to another by value,
+**        none by reference
+**     4: a balanced tree of distinct atoms
+**     5: a list of zeros
+*/
+static u3_noun
+_jam_mold(c3_w kin_w, c3_w siz_w)
+{
+  u3_noun som = u3_nul;
+  c3_w    i_w;
+
+  switch ( kin_w ) {
+    default: u3_assert(0);
+
+    case 0: return _ames_writ_ex();
+
+    case 1: {
+      for ( i_w = 0; i_w < siz_w; i_w++ ) {
+        som = u3nc((i_w * 7919) + 1, som);
+      }
+    } break;
+
+    case 2: {
+      c3_d rng_d = 0x9e3779b97f4a7c15ULL;
+      c3_y byt_y[32];
+      c3_w j_w;
+
+      for ( i_w = 0; i_w < siz_w; i_w++ ) {
+        for ( j_w = 0; j_w < sizeof(byt_y); j_w++ ) {
+          rng_d ^= rng_d << 13;
+          rng_d ^= rng_d >> 7;
+          rng_d ^= rng_d << 17;
+          byt_y[j_w] = (c3_y)rng_d;
+        }
+        byt_y[sizeof(byt_y) - 1] |= 0x80;
+        som = u3nc(u3i_bytes(sizeof(byt_y), byt_y), som);
+      }
+    } break;
+
+    case 3: {
+      for ( i_w = 0; i_w < siz_w; i_w++ ) {
+        som = u3nc(u3nt(i_w % 16, i_w % 7, 0), som);
+      }
+    } break;
+
+    case 4: {
+      u3_noun* lev = c3_malloc(siz_w * sizeof(*lev));
+
+      for ( i_w = 0; i_w < siz_w; i_w++ ) {
+        lev[i_w] = (i_w * 104729) + 5;
+      }
+
+      while ( siz_w > 1 ) {
+        for ( i_w = 0; i_w < (siz_w / 2); i_w++ ) {
+          lev[i_w] = u3nc(lev[2 * i_w], lev[(2 * i_w) + 1]);
+        }
+        if ( siz_w & 1 ) {
+          lev[i_w++] = lev[siz_w - 1];
+        }
+        siz_w = i_w;
+      }
+
+      som = lev[0];
+      c3_free(lev);
+    } break;
+
+    case 5: {
+      for ( i_w = 0; i_w < siz_w; i_w++ ) {
+        som = u3nc(0, som);
+      }
+    } break;
+  }
+
+  return som;
+}
+
+/* _jam_time(): the least of five timings of [rep_w] jams of [som], in
+**              nanoseconds: +jam, or if [xen_o] u3s_jam_xeno().
+*/
+static c3_d
+_jam_time(u3_noun som, c3_w rep_w, c3_o xen_o)
+{
+  c3_d bes_d = c3_d_max;
+  c3_d ber_d;
+  c3_w i_w, j_w;
+
+  for ( j_w = 0; j_w < 5; j_w++ ) {
+    ber_d = _bench_ns();
+
+    if ( c3y == xen_o ) {
+      c3_d  len_d;
+      c3_y* byt_y;
+
+      for ( i_w = 0; i_w < rep_w; i_w++ ) {
+        u3s_jam_xeno(som, &len_d, &byt_y);
+        c3_free(byt_y);
+      }
+    }
+    else {
+      for ( i_w = 0; i_w < rep_w; i_w++ ) {
+        u3z(u3qe_jam(som));
+      }
+    }
+
+    ber_d = _bench_ns() - ber_d;
+    bes_d = c3_min(bes_d, ber_d);
+  }
+
+  return bes_d;
+}
+
+/* _jam_own_work(): time +jam of a noun made on this road;
+**                  arg=[kin siz rep].
+*/
+static u3_noun
+_jam_own_work(u3_noun arg)
+{
+  u3_noun som = _jam_mold(u3h(arg), u3h(u3t(arg)));
+  c3_d  tim_d = _jam_time(som, u3t(u3t(arg)), c3n);
+
+  u3z(som);
+  return u3i_chub(tim_d);
+}
+
+/* _jam_senior_work(): time +jam of a noun senior to this road;
+**                     arg=[rep som].
+*/
+static u3_noun
+_jam_senior_work(u3_noun arg)
+{
+  return u3i_chub(_jam_time(u3t(arg), u3h(arg), c3n));
+}
+
+/* _jam_soft(): the time a workload produced under u3m_soft().
+*/
+static c3_d
+_jam_soft(u3_funk fun_f, u3_noun arg)
+{
+  u3_noun pro = u3m_soft(0, fun_f, arg);
+  c3_d  tim_d = 0;
+
+  if ( u3_blip != u3h(pro) ) {
+    fprintf(stderr, "  jam bench: workload failed\r\n");
+  }
+  else {
+    tim_d = u3r_chub(0, u3t(pro));
+  }
+
+  u3z(pro);
+  return tim_d;
+}
+
+/* _jam_row(): time the jams of one shape, each on a noun of its own:
+**             u3s_jam_xeno() makes the equal cells it finds one cell,
+**             and a noun jammed after it is a smaller one.
+*/
+static void
+_jam_row(const c3_c* lab_c, c3_w kin_w, c3_w siz_w, c3_w rep_w)
+{
+  c3_d  own_d, sen_d, def_d, xen_d;
+  u3_noun som;
+
+  own_d = _jam_soft(_jam_own_work, u3nt(kin_w, siz_w, rep_w));
+  sen_d = _jam_soft(_jam_senior_work, u3nc(rep_w, _jam_mold(kin_w, siz_w)));
+
+  som = _jam_mold(kin_w, siz_w);
+  u3a_defer_open();
+  def_d = _jam_time(som, rep_w, c3n);
+  u3a_defer_close();
+  u3z(som);
+
+  som   = _jam_mold(kin_w, siz_w);
+  xen_d = _jam_time(som, rep_w, c3y);
+  u3z(som);
+
+  fprintf(stderr, "  %-18s %9.1f  %9.1f  %9.1f  %9.1f\r\n", lab_c,
+                  (double)own_d / rep_w / 1e3, (double)sen_d / rep_w / 1e3,
+                  (double)def_d / rep_w / 1e3, (double)xen_d / rep_w / 1e3);
+}
+
+/* _jam_mold_bench(): +jam by the noun's shape and by where it is:
+**
+**     own:      on the road that made it, every cell with a count of
+**               one: no cell's number is kept by address
+**     senior:   made at home and jammed on an inner road: every cell's
+**               number is kept by address
+**     deferred: made and jammed at home with a window of deferred
+**               gains open: as for a senior noun
+**
+**   and u3s_jam_xeno() of it at home, for reference.
+*/
+static void
+_jam_mold_bench(void)
+{
+  fprintf(stderr, "\r\njam by shape (us per jam, least of five):\r\n");
+  fprintf(stderr, "  %-18s %9s  %9s  %9s  %9s\r\n",
+                  "", "own", "senior", "deferred", "xeno");
+
+  _jam_row("ames event",        0,     0, 20000);
+  _jam_row("2000 atoms",        1,  2000,   200);
+  _jam_row("500 256-bit atoms", 2,   500,   400);
+  _jam_row("2000 equal cells",  3,  2000,   200);
+  _jam_row("tree, 16384 atoms", 4, 16384,    20);
+  _jam_row("20000 zeros",       5, 20000,     5);
+}
+
 static void
 _cue_bench(void)
 {
@@ -623,6 +834,7 @@ main(int argc, char* argv[])
   _setup();
 
   _jam_bench();
+  _jam_mold_bench();
   _cue_bench();
   _cue_soft_bench();
   _alloc_bench();
