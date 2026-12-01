@@ -24,212 +24,6 @@ const c3_y u3s_dit_y[64] = {
   '-', '~'
 };
 
-/* _cs_jam_buf: struct for tracking the fibonacci-allocated jam of a noun
-*/
-struct _cs_jam_fib {
-  u3i_slab*     sab_u;
-  u3p(u3h_root) har_p;
-  c3_w          a_w;
-  c3_w          b_w;
-  c3_w          bit_w;
-};
-
-/* _cs_jam_fib_grow(): reallocate buffer with fibonacci growth
-*/
-static inline void
-_cs_jam_fib_grow(struct _cs_jam_fib* fib_u, c3_w mor_w)
-{
-  c3_w wan_w = fib_u->bit_w + mor_w;
-
-  // check for c3_w overflow
-  //
-  if ( wan_w < mor_w ) {
-    u3m_bail(c3__fail);
-    return;
-  }
-
-  if ( wan_w > fib_u->a_w ) {
-    c3_w   c_w = 0;
-
-    //  fibonacci growth
-    //
-    while ( c_w < wan_w ) {
-      c_w        = fib_u->a_w + fib_u->b_w;
-      fib_u->b_w = fib_u->a_w;
-      fib_u->a_w = c_w;
-    }
-
-    u3i_slab_grow(fib_u->sab_u, 0, c_w);
-  }
-}
-
-/* _cs_jam_fib_chop(): chop [met_w] bits of [a] into [fib_u]
-*/
-static inline void
-_cs_jam_fib_chop(struct _cs_jam_fib* fib_u, c3_w met_w, u3_noun a)
-{
-  c3_w bit_w = fib_u->bit_w;
-  _cs_jam_fib_grow(fib_u, met_w);
-  fib_u->bit_w += met_w;
-
-  {
-    c3_w* buf_w = fib_u->sab_u->buf_w;
-    u3r_chop(0, 0, met_w, bit_w, buf_w, a);
-  }
-}
-
-/* _cs_jam_fib_mat(): length-prefixed encode (mat) [a] into [fib_u]
-*/
-static void
-_cs_jam_fib_mat(struct _cs_jam_fib* fib_u, u3_noun a)
-{
-  if ( 0 == a ) {
-    _cs_jam_fib_chop(fib_u, 1, 1);
-  }
-  else {
-    c3_w   a_w = u3r_met(0, a);
-    c3_w   b_w = c3_bits_word(a_w);
-    c3_w bit_w = fib_u->bit_w;
-
-    //  amortize overflow checks and reallocation
-    //
-    {
-      c3_w met_w = a_w + (2 * b_w);
-
-      if ( a_w > (c3_w_max - 64) ) {
-        u3m_bail(c3__fail);
-        return;
-      }
-
-      _cs_jam_fib_grow(fib_u, met_w);
-      fib_u->bit_w += met_w;
-    }
-
-    {
-#ifndef VERE64
-      c3_w  src_w[2];
-#else
-      c3_w  src_w[1];
-#endif
-
-      c3_w* buf_w = fib_u->sab_u->buf_w;
-
-      //  _cs_jam_fib_chop(fib_u, b_w+1, 1 << b_w);
-      //
-      {
-#ifndef VERE64
-        c3_d dat_d = (c3_d)1 << b_w;
-        src_w[0]   = (c3_w)dat_d;
-        src_w[1]   = dat_d >> 32;
-        u3r_chop_words(0, 0, b_w + 1, bit_w, buf_w, 2, src_w);
-#else
-        src_w[0] = (c3_d)1 << b_w;
-        u3r_chop_words(0, 0, b_w + 1, bit_w, buf_w, 1, src_w);
-#endif
-
-        bit_w += b_w + 1;
-      }
-
-      //  _cs_jam_fib_chop(fib_u, b_w-1, a_w);
-      //
-      {
-        src_w[0] = a_w;
-        u3r_chop_words(0, 0, b_w - 1, bit_w, buf_w, 1, src_w);
-        bit_w += b_w - 1;
-      }
-
-      //  _cs_jam_fib_chop(fib_u, a_w, a);
-      //
-      u3r_chop(0, 0, a_w, bit_w, buf_w, a);
-    }
-  }
-}
-
-/* _cs_jam_fib_atom_cb(): encode atom or backref
-*/
-static void
-_cs_jam_fib_atom_cb(u3_atom a, void* ptr_v)
-{
-  struct _cs_jam_fib* fib_u = ptr_v;
-  u3_weak b = u3h_git(fib_u->har_p, a);
-
-  //  if [a] has no backref, encode atom and put cursor into [har_p]
-  //
-  if ( u3_none == b ) {
-    u3h_put(fib_u->har_p, a, u3i_words(1, &(fib_u->bit_w)));
-    _cs_jam_fib_chop(fib_u, 1, 0);
-    _cs_jam_fib_mat(fib_u, a);
-  }
-  else {
-    c3_w a_w = u3r_met(0, a);
-    c3_w b_w = u3r_met(0, b);
-
-    //  if [a] is smaller than the backref, encode atom
-    //
-    if ( a_w <= b_w ) {
-      _cs_jam_fib_chop(fib_u, 1, 0);
-      _cs_jam_fib_mat(fib_u, a);
-    }
-    //  otherwise, encode backref
-    //
-    else {
-      _cs_jam_fib_chop(fib_u, 2, 3);
-      _cs_jam_fib_mat(fib_u, b);
-    }
-  }
-}
-
-/* _cs_jam_fib_cell_cb(): encode cell or backref
-*/
-static c3_o
-_cs_jam_fib_cell_cb(u3_noun a, void* ptr_v)
-{
-  struct _cs_jam_fib* fib_u = ptr_v;
-  u3_weak b = u3h_git(fib_u->har_p, a);
-
-  //  if [a] has no backref, encode cell and put cursor into [har_p]
-  //
-  if ( u3_none == b ) {
-    u3h_put(fib_u->har_p, a, u3i_words(1, &(fib_u->bit_w)));
-    _cs_jam_fib_chop(fib_u, 2, 1);
-    return c3y;
-  }
-  //  otherwise, encode backref and shortcircuit traversal
-  //
-  else {
-    _cs_jam_fib_chop(fib_u, 2, 3);
-    _cs_jam_fib_mat(fib_u, b);
-    return c3n;
-  }
-}
-
-/* u3s_jam_fib(): jam without atom allocation.
-**
-**   returns atom-suitable words, and *bit_w will have
-**   the length (in bits). return should be freed with u3a_wfree().
-*/
-c3_w
-u3s_jam_fib(u3i_slab* sab_u, u3_noun a)
-{
-  struct _cs_jam_fib fib_u;
-  fib_u.har_p = u3h_new();
-  fib_u.sab_u = sab_u;
-
-  //  fib(12) is small enough to be reasonably fast to allocate.
-  //  fib(11) is needed to get fib(13).
-  //
-  //
-  fib_u.a_w   = ur_fib12;
-  fib_u.b_w   = ur_fib11;
-  fib_u.bit_w = 0;
-  u3i_slab_init(sab_u, 0, fib_u.a_w);
-
-  u3a_walk_fore(a, &fib_u, _cs_jam_fib_atom_cb, _cs_jam_fib_cell_cb);
-
-  u3h_free(fib_u.har_p);
-  return fib_u.bit_w;
-}
-
 typedef struct _jam_xeno_s {
   u3p(u3h_root) har_p;
   ur_bsw_t      rit_u;
@@ -336,6 +130,87 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 
   u3h_free(jam_u.har_p);
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* _cs_jam_slab_pour(): make room in the slab under a sink.
+*/
+static void
+_cs_jam_slab_pour(ur_sink_t* sik_u, c3_d wan_d)
+{
+  u3i_slab* sab_u = sik_u->ptr;
+  c3_d      fil_d = (c3_d)(sik_u->cursor - sik_u->start);
+  c3_d      siz_d = (c3_d)(sik_u->end - sik_u->start);
+  c3_d      ned_d = fil_d + c3_max(wan_d, (c3_d)ur_sink_min);
+  c3_d      nex_d = siz_d + (siz_d >> 1);
+  //  the most bytes a slab holds: its length is a word of words, and
+  //  the length in bits is 64 bits
+  //
+  c3_d      lim_d = c3_min(c3_d_max >> 3,
+                           (c3_d)c3_w_max << u3a_word_bytes_shift);
+
+  if ( nex_d < ned_d ) {
+    nex_d = ned_d;
+  }
+
+  if ( (ned_d < fil_d) || (ned_d > lim_d) ) {
+    u3m_bail(c3__fail);
+    return;
+  }
+  else if ( (nex_d < siz_d) || (nex_d > lim_d) ) {
+    nex_d = lim_d;
+  }
+
+  u3i_slab_grow_bare(sab_u, 3, nex_d);
+
+  sik_u->start  = sab_u->buf_y;
+  sik_u->cursor = sik_u->start + fil_d;
+  sik_u->end    = sik_u->start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+}
+
+/* u3s_jam(): jam into a slab.
+**
+**   returns the length in bits; [sab_u] holds the bytes, with zeros
+**   to the end of its last word. finish with u3i_slab_mint(), or
+**   dispose of it with u3i_slab_free().
+*/
+c3_d
+u3s_jam(u3i_slab* sab_u, u3_noun a)
+{
+  _jam_xeno_t jam_u = {0};
+  ur_sink_t   sik_u = {0};
+  c3_d        bit_d, fil_d;
+
+  //  room for the writer's first step, so a small jam never grows
+  //
+  u3i_slab_bare(sab_u, 3, 2 * ur_sink_min);
+
+  sik_u.start = sik_u.cursor = sab_u->buf_y;
+  sik_u.end   = sik_u.start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+  sik_u.pour  = _cs_jam_slab_pour;
+  sik_u.ptr   = sab_u;
+  sik_u.fd    = -1;
+
+  ur_bsw_open(&jam_u.rit_u, &sik_u);
+  jam_u.har_p = u3h_new();
+
+  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
+
+  u3h_free(jam_u.har_p);
+
+  bit_d = ur_bsw_shut(&jam_u.rit_u);
+  fil_d = (c3_d)(sik_u.cursor - sik_u.start);
+
+  //  trim the slab to the words written, zeroing the rest of the last
+  //
+  {
+    c3_w wor_w = (c3_w)((fil_d + (u3a_word_bytes - 1)) / u3a_word_bytes);
+
+    memset(sab_u->buf_y + fil_d, 0,
+           ((c3_z)wor_w * u3a_word_bytes) - (c3_z)fil_d);
+    sab_u->len_w = wor_w;
+  }
+
+  return bit_d;
 }
 
 /* _cs_cue: stack frame for tracking intermediate cell results

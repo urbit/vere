@@ -912,9 +912,9 @@ u3a_post_info(u3_post);
           void
           u3a_wfree(void* lag_v);
 
-        /* u3a_wtrim(): trim storage.
+        /* u3a_wtrim(): trim storage. produces it, where it is now.
         */
-          void
+          void*
           u3a_wtrim(void* tox_v, c3_w old_w, c3_w len_w);
 
         /* u3a_wealloc(): word realloc.

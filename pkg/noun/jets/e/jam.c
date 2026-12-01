@@ -41,7 +41,7 @@ u3qe_jam(u3_atom a)
 #endif
 
   u3i_slab sab_u;
-  u3s_jam_fib(&sab_u, a);
+  u3s_jam(&sab_u, a);
   return u3i_slab_mint(&sab_u);
 }
 
