@@ -10,8 +10,15 @@ if [ ! -d "lmdb-$rev" ]; then
   if command -v curl >/dev/null 2>&1; then curl -fsSL "$url" -o lmdb.tar.gz
   else wget -q "$url" -O lmdb.tar.gz
   fi
-  tar xzf lmdb.tar.gz
+  #  illumos tar exits nonzero on github's pax header after extracting everything
+  tar xzf lmdb.tar.gz || [ -f "lmdb-$rev/libraries/liblmdb/mdb.c" ]
 fi
 L=lmdb-$rev/libraries/liblmdb
-${CC:-cc} -O2 -w -I"$L" logbench.c "$L/mdb.c" "$L/midl.c" -lpthread -o logbench
+cc=${CC:-cc}; flags=
+if [ "$(uname -s)" = SunOS ]; then
+  #  omnios has gcc and no cc, and its gcc may default to 32-bit
+  [ -n "${CC:-}" ] || cc=gcc
+  flags=-m64
+fi
+$cc -O2 -w $flags ${CFLAGS:-} -I"$L" logbench.c "$L/mdb.c" "$L/midl.c" -lpthread -o logbench
 echo "built ./logbench"

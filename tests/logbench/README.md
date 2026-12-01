@@ -24,9 +24,10 @@ often cheaper there than on a real device.
 - Best on an otherwise idle disk. If the machine has more than one kind of
   disk (NVMe, SATA SSD, a network volume), a run on each is welcome.
 
-The tarball has static binaries for x86_64 and aarch64 Linux, and `run.sh`
-picks one. From a source checkout, run `./build.sh` first: it fetches LMDB at
-the commit vere builds and compiles `./logbench` with `cc`.
+The Linux tarball has static binaries for x86_64 and aarch64 Linux, the
+illumos tarball has a binary for x86_64 illumos, and `run.sh` picks one. From
+a source checkout, run `./build.sh` first: it fetches LMDB at the commit vere
+builds and compiles `./logbench` with `cc` (`gcc` on illumos).
 
 ## The six cases
 
@@ -43,6 +44,26 @@ The second line under each case, on Linux, is read from `/proc/self/io`:
 bytes passed to write calls, the number of write calls, and `write_bytes`
 (what the kernel charged the process for dirtied pages: whole pages, the
 file's data only, not the journal or metadata).
+
+## illumos
+
+`run.sh` runs on illumos as it does on Linux. The result file holds the
+dataset's ZFS properties, the pool's layout, and the disk models; it leaves
+out the dataset name, the pool name, the device names, and the serial numbers.
+It warns when the dataset has `sync=disabled`, since no commit is durable there.
+
+illumos keeps no per-process count of bytes written to disk, so the second
+line under each case shows one number: the bytes passed to write calls
+(`pr_ioch` from `/proc/self/usage`), high by a byte or two per commit.
+
+ZFS is copy-on-write: the preallocated case writes to new blocks like the
+plain append, and the two times match.
+
+`build.sh` builds with `gcc -m64` on illumos. The binary links only libc,
+libm, and libpthread, so one built in a zone runs in the global zone.
+
+Events hold pseudo-random bytes, where the Linux binaries of 2026-12-01 wrote
+zeros. `-DLOGBENCH_ZERO` (`CFLAGS=-DLOGBENCH_ZERO ./build.sh`) restores zeros.
 
 `logbench <empty dir> [event bytes=300] [commits=300] [preload=200000]` runs
 it by hand.

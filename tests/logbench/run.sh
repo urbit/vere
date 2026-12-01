@@ -15,13 +15,14 @@ if [ -z "$dir" ] || [ ! -d "$dir" ]; then
 fi
 
 #  the binary: $LOGBENCH, else the prebuilt one for this machine, else ./logbench (from build.sh)
-case "$(uname -m)" in
-  x86_64|amd64)  pre="$here/logbench-x86_64-linux-musl" ;;
-  aarch64|arm64) pre="$here/logbench-aarch64-linux-musl" ;;
-  *)             pre="" ;;
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64|Linux-amd64)  pre="$here/logbench-x86_64-linux-musl" ;;
+  Linux-aarch64|Linux-arm64) pre="$here/logbench-aarch64-linux-musl" ;;
+  SunOS-i86pc)               pre="$here/logbench-x86_64-illumos" ;;
+  *)                         pre="" ;;
 esac
 if   [ -n "${LOGBENCH:-}" ];                              then bin=$LOGBENCH
-elif [ "$(uname -s)" = Linux ] && [ -n "$pre" ] && [ -x "$pre" ]; then bin=$pre
+elif [ -n "$pre" ] && [ -x "$pre" ];                      then bin=$pre
 elif [ -x "$here/logbench" ];                             then bin="$here/logbench"
 else echo "no logbench binary for $(uname -sm): run ./build.sh first" >&2; exit 1
 fi
@@ -45,9 +46,7 @@ clean() {
 trap 'clean; rmdir "$work" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM
 
-{
-  echo "logbench result, $(date -u +%Y-%m-%dT%H:%MZ)"
-  echo "kernel: $(uname -srm)"
+sysinfo_linux() {
   if [ -r /proc/cpuinfo ]; then
     echo "cpu: $(grep -m1 -E 'model name|Hardware|CPU part' /proc/cpuinfo | sed 's/^[^:]*: *//')"
   fi
@@ -77,6 +76,47 @@ trap 'exit 1' INT TERM
     done
   else
     echo "(no findmnt or lsblk: please say what the disk is)"
+  fi
+}
+
+#  illumos: the cpu, the zone, the filesystem (for zfs: the dataset's
+#  properties and the pool's layout) and the disks, without serial numbers.
+sysinfo_illumos() {
+  echo "cpu: $(kstat -p -m cpu_info -i 0 -s brand 2>/dev/null | cut -f2)"
+  if [ "$(zonename 2>/dev/null)" = global ]; then echo "zone: global"; else echo "zone: non-global"; fi
+  echo
+  echo "== filesystem =="
+  fst=$(df -n "$work" | awk -F: '{gsub(/ /,"",$2); print $2}')
+  src=$(df -Pk "$work" | awk 'NR==2 {print $1}')
+  echo "$fst"   # not the dataset: its name often holds a user name
+  case "$fst" in
+    tmpfs|swap|lofs) echo "WARNING: $fst is not a real disk; the timings will mean little" ;;
+  esac
+  if [ "$fst" = zfs ]; then
+    zfs get -H -o property,value recordsize,compression,sync,logbias,atime,primarycache,encryption "$src" 2>&1
+    if [ "$(zfs get -H -o value sync "$src" 2>/dev/null)" = disabled ]; then
+      echo "WARNING: sync=disabled: no commit here is durable; the timings will mean little"
+    fi
+    pool=${src%%/*}
+    echo
+    echo "== pool =="
+    zpool list -H -o size,capacity,fragmentation "$pool" 2>&1 | awk '{print "size " $1 ", " $2 " full, " $3 " fragmented"}'
+    echo "ashift: $(zpool get -H -o value ashift "$pool" 2>&1)"
+    zpool status "$pool" 2>&1 | sed -n '/^config:/,/^errors:/p' | sed -e '/^config:/d' -e '/^errors:/d' -e '/^$/d' \
+      -e "s/$pool/pool/" -e 's/c[0-9][0-9]*t[0-9A-Fa-f]*d[0-9][0-9s]*/disk/'
+  fi
+  echo
+  echo "== device =="
+  iostat -En 2>/dev/null | grep -E 'Model:|Vendor:|^Size:' | sed -e 's/ *Serial No:.*$//'
+}
+
+{
+  echo "logbench result, $(date -u +%Y-%m-%dT%H:%MZ)"
+  echo "kernel: $(uname -srm)"
+  if [ "$(uname -s)" = SunOS ]; then
+    sysinfo_illumos
+  else
+    sysinfo_linux
   fi
   echo
   echo "== 300 B events, after 200,000 entries =="
