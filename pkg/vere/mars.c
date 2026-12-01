@@ -266,7 +266,7 @@ _mars_fact(u3_mars* mar_u,
     gif_u->tim_d = uv_hrtime();
 
     u3e_Phase = u3e_pha_jam;
-    u3s_jam_xeno(pro, &gif_u->len_d, &gif_u->hun_y);
+    u3s_jam_wire(pro, &gif_u->len_d, &gif_u->hun_y);
     u3e_Phase = u3e_pha_io_free;
     u3z(pro);
 
@@ -297,7 +297,7 @@ _mars_gift(u3_mars* mar_u, u3_noun pro)
     c3_t pek_t = ( u3e_pha_peek == u3e_Phase );
 
     u3e_Phase = pek_t ? u3e_pha_jam_pek : u3e_pha_jam;
-    u3s_jam_xeno(pro, &gif_u->len_d, &gif_u->hun_y);
+    u3s_jam_wire(pro, &gif_u->len_d, &gif_u->hun_y);
     u3e_Phase = pek_t ? u3e_pha_free_pek : u3e_pha_io_free;
     u3z(pro);
   }
@@ -998,7 +998,7 @@ u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y)
 
     u3e_measure_seen();
     u3e_Phase     = u3e_pha_cue;
-    u3_weak jar   = u3s_cue_xeno_with(mar_u->sil_u, len_d, hun_y);
+    u3_weak jar   = u3s_cue_wire(mar_u->sil_u, len_d, hun_y);
 
     //  parse errors are fatal
     //
@@ -1669,13 +1669,13 @@ u3_mars_work(u3_mars* mar_u)
     c3_y* hun_y;
     u3_noun wyn = u3_nul;
     u3_noun msg = u3nq(c3__ripe,
-                       u3nc(2, wyn),
+                       u3nc(3, wyn),
                        u3nc(u3i_chubs(2, mar_u->met_u.who_d),
                             mar_u->met_u.fak_o),
                        u3nc(u3i_chub(mar_u->dun_d),
                             mar_u->mug_h));
 
-    u3s_jam_xeno(msg, &len_d, &hun_y);
+    u3s_jam_wire(msg, &len_d, &hun_y);
     u3_newt_send(mar_u->out_u, len_d, hun_y);
     u3z(msg);
   }
@@ -2100,7 +2100,11 @@ u3_mars_boot(void* ram_u, c3_d len_d, c3_y* hun_y)
   }
 
   {
-    u3_weak jar = u3s_cue_xeno(len_d, hun_y);
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    u3_weak        jar = u3s_cue_wire(sil_u, len_d, hun_y);
+
+    u3s_cue_xeno_done(sil_u);
+
     if (  (u3_none == jar)
        || (c3n == u3r_p(jar, c3__boot, &com)) )
     {

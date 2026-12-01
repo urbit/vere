@@ -48,9 +48,10 @@ u3_lmdb_init(const c3_c* pax_c, size_t siz_i)
     return 0;
   }
 
-  //  Our databases have two tables: META and EVENTS
+  //  Our databases have three tables: META, EVENTS, and CLOBS,
+  //  which is made when the first row is written to it
   //
-  if ( (ret_h = mdb_env_set_maxdbs(env_u, 2)) ) {
+  if ( (ret_h = mdb_env_set_maxdbs(env_u, 3)) ) {
     mdb_logerror(stderr, ret_h, "lmdb: failed to set number of databases");
     //  XX dispose env_u
     //
@@ -226,6 +227,54 @@ u3_lmdb_gulf(MDB_env* env_u, c3_d* low_d, c3_d* hig_d)
   }
 }
 
+/* _lmdb_clob_open(): open the CLOBS table in [txn_u], if it exists.
+*/
+static c3_o
+_lmdb_clob_open(MDB_txn* txn_u, MDB_dbi* cob_u, c3_o* has_o)
+{
+  c3_h ret_h = mdb_dbi_open(txn_u, "CLOBS", MDB_INTEGERKEY, cob_u);
+
+  if ( MDB_NOTFOUND == ret_h ) {
+    *has_o = c3n;
+    return c3y;
+  }
+  else if ( ret_h ) {
+    mdb_logerror(stderr, ret_h, "lmdb: clobs: dbi_open fail");
+    return c3n;
+  }
+
+  *has_o = c3y;
+  return c3y;
+}
+
+/* _lmdb_clob_get(): read the row of [eve_d] from the CLOBS table, if any.
+*/
+static c3_o
+_lmdb_clob_get(MDB_txn* txn_u,
+               MDB_dbi  cob_u,
+               c3_d     eve_d,
+               size_t*  coz_i,
+               void**   cob_v)
+{
+  MDB_val key_u = { .mv_size = sizeof(c3_d), .mv_data = &eve_d };
+  MDB_val val_u;
+  c3_h    ret_h = mdb_get(txn_u, cob_u, &key_u, &val_u);
+
+  if ( MDB_NOTFOUND == ret_h ) {
+    *coz_i = 0;
+    *cob_v = 0;
+    return c3y;
+  }
+  else if ( ret_h ) {
+    mdb_logerror(stderr, ret_h, "lmdb: clobs: read fail");
+    return c3n;
+  }
+
+  *coz_i = val_u.mv_size;
+  *cob_v = val_u.mv_data;
+  return c3y;
+}
+
 /* u3_lmdb_read(): read [len_d] events starting at [eve_d].
 */
 c3_o
@@ -233,10 +282,12 @@ u3_lmdb_read(MDB_env* env_u,
              void*    ptr_v,
              c3_d     eve_d,
              c3_d     len_d,
-             c3_o   (*read_f)(void*, c3_d, size_t, void*))
+             c3_o   (*read_f)(void*, c3_d, size_t, void*, size_t, void*))
 {
   MDB_txn* txn_u;
   MDB_dbi  mdb_u;
+  MDB_dbi  cob_u;
+  c3_o     cob_o;
   c3_h     ret_h;
 
   //  create a read-only transaction.
@@ -255,6 +306,11 @@ u3_lmdb_read(MDB_env* env_u,
       mdb_logerror(stderr, ret_h, "lmdb: read: dbi_open fail");
       //  XX confirm
       //
+      mdb_txn_abort(txn_u);
+      return c3n;
+    }
+
+    if ( c3n == _lmdb_clob_open(txn_u, &cob_u, &cob_o) ) {
       mdb_txn_abort(txn_u);
       return c3n;
     }
@@ -314,11 +370,25 @@ u3_lmdb_read(MDB_env* env_u,
           break;
         }
 
-        //  invoke read callback with [val_u]
+        //  invoke read callback with [val_u], and the event's clobs
         //
-        if ( c3n == read_f(ptr_v, cur_d, val_u.mv_size, val_u.mv_data) ) {
-          ret_o = c3n;
-          break;
+        {
+          size_t coz_i = 0;
+          void*  cob_v = 0;
+
+          if (  (c3y == cob_o)
+             && (c3n == _lmdb_clob_get(txn_u, cob_u, cur_d, &coz_i, &cob_v)) )
+          {
+            ret_o = c3n;
+            break;
+          }
+
+          if ( c3n == read_f(ptr_v, cur_d, val_u.mv_size, val_u.mv_data,
+                                           coz_i, cob_v) )
+          {
+            ret_o = c3n;
+            break;
+          }
         }
 
         //  read the next event from the cursor
@@ -343,17 +413,23 @@ u3_lmdb_read(MDB_env* env_u,
   }
 }
 
-/* u3_lmdb_save(): save [len_d] events starting at [eve_d].
+/* u3_lmdb_save(): save [len_d] events starting at [eve_d], and for each
+**                 with a nonzero length in [coz_i] (if any), its row of
+**                 the CLOBS table.
 */
 c3_o
 u3_lmdb_save(MDB_env* env_u,
              c3_d     eve_d,               //  first event
              c3_d     len_d,               //  number of events
              void**   byt_p,               //  array of bytes
-             size_t*  siz_i)               //  array of lengths
+             size_t*  siz_i,               //  array of lengths
+             void**   cob_p,               //  array of clob rows, or null
+             size_t*  coz_i)               //  array of lengths, or null
 {
   MDB_txn* txn_u;
   MDB_dbi  mdb_u;
+  MDB_dbi  cob_u;
+  c3_o     cob_o = c3n;
   c3_h     ret_h;
 
   //  create a write transaction
@@ -391,6 +467,29 @@ u3_lmdb_save(MDB_env* env_u,
 
         if ( (ret_h = mdb_put(txn_u, mdb_u, &key_u, &val_u, ops_h)) ) {
           fprintf(stderr, "lmdb: write failed on event %" PRIu64 "\r\n", key_d);
+          mdb_txn_abort(txn_u);
+          return c3n;
+        }
+      }
+
+      if ( coz_i && coz_i[i_d] ) {
+        MDB_val key_u = { .mv_size = sizeof(c3_d), .mv_data = &key_d };
+        MDB_val val_u = { .mv_size = coz_i[i_d],   .mv_data = cob_p[i_d] };
+
+        if ( c3n == cob_o ) {
+          c3_h cop_h = MDB_CREATE | MDB_INTEGERKEY;
+
+          if ( (ret_h = mdb_dbi_open(txn_u, "CLOBS", cop_h, &cob_u)) ) {
+            mdb_logerror(stderr, ret_h, "lmdb: write: clobs: dbi_open fail");
+            mdb_txn_abort(txn_u);
+            return c3n;
+          }
+          cob_o = c3y;
+        }
+
+        if ( (ret_h = mdb_put(txn_u, cob_u, &key_u, &val_u, ops_h)) ) {
+          fprintf(stderr, "lmdb: write failed on clobs of event %" PRIu64 "\r\n",
+                          key_d);
           mdb_txn_abort(txn_u);
           return c3n;
         }
@@ -544,6 +643,11 @@ u3_lmdb_walk_init(MDB_env*      env_u,
     return c3n;
   }
 
+  if ( c3n == _lmdb_clob_open(itr_u->txn_u, &itr_u->cob_u, &itr_u->cob_o) ) {
+    mdb_txn_abort(itr_u->txn_u);
+    return c3n;
+  }
+
   //  creates a cursor to iterate over keys starting at [eve_d]
   //
   if ( (ret_h = mdb_cursor_open(itr_u->txn_u, itr_u->mdb_u, &itr_u->cur_u)) ) {
@@ -570,10 +674,15 @@ u3_lmdb_walk_init(MDB_env*      env_u,
   return c3y;
 }
 
-/* u3_lmdb_walk_next(): synchronously read next event from iterator.
+/* u3_lmdb_walk_next(): synchronously read next event from iterator,
+**                      and its row of the CLOBS table, if any.
 */
 c3_o
-u3_lmdb_walk_next(u3_lmdb_walk* itr_u, size_t* len_i, void** buf_v)
+u3_lmdb_walk_next(u3_lmdb_walk* itr_u,
+                  size_t*       len_i,
+                  void**        buf_v,
+                  size_t*       coz_i,
+                  void**        cob_v)
 {
   MDB_val key_u, val_u;
   c3_h    ret_h, ops_h;
@@ -598,6 +707,15 @@ u3_lmdb_walk_next(u3_lmdb_walk* itr_u, size_t* len_i, void** buf_v)
 
   *len_i = val_u.mv_size;
   *buf_v = val_u.mv_data;
+  *coz_i = 0;
+  *cob_v = 0;
+
+  if (  (c3y == itr_u->cob_o)
+     && (c3n == _lmdb_clob_get(itr_u->txn_u, itr_u->cob_u,
+                               itr_u->nex_d, coz_i, cob_v)) )
+  {
+    return c3n;
+  }
 
   itr_u->nex_d++;
   itr_u->red_o = c3y;
