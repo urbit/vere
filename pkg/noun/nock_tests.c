@@ -998,6 +998,60 @@ _test_tight_bail(void)
   return ret_i;
 }
 
+/* _full_bail(): u3m_soft_top() test fn: cells until the road has no
+**   room for another.
+*/
+static c3_t _full_zon_t;
+
+static u3_noun
+_full_bail(u3_noun arg)
+{
+  u3_noun lis = u3_nul;
+
+  _full_zon_t = !!(u3R->how.fag_w & u3a_flag_sand);
+
+  while ( 1 ) {
+    lis = u3nc(arg, lis);
+  }
+  return lis;
+}
+
+/* _test_full_bail(): a road filled with cells bails %meme, and the bail
+**   makes its ball: without a sand zone, with a small one (filled, and
+**   then the counted heap past it), and with one of half the road.
+*/
+static c3_i
+_test_full_bail(void)
+{
+  static const c3_w zon_w[3] = { 0, 1, 64 };
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    u3_noun gon;
+
+    u3C.san_w = zon_w[i_w];
+
+    gon = u3m_soft_top(0, (1 << 18), _full_bail, 0, 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (!!zon_w[i_w] != _full_zon_t) || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "full bail: zone of %d MB\r\n", (c3_i)zon_w[i_w]);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -1080,6 +1134,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test tight bail: ok\r\n");
+
+  if ( !_test_full_bail() ) {
+    fprintf(stderr, "test full bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test full bail: ok\r\n");
 
   if ( !_test_sand() ) {
     fprintf(stderr, "test sand: failed\r\n");
