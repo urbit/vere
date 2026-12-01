@@ -2,7 +2,7 @@
 
 How long does it take to commit one event to vere's event log, and how much
 is written to do it? `logbench` commits one small record at a time, durably,
-six ways: with LMDB as vere uses it, and with plain appends to a file. It
+seven ways: with LMDB as vere uses it, and with plain appends to a file. It
 prints the time per commit for each (p50, p90, p99), and on Linux the bytes
 written per commit.
 
@@ -29,7 +29,7 @@ illumos tarball has a binary for x86_64 illumos, and `run.sh` picks one. From
 a source checkout, run `./build.sh` first: it fetches LMDB at the commit vere
 builds and compiles `./logbench` with `cc` (`gcc` on illumos).
 
-## The six cases
+## The seven cases
 
 | Case | What a commit does |
 | --- | --- |
@@ -37,8 +37,14 @@ builds and compiles `./logbench` with `cc` (`gcc` on illumos).
 | lmdb, meta page not synced | the same with `MDB_NOMETASYNC` (not durable: it isolates the cost of LMDB's second sync) |
 | append, one sync | `pwrite` at the tail, `fdatasync` |
 | append into preallocated space | the same into space already written, so the file doesn't grow |
+| append into fallocated space | the same into space allocated and never written (`fallocate` on Linux, `posix_fallocate` on illumos, `F_PREALLOCATE` on macOS); skipped, with the reason, where the call fails |
 | append + header slot, one sync | `pwrite` at the tail, `pwrite` of a 4 KB header slot, one `fdatasync` |
 | append, sync, header, sync | the same with a sync after each write |
+
+The two preallocated cases differ in what the filesystem must record. Into
+written space a commit changes data only. Into fallocated space it may also
+change metadata (ext4 and XFS mark such extents unwritten, and convert them
+at the write), as the plain append does when the file grows.
 
 The second line under each case, on Linux, is read from `/proc/self/io`:
 bytes passed to write calls, the number of write calls, and `write_bytes`

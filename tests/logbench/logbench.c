@@ -1,6 +1,10 @@
 //  logbench: one-event commits, lmdb against append-only files.
 //  usage: logbench <empty dir> [event bytes=300] [commits=300] [preload=200000]
 //
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#  define _GNU_SOURCE   //  fallocate()
+#endif
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +37,24 @@ static long pw(int f,const void*b,size_t n,long long o){_lseeki64(f,o,SEEK_SET);
 #  define OBIN     0
 static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e6+t.tv_nsec/1e3;}
 static long pw(int f,const void*b,size_t n,long long o){return pwrite(f,b,n,o);}
+#endif
+//  space allocated to a file and not written, and the file's size set past it.
+//  returns 0, an errno, or -1 where no call does it. linux: fallocate() itself,
+//  since glibc's posix_fallocate() writes zeros where the filesystem has no
+//  support, which is the preallocated case again.
+#if defined(_WIN32)
+#  define FALN "none"
+static int fal(int f,long long n){return -1;}
+#elif defined(__linux__)
+#  define FALN "fallocate"
+static int fal(int f,long long n){return fallocate(f,0,0,n)?errno:0;}
+#elif defined(__APPLE__)
+#  define FALN "F_PREALLOCATE, ftruncate"
+static int fal(int f,long long n){fstore_t s={F_ALLOCATEALL,F_PEOFPOSMODE,0,n,0};
+  if(fcntl(f,F_PREALLOCATE,&s)<0)return errno;return ftruncate(f,n)?errno:0;}
+#else
+#  define FALN "posix_fallocate"
+static int fal(int f,long long n){return posix_fallocate(f,0,n);}
 #endif
 //  illumos: /proc/self/usage has no per-process count of bytes written to disk.
 //  pr_ioch is the bytes passed to read and write calls (the timed loops make
@@ -107,6 +129,16 @@ int main(int c,char**v){
     char*z=calloc(1,1<<20);fill(z,1<<20);for(long long w=0;w<tot;w+=1<<20)pw(f,z,1<<20,w);SYNC(f);
     IO0();for(int i=0;i<N;i++){double s=now();pw(f,buf,sz+16,o);o+=sz+16;SYNC(f);d[i]=now()-s;}
     rep("append into preallocated space, one sync",d,N,"");close(f);
+  }
+  { //  append into space allocated and never written (no file growth), one sync
+    const char*n="append into fallocated space, one sync";
+    snprintf(p,sizeof p,"%s/falloc.log",v[1]);int f=open(p,O_CREAT|O_RDWR|OBIN,0600);long long o=0,tot=(long long)(sz+16)*N;
+    int r=fal(f,tot);
+    if(r){printf("%-44s skipped: %s\n",n,r<0?"no call for it on this system":strerror(r));fflush(stdout);}
+    else{SYNC(f);
+      IO0();for(int i=0;i<N;i++){double s=now();pw(f,buf,sz+16,o);o+=sz+16;SYNC(f);d[i]=now()-s;}
+      rep(n,d,N,FALN);}
+    close(f);
   }
   { //  append plus a header slot, one sync (the shape of pr 936)
     snprintf(p,sizeof p,"%s/header.log",v[1]);int f=open(p,O_CREAT|O_RDWR|OBIN,0600);long long o=8192;
