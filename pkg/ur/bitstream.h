@@ -4,6 +4,7 @@
 #define UR_BITSTREAM_H
 
 #include <inttypes.h>
+#include <string.h>
 
 #include "defs.h"
 #include "stream.h"
@@ -175,15 +176,135 @@ typedef struct ur_cue_tok_s {
 } ur_cue_tok_t;
 
 /*
+**  a jam/cue token whole in the lookahead: [buf] holds the next [cnt]
+**  bits of the stream, of which at least two are input.
+**
+**    1: the token is in [tok], and is [use] bits long.
+**    2: its tag and length are, in [use] bits; its value (of at most
+**       62 bits) is not all in the lookahead.
+**    0: its tag or length is not all in the lookahead.
+*/
+static inline __attribute__((always_inline)) int
+ur_bsr_look(uint64_t buf, uint8_t cnt, ur_cue_tok_t *tok, uint8_t *use)
+{
+  uint8_t  tag;
+  uint64_t low;
+
+  if ( !(buf & 1) ) {
+    tok->tag = ur_jam_atom;
+    tag      = 1;
+  }
+  else if ( !(buf & 2) ) {
+    tok->tag = ur_jam_cell;
+    *use     = 2;
+    return 1;
+  }
+  else {
+    tok->tag = ur_jam_back;
+    tag      = 2;
+  }
+
+  low = buf >> tag;
+
+  //  [nel] zeros and a 1, then [nel - 1] low bits of the length:
+  //  all of it in the lookahead, so a length of under 2^31
+  //
+  if ( low & ((1ULL << (cnt - tag)) - 1) ) {
+    uint8_t nel = (uint8_t)ur_tz64(low);
+
+    if ( !nel ) {
+      tok->len = 0;
+      tok->val = 0;
+      *use     = tag + 1;
+      return 1;
+    }
+    else if ( (tag + (2 * nel)) <= cnt ) {
+      uint64_t len = ((low >> (nel + 1)) & ((1ULL << (nel - 1)) - 1))
+                   | (1ULL << (nel - 1));
+
+      tag  += 2 * nel;
+      low >>= 2 * nel;
+
+      if ( 62 < len ) {
+        tok->len = len;
+        tok->val = 0;
+        *use     = tag;
+        return 1;
+      }
+      else if ( (tag + len) <= cnt ) {
+        tok->len = len;
+        tok->val = low & ((1ULL << len) - 1);
+        *use     = tag + (uint8_t)len;
+        return 1;
+      }
+      else {
+        tok->len = len;
+        *use     = tag;
+        return 2;
+      }
+    }
+  }
+
+  return 0;
+}
+
+/*
+**  ur_bsr_next(), for what it doesn't do in the caller: a token near
+**  the end of the font's window or of the input, or one that the
+**  lookahead doesn't hold whole.
+*/
+ur_cue_res_e
+ur_bsr_next_cold(ur_bsr_t *bsr, ur_cue_tok_t *tok);
+
+/*
 **  read a jam/cue token, in one call: a type tag with ur_bsr_tag(),
 **  then (unless it is a cell) a length with ur_bsr_rub_len(), then
 **  (if the length is at most 62) a value with ur_bsr64_any(),
 **  stopping with the result of the first that is not good.
 **
 **    a longer atom's bits are left to read; [val] is zero.
+**
+**    the usual case is decoded in the caller: a token whole in the
+**    lookahead, once that is filled from eight bytes of the window.
+**    the reader is stored to once, and is untouched if the token
+**    is left to ur_bsr_next_cold().
 */
-ur_cue_res_e
-ur_bsr_next(ur_bsr_t *bsr, ur_cue_tok_t *tok);
+static inline __attribute__((always_inline)) ur_cue_res_e
+ur_bsr_next(ur_bsr_t *bsr, ur_cue_tok_t *tok)
+{
+  uint64_t       buf = bsr->buf;
+  uint64_t      bits = bsr->bits;
+  const uint8_t *cur = bsr->cursor;
+  uint8_t        cnt = bsr->cnt;
+  uint8_t        use;
+
+  if ( cnt < 56 ) {
+    uint64_t x;
+
+    if ( (bsr->end - cur) < 8 ) {
+      return ur_bsr_next_cold(bsr, tok);
+    }
+
+    memcpy(&x, cur, 8);
+    buf |= x << cnt;
+    cur += (63 - cnt) >> 3;
+    cnt |= 56;
+  }
+
+  if (  (bits >= bsr->lim)
+     || ((bsr->lim - bits) < 2)
+     || (1 != ur_bsr_look(buf, cnt, tok, &use)) )
+  {
+    return ur_bsr_next_cold(bsr, tok);
+  }
+
+  bsr->buf    = buf >> use;
+  bsr->cnt    = cnt - use;
+  bsr->bits   = bits + use;
+  bsr->cursor = cur;
+
+  return ur_cue_good;
+}
 
 /*
 **  bits left in the stream: what a read can produce other than zeros.
