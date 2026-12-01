@@ -46,14 +46,18 @@ _font_draw_mem(ur_font_t *font)
 void
 ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt)
 {
-  memset(font, 0, sizeof(*font));
-
-  font->start = font->cursor = byt;
-  font->end   = byt + len;
-  font->size  = len;
-  font->done  = 1;
-  font->draw  = _font_draw_mem;
-  font->fd    = -1;
+  font->start  = byt;
+  font->end    = byt + len;
+  font->cursor = byt;
+  font->base   = 0;
+  font->size   = len;
+  font->done   = 1;
+  font->error  = 0;
+  font->draw   = _font_draw_mem;
+  font->ptr    = 0;
+  font->fd     = -1;
+  font->buf    = 0;
+  font->cap    = 0;
 }
 
 static void

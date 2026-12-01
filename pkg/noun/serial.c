@@ -669,7 +669,7 @@ _cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
                    c3_d         len_d,
                    const c3_y*  byt_y)
 {
-  ur_bsr_t red_u = {0};
+  ur_bsr_t red_u;
 
   //  init bitstream-reader
   //
@@ -893,7 +893,7 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
 u3_noun
 u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 {
-  ur_bsr_t      red_u = {0};
+  ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   u3p(u3h_root) har_p;
