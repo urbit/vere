@@ -898,7 +898,7 @@ _cs_cue_need(ur_cue_res_e res_e)
 
 /* _cs_cue_bytes_next(): read next value from bitstream.
 */
-static inline u3_noun
+static inline __attribute__((always_inline)) u3_noun
 _cs_cue_bytes_next(u3a_pile* pil_u,
                    _cs_rank* ran_u,
                    ur_bsr_t* red_u)
@@ -990,6 +990,7 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   _cue_frame_t* fam_u;
   _cs_rank      ran_u;
   u3_noun         ref;
+  c3_o          don_o;
 
   //  initialize stack control
   //
@@ -1010,33 +1011,34 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
     return u3m_bail(c3__meme);
   }
 
-  //  advance into stream
+  //  one call site for the read: it is inlined into this loop
   //
-  ref = _cs_cue_bytes_next(&pil_u, &ran_u, &red_u);
+  do {
+    //  advance into stream
+    //
+    ref = _cs_cue_bytes_next(&pil_u, &ran_u, &red_u);
 
-  //  process cell results
-  //
-  if ( c3n == u3a_pile_done(&pil_u) ) {
-    fam_u = u3a_peek(&pil_u);
+    //  process cell results
+    //
+    while ( c3n == (don_o = u3a_pile_done(&pil_u)) ) {
+      fam_u = u3a_peek(&pil_u);
 
-    do {
       //  f is a head-frame; stash result and read the tail from the stream
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        ref        = _cs_cue_bytes_next(&pil_u, &ran_u, &red_u);
-        fam_u      = u3a_peek(&pil_u);
+        break;
       }
       //  f is a tail-frame; pop the stack and continue
       //
       else {
-        ref   = u3nc(fam_u->ref, ref);
+        ref = u3nc(fam_u->ref, ref);
         ran_u.sot[fam_u->sot_w] = ref;
-        fam_u = u3a_pop(&pil_u);
+        u3a_pop(&pil_u);
       }
     }
-    while ( c3n == u3a_pile_done(&pil_u) );
   }
+  while ( c3n == don_o );
 
   _cs_rank_done(&ran_u);
 
