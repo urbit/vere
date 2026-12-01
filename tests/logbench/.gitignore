@@ -1,0 +1,4 @@
+logbench
+lmdb.tar.gz
+lmdb-*/
+logbench-result-*.txt
