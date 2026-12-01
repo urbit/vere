@@ -291,7 +291,7 @@ _cue(ur_cue_t        *c,
      const uint8_t *byt,
      ur_nref       *out)
 {
-  ur_bsr_t      bsr = {0};
+  ur_bsr_t      bsr;
   ur_root_t      *r = c->r;
   _cue_stack_t   *s = &c->s;
   ur_dict64_t *dict = &c->dict;
@@ -497,7 +497,7 @@ _cue_test(ur_cue_test_t   *t,
           uint64_t       len,
           const uint8_t *byt)
 {
-  ur_bsr_t         bsr = {0};
+  ur_bsr_t         bsr;
   _cue_test_stack_t *s = &t->s;
   ur_dict_t      *dict = &t->dict;
   ur_cue_res_e     res;

@@ -230,6 +230,53 @@ _test_cue_short(void)
   return _test_cue_spec("short", 0xffffff, sizeof(byt_y), byt_y);
 }
 
+/* _test_cue_xeno_fail(): a jam that fails with cells open is no noun,
+**                        from the first read on.
+*/
+static c3_i
+_test_cue_xeno_fail(void)
+{
+  //  a cell and the end; five cells and the end; two cells and an
+  //  atom's length cut off; a cell whose head refers to the cell;
+  //  a cell of 0 and a reference to the cell
+  //
+  static const struct {
+    c3_w len_w;
+    c3_y byt_y[2];
+  } cas_u[] = {
+    { 1, { 0x01 } },
+    { 2, { 0x55, 0x01 } },
+    { 1, { 0x05 } },
+    { 1, { 0x1d } },
+    { 1, { 0x79 } },
+  };
+  u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+  c3_i         ret_i = 1;
+  c3_w           i_w;
+
+  for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    u3_weak out;
+
+    if ( u3_none != (out = u3s_cue_xeno(cas_u[i_w].len_w, cas_u[i_w].byt_y)) ) {
+      fprintf(stderr, "cue xeno fail %u: a noun\r\n", (unsigned)i_w);
+      u3z(out);
+      ret_i = 0;
+    }
+
+    if ( u3_none != (out = u3s_cue_xeno_with(sil_u, cas_u[i_w].len_w,
+                                                    cas_u[i_w].byt_y)) )
+    {
+      fprintf(stderr, "cue xeno fail %u: a noun (handle)\r\n", (unsigned)i_w);
+      u3z(out);
+      ret_i = 0;
+    }
+  }
+
+  u3s_cue_xeno_done(sil_u);
+
+  return ret_i;
+}
+
 /* _test_cue_widths(): atoms of every width up to a few words,
 **                     through both cues.
 */
@@ -733,6 +780,11 @@ main(int argc, char* argv[])
 
   if ( !_test_cue_short() ) {
     fprintf(stderr, "test cue short: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_xeno_fail() ) {
+    fprintf(stderr, "test cue xeno fail: failed\r\n");
     exit(1);
   }
 

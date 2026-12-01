@@ -520,14 +520,17 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
   }
   //  on failure, unwind the stack and dispose of intermediate nouns
   //
-  else if ( c3n == u3a_pile_done(&pil_u) ) {
-    do {
-      if ( u3_none != fam_u->ref ) {
-        u3z(fam_u->ref);
-      }
-      fam_u = u3a_pop(&pil_u);
+  //    NB: the first read can fail with frames pushed,
+  //    so the top is looked up here
+  //
+  while ( c3n == u3a_pile_done(&pil_u) ) {
+    fam_u = u3a_peek(&pil_u);
+
+    if ( u3_none != fam_u->ref ) {
+      u3z(fam_u->ref);
     }
-    while ( c3n == u3a_pile_done(&pil_u) );
+
+    u3a_drop(&pil_u);
   }
 
   return u3_none;
@@ -541,7 +544,7 @@ _cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
                    c3_d         len_d,
                    const c3_y*  byt_y)
 {
-  ur_bsr_t red_u = {0};
+  ur_bsr_t red_u;
 
   //  init bitstream-reader
   //
@@ -765,7 +768,7 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
 u3_noun
 u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 {
-  ur_bsr_t      red_u = {0};
+  ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   u3p(u3h_root) har_p;
