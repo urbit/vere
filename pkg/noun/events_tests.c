@@ -590,6 +590,65 @@ _test_save_dryrun(void)
   fprintf(stderr, "test_save_dryrun: ok\r\n");
 }
 
+/* _test_patch_open_orphan(): a memory.bin without its control.bin is removed.
+**
+**   _ce_patch_delete() unlinks control.bin first, so a crash between its
+**   two unlinks leaves memory.bin alone. the next patch is created
+**   exclusively, and must not find it.
+*/
+static void
+_test_patch_open_orphan(void)
+{
+  c3_c*  dir_c     = _tmpdir();
+  c3_c   pax_c[8192];
+  c3_c*  sav_dir_c = u3P.dir_c;
+  struct stat buf_u;
+
+  u3P.dir_c = dir_c;
+
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb", dir_c);
+  u3_assert( 0 == c3_mkdir(pax_c, 0700) );
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/chk", dir_c);
+  u3_assert( 0 == c3_mkdir(pax_c, 0700) );
+
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/chk/memory.bin", dir_c);
+  {
+    c3_i mem_i = c3_open(pax_c, O_RDWR | O_CREAT | O_EXCL, 0600);
+    c3_y pag_y[_ce_page];
+
+    u3_assert( -1 != mem_i );
+    memset(pag_y, 0xa0, _ce_page);
+    u3_assert( _ce_page == pwrite(mem_i, pag_y, _ce_page, 0) );
+    close(mem_i);
+  }
+
+  //  no control file: no patch, and the orphan is gone
+  //
+  u3_assert( 0 == _ce_patch_open() );
+  u3_assert( (-1 == stat(pax_c, &buf_u)) && (ENOENT == errno) );
+
+  //  with neither file: still no patch
+  //
+  u3_assert( 0 == _ce_patch_open() );
+
+  //  the next patch can be created (asserts on failure)
+  //
+  {
+    u3_ce_patch pat_u = {0};
+
+    _ce_patch_create(&pat_u);
+    close(pat_u.ctl_i);
+    close(pat_u.mem_i);
+    _ce_patch_delete();
+  }
+
+  u3P.dir_c = sav_dir_c;
+
+  _rmtree(dir_c);
+  c3_free(dir_c);
+  fprintf(stderr, "test_patch_open_orphan: ok\r\n");
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -612,6 +671,7 @@ main(int argc, char* argv[])
   _test_patch_verify_version_mismatch();
   _test_patch_verify_truncated_control();
   _test_patch_apply_roundtrip();
+  _test_patch_open_orphan();
   _test_save_dryrun();
 
   fprintf(stderr, "events okeedokee\r\n");
