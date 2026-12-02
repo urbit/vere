@@ -63,8 +63,6 @@
 **    IML   i d      literal i -> d
 **    MOV   s d      s -> d
 **    INC   s d      +(s) -> d
-**    DEC   s d      (dec s) -> d, by the jet
-**    ADD   a b d    (add a b) -> d, by the jet
 **    CON   h t d    [h t] -> d
 **    HED   s d      -.s -> d, s is guaranteed to be a cell by Hoon IR emitter
 **    TAL   s d      +.s -> d, s is guaranteed to be a cell by Hoon IR emitter
@@ -170,8 +168,6 @@
   X(iml, IML, 0,   1,   1,   0,   0,   0,   0)                                  \
   X(mov, MOV, 1,   1,   0,   0,   0,   1,   0)                                  \
   X(inc, INC, 1,   1,   0,   0,   0,   1,   0)                                  \
-  X(dec, DEC, 1,   1,   0,   0,   0,   1,   0)                                  \
-  X(add, ADD, 2,   1,   0,   0,   0,   2,   0)                                  \
   X(con, CON, 2,   1,   0,   0,   0,   2,   0)                                  \
   X(hed, HED, 1,   1,   0,   0,   0,   1,   0)                                  \
   X(tal, TAL, 1,   1,   0,   0,   0,   1,   0)                                  \
@@ -718,28 +714,6 @@ _nc_kind(const nc_jet* jet_u, c3_h len_h)
   return ( c3y == jet_u->ham_u->ice ) ? _nc_kind_total : _nc_kind_check;
 }
 
-/* _nc_jet_op(): an op standing in for a call of a total array jet, for
-**               the jets the interpreter knows as ops: +dec and +add.
-**               arg: (list register), fitting the jet.  RETAINS.
-**               Produces NULL if there is no such op.
-*/
-static nc_op*
-_nc_jet_op(nc_gen* gen_u, const u3u_harm* arm_u, u3_noun arg)
-{
-  nc_op* op_u = NULL;
-
-  if ( u3ua_dec == arm_u->arg_f ) {
-    op_u = _nc_op(gen_u, _nc_dec);
-    op_u->src_h[0] = _nc_reg(gen_u, u3h(arg));
-  }
-  else if ( u3ua_add == arm_u->arg_f ) {
-    op_u = _nc_op(gen_u, _nc_add);
-    op_u->src_h[0] = _nc_reg(gen_u, u3h(arg));
-    op_u->src_h[1] = _nc_reg(gen_u, u3h(u3t(arg)));
-  }
-
-  return op_u;
-}
 
 /* _nc_dir(): append a call site.  RETAINS.
 **            bell: callee; jet_u: its ring, resolved; clu: memo clue, or
@@ -815,9 +789,6 @@ _nc_call(nc_gen* gen_u, u3_noun bell, u3_noun ring, u3_noun arg, c3_t tal_t)
     } break;
 
     case _nc_kind_total: {
-      if ( !tal_t && (op_u = _nc_jet_op(gen_u, jet_u.arm_u, arg)) ) {
-        break;
-      }
       op_u = _nc_op(gen_u, jet_u.arm_u->own_f
                            ? ( tal_t ? _nc_jmx : _nc_cax )
                            : ( tal_t ? _nc_jmf : _nc_caf ));
@@ -1516,15 +1487,6 @@ _nc_src_n(const nc_gen* gen_u, const nc_op* op_u)
 **  Since CFG is DAG one pass over the blocks in reversed topological order with
 **  a backward iteration over the ops in each block is enough.
 **
-**  The registers live at a point are bits in set_d, a bitset of all of them,
-**  zero on entry and on exit; those live into a block are kept as a list
-**  (liv_u), of the registers the walk of the block has set that are still set
-**  at its top, and the walk of a block starts from the lists of its
-**  successors.  So the work is in the ops and in the sizes of the live sets,
-**  not in the number of the registers times that of the blocks, which is what a
-**  bitset per block costs (a program of a hundred thousand blocks and half a
-**  million registers took minutes that way).
-**
 **  This function is called in two modes:
 **    - with mar_t set to true, to set dead flags and consumption bits,
 **    - and with mar_t set to false and sof_h, die_y, dla_y given, to record
@@ -1634,137 +1596,6 @@ _nc_live_all(nc_gen* gen_u, c3_d* set_d, nc_liv* liv_u,
   }
 
   u3a_free(tou_h);
-}
-
-
-/* _nc_sink(): move an immediate (IMM, IML) read in one block only, other
-**             than its own, to that block, right before its first read
-**             there.  It is then live in no other block, where it would
-**             be dropped on every path that doesn't read it: SKA defines
-**             the ~ of a ?~ before the test, say, and the cons arm would
-**             drop it each time around.  The ops are rebuilt in layout
-**             order; nothing else changes.
-*/
-static void
-_nc_sink(nc_gen* gen_u)
-{
-  static const c3_h _nc_many = (c3_h)-2;
-  c3_h   reg_h = gen_u->reg_h;
-  c3_h   opn_h = gen_u->opn_h;
-
-  // block reading the register, none, or many
-  c3_h*  use_h = u3a_malloc(c3_max(reg_h, 1) * sizeof(c3_h));
-
-  // and the first op reading it there
-  c3_h*  pos_h = u3a_malloc(c3_max(reg_h, 1) * sizeof(c3_h));
-
-  //  the ops sunk into a block, chained
-  c3_h*  nex_h = u3a_malloc(c3_max(opn_h, 1) * sizeof(c3_h));
-
-  //  whether an op sinks
-  c3_y*  sun_y = u3a_calloc(c3_max(opn_h, 1), sizeof(c3_y));
-
-  //  the chain of a block
-  c3_h*  fir_h = u3a_malloc(c3_max(gen_u->blk_h, 1) * sizeof(c3_h));
-  c3_h*  las_h = u3a_malloc(c3_max(gen_u->blk_h, 1) * sizeof(c3_h));
-
-  c3_h   i_h, j_h, r_h, b_h, sun_h = 0;
-
-  for ( r_h = 0; r_h < reg_h; r_h++ ) {
-    use_h[r_h] = _nc_none;
-  }
-  for ( b_h = 0; b_h < gen_u->blk_h; b_h++ ) {
-    fir_h[b_h] = las_h[b_h] = _nc_none;
-  }
-
-  //  where each register is read
-  //
-  for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-    nc_blk* blk_u = &(gen_u->blk_u[b_h = gen_u->lay_h[i_h]]);
-
-    for ( j_h = 0; j_h < blk_u->len_h; j_h++ ) {
-      _nc_srcs(gen_u, &(gen_u->ops_u[blk_u->fir_h + j_h]), src_h, {
-        if ( _nc_none == use_h[*src_h] ) {
-          use_h[*src_h] = b_h;
-          pos_h[*src_h] = j_h;
-        }
-        else if ( b_h != use_h[*src_h] ) {
-          use_h[*src_h] = _nc_many;
-        }
-      });
-    }
-  }
-
-  //  the immediates read in one other block, chained to it
-  //
-  for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-    nc_blk* blk_u = &(gen_u->blk_u[b_h = gen_u->lay_h[i_h]]);
-
-    for ( j_h = 0; j_h < blk_u->len_h; j_h++ ) {
-      c3_h   o_h  = blk_u->fir_h + j_h;
-      nc_op* op_u = &(gen_u->ops_u[o_h]);
-      c3_h   t_h;
-
-      if ( (_nc_imm != op_u->fam_y) && (_nc_iml != op_u->fam_y) ) {
-        continue;
-      }
-      t_h = use_h[op_u->dst_h];
-      if ( (_nc_none == t_h) || (_nc_many == t_h) || (b_h == t_h) ) {
-        continue;
-      }
-
-      sun_y[o_h] = 1;
-      nex_h[o_h] = _nc_none;
-      if ( _nc_none == fir_h[t_h] ) {
-        fir_h[t_h] = o_h;
-      }
-      else {
-        nex_h[las_h[t_h]] = o_h;
-      }
-      las_h[t_h] = o_h;
-      sun_h++;
-    }
-  }
-
-  if ( sun_h ) {
-    nc_op* new_u = u3a_malloc(c3_max(opn_h, 1) * sizeof(nc_op));
-    c3_h   new_h = 0;
-
-    for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-      nc_blk* blk_u = &(gen_u->blk_u[b_h = gen_u->lay_h[i_h]]);
-      c3_h    beg_h = new_h;
-
-      for ( j_h = 0; j_h < blk_u->len_h; j_h++ ) {
-        c3_h o_h = blk_u->fir_h + j_h;
-        c3_h s_h;
-
-        for ( s_h = fir_h[b_h]; _nc_none != s_h; s_h = nex_h[s_h] ) {
-          if ( pos_h[gen_u->ops_u[s_h].dst_h] == j_h ) {
-            new_u[new_h++] = gen_u->ops_u[s_h];
-          }
-        }
-        if ( !sun_y[o_h] ) {
-          new_u[new_h++] = gen_u->ops_u[o_h];
-        }
-      }
-
-      blk_u->fir_h = beg_h;
-      blk_u->len_h = new_h - beg_h;
-    }
-
-    u3_assert( new_h == opn_h );
-
-    u3a_free(gen_u->ops_u);
-    gen_u->ops_u = new_u;
-    gen_u->opc_h = opn_h;
-  }
-
-  u3a_free(use_h);
-  u3a_free(pos_h);
-  u3a_free(nex_h);
-  u3a_free(sun_y);
-  u3a_free(fir_h);
-  u3a_free(las_h);
 }
 
 /* _nc_branch(): nc_op* to the terminator if the block b_h ends with a branching
@@ -2076,37 +1907,39 @@ _nc_lives_stat(nc_gen* gen_u, const c3_d* edr_d, c3_h edr_h, c3_h reg_h,
 }
 #endif
 
-/* _nc_dt: scratch of _nc_drop_tree(), for qsort.
+/* nc_dt: the edges of _nc_drop_tree(), for _nc_dt_sort().
 */
-static const c3_h* _nc_dt_edo_h;
-static const c3_d* _nc_dt_edr_d;
-static const c3_h* _nc_dt_tgt_h;
+typedef struct {
+  const c3_h* edo_h;
+  const c3_d* edr_d;
+  const c3_h* tgt_h;
+} nc_dt;
 
 /* _nc_dt_len(): the number of drops on edge e.
 */
 static inline c3_h
-_nc_dt_len(c3_h e_h)
+_nc_dt_len(const c3_h* edo_h, c3_h e_h)
 {
-  return _nc_dt_edo_h[e_h + 1] - _nc_dt_edo_h[e_h];
+  return edo_h[e_h + 1] - edo_h[e_h];
 }
 
 /* _nc_dt_cmp(): edges by target, then drop sets by size and registers.
 */
-static int
-_nc_dt_cmp(const void* a_v, const void* b_v)
+static inline c3_hs
+_nc_dt_cmp(const nc_dt* dt_u, c3_h a_h, c3_h b_h)
 {
-  c3_h a_h = *(const c3_h*)a_v, b_h = *(const c3_h*)b_v;
   c3_h l_h, i_h;
 
-  if ( _nc_dt_tgt_h[a_h] != _nc_dt_tgt_h[b_h] ) {
-    return ( _nc_dt_tgt_h[a_h] > _nc_dt_tgt_h[b_h] ) ? 1 : -1;
+  if ( dt_u->tgt_h[a_h] != dt_u->tgt_h[b_h] ) {
+    return ( dt_u->tgt_h[a_h] > dt_u->tgt_h[b_h] ) ? 1 : -1;
   }
-  if ( _nc_dt_len(a_h) != _nc_dt_len(b_h) ) {
-    return ( _nc_dt_len(a_h) > _nc_dt_len(b_h) ) ? 1 : -1;
+  if ( _nc_dt_len(dt_u->edo_h, a_h) != _nc_dt_len(dt_u->edo_h, b_h) ) {
+    return ( _nc_dt_len(dt_u->edo_h, a_h) > _nc_dt_len(dt_u->edo_h, b_h) )
+           ? 1 : -1;
   }
-  for ( l_h = _nc_dt_len(a_h), i_h = 0; i_h < l_h; i_h++ ) {
-    c3_h r_h = (c3_h)_nc_dt_edr_d[_nc_dt_edo_h[a_h] + i_h];
-    c3_h q_h = (c3_h)_nc_dt_edr_d[_nc_dt_edo_h[b_h] + i_h];
+  for ( l_h = _nc_dt_len(dt_u->edo_h, a_h), i_h = 0; i_h < l_h; i_h++ ) {
+    c3_h r_h = (c3_h)dt_u->edr_d[dt_u->edo_h[a_h] + i_h];
+    c3_h q_h = (c3_h)dt_u->edr_d[dt_u->edo_h[b_h] + i_h];
     if ( r_h != q_h ) {
       return ( r_h > q_h ) ? 1 : -1;
     }
@@ -2114,16 +1947,50 @@ _nc_dt_cmp(const void* a_v, const void* b_v)
   return ( a_h > b_h ) - ( a_h < b_h );
 }
 
+/* _nc_dt_sort(): sort the edges eds_h by _nc_dt_cmp(), as _nc_key_sort()
+**  sorts keys.
+*/
+static void
+_nc_dt_sort(const nc_dt* dt_u, c3_h* eds_h, c3_h len_h)
+{
+  while ( len_h > 16 ) {
+    c3_h piv_h = eds_h[len_h / 2];
+    c3_h i_h = 0, j_h = len_h - 1;
+
+    for (;;) {
+      while ( _nc_dt_cmp(dt_u, eds_h[i_h], piv_h) < 0 ) i_h++;
+      while ( _nc_dt_cmp(dt_u, eds_h[j_h], piv_h) > 0 ) j_h--;
+      if ( i_h >= j_h ) break;
+      c3_h tmp_h = eds_h[i_h];
+      eds_h[i_h++] = eds_h[j_h];
+      eds_h[j_h--] = tmp_h;
+    }
+
+    j_h++;
+
+    if ( j_h < len_h - j_h ) {
+      _nc_dt_sort(dt_u, eds_h, j_h);
+      eds_h += j_h;
+      len_h -= j_h;
+    }
+    else {
+      _nc_dt_sort(dt_u, eds_h + j_h, len_h - j_h);
+      len_h = j_h;
+    }
+  }
+
+  for ( c3_h i_h = 1; i_h < len_h; i_h++ ) {
+    c3_h tmp_h = eds_h[i_h];
+    c3_h j_h   = i_h;
+    while ( j_h > 0 && _nc_dt_cmp(dt_u, eds_h[j_h - 1], tmp_h) > 0 ) {
+      eds_h[j_h] = eds_h[j_h - 1];
+      j_h--;
+    }
+    eds_h[j_h] = tmp_h;
+  }
+}
+
 /* _nc_drop_tree(): share the blocks of drops of the edges into a block.
-**
-**   The edges with drops into one block get a node per distinct set of
-**   drops, the edges with that set all leading to its block; a node's
-**   parent is the biggest node into the same block whose set is a subset
-**   of its own, so its block drops only the difference and goes on to the
-**   parent's, the root's to the block itself.  The edges into a join that
-**   many paths reach, a parser's failure, carry sets that mostly contain
-**   one another: the drops are then about linear in the edges rather than
-**   their product with the registers that die there.
 **
 **   edo_h: drops of edge e in edr_d[edo_h[e] .. edo_h[e + 1]), by
 **   register; edn_h jump edges have drops.  The fall-through edges keep a
@@ -2154,10 +2021,10 @@ _nc_drop_tree(nc_gen* gen_u, const c3_h* edo_h, const c3_d* edr_d,
   }
   u3_assert( n_h == edn_h );
 
-  _nc_dt_edo_h = edo_h;
-  _nc_dt_edr_d = edr_d;
-  _nc_dt_tgt_h = tgt_h;
-  qsort(eds_h, edn_h, sizeof(c3_h), _nc_dt_cmp);
+  {
+    nc_dt dt_u = { edo_h, edr_d, tgt_h };
+    _nc_dt_sort(&dt_u, eds_h, edn_h);
+  }
 
   //  one node per distinct set into a target, by size within the target;
   //  the keys of edr_d carry the edge above the register, so compare the
@@ -2168,9 +2035,9 @@ _nc_drop_tree(nc_gen* gen_u, const c3_h* edo_h, const c3_d* edr_d,
     if ( non_h ) {
       c3_h f_h = nde_h[non_h - 1];
       c3_t eql_t = (tgt_h[f_h] == tgt_h[e_h])
-                && (_nc_dt_len(f_h) == _nc_dt_len(e_h));
+                && (_nc_dt_len(edo_h, f_h) == _nc_dt_len(edo_h, e_h));
 
-      for ( c3_h k_h = 0; eql_t && (k_h < _nc_dt_len(e_h)); k_h++ ) {
+      for ( c3_h k_h = 0; eql_t && (k_h < _nc_dt_len(edo_h, e_h)); k_h++ ) {
         eql_t = ( (c3_h)edr_d[edo_h[f_h] + k_h]
                == (c3_h)edr_d[edo_h[e_h] + k_h] );
       }
@@ -2226,14 +2093,14 @@ _nc_drop_tree(nc_gen* gen_u, const c3_h* edo_h, const c3_d* edr_d,
 
     for ( m_h = g_h + 1; m_h < h_h; m_h++ ) {
       c3_d* s_d = bit_d + ((c3_z)(m_h - g_h) * wor_h);
-      c3_h  s_h = _nc_dt_len(nde_h[m_h]);
+      c3_h  s_h = _nc_dt_len(edo_h, nde_h[m_h]);
       c3_h  j_h, ned_h = 0;
 
       for ( j_h = m_h; (j_h-- > g_h) && (ned_h < 4096); ned_h++ ) {
         c3_d* t_d = bit_d + ((c3_z)(j_h - g_h) * wor_h);
         c3_t  sub_t = 1;
 
-        if ( _nc_dt_len(nde_h[j_h]) >= s_h ) {
+        if ( _nc_dt_len(edo_h, nde_h[j_h]) >= s_h ) {
           continue;
         }
         for ( c3_h w_h = 0; w_h < wor_h; w_h++ ) {
@@ -3511,7 +3378,8 @@ _nc_encode(nc_gen* gen_u, nc_op* op_u, c3_y* buf_y)
   c3_h  val_h[5], len_h = 0, max_h = 0, siz_h = 1, i_h;
   c3_y  wid_y, fam_y = op_u->fam_y;
 
-  //  the counts of the immediates encoded, for sizing their encodings
+  //  the counts of the immediates encoded, for sizing their encodings.
+  //  stats only.
   //
   if ( buf_y ) {
     switch ( fam_y ) {
@@ -3849,10 +3717,11 @@ _nc_prog_lay(c3_h byc_h, c3_h lit_h, c3_h dir_h, c3_h sot_h)
   nc_lay lay_u;
   c3_w   len_w = sizeof(u3nc_prog);
 
-  //  three bytes more: the interpreter reads a _V immediate as a word
+  //  three bytes more: the interpreter reads a _V immediate as a word even
+  //  though only a single byte might be encoded
   //
   lay_u.byc_w = len_w = c3_align(len_w, alignof(c3_y), C3_ALGHI);
-  len_w += byc_h + 3;
+  len_w += (byc_h + 3) * sizeof(c3_y);
 
   lay_u.lit_w = len_w = c3_align(len_w, alignof(u3_noun), C3_ALGHI);
   len_w += lit_h * sizeof(u3_noun);
@@ -4552,7 +4421,6 @@ _nc_build(u3_noun straight, u3_weak bell)
   _nc_blocks(&gen_u, map);
   _nc_translate(&gen_u);
   _nc_fold(&gen_u);
-  _nc_sink(&gen_u);
   _nc_lives(&gen_u, arg_h);
   _nc_slots(&gen_u, arg_h);
   pog_u = _nc_emit(&gen_u, ned, arg_h);

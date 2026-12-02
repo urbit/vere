@@ -588,46 +588,6 @@ OP2K(MOV, a_h, d_h, BODY_MOV)
   BURN();
 OP2K(INC, a_h, d_h, BODY_INC)
 
-//  jetted calls the interpreter knows: the jets retain their arguments
-//
-#define BODY_DEC(K)                                                             \
-  u3_noun x = reg[a_h], pro;                                                    \
-  _nc_stat(jet_d);                                                              \
-  if ( c3_likely((c3_w)(x - 1) < u3a_direct_max) ) {  /*  direct, not zero  */  \
-    CLIN(a_h, K);                                                               \
-    PUT(d_h, x - 1);                                                            \
-  }                                                                             \
-  else {                                                                        \
-    if ( c3n == u3ud(x) ) {                                                     \
-      u3m_bail(c3__fail);                                                       \
-    }                                                                           \
-    pro = u3qa_dec(x);                                                          \
-    DROP(a_h, K);                                                               \
-    PUT(d_h, pro);                                                              \
-  }                                                                             \
-  BURN();
-OP2K(DEC, a_h, d_h, BODY_DEC)
-
-#define BODY_ADD(KA, KB)                                                        \
-  u3_noun x = reg[a_h], y = reg[b_h], pro;                                      \
-  _nc_stat(jet_d);                                                              \
-  if ( c3_likely((x | y | (c3_w)(x + y)) <= u3a_direct_max) ) {                 \
-    CLIN(a_h, KA);                                                              \
-    CLIN(b_h, KB);                                                              \
-    PUT(d_h, x + y);                                                            \
-  }                                                                             \
-  else {                                                                        \
-    if ( (c3n == u3ud(x)) || (c3n == u3ud(y)) ) {                               \
-      u3m_bail(c3__fail);                                                       \
-    }                                                                           \
-    pro = u3qa_add(x, y);                                                       \
-    DROP(a_h, KA);                                                              \
-    DROP(b_h, KB);                                                              \
-    PUT(d_h, pro);                                                              \
-  }                                                                             \
-  BURN();
-OP3KK(ADD, a_h, b_h, d_h, BODY_ADD)
-
 #define BODY_CON(KA, KB)                                                        \
   u3_noun h = reg[a_h], t = reg[b_h];                                           \
   TAKEN(h, a_h, KA);                                                            \
