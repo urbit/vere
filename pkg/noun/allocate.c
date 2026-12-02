@@ -1073,6 +1073,28 @@ c3_t u3a_Take_open_t;
 static inline u3_atom
 _ca_take_atom(u3a_atom* old_u)
 {
+#ifdef U3A_CLOB
+  //  a large atom that arrives on the home road arrives as a clob (see
+  //  clob.h): its bytes go to a file, in place of the copy.
+  //
+  //    XX assumes little-endian
+  //
+  if (  c3_unlikely( old_u->len_w >= (u3a_clob_min / sizeof(c3_w)) )
+     && (&(u3H->rod_u) == u3R) )
+  {
+    c3_w    top_w = old_u->buf_w[old_u->len_w - 1];
+    c3_d    len_d = ((c3_d)(old_u->len_w - 1) * sizeof(c3_w))
+                  + ((c3_bits_chub((c3_d)top_w) + 7) >> 3);
+    u3_weak   cob = u3a_clob_lift((c3_y*)old_u->buf_w, len_d,
+                                  (c3_h)old_u->mug_w);
+
+    if ( u3_none != cob ) {
+      old_u->mug_w = cob;
+      return cob;
+    }
+  }
+#endif
+
   c3_w*     new_w = u3a_walloc(old_u->len_w + c3_wiseof(u3a_atom));
   u3a_atom* new_u = (u3a_atom*)(void *)new_w;
   u3_noun     new = u3a_to_pug(u3a_outa(new_u));
@@ -3688,4 +3710,175 @@ u3a_string(u3_atom a)
 void
 u3a_loom_sane(void)
 {
+}
+
+/* _ca_clob_atom(): the atom's header in the clob whose head page is at
+**                  [pag_p]: its last words.
+*/
+static inline u3a_atom*
+_ca_clob_atom(u3_post pag_p)
+{
+  return u3to(u3a_atom, pag_p + _clob_words - c3_wiseof(u3a_atom));
+}
+
+/* _ca_clob_pages(): loom pages for [len_d] bytes.
+*/
+static inline c3_d
+_ca_clob_pages(c3_d len_d)
+{
+  c3_y sif_y = u3a_page + u3a_word_bytes_shift;
+
+  return (len_d >> sif_y) + !!(len_d & (((c3_d)1 << sif_y) - 1));
+}
+
+/* u3a_clob_mint(): see clob.h.
+*/
+u3_weak
+u3a_clob_mint(c3_i fid_i, const u3a_clob* dat_u, c3_h mug_h)
+{
+  c3_d      len_d = dat_u->len_d;
+  c3_d      bod_d = _ca_clob_pages(len_d);
+  u3_post   pag_p;
+  u3a_clob* cob_u;
+  u3a_atom* vat_u;
+  c3_w      len_w;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  //  refuse what the open loom can't hold: an allocation that fails
+  //  bails, and the caller has a way to go on without us.
+  //
+  if ( !len_d || (bod_d >= (u3a_open(u3R) >> u3a_page)) ) {
+    u3a_clob gon_u = *dat_u;
+    u3a_clob_fall(&gon_u);
+    return u3_none;
+  }
+
+  u3t_on(mal_o);
+
+  pag_p = _clob_alloc((c3_w)bod_d);
+  cob_u = u3to(u3a_clob, pag_p);
+  vat_u = _ca_clob_atom(pag_p);
+
+  cob_u->mag_d = u3a_clob_mag;
+  cob_u->fag_d = dat_u->fag_d;
+  cob_u->ide_d = dat_u->ide_d;
+  cob_u->len_d = len_d;
+
+  vat_u->use_w = 1;
+  vat_u->mug_w = mug_h;
+  vat_u->len_w = 0;
+
+  //  from here, freeing the pages lets go of the file
+  //
+  if ( c3n == u3e_veil((pag_p >> u3a_page) + 1, (c3_w)bod_d, fid_i, len_d) ) {
+    _ifree(pag_p);
+    u3t_off(mal_o);
+    return u3_none;
+  }
+
+  //  an atom has no high zero words, and is direct if it can be
+  //
+  len_w = (c3_w)((len_d + (sizeof(c3_w) - 1)) / sizeof(c3_w));
+
+  while ( len_w && !vat_u->buf_w[len_w - 1] ) {
+    len_w--;
+  }
+
+  if ( !len_w || ((1 == len_w) && (c3y == u3a_is_cat(vat_u->buf_w[0]))) ) {
+    u3_atom pro = len_w ? (u3_atom)vat_u->buf_w[0] : 0;
+
+    _ifree(pag_p);
+    u3t_off(mal_o);
+    return pro;
+  }
+
+  vat_u->len_w = len_w;
+
+  u3t_off(mal_o);
+  return u3a_to_pug(u3a_outa(vat_u));
+}
+
+/* u3a_clob_of(): see clob.h.
+*/
+u3a_clob*
+u3a_clob_of(u3_noun som)
+{
+  if ( c3y == u3a_is_pug(som) ) {
+    const u3a_road* rod_u = &(u3H->rod_u);
+    u3_post         som_p = u3a_to_off(som);
+    c3_w            mas_w = _clob_words - 1;
+
+    //  the last words of a page, of the home heap, that heads a clob
+    //
+    if (  ((som_p & mas_w) == (_clob_words - c3_wiseof(u3a_atom)))
+       && rod_u->hep.pag_p
+       && (som_p >= rod_u->rut_p)
+       && (som_p <  rod_u->hat_p) )
+    {
+      c3_w pag_w = (som_p - rod_u->rut_p) >> u3a_page;
+
+      if (  (pag_w < rod_u->hep.len_w)
+         && (u3a_clob_pg == (u3to(u3p(u3a_crag), rod_u->hep.pag_p))[pag_w]) )
+      {
+        return u3to(u3a_clob, som_p & ~mas_w);
+      }
+    }
+  }
+
+  return 0;
+}
+
+/* u3a_clob_veil(): see clob.h.
+*/
+c3_o
+u3a_clob_veil(u3a_clob* cob_u, c3_i fid_i)
+{
+  u3_post pag_p = u3a_outa(cob_u);
+
+  return u3e_veil((pag_p >> u3a_page) + 1,
+                  (c3_w)_ca_clob_pages(cob_u->len_d),
+                  fid_i, cob_u->len_d);
+}
+
+/* u3a_clob_raze(): see clob.h.
+*/
+void
+u3a_clob_raze(void)
+{
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  if ( HEAP.pag_p ) {
+    u3p(u3a_crag)* dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    c3_w           len_w = HEAP.len_w;
+
+    for ( c3_w pag_w = 0; pag_w < len_w; pag_w++ ) {
+      if ( u3a_clob_pg == dir_u[pag_w] ) {
+        u3a_clob_fall(u3to(u3a_clob, page_to_post(pag_w)));
+        _clob_plain(pag_w);
+      }
+    }
+  }
+}
+
+/* u3a_clob_walk(): see clob.h.
+*/
+void
+u3a_clob_walk(void (*fun_f)(void*, u3a_clob*, u3_atom), void* ptr_v)
+{
+  const u3a_road* rod_u = &(u3H->rod_u);
+
+  if ( rod_u->hep.pag_p ) {
+    u3p(u3a_crag)* dir_u = u3to(u3p(u3a_crag), rod_u->hep.pag_p);
+    c3_w           len_w = rod_u->hep.len_w;
+
+    for ( c3_w pag_w = 0; pag_w < len_w; pag_w++ ) {
+      if ( u3a_clob_pg == dir_u[pag_w] ) {
+        u3_post pag_p = rod_u->rut_p + (pag_w << u3a_page);
+
+        fun_f(ptr_v, u3to(u3a_clob, pag_p),
+                     u3a_to_pug(u3a_outa(_ca_clob_atom(pag_p))));
+      }
+    }
+  }
 }

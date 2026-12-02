@@ -63,6 +63,15 @@ struct _u3_ufil;
     struct _u3_udir*  par_u;            //  parent
     struct _u3_unod*  nex_u;            //  internal list
     c3_m              gum_w;            //  mug of last %ergo
+    struct {                            //  the file, as we last knew it:
+      c3_o            has_o;            //    we do know it
+      c3_d            dev_d;            //    device
+      c3_d            ino_d;            //    inode
+      c3_d            siz_d;            //    length
+      c3_d            mod_d[2];         //    modified (seconds, nanos)
+      c3_d            cha_d[2];         //    changed (seconds, nanos)
+      c3_m            mug_w;            //    mug of its bytes as an atom
+    } kno_u;
   } u3_ufil;
 
 /* u3_ufil: synchronized directory.
@@ -439,17 +448,152 @@ _unix_mkdir(c3_c* pax_c)
   }
 }
 
+/* large files: knowing one without reading it.
+**
+**   a file of u3a_clob_min bytes or more becomes a clob (noun/clob.h), and
+**   is never read into memory here. whether such a file has changed is
+**   asked of the filesystem first: if its device, inode, length and both
+**   timestamps are as they were when its bytes were last known, they are
+**   those bytes still. only then is the file copied and hashed.
+**
+**   timestamps have a grain, and a store inside the grain of the one
+**   before it leaves them as they were. so a file is known only if it
+**   last changed well before we looked (_unix_grain): a later store
+**   must then move the stamp. this is git's racily-clean rule.
+*/
+#define _unix_grain  2
+
+#if defined(U3_OS_osx)
+#  define _unix_mod_nano(buf)  ((c3_d)(buf)->st_mtimespec.tv_nsec)
+#  define _unix_cha_nano(buf)  ((c3_d)(buf)->st_ctimespec.tv_nsec)
+#elif defined(U3_OS_windows)
+#  define _unix_mod_nano(buf)  ((c3_d)0)
+#  define _unix_cha_nano(buf)  ((c3_d)0)
+#else
+#  define _unix_mod_nano(buf)  ((c3_d)(buf)->st_mtim.tv_nsec)
+#  define _unix_cha_nano(buf)  ((c3_d)(buf)->st_ctim.tv_nsec)
+#endif
+
+/* _unix_same_stat(): [fil_u] is known, and [buf_u] is how it was then.
+*/
+static c3_o
+_unix_same_stat(u3_ufil* fil_u, const struct stat* buf_u)
+{
+  return __(  (c3y == fil_u->kno_u.has_o)
+           && (fil_u->kno_u.dev_d    == (c3_d)buf_u->st_dev)
+           && (fil_u->kno_u.ino_d    == (c3_d)buf_u->st_ino)
+           && (fil_u->kno_u.siz_d    == (c3_d)buf_u->st_size)
+           && (fil_u->kno_u.mod_d[0] == (c3_d)buf_u->st_mtime)
+           && (fil_u->kno_u.mod_d[1] == _unix_mod_nano(buf_u))
+           && (fil_u->kno_u.cha_d[0] == (c3_d)buf_u->st_ctime)
+           && (fil_u->kno_u.cha_d[1] == _unix_cha_nano(buf_u)) );
+}
+
+/* _unix_know(): the bytes of [fil_u], as [buf_u] found it, have mug
+**               [mug_w] as an atom. forgotten if [buf_u] is too fresh.
+*/
+static void
+_unix_know(u3_ufil* fil_u, const struct stat* buf_u, c3_m mug_w)
+{
+  time_t now_t = time(0);
+
+  if (  ((buf_u->st_mtime + _unix_grain) >= now_t)
+     || ((buf_u->st_ctime + _unix_grain) >= now_t) )
+  {
+    fil_u->kno_u.has_o = c3n;
+    return;
+  }
+
+  fil_u->kno_u.has_o    = c3y;
+  fil_u->kno_u.dev_d    = (c3_d)buf_u->st_dev;
+  fil_u->kno_u.ino_d    = (c3_d)buf_u->st_ino;
+  fil_u->kno_u.siz_d    = (c3_d)buf_u->st_size;
+  fil_u->kno_u.mod_d[0] = (c3_d)buf_u->st_mtime;
+  fil_u->kno_u.mod_d[1] = _unix_mod_nano(buf_u);
+  fil_u->kno_u.cha_d[0] = (c3_d)buf_u->st_ctime;
+  fil_u->kno_u.cha_d[1] = _unix_cha_nano(buf_u);
+  fil_u->kno_u.mug_w    = mug_w;
+}
+
+/* _unix_write_clob(): write [siz_d] bytes of the large atom [dat] to
+**                     [pax_c], overwriting what's there. a clob's file
+**                     is cloned; failing that the bytes go straight from
+**                     the atom: one copy, into the file. produces its
+**                     mug, or 0.
+*/
+static c3_m
+_unix_write_clob(c3_c* pax_c, u3_atom dat, c3_d siz_d)
+{
+  u3a_clob*   cob_u = u3a_clob_of(dat);
+  u3a_atom*   vat_u = u3a_to_ptr(dat);
+  const c3_y* byt_y = (const c3_y*)vat_u->buf_w;
+  c3_d        len_d = c3_min(siz_d, (c3_d)u3r_met(3, dat));
+  c3_d        off_d = 0;
+  c3_i        fid_i;
+
+  //  the file is the clob's file, if it's as long: a clone copies nothing
+  //
+  if (  cob_u
+     && (cob_u->len_d == siz_d)
+     && (c3y == u3a_clob_send(dat, pax_c)) )
+  {
+    return u3r_mug(dat);
+  }
+
+  u3a_clob_warm(dat);
+  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+
+  if ( fid_i < 0 ) {
+    u3l_log("error opening %s for writing: %s", pax_c, strerror(errno));
+    return 0;
+  }
+
+  while ( off_d < len_d ) {
+    size_t  ned_i = (size_t)c3_min(len_d - off_d, (c3_d)1 << 30);
+    ssize_t rit_i = write(fid_i, byt_y + off_d, ned_i);
+
+    if ( rit_i < 0 ) {
+      if ( EINTR == errno ) {
+        continue;
+      }
+      u3l_log("error writing %s: %s", pax_c, strerror(errno));
+      close(fid_i);
+      return 0;
+    }
+    off_d += (c3_d)rit_i;
+  }
+
+  //  the bytes past the atom's last are zeros
+  //
+  if ( (siz_d > len_d) && ftruncate(fid_i, (off_t)siz_d) ) {
+    u3l_log("error extending %s: %s", pax_c, strerror(errno));
+    close(fid_i);
+    return 0;
+  }
+
+  close(fid_i);
+  return u3r_mug(dat);
+}
+
 /* _unix_write_file_hard(): write to a file, overwriting what's there
 */
 static c3_m
 _unix_write_file_hard(c3_c* pax_c, u3_noun mim)
 {
-  c3_i  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  c3_i  fid_i;
   c3_w len_w, rit_w, siz_w;
   c3_h  mug_h = 0;
   c3_y* dat_y;
 
   u3_noun dat = u3t(u3t(mim));
+
+  if ( u3a_clob_of(dat) ) {
+    mug_h = _unix_write_clob(pax_c, dat, (c3_d)u3r_cat(u3h(u3t(mim))));
+    u3z(mim);
+    return mug_h;
+  }
+
+  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 
   if ( fid_i < 0 ) {
     u3l_log("error opening %s for writing: %s",
@@ -505,6 +649,20 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
     }
   }
 
+  //  a file we know needn't be read to learn what it holds
+  //
+  if ( c3y == _unix_same_stat(fil_u, &buf_u) ) {
+    close(fid_i);
+
+    if ( fil_u->kno_u.mug_w != fil_u->gum_w ) {
+      fil_u->gum_w = u3r_mug(u3t(u3t(mim)));
+      u3z(mim);
+      return;
+    }
+
+    goto _unix_write_file_soft_go;
+  }
+
   len_ws = buf_u.st_size;
   old_y = c3_malloc(len_ws);
 
@@ -541,6 +699,7 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
   c3_free(old_y);
 
 _unix_write_file_soft_go:
+  fil_u->kno_u.has_o = c3n;
   fil_u->gum_w = _unix_write_file_hard(fil_u->pax_c, mim);
 }
 
@@ -840,6 +999,7 @@ _unix_watch_file(u3_unix* unx_u, u3_ufil* fil_u, u3_udir* par_u, c3_c* pax_c)
   fil_u->par_u = par_u;
   fil_u->nex_u = NULL;
   fil_u->gum_w = 0;
+  fil_u->kno_u.has_o = c3n;
 
   if ( par_u ) {
     fil_u->nex_u = par_u->kid_u;
@@ -928,6 +1088,61 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
               fil_u->pax_c, strerror(errno));
       return u3_nul;
     }
+  }
+
+  //  a large file: not read, but copied aside and mapped (see above)
+  //
+  if (  S_ISREG(buf_u.st_mode)
+     && ((c3_d)buf_u.st_size >= u3a_clob_min)
+     && (c3y == u3a_clob_live()) )
+  {
+    u3_weak dat;
+    c3_d  len_d;
+
+    //  as we knew it, and as the last %ergo left it: nothing to send
+    //
+    if (  (c3y == _unix_same_stat(fil_u, &buf_u))
+       && (fil_u->kno_u.mug_w == fil_u->gum_w) )
+    {
+      close(fid_i);
+      return u3_nul;
+    }
+
+    if ( u3_none != (dat = u3a_clob_file(fil_u->pax_c, &len_d)) ) {
+      struct stat aft_u;
+      c3_m        mug_h = u3r_mug(dat);
+
+      //  if the file held still while it was copied, the copy is what
+      //  [buf_u] describes
+      //
+      fil_u->kno_u.has_o = c3n;
+
+      if (  (0 == fstat(fid_i, &aft_u))
+         && (len_d == (c3_d)buf_u.st_size)
+         && (aft_u.st_size  == buf_u.st_size)
+         && (aft_u.st_mtime == buf_u.st_mtime)
+         && (aft_u.st_ctime == buf_u.st_ctime)
+         && (_unix_mod_nano(&aft_u) == _unix_mod_nano(&buf_u))
+         && (_unix_cha_nano(&aft_u) == _unix_cha_nano(&buf_u)) )
+      {
+        _unix_know(fil_u, &buf_u, mug_h);
+      }
+
+      close(fid_i);
+
+      if ( mug_h == fil_u->gum_w ) {
+        u3z(dat);
+        return u3_nul;
+      }
+      else {
+        u3_noun pax = _unix_string_to_path(unx_u, fil_u->pax_c);
+        u3_noun mim = u3nt(c3__text, u3i_string("plain"), u3_nul);
+
+        return u3nc(u3nt(pax, u3_nul, u3nt(mim, u3i_chub(len_d), dat)),
+                    u3_nul);
+      }
+    }
+    //  no clob to be had: read it, as below
   }
 
   len_ws = buf_u.st_size;

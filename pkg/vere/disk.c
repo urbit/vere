@@ -63,6 +63,7 @@ _disk_commit_done(u3_disk* log_u)
     while ( fet_u && (fet_u->eve_d <= log_u->dun_d) ) {
       log_u->put_u.ext_u = fet_u->nex_u;
       c3_free(fet_u->hun_y);
+      c3_free(fet_u->cob_y);
       c3_free(fet_u);
       fet_u = log_u->put_u.ext_u;
     }
@@ -75,6 +76,68 @@ _disk_commit_done(u3_disk* log_u)
 
 static void
 _disk_commit(u3_disk* log_u);
+
+/* _disk_commit_work(): write the batch in [sav_u]. on any thread.
+**
+**   a clob that an event of the batch names must be on disk, by that
+**   name, before the event is: its file and its directory are synced
+**   first. a crash in between leaves a file that nothing names.
+*/
+static c3_o
+_disk_commit_work(u3_disk* log_u)
+{
+  c3_o ret_o = c3y;
+  c3_t dir_t = ( 0 != log_u->sav_u.fid_w );
+
+  for ( c3_w i_w = 0; i_w < log_u->sav_u.fid_w; i_w++ ) {
+    c3_i fid_i = log_u->sav_u.fid_i[i_w];
+
+    if ( -1 == c3_sync(fid_i) ) {
+      fprintf(stderr, "disk: clob sync failed: %s\r\n", strerror(errno));
+      ret_o = c3n;
+    }
+    close(fid_i);
+  }
+
+  c3_free(log_u->sav_u.fid_i);
+  log_u->sav_u.fid_i = 0;
+  log_u->sav_u.fid_w = 0;
+
+  //  every file the batch pinned was named in the current epoch: one
+  //  sync of that directory covers them all
+  //
+  if ( dir_t && (c3y == ret_o) ) {
+    c3_c epo_c[8193];
+    c3_i epo_i;
+
+    snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d,
+                    log_u->com_u->pax_c, log_u->epo_d);
+
+    if (  (-1 == (epo_i = c3_open(epo_c, O_RDONLY)))
+       || (-1 == c3_sync(epo_i)) )
+    {
+      fprintf(stderr, "disk: clob sync %s failed: %s\r\n",
+                      epo_c, strerror(errno));
+      ret_o = c3n;
+    }
+
+    if ( -1 != epo_i ) {
+      close(epo_i);
+    }
+  }
+
+  if ( c3n == ret_o ) {
+    return c3n;
+  }
+
+  return u3_lmdb_save(log_u->mdb_u,
+                      log_u->sav_u.eve_d,
+                      log_u->sav_u.len_d,
+              (void**)log_u->sav_u.byt_y,
+                      log_u->sav_u.siz_i,
+              (void**)log_u->sav_u.cob_y,
+                      log_u->sav_u.coz_i);
+}
 
 /* _disk_commit_after_cb(): on the main thread, finish write
 */
@@ -98,11 +161,7 @@ _disk_commit_cb(uv_work_t* ted_u)
 {
   u3_disk* log_u = ted_u->data;
 
-  log_u->sav_u.ret_o = u3_lmdb_save(log_u->mdb_u,
-                                    log_u->sav_u.eve_d,
-                                    log_u->sav_u.len_d,
-                            (void**)log_u->sav_u.byt_y,
-                                    log_u->sav_u.siz_i);
+  log_u->sav_u.ret_o = _disk_commit_work(log_u);
 }
 
 /* _disk_commit_start(): queue async event-batch write.
@@ -119,45 +178,64 @@ _disk_commit_start(u3_disk* log_u)
                                           _disk_commit_after_cb);
 }
 
-/* u3_disk_etch(): serialize an event for persistence. RETAIN [eve]
+/* _disk_pin_cb(): leave a clob out of an event, pinning it.
 */
-size_t
-u3_disk_etch(u3_disk* log_u,
-             u3_noun    eve,
-             c3_h     mug_h,
-             c3_y**   out_y)
+static c3_o
+_disk_pin_cb(void* ptr_v, u3_atom a, u3a_hole* hol_u)
 {
-  size_t len_i;
-  c3_y*  dat_y;
+  u3_feat* fet_u = ptr_v;
+
+  return u3a_clob_pin(a, hol_u, &fet_u->fid_i, &fet_u->fid_w);
+}
+
+/* _disk_etch_feat(): serialize an event for persistence in [fet_u]: its
+**                    mug (4 bytes, little-endian), then its jam with
+**                    each clob left out; and the holes they leave, for
+**                    the CLOBS table. RETAIN [eve]
+*/
+static void
+_disk_etch_feat(u3_feat* fet_u, u3_noun eve, c3_h mug_h)
+{
+  u3a_hole* hol_u = 0;
+  c3_w      num_w = 0;
+  c3_d      len_d;
+  c3_y*     jam_y;
+
+  fet_u->coz_i = 0;
+  fet_u->cob_y = 0;
+  fet_u->fid_w = 0;
+  fet_u->fid_i = 0;
+
 #ifdef DISK_TRACE_JAM
   u3t_event_trace("disk etch", 'B');
 #endif
 
-  //  XX check version number in log_u
-  //  XX needs api redesign to limit allocations
-  //
-  {
-    u3_atom mat = u3qe_jam(eve);
-    c3_w  len_w = u3r_met(3, mat);
+  u3s_jam_hole(eve, _disk_pin_cb, fet_u, &len_d, &jam_y, &hol_u, &num_w);
 
-    len_i = 4 + len_w;
-    dat_y = c3_malloc(len_i);
+  fet_u->len_i = 4 + len_d;
+  fet_u->hun_y = c3_malloc(fet_u->len_i);
 
-    dat_y[0] = mug_h & 0xff;
-    dat_y[1] = (mug_h >> 8) & 0xff;
-    dat_y[2] = (mug_h >> 16) & 0xff;
-    dat_y[3] = (mug_h >> 24) & 0xff;
-    u3r_bytes(0, len_w, dat_y + 4, mat);
+  fet_u->hun_y[0] = mug_h & 0xff;
+  fet_u->hun_y[1] = (mug_h >> 8) & 0xff;
+  fet_u->hun_y[2] = (mug_h >> 16) & 0xff;
+  fet_u->hun_y[3] = (mug_h >> 24) & 0xff;
+  memcpy(fet_u->hun_y + 4, jam_y, len_d);
+  c3_free(jam_y);
 
-    u3z(mat);
+  if ( num_w ) {
+    fet_u->coz_i = (size_t)num_w * u3a_hole_size;
+    fet_u->cob_y = c3_malloc(fet_u->coz_i);
+
+    for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+      u3a_hole_etch(&hol_u[i_w], fet_u->cob_y + ((size_t)i_w * u3a_hole_size));
+    }
   }
+
+  c3_free(hol_u);
 
 #ifdef DISK_TRACE_JAM
   u3t_event_trace("disk etch", 'E');
 #endif
-
-  *out_y = dat_y;
-  return len_i;
 }
 
 /* _disk_batch(): create a write batch
@@ -187,6 +265,24 @@ _disk_batch(u3_disk* log_u)
 
     log_u->sav_u.byt_y[i_d] = fet_u->hun_y;
     log_u->sav_u.siz_i[i_d] = fet_u->len_i;
+    log_u->sav_u.cob_y[i_d] = fet_u->cob_y;
+    log_u->sav_u.coz_i[i_d] = fet_u->coz_i;
+
+    //  what must be synced before the batch is, moves to the batch
+    //
+    if ( fet_u->fid_w ) {
+      c3_w fid_w = log_u->sav_u.fid_w;
+
+      log_u->sav_u.fid_i = c3_realloc(log_u->sav_u.fid_i,
+                                      (fid_w + fet_u->fid_w) * sizeof(c3_i));
+      memcpy(log_u->sav_u.fid_i + fid_w, fet_u->fid_i,
+             fet_u->fid_w * sizeof(c3_i));
+      log_u->sav_u.fid_w = fid_w + fet_u->fid_w;
+
+      c3_free(fet_u->fid_i);
+      fet_u->fid_i = 0;
+      fet_u->fid_w = 0;
+    }
 
     fet_u  = fet_u->nex_u;
   }
@@ -227,7 +323,7 @@ _disk_plan(u3_disk* log_u,
 {
   u3_feat* fet_u = c3_malloc(sizeof(*fet_u));
   fet_u->eve_d = ++log_u->sen_d;
-  fet_u->len_i = u3_disk_etch(log_u, job, mug_h, &fet_u->hun_y);
+  _disk_etch_feat(fet_u, job, mug_h);
   fet_u->nex_u = 0;
 
   if ( !log_u->put_u.ent_u ) {
@@ -285,11 +381,7 @@ u3_disk_sync(u3_disk* log_u)
   //  XX max 100
   //
   if ( c3y == _disk_batch(log_u) ) {
-    ret_o = u3_lmdb_save(log_u->mdb_u,
-                         log_u->sav_u.eve_d,
-                         log_u->sav_u.len_d,
-                 (void**)log_u->sav_u.byt_y,
-                         log_u->sav_u.siz_i);
+    ret_o = _disk_commit_work(log_u);
 
     log_u->sav_u.ret_o = ret_o;
 
@@ -349,6 +441,67 @@ u3_disk_sift(u3_disk* log_u,
   return c3y;
 }
 
+/* _disk_load_cb(): the clob an event names.
+*/
+static u3_weak
+_disk_load_cb(void* ptr_v, const u3a_hole* hol_u)
+{
+  (void)ptr_v;
+  return u3a_clob_load(hol_u);
+}
+
+/* _disk_sift_clob(): parse a persisted event buffer, and its row of
+**                    the CLOBS table, if any.
+*/
+static c3_o
+_disk_sift_clob(u3_disk* log_u,
+                size_t   len_i,
+                c3_y*    dat_y,
+                size_t   coz_i,
+                c3_y*    cob_y,
+                c3_h*    mug_h,
+                u3_noun*   job)
+{
+  if ( !coz_i ) {
+    return u3_disk_sift(log_u, len_i, dat_y, mug_h, job);
+  }
+
+  if ( (4 >= len_i) || (coz_i % u3a_hole_size) ) {
+    return c3n;
+  }
+
+  *mug_h = dat_y[0]
+         ^ (dat_y[1] <<  8)
+         ^ (dat_y[2] << 16)
+         ^ (dat_y[3] << 24);
+
+  {
+    c3_w         num_w = (c3_w)(coz_i / u3a_hole_size);
+    u3a_hole*    hol_u = c3_malloc(num_w * sizeof(*hol_u));
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    u3_weak        pro;
+
+    for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+      u3a_hole_sift(&hol_u[i_w], cob_y + ((size_t)i_w * u3a_hole_size));
+    }
+
+    pro = u3s_cue_hole(sil_u, len_i - 4, dat_y + 4,
+                       hol_u, num_w, _disk_load_cb, 0);
+
+    u3s_cue_xeno_done(sil_u);
+    c3_free(hol_u);
+
+    if ( u3_none == pro ) {
+      fprintf(stderr, "disk: an event names a clob that can't be loaded\r\n");
+      return c3n;
+    }
+
+    *job = pro;
+  }
+
+  return c3y;
+}
+
 struct _cd_list {
   u3_disk* log_u;
   u3_noun    eve;
@@ -358,7 +511,12 @@ struct _cd_list {
 /* _disk_read_list_cb(): lmdb read callback, invoked for each event in order
 */
 static c3_o
-_disk_read_list_cb(void* ptr_v, c3_d eve_d, size_t val_i, void* val_p)
+_disk_read_list_cb(void*  ptr_v,
+                   c3_d   eve_d,
+                   size_t val_i,
+                   void*  val_p,
+                   size_t coz_i,
+                   void*  cob_p)
 {
   struct _cd_list* ven_u = ptr_v;
   u3_disk* log_u = ven_u->log_u;
@@ -367,7 +525,9 @@ _disk_read_list_cb(void* ptr_v, c3_d eve_d, size_t val_i, void* val_p)
     u3_noun job;
     c3_h  mug_h;
 
-    if ( c3n == u3_disk_sift(log_u, val_i, (c3_y*)val_p, &mug_h, &job) ) {
+    if ( c3n == _disk_sift_clob(log_u, val_i, (c3_y*)val_p,
+                                coz_i, (c3_y*)cob_p, &mug_h, &job) )
+    {
       return c3n;
     }
 
@@ -440,20 +600,25 @@ c3_o
 u3_disk_walk_step(u3_disk_walk* wok_u, u3_fact* tac_u)
 {
   u3_disk* log_u = wok_u->log_u;
-  size_t   len_i;
+  size_t   len_i, coz_i;
   void*    buf_v;
+  void*    cob_v;
 
   tac_u->eve_d = wok_u->itr_u.nex_d;
 
-  if ( c3n == u3_lmdb_walk_next(&wok_u->itr_u, &len_i, &buf_v) ) {
+  if ( c3n == u3_lmdb_walk_next(&wok_u->itr_u, &len_i, &buf_v,
+                                               &coz_i, &cob_v) )
+  {
     fprintf(stderr, "disk: (%" PRIu64 "): read fail\r\n", tac_u->eve_d);
     return wok_u->liv_o = c3n;
   }
 
-  if ( c3n == u3_disk_sift(log_u, len_i,
-                           (c3_y*)buf_v,
-                           &tac_u->mug_h,
-                           &tac_u->job) )
+  if ( c3n == _disk_sift_clob(log_u, len_i,
+                              (c3_y*)buf_v,
+                              coz_i,
+                              (c3_y*)cob_v,
+                              &tac_u->mug_h,
+                              &tac_u->job) )
   {
     fprintf(stderr, "disk: (%" PRIu64 "): sift fail\r\n", tac_u->eve_d);
     return wok_u->liv_o = c3n;
@@ -866,6 +1031,7 @@ u3_disk_exit(u3_disk* log_u)
     while ( fet_u && (fet_u->eve_d <= log_u->dun_d) ) {
       log_u->put_u.ext_u = fet_u->nex_u;
       c3_free(fet_u->hun_y);
+      c3_free(fet_u->cob_y);
       c3_free(fet_u);
       fet_u = log_u->put_u.ext_u;
     }
@@ -995,6 +1161,47 @@ _disk_epoc_meta(u3_disk*    log_u,
   return c3y;
 }
 
+/* _disk_epoc_mark(): durably set the version of the epoch at [epo_c].
+*/
+static c3_o
+_disk_epoc_mark(const c3_c* epo_c, c3_h ver_h)
+{
+  c3_c  epi_c[8193];
+  c3_c  epv_c[8193];
+  FILE* epv_f;
+
+  snprintf(epi_c, sizeof(epi_c), "%s/epoc.tmp", epo_c);
+  snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
+
+  if (  !(epv_f = fopen(epi_c, "w"))
+     || (0 > fprintf(epv_f, "%d", ver_h))
+     || fflush(epv_f)
+     || (-1 == c3_sync(fileno(epv_f)))
+     || fclose(epv_f)
+     || (-1 == rename(epi_c, epv_c)) )
+  {
+    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+    return c3n;
+  }
+
+#ifndef U3_OS_windows
+  {
+    c3_i epo_i = c3_open(epo_c, O_RDONLY);
+
+    if ( (-1 == epo_i) || (-1 == c3_sync(epo_i)) ) {
+      fprintf(stderr, "disk: sync epoch dir failed: %s\r\n", strerror(errno));
+      if ( -1 != epo_i ) {
+        close(epo_i);
+      }
+      return c3n;
+    }
+    close(epo_i);
+  }
+#endif
+
+  return c3y;
+}
+
 /* _disk_epoc_zero: make epoch zero.
 */
 static c3_o
@@ -1025,20 +1232,12 @@ _disk_epoc_zero(c3_c* pax_c)
 #endif
 
   //  create epoch version file, overwriting any existing file
-  c3_c epi_c[8193];
   c3_c epv_c[8193];
-  snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
   snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
-  FILE* epv_f = fopen(epi_c, "w");  // XX errors
 
-  if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", U3E_VERLAT))
-     || fflush(epv_f)
-     || (-1 == c3_sync(fileno(epv_f)))
-     || fclose(epv_f)
-     || (-1 == rename(epi_c, epv_c)) )
-  {
-    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+  //  NB: an epoch is U3E_VER3 only once it holds a clob
+  //
+  if ( c3n == _disk_epoc_mark(epo_c, U3E_VER2) ) {
     goto fail3;
   }
 
@@ -1082,11 +1281,88 @@ _disk_epoc_zero(c3_c* pax_c)
   return c3n;
 }
 
+/* _disk_epoc_clob(): the current epoch is about to hold its first clob.
+**
+**   an older binary reads an event that names a clob as holding 0 in
+**   its place, and the pages under a clob in a snapshot as whatever the
+**   image has there. the epoch's version is what stops it, so the
+**   version is on disk before the clob is.
+*/
+static void
+_disk_epoc_clob(void* ptr_v)
+{
+  u3_disk* log_u = ptr_v;
+  c3_c     epo_c[8193];
+
+  snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d,
+                  log_u->com_u->pax_c, log_u->epo_d);
+
+  if ( c3n == _disk_epoc_mark(epo_c, U3E_VER3) ) {
+    fprintf(stderr, "disk: failed to mark epoch 0i%" PRIc3_d " for clobs\r\n",
+                    log_u->epo_d);
+    exit(1);
+  }
+}
+
+/* _disk_epoc_home(): pinned clobs live in epoch [epo_d], of version
+**                    [ver_h], from now on.
+*/
+static void
+_disk_epoc_home(u3_disk* log_u, c3_d epo_d, c3_h ver_h)
+{
+  c3_c epo_c[8193];
+
+  snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d, log_u->com_u->pax_c, epo_d);
+
+  u3a_clob_home(epo_c, ( U3E_VER3 > ver_h ) ? _disk_epoc_clob : 0, log_u);
+}
+
+/* u3_disk_clob_home(): see vere.h.
+*/
+void
+u3_disk_clob_home(const c3_c* pax_c)
+{
+  c3_c           log_c[8193];
+  c3_c           epo_c[8193];
+  DIR*           dir_u;
+  struct dirent* den_u;
+  c3_o           hav_o = c3n;
+  c3_d           lat_d = 0;
+
+  snprintf(log_c, sizeof(log_c), "%s/.urb/log", pax_c);
+
+  if ( !(dir_u = c3_opendir(log_c)) ) {
+    return;
+  }
+
+  while ( (den_u = readdir(dir_u)) ) {
+    c3_d val_d;
+    c3_i car_i;
+
+    if (  (1 == sscanf(den_u->d_name, "0i%" SCNu64 "%n", &val_d, &car_i))
+       && (0 < car_i)
+       && ('\0' == den_u->d_name[car_i]) )
+    {
+      hav_o = c3y;
+      lat_d = c3_max(lat_d, val_d);
+    }
+  }
+
+  closedir(dir_u);
+
+  if ( c3y == hav_o ) {
+    snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d, log_c, lat_d);
+    u3a_clob_home(epo_c, 0, 0);
+  }
+}
+
 /* _disk_epoc_roll: epoch rollover.
 */
 static c3_o
 _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
 {
+  c3_h epv_h = U3E_VER2;
+
   u3_assert(epo_d);
 
   fprintf(stderr, "disk: rolling to epoch %" PRIc3_d "\r\n", epo_d);
@@ -1116,6 +1392,24 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
     goto fail1;
   }
 
+  //  the snapshot may name any clob that's live: give the epoch its own
+  //  name for each, so that deleting the old one takes nothing from it
+  //
+  {
+    c3_w num_w;
+
+    if ( c3n == u3a_clob_roll(epo_c, &num_w) ) {
+      fprintf(stderr, "disk: link epoch clobs failed\r\n");
+      goto fail1;
+    }
+
+    if ( num_w ) {
+      fprintf(stderr, "disk: epoch %" PRIc3_d " holds %" PRIc3_w " clobs\r\n",
+                      epo_d, num_w);
+      epv_h = U3E_VER3;
+    }
+  }
+
 #ifndef U3_OS_windows
   if ( -1 == (epo_i = c3_open(epo_c, O_RDONLY)) ) {
     fprintf(stderr, "disk: open epoch dir %" PRIc3_d " failed: %s\r\n",
@@ -1131,20 +1425,10 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
 #endif
 
   //  create epoch version file, overwriting any existing file
-  c3_c epi_c[8193];
   c3_c epv_c[8193];
-  snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
   snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
-  FILE* epv_f = fopen(epi_c, "w");
 
-  if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", U3E_VERLAT))
-     || fflush(epv_f)
-     || (-1 == c3_sync(fileno(epv_f)))
-     || fclose(epv_f)
-     || (-1 == rename(epi_c, epv_c)) )
-  {
-    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+  if ( c3n == _disk_epoc_mark(epo_c, epv_h) ) {
     goto fail3;
   }
 
@@ -1210,6 +1494,8 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   //  load new epoch directory and set it in log_u
   log_u->epo_d = epo_d;
   log_u->ver_h = U3D_VERLAT;
+
+  _disk_epoc_home(log_u, epo_d, epv_h);
 
   //  success
   return c3y;
@@ -2087,7 +2373,19 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
                       ver_c, U3E_VER1, U3E_VERLAT);
       return _epoc_late;
     }
+
+#ifndef U3A_CLOB
+    if ( U3E_VER3 == ver_h ) {
+      fprintf(stderr, "disk: epoch 0i%" PRIc3_d " holds clobs, which need a "
+                      "64-bit runtime (and not windows)\r\n", lat_d);
+      return _epoc_late;
+    }
+#endif
   }
+
+  //  the image and the log may name clobs; they're in this epoch
+  //
+  _disk_epoc_home(log_u, lat_d, ver_h);
 
   //  set path to latest epoch
   c3_c epo_c[8193];
@@ -2157,7 +2455,8 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
       return _epoc_good;
     } break;
 
-    case U3E_VER2: {
+    case U3E_VER2:
+    case U3E_VER3: {
       if ( u3_dlod_epoc == lod_e ) {
         c3_c chk_c[8193];
         snprintf(chk_c, 8193, "%s/.urb/chk", log_u->dir_u->pax_c);
@@ -2368,6 +2667,12 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
   //  acquire lockfile.
   //
   log_u->lok_i = _disk_acquire(pax_c);
+
+  //  start the clob store. we hold the pier and no clob exists yet, so
+  //  whatever loose file is here was left by processes that are gone.
+  //
+  u3a_clob_init(pax_c, c3y);
+  u3a_clob_wipe();
 
   //  load $pier/.urb
   //

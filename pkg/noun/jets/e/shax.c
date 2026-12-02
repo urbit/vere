@@ -30,9 +30,24 @@
   {
     c3_w  len_w;
     c3_y  out_y[32];
-    c3_y* dat_y = u3r_bytes_all(&len_w, a);
-    urcrypt_shay(dat_y, len_w, out_y);
-    u3a_free(dat_y);
+
+    //  an indirect atom's buffer is its bytes, low byte first: hash them
+    //  where they are. a copy costs the atom's size again, in time and in
+    //  memory, and the atom may be very large (see clob.h).
+    //
+    //    XX assumes little-endian
+    //
+    if ( c3n == u3a_is_cat(a) ) {
+      u3a_atom* vat_u = u3a_to_ptr(a);
+
+      urcrypt_shay((c3_y*)vat_u->buf_w, u3r_met(3, a), out_y);
+    }
+    else {
+      c3_y* dat_y = u3r_bytes_all(&len_w, a);
+      urcrypt_shay(dat_y, len_w, out_y);
+      u3a_free(dat_y);
+    }
+
     return u3i_bytes(32, out_y);
   }
 
@@ -66,6 +81,12 @@
     u3a_free(sal_y);
     u3a_free(ruz_y);
     return u3i_bytes(32, out_y);
+  }
+
+  u3_atom
+  u3qe_shax(u3_atom a)
+  {
+    return _cqe_shax(a);
   }
 
   u3_noun

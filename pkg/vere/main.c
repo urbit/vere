@@ -1054,7 +1054,7 @@ _cw_io_send(u3_noun pel)
   c3_d  len_d;
   c3_y* byt_y;
 
-  u3s_jam_xeno(pel, &len_d, &byt_y);
+  u3s_jam_wire(pel, &len_d, &byt_y);
   u3_newt_send(&out_u, len_d, byt_y);
   u3z(pel);
 }
@@ -1694,6 +1694,9 @@ _cw_grab(c3_i argc, c3_c* argv[])
     u3C.wag_h |= u3o_leak_crash;
   }
 
+  //  the snapshot may name clobs: u3m_boot() maps their files
+  //
+  u3_disk_clob_home(u3_Host.dir_c);
   u3m_boot(u3_Host.dir_c, (size_t)1 << u3_Host.ops_u.lom_y);
   u3C.wag_h |= u3o_hashless;
   u3z(u3_mars_grab(c3y));
@@ -2960,6 +2963,9 @@ _cw_vile(c3_i argc, c3_c* argv[])
   //
   //  XX load log and check if snapshot is stale?
   //
+  //  the snapshot may name clobs: u3m_boot() maps their files
+  //
+  u3_disk_clob_home(u3_Host.dir_c);
   c3_d  eve_d = u3m_boot(u3_Host.dir_c, (size_t)1 << u3_Host.ops_u.lom_y);
   u3_noun sam = u3nc(u3nc(u3_nul, u3_nul),
                      u3nc(c3n, u3nq(c3__once, 'j', c3__vile, u3_nul)));

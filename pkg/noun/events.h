@@ -456,10 +456,24 @@
         void
         u3e_measure_alloc(c3_w pag_w, c3_t alt_t);
 
-    /* u3e_save(): update the checkpoint.
+    /* u3e_save(): update the checkpoint. yes if the loom was mapped
+    **             from the image again, dropping every u3e_veil().
+    */
+      c3_o
+      u3e_save(u3_post low_p, u3_post hig_p);
+
+    /* u3e_veil(): map the first [len_d] bytes of [fid_i] over [pgs_w]
+    **             pages at [pag_w], read-only, zeros after. on failure,
+    **             the pages are bare.
+    */
+      c3_o
+      u3e_veil(c3_w pag_w, c3_w pgs_w, c3_i fid_i, c3_d len_d);
+
+    /* u3e_bare(): return [pgs_w] pages at [pag_w] to ordinary loom
+    **             memory, losing their contents.
     */
       void
-      u3e_save(u3_post low_p, u3_post hig_p);
+      u3e_bare(c3_w pag_w, c3_w pgs_w);
 
     /* u3e_toss(): discard ephemeral pages.
     */

@@ -13,6 +13,8 @@
     typedef struct _u3_lmdb_walk {
       MDB_txn*    txn_u;  //  transaction handle
       MDB_dbi     mdb_u;  //  db handle
+      MDB_dbi     cob_u;  //  clobs db handle
+      c3_o        cob_o;  //  [cob_u] is open
       MDB_cursor* cur_u;  //  db cursor
       c3_o        red_o;  //  have we read from this yet?
       c3_d        nex_d;  //  next event number
@@ -46,16 +48,20 @@
                    void*    ptr_v,
                    c3_d     eve_d,
                    c3_d     len_d,
-                   c3_o  (*read_f)(void*, c3_d, size_t  , void*));
+                   c3_o  (*read_f)(void*, c3_d, size_t, void*,
+                                                   size_t, void*));
 
-    /* u3_lmdb_save(): save [len_d] events starting at [eve_d].
+    /* u3_lmdb_save(): save [len_d] events starting at [eve_d], and
+    **                 the rows of their clobs, if any.
     */
       c3_o
       u3_lmdb_save(MDB_env* env_u,
                    c3_d     eve_d,
                    c3_d     len_d,
                    void**   byt_p,
-                   size_t*  siz_i);
+                   size_t*  siz_i,
+                   void**   cob_p,
+                   size_t*  coz_i);
 
     /* u3_lmdb_read_meta(): read by string from the META db.
     */
@@ -84,7 +90,11 @@
     /* u3_lmdb_walk_next(): synchronously read next event from iterator.
     */
       c3_o
-      u3_lmdb_walk_next(u3_lmdb_walk* itr_u, size_t* len_i, void** buf_v);
+      u3_lmdb_walk_next(u3_lmdb_walk* itr_u,
+                        size_t*       len_i,
+                        void**        buf_v,
+                        size_t*       coz_i,
+                        void**        cob_v);
 
     /* u3_lmdb_walk_done(): close iterator.
     */
