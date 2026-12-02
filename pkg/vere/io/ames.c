@@ -55,8 +55,6 @@ typedef enum u3_stun_state {
       uv_handle_t    had_u;             //
     };                                  //
     c3_h             sev_h;             //  instance number
-    ur_cue_test_t*   tes_u;             //  cue-test handle
-    u3_cue_xeno*     sil_u;             //  cue handle
     c3_y             ver_y;             //  protocol version
     u3p(u3h_root)    lax_p;             //  lane scry cache
     struct _u3_panc* pan_u;             //  outbound packet queue, backward
@@ -2729,9 +2727,6 @@ _ames_exit_cb(uv_handle_t* had_u)
 
   u3h_free(sam_u->lax_p);
 
-  u3s_cue_xeno_done(sam_u->sil_u);
-  ur_cue_test_done(sam_u->tes_u);
-
   c3_free(sam_u);
 }
 
@@ -2914,8 +2909,6 @@ u3_ames_io_init(u3_pier* pir_u)
   u3_assert( !uv_udp_init_ex(u3L, &u3_Host.wax_u, UV_UDP_RECVMMSG) );
   sam_u->wax_u.data = sam_u;
 
-  sam_u->sil_u = u3s_cue_xeno_init();
-  sam_u->tes_u = ur_cue_test_init();
 
   //  Disable networking for fake ships
   //

@@ -922,7 +922,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-R, --versions                Report urbit build info\n",
     "-S, --skip-battery-hashes     Disable battery hashing\n",
     "    --sand-zone MB            Megabytes a computation allocates before it\n"
-    "                              counts references (default 64, or 128 on\n"
+    "                              counts references (default 4, or 8 on\n"
     "                              the 64-bit loom; 0 for none)\n",
     // XX find a way to re-enable
     // "-s, --autoselect-pill      Pill URL from arvo git hash\n",
@@ -1463,8 +1463,9 @@ _cw_eval(c3_i argc, c3_c* argv[])
         u3_newt_send(&std_u, len_d, byt_y);
       } else {
         for ( size_t p=0; p < len_d; p++ ) {
-          fprintf(stdout,"\\x%2x", byt_y[p++]);
+          fprintf(stdout,"\\x%02x", byt_y[p]);
         }
+        c3_free(byt_y);
       }
     } else {                              //  error, print stack trace
       u3_pier_punt_goof("eval", u3k(res));
@@ -3531,6 +3532,24 @@ main(c3_i   argc,
       */
       if ( _(u3_Host.ops_u.tos) ) {
         u3C.wag_h |= u3o_toss;
+
+        //  the toss after each event keeps [tos_w] words at each end of
+        //  the home road's free memory. an event's road puts its sand
+        //  zone at one end: if the zone is larger, its pages are
+        //  discarded after every event, and fault back in on the next
+        //
+        //    no zone when debugging memory (see u3a_sand_open())
+        //
+        if ( !(u3C.wag_h & u3o_debug_ram) ) {
+          c3_d san_d = (c3_d)u3C.san_w << (20 - u3a_word_bytes_shift);
+
+          if ( san_d > u3C.tos_w ) {
+            fprintf(stderr, "boot: --toss %" PRIc3_w " is less than the sand "
+                            "zone (%" PRIc3_w " MB, %" PRIu64 " words): "
+                            "each event will fault the zone back in\r\n",
+                            u3C.tos_w, u3C.san_w, san_d);
+          }
+        }
       }
 
       /*  Set yolo flog

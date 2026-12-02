@@ -678,6 +678,246 @@ _test_unify_inner_home(void)
   return ret_i;
 }
 
+/* _sand_cell(): [a b] in the sand zone of u3R, which has one; or
+**               u3_none.
+*/
+static u3_noun
+_sand_cell(u3_noun a, u3_noun b)
+{
+  c3_w    fag_w = u3R->how.fag_w;
+  c3_w    hav_w = u3R->cel.hav_w;
+  u3_noun cel;
+
+  //  as a zone with room, and no cell cached
+  //
+  u3R->how.fag_w = (fag_w & ~u3a_flag_froz) | u3a_flag_sand;
+  u3R->cel.hav_w = 0;
+  cel = u3nc(a, b);
+  u3R->cel.hav_w = hav_w;
+  u3R->how.fag_w = fag_w;
+
+  return u3a_in_sand(u3R, cel) ? cel : u3_none;
+}
+
+/* _heap_cell(): [a b] in the counted heap of u3R, which has a sand
+**               zone; or u3_none.
+*/
+static u3_noun
+_heap_cell(u3_noun a, u3_noun b)
+{
+  c3_w    fag_w = u3R->how.fag_w;
+  u3_noun cel;
+
+  //  as a full zone
+  //
+  u3R->how.fag_w = (fag_w & ~u3a_flag_sand) | u3a_flag_froz;
+  cel = u3nc(a, b);
+  u3R->how.fag_w = fag_w;
+
+  return ( !u3a_in_sand(u3R, cel) && (c3n == u3a_is_senior(u3R, cel)) )
+         ? cel : u3_none;
+}
+
+/* _SAND_WED(): compare [wa] and [wb], cells with equal tails, and fail
+**   [cas_c] unless both tails are then [kep].
+*/
+#define _SAND_WED(cas_c, wa, wb, kep)                                   \
+  do {                                                                  \
+    u3_noun __wa = (wa), __wb = (wb), __kep = (kep);                    \
+                                                                        \
+    if (  (u3_none == __wa) || (u3_none == __wb)                        \
+       || (u3_none == __kep) )                                          \
+    {                                                                   \
+      fprintf(stderr, "test: unify sand: %s: not set up\r\n", cas_c);   \
+      ret_i = 0;                                                        \
+    }                                                                   \
+    else if ( c3n == u3r_sing(__wa, __wb) ) {                           \
+      fprintf(stderr, "test: unify sand: %s: not equal\r\n", cas_c);    \
+      ret_i = 0;                                                        \
+    }                                                                   \
+    else if ( (u3t(__wa) != __kep) || (u3t(__wb) != __kep) ) {          \
+      fprintf(stderr, "test: unify sand: %s: wrong noun kept\r\n",      \
+              cas_c);                                                   \
+      ret_i = 0;                                                        \
+    }                                                                   \
+  } while (0)
+
+/* _test_unify_sand(): equal nouns in the sand zones and counted heaps
+**   of a road and its child, and at home, compared from each of the two
+**   roads. a noun in a road's sand reads as senior to that road, so the
+**   walk finds it on the road above: the noun kept is still the more
+**   senior (sand before counted on one road), a slot is never pointed
+**   at a noun junior to it, and no count at home changes.
+*/
+static c3_i
+_test_unify_sand(void)
+{
+  c3_i    ret_i = 1;
+  c3_w    san_w = u3C.san_w;
+  c3_h    wag_h = u3C.wag_h;
+
+  //  at home: a member of the set, and a cell that isn't one
+  //
+  u3_noun hm   = u3m_sole_try(u3nc(0x5a01, 0x5a02));
+  u3_noun hn   = u3nc(0x5b01, 0x5b02);
+  c3_w    hm_w = u3a_use(hm);
+  c3_w    hn_w = u3a_use(hn);
+
+  if ( !u3a_sole_has(hm) || u3a_sole_has(hn) ) {
+    fprintf(stderr, "test: unify sand: home nouns not set up\r\n");
+    u3z(hm); u3z(hn);
+    return 0;
+  }
+
+  u3C.san_w  = 1;
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  u3m_hate(0);
+  {
+    if ( !(u3R->how.fag_w & u3a_flag_zone) ) {
+      fprintf(stderr, "test: unify sand: no zone on the first road\r\n");
+      ret_i = 0;
+    }
+    else {
+      //  on the road itself
+      //
+      {
+        u3_noun x = _sand_cell(0x6101, 0x6102);
+
+        _SAND_WED("sand and counted, counted slots",
+                  _heap_cell(0, x),
+                  _heap_cell(0, _heap_cell(0x6101, 0x6102)), x);
+
+        x = _sand_cell(0x6201, 0x6202);
+        _SAND_WED("sand and counted, sand slots",
+                  _sand_cell(0, _heap_cell(0x6201, 0x6202)),
+                  _sand_cell(0, x), x);
+
+        _SAND_WED("sand and a member",
+                  _sand_cell(0, _sand_cell(0x5a01, 0x5a02)),
+                  _heap_cell(0, hm), hm);
+
+        _SAND_WED("sand and a home noun",
+                  _heap_cell(0, hn),
+                  _sand_cell(0, _sand_cell(0x5b01, 0x5b02)), hn);
+      }
+
+      //  from the road below: this road's sand reads as home's
+      //
+      {
+        u3_noun ps1 = _sand_cell(0x6301, 0x6302);
+        u3_noun ps2 = _sand_cell(0x6301, 0x6302);
+        u3_noun ws1 = _sand_cell(0, ps1);
+        u3_noun wc2 = _heap_cell(0, ps2);
+
+        u3_noun ps3 = _sand_cell(0x6401, 0x6402);
+        u3_noun wc3 = _heap_cell(0, _heap_cell(0x6401, 0x6402));
+        u3_noun ws3 = _sand_cell(0, ps3);
+
+        u3_noun ps4 = _sand_cell(0x6501, 0x6502);
+        u3_noun ws4 = _sand_cell(0, _heap_cell(0x6501, 0x6502));
+        u3_noun wc4 = _heap_cell(0, ps4);
+
+        u3_noun wsm = _sand_cell(0, _sand_cell(0x5a01, 0x5a02));
+        u3_noun wcm = _heap_cell(0, _sand_cell(0x5a01, 0x5a02));
+        u3_noun wsn = _sand_cell(0, _sand_cell(0x5b01, 0x5b02));
+        u3_noun wcn = _heap_cell(0, _sand_cell(0x5b01, 0x5b02));
+        u3_noun whm = _heap_cell(0, hm);
+        u3_noun whn = _sand_cell(0, hn);
+
+        u3_noun ps5 = _sand_cell(0x6601, 0x6602);
+        u3_noun pc6 = _heap_cell(0x6701, 0x6702);
+        c3_w  pc6_w = ( u3_none == pc6 ) ? 0 : u3a_use(pc6);
+
+        u3m_hate(0);
+
+        if ( !(u3R->how.fag_w & u3a_flag_zone) ) {
+          fprintf(stderr, "test: unify sand: no zone on the second road\r\n");
+          ret_i = 0;
+        }
+        else {
+          //  either may be kept
+          //
+          if (  (u3_none == ps1) || (u3_none == ps2)
+             || (u3_none == ws1) || (u3_none == wc2) )
+          {
+            fprintf(stderr, "test: unify sand: senior sand: not set up\r\n");
+            ret_i = 0;
+          }
+          else {
+            (void)u3r_sing(ws1, wc2);
+            _SAND_WED("senior sand and sand", ws1, wc2, u3t(ws1));
+
+            if ( (ps1 != u3t(ws1)) && (ps2 != u3t(ws1)) ) {
+              fprintf(stderr, "test: unify sand: senior sand: neither kept\r\n");
+              ret_i = 0;
+            }
+          }
+          _SAND_WED("senior sand and counted, counted slot", wc3, ws3, ps3);
+          _SAND_WED("senior sand and counted, sand slot",    ws4, wc4, ps4);
+
+          _SAND_WED("senior sand and a member, sand slot",    wsm, whm, hm);
+          _SAND_WED("senior sand and a member, counted slot", whm, wcm, hm);
+          _SAND_WED("senior sand and a home noun, sand slot", whn, wsn, hn);
+          _SAND_WED("senior sand and a home noun, counted slot",
+                    wcn, whn, hn);
+
+          _SAND_WED("sand and senior sand",
+                    _sand_cell(0, _sand_cell(0x6601, 0x6602)),
+                    _heap_cell(0, ps5), ps5);
+          _SAND_WED("sand and senior counted",
+                    _heap_cell(0, pc6),
+                    _sand_cell(0, _sand_cell(0x6701, 0x6702)), pc6);
+          _SAND_WED("counted and senior sand",
+                    _sand_cell(0, ps5),
+                    _heap_cell(0, _heap_cell(0x6601, 0x6602)), ps5);
+          _SAND_WED("sand and a member, below",
+                    _sand_cell(0, _sand_cell(0x5a01, 0x5a02)),
+                    _sand_cell(0, hm), hm);
+          _SAND_WED("sand and a home noun, below",
+                    _heap_cell(0, hn),
+                    _sand_cell(0, _sand_cell(0x5b01, 0x5b02)), hn);
+
+          if ( (u3_none != pc6) && (pc6_w != u3a_use(pc6)) ) {
+            fprintf(stderr, "test: unify sand: a senior count changed\r\n");
+            ret_i = 0;
+          }
+        }
+        u3m_love(0);
+
+        //  the slots written from below still hold what was kept
+        //
+        if (  (u3_none != ws3) && (u3_none != wc3) && (u3_none != ws4)
+           && (u3_none != wc4)
+           && (  (u3t(wc3) != ps3) || (u3t(ws4) != ps4)
+              || (u3t(wsm) != hm)  || (u3t(wcn) != hn) ) )
+        {
+          fprintf(stderr, "test: unify sand: wrong after the exit\r\n");
+          ret_i = 0;
+        }
+      }
+    }
+  }
+  u3m_love(0);
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+
+  if ( (hm_w != u3a_use(hm)) || (hn_w != u3a_use(hn)) ) {
+    fprintf(stderr, "test: unify sand: a home count changed\r\n");
+    ret_i = 0;
+  }
+  if ( !u3a_sole_has(hm) || u3a_sole_has(hn) ) {
+    fprintf(stderr, "test: unify sand: membership changed\r\n");
+    ret_i = 0;
+  }
+
+  _GRAB_EXACT("unify sand", hm, hn);
+
+  u3z(hm); u3z(hn);
+  return ret_i;
+}
+
 /* _test_sole(): hash-consing keeps canonical cells, copies the rest.
 **
 **   NB: comparison unifies equal sub-cells, so the expectations use
@@ -2218,6 +2458,11 @@ _test_equality(void)
 
   if ( !_test_unify_inner_home() ) {
     fprintf(stderr, "test: equality: unify inner-home: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_unify_sand() ) {
+    fprintf(stderr, "test: equality: unify sand: failed\r\n");
     ret_i = 0;
   }
 

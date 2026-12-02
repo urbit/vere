@@ -16,6 +16,8 @@
 //
 c3_o
 u3r_cell(u3_noun a, u3_noun* b, u3_noun* c);
+c3_h
+u3r_mug(u3_noun veb);
 c3_o
 u3r_trel(u3_noun a, u3_noun* b, u3_noun* c, u3_noun* d);
 c3_o
@@ -1753,23 +1755,6 @@ u3r_mug_words(const c3_w* key_w, c3_w len_w)
 #endif
 }
 
-/* u3r_mug_word(): 31-bit nonzero MurmurHash3 of a single word.
-*/
-c3_l
-u3r_mug_word(c3_w key_w)
-{
-  return u3r_mug_words(&key_w, 1);
-}
-
-
-/* _cr_mug: stack frame for recording cell traversal
-**          !mug == head-frame
-*/
-typedef struct {
-  c3_h  mug_h;
-  u3_cell cel;
-} _cr_mugf;
-
 /* _cr_mug_cat(): the mug of a direct atom: u3r_mug_words() of the one
 **                word, MurmurHash3_x86_32 of its bytes that are not
 **                leading zeros, written out for a word (see
@@ -1822,6 +1807,23 @@ _cr_mug_cat(c3_w veb_w)
 
   return 0x7fff;
 }
+
+/* u3r_mug_word(): 31-bit nonzero MurmurHash3 of a single word.
+*/
+c3_l
+u3r_mug_word(c3_w key_w)
+{
+  return _cr_mug_cat(key_w);
+}
+
+
+/* _cr_mug: stack frame for recording cell traversal
+**          !mug == head-frame
+*/
+typedef struct {
+  c3_h  mug_h;
+  u3_cell cel;
+} _cr_mugf;
 
 /* _cr_mug_next(): advance mug calculation, pushing cells onto the stack.
 */
@@ -1876,10 +1878,10 @@ _cr_mug_next(u3a_pile* pil_u, u3_noun veb)
   }
 }
 
-/* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+/* u3r_mug_cold(): mug a noun, whatever its mug slot holds.
 */
 c3_h
-u3r_mug(u3_noun veb)
+u3r_mug_cold(u3_noun veb)
 {
   u3a_pile  pil_u;
   _cr_mugf* fam_u;
@@ -1888,19 +1890,6 @@ u3r_mug(u3_noun veb)
   //  sanity check
   //
   u3_assert( u3_none != veb );
-
-  //  a mug that is remembered needs no stack, nor does a direct atom's
-  //
-  if ( c3y == u3a_is_cat(veb) ) {
-    return _cr_mug_cat(veb);
-  }
-  else {
-    c3_h hav_h = ((u3a_noun*)u3a_to_ptr(veb))->mug_w;
-
-    if ( hav_h ) {
-      return hav_h;
-    }
-  }
 
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 

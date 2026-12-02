@@ -259,13 +259,8 @@ _ca_reclaim_half(void)
 **   before.
 **
 **   what is senior by its address is still the road's own to write
-**   where that is safe.  u3a_wed() finds a noun of a road's sand on the
-**   road's parent, where it is junior memory: the noun of the parent, or
-**   the deeper of two of the sand, is kept, and the slot, which is in the
-**   memory of the road or below it, is written without a count, as one
-**   that borrows; a slot of the zone itself that holds a counted noun of
-**   its road owns that count (_ca_slot_on()).  u3m_sole_try() writes the
-**   cells of the zone.
+**   where that is safe: u3a_wed() unifies nouns of a road's sand, since
+**   nothing there is counted or freed, and u3m_sole_try() writes its cells.
 **
 **   the home road has no zone: its nouns outlive the event.  nor has
 **   any road under u3o_debug_ram: the leak check marks through counted
@@ -295,6 +290,31 @@ _ca_counted(u3_post som_p)
        : ((som_p >= u3R->hat_p) && (som_p < u3R->rut_p));
 }
 
+/* _ca_slot_on(): [sot] is a slot in [rod_u]'s heap, or in its sand: a
+**   sand slot owns a count too. the offset stays wide, so a slot off
+**   the loom is never on a road.
+*/
+static inline c3_t
+_ca_slot_on(u3a_road* rod_u, u3_noun* sot)
+{
+  c3_d    off_d = (c3_d)u3a_outa(sot);
+  u3_post rut_p = ( rod_u->how.fag_w & u3a_flag_zone )
+                ? rod_u->bas_p
+                : rod_u->rut_p;
+
+  return ( c3y == u3a_is_north(rod_u) )
+         ? ((off_d >= rut_p) && (off_d < rod_u->hat_p))
+         : ((off_d >= rod_u->hat_p) && (off_d < rut_p));
+}
+
+/* _ca_normal_or_sand(): [som_p] is either counted or sand part of u3R
+*/
+static inline c3_t
+_ca_normal_or_sand(u3_post som_p)
+{
+  return _ca_slot_on(u3R, u3a_into(som_p));
+}
+
 /* u3a_sand_open(): set aside the sand zone of u3R, a road just leapt to
 **                  (never the home road), before anything is allocated
 **                  on it.
@@ -306,6 +326,19 @@ u3a_sand_open(void)
 
   if ( !u3C.san_w || (u3C.wag_h & u3o_debug_ram) ) {
     return;
+  }
+
+  //  Deeply nested roads run out of memory much faster with sand zones
+  //
+  {
+    c3_w dep_w = 0;
+    for ( u3a_road* r_u = rod_u;
+          r_u->par_p && dep_w <= 10;
+          r_u = u3to(u3a_road, r_u->par_p) )
+    {
+      dep_w++;
+    }
+    if ( dep_w > 10 ) return;
   }
 
   u3_assert( rod_u->par_p && (rod_u->hat_p == rod_u->rut_p) );
@@ -1156,7 +1189,7 @@ _ca_take_next_north(u3a_pile* pil_u, u3_noun veb)
 
         //  normal, or in the sand of u3R
         //
-        u3_assert( c3n == u3a_north_is_junior(u3R, nov) );
+        u3_assert( _ca_normal_or_sand(u3a_to_off(nov)) );
 
 #ifdef VERBOSE_TAKE
         u3l_log("north: %p is already %p", veb_u, u3a_to_ptr(nov));
@@ -1211,9 +1244,7 @@ _ca_take_next_south(u3a_pile* pil_u, u3_noun veb)
       if ( veb_u->mug_w >> 31 ) {
         u3_noun nov = (u3_noun)veb_u->mug_w;
 
-        //  normal, or in the sand of u3R
-        //
-        u3_assert( c3n == u3a_south_is_junior(u3R, nov) );
+        u3_assert( _ca_normal_or_sand(u3a_to_off(nov)) );
 
 #ifdef VERBOSE_TAKE
         u3l_log("south: %p is already %p", veb_u, u3a_to_ptr(nov));
@@ -2368,25 +2399,6 @@ u3a_lose_report(void)
   }
 }
 
-/* _ca_slot_on(): [sot] is a slot in [rod_u]'s heap. the offset stays
-**   wide, so a slot off the loom is never on a road.
-**
-**   the heap is with its sand (as u3a_here()): a cell of the zone owns
-**   the counts of what it refers to on the counted heap, though it never
-**   lets go of them, so its slot gains and defers the loss as any other.
-*/
-static inline c3_t
-_ca_slot_on(u3a_road* rod_u, u3_noun* sot)
-{
-  c3_d off_d = (c3_d)u3a_outa(sot);
-  c3_d rut_d = ( rod_u->how.fag_w & u3a_flag_zone )
-               ? rod_u->bas_p : rod_u->rut_p;
-
-  return ( c3y == u3a_is_north(rod_u) )
-         ? ((off_d >= rut_d) && (off_d < rod_u->hat_p))
-         : ((off_d >= rod_u->hat_p) && (off_d < rut_d));
-}
-
 /* _ca_slot_kid(): [sot] is on our stack (child road), under promotion.
 */
 static inline c3_t
@@ -2428,6 +2440,13 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
   u3a_noun* box_u = u3a_to_ptr(kep);
   u3_noun   old   = *sot;
 
+  //  [kep] is in home memory: it has a count to gain, and the slot
+  //  gets no junior pointer. a noun in an inner road's sand zone reads
+  //  as home's to u3a_wed(), but is never kept over a home noun (see
+  //  _ca_wed_keep(): it's no member, and lies past the home heap)
+  //
+  c3_dessert( _ca_slot_on(&(u3H->rod_u), (u3_noun*)u3a_to_ptr(kep)) );
+
   if ( !lis_u && u3a_dbg_ram() ) {
     u3e_Meter.wsk_d++;
     return;
@@ -2460,10 +2479,15 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
 /* _ca_wed_stow(): store [kep] to [sot], which holds [old] of [rod_u];
 **   [kep] is more senior or preferred (also on [rod_u] if [sam_t]).
 **   [rod_u] is home only if [u3R] is. [sot] is in some road's heap, or
-**   is u3R's (see u3r_sing_wed()).
+**   is u3R's (see u3r_sing_wed()). [met_t]: measurement counts the
+**   merge, if on a senior road.
 */
 static void
-_ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
+_ca_wed_stow(u3_noun*    sot,
+             u3_noun     kep,
+             u3a_road* rod_u,
+             c3_t      sam_t,
+             c3_t      met_t)
 {
   u3_noun old = *sot;
   c3_t  our_t = (u3R == rod_u);
@@ -2492,7 +2516,7 @@ _ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
     *sot = kep;
   }
 
-  if ( !our_t ) {
+  if ( !our_t && met_t ) {
     u3e_Meter.wvm_d++;
   }
 }
@@ -2507,12 +2531,20 @@ _ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
 **   a) both nouns are junior to u3R, b) the relevant deferred lose-list
 **   is full and the reference cannot be leaked (under memory debugging),
 **   or c) a home refcount is saturated.
+**
+**   Note on sand zones: u3a_wed walk misatributes a noun in a sand zone of a
+**   road to that road's parent. That's fine: the slot that holds it is never in
+**   the parent's heap, so from walk's POV it is borrowed and not counted, which
+**   is true for nouns in sand zone. _ca_wed_keep never prefers that noun to a
+**   noun that is actually in the parent's road, since the parent's noun either
+**   has a deeper address or it is in the off-loom hashcons set.
 */
 void
 u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
 {
   //  XX assume( *a != *b )
   u3a_road *rod_u = u3R;
+  u3a_road *kid_u = 0;
   c3_t      our_t = 1;
 
   if ( rod_u->kid_p ) {
@@ -2541,25 +2573,37 @@ u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
       u3_noun* sot = kep_t ?  b :  a;
       u3_noun  kep = kep_t ? *a : *b;
 
+      //  measurement: a noun in the sand of [kid_u], the road walked
+      //  before [rod_u], reads as on [rod_u]. a merge with one is a
+      //  merge on [kid_u]: not counted if that's u3R, and a merge on
+      //  a senior inner road if not, even when [rod_u] is home
+      //
+      c3_t san_t = !our_t
+                && (  u3a_in_sand(kid_u, *a)
+                   || u3a_in_sand(kid_u, *b) );
+      c3_t met_t = !san_t || (u3R != kid_u);
+
       //  [*a] and [*b] are both at home and we are not
       //
       if ( !our_t && (&(u3H->rod_u) == rod_u) ) {
-        u3e_Meter.wsg_d++;
+        if      ( !san_t ) u3e_Meter.wsg_d++;
+        else if (  met_t ) u3e_Meter.wvm_d++;
 
         if ( _ca_slot_on(rod_u, sot) ) {  //  [sot] owns [*sot], defer
           _ca_wed_home(sot, kep);
         }
         else {                            //  [sot] borrows
           *sot = kep;
-          u3e_Meter.wsw_d[0]++;
+          if ( !san_t ) u3e_Meter.wsw_d[0]++;
         }
         return;
       }
 
-      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t);
+      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t, met_t);
       return;
     }
 
+    kid_u = rod_u;
     our_t = 0;
   }
   while ( (rod_u = u3tn(u3a_road, rod_u->par_p)) );
