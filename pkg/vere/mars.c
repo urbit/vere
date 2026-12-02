@@ -544,19 +544,20 @@ _mars_poke(c3_w mil_w, u3_noun* eve, u3_noun* out)
     }
     else {
       u3_noun dud = pro;
-      u3_noun mot = u3h(dud);    //  compared, never read: safe once freed
+      u3_noun mot = u3h(dud);
       c3_d  use_d = (uv_hrtime() - bef_d) / 1000;
 
       *eve = _mars_make_crud(*eve, u3k(dud));
+      ret_o = u3v_poke_sure(mil_w, u3k(*eve), &pro);
+      u3e_measure_crud(mot, use_d, ret_o);
 
-      if ( c3y == (ret_o = u3v_poke_sure(mil_w, u3k(*eve), &pro)) ) {
+      if ( c3y == ret_o ) {
         *out = pro;
         u3z(dud);
       }
       else {
         *out = u3nt(dud, pro, u3_nul);
       }
-      u3e_measure_crud(mot, use_d, ret_o);
     }
   }
 

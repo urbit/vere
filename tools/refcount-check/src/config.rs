@@ -63,11 +63,11 @@ pub fn guard_kind(name: &str) -> Option<&'static str> {
 
 /// What the consumer half of an array-building macro does to the
 /// elements of the array. `u3r_mean(a, {axe, &out}, ..)`, `u3x_mean`,
-/// `u3i_list(x, ..)` (`u3nl`), `u3m_grab(x, ..)` and `u3i_molt(a,
-/// {axe, som}, ..)` expand to a statement expression that declares a
-/// local array and hands it to one of the functions below; the
-/// interpreter records the array at its declaration and applies the
-/// consumer's protocol at the call.
+/// `u3i_list(x, ..)` (`u3nl`), `u3m_grab(x, ..)`, `u3m_grab_check(x,
+/// ..)` and `u3i_molt(a, {axe, som}, ..)` expand to a statement
+/// expression that declares a local array and hands it to one of the
+/// functions below; the interpreter records the array at its
+/// declaration and applies the consumer's protocol at the call.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArrayProtocol {
   /// a `u3r_mean_pair` array: each `&out` is filled with an uncounted
@@ -77,7 +77,8 @@ pub enum ArrayProtocol {
   MeanFill {loob: bool},
   /// every noun element is consumed (u3i_vlist, the u3i_vmolt pairs)
   Transfer,
-  /// every noun element stays with the caller (u3m_vgrab: GC roots)
+  /// every noun element stays with the caller (u3m_vgrab and
+  /// u3m_vgrab_check: GC roots)
   Retain,
 }
 
@@ -89,6 +90,7 @@ pub fn array_consumer(name: &str) -> Option<(ArrayProtocol, usize)> {
     "u3i_vlist" => (ArrayProtocol::Transfer, 0),
     "u3i_vmolt" => (ArrayProtocol::Transfer, 1),
     "u3m_vgrab" => (ArrayProtocol::Retain, 0),
+    "u3m_vgrab_check" => (ArrayProtocol::Retain, 0),
     _ => return None,
   })
 }

@@ -357,6 +357,7 @@
     /* u3e_measure_effect(): at the end of a poke, on the event's road,
     **                       count home nouns referenced from the
     **                       effects [fec].
+    ** @Refcount: retains arguments
     */
       void
       u3e_measure_effect(u3_noun fec);
@@ -382,6 +383,7 @@
     /* u3e_measure_crud(): an event's first attempt failed with [mot]
     **                     after [use_d] microseconds. [rec_o] is c3y if
     **                     its %crud was then computed.
+    ** @Refcount: retains arguments
     */
       void
       u3e_measure_crud(u3_noun mot, c3_d use_d, c3_o rec_o);
@@ -389,6 +391,7 @@
     /* u3e_measure_vane(): the event just computed was [ovo] (a wire and
     **                     a card; retained). call after
     **                     u3e_measure_work(), which has its time.
+    ** @Refcount: retains arguments
     */
       void
       u3e_measure_vane(u3_noun ovo);
@@ -409,6 +412,7 @@
     /* u3e_measure_align(): at the end of a poke, on the event's road,
     **                      compare the new arvo state [new] with the
     **                      old [old] by position. read-only.
+    ** @Refcount: retains arguments
     */
       void
       u3e_measure_align(u3_noun new, u3_noun old);

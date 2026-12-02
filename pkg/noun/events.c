@@ -917,6 +917,7 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
 **                       gains these too, and u3e_measure_align() walks
 **                       only the state. a noun in this road's sand
 **                       zone reads as senior, but is on this road.
+** @Refcount: retains arguments
 */
 void
 u3e_measure_effect(u3_noun fec)
@@ -985,6 +986,7 @@ typedef struct { u3_noun new, old; c3_t exc_t; } _ce_aln;
 **   frees them, so the gain would cancel by position alone). as states
 **   diverge, deferring gains pays off less; alignment, observable
 **   during the take, is a candidate predictor for bounding it.
+** @Refcount: retains arguments
 */
 void
 u3e_measure_align(u3_noun new, u3_noun old)
@@ -1361,6 +1363,7 @@ u3e_measure_hold(c3_d use_d, c3_o fir_o)
 }
 
 /* u3e_measure_vane(): the event just computed was [ovo].
+** @Refcount: retains arguments
 */
 void
 u3e_measure_vane(u3_noun ovo)
@@ -1383,6 +1386,7 @@ u3e_measure_vane(u3_noun ovo)
 }
 
 /* u3e_measure_crud(): an event's first attempt failed with [mot].
+** @Refcount: retains arguments
 */
 void
 u3e_measure_crud(u3_noun mot, c3_d use_d, c3_o rec_o)
