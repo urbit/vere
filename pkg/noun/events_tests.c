@@ -561,6 +561,130 @@ _test_patch_apply_roundtrip(void)
   fprintf(stderr, "test_patch_apply_roundtrip: ok\r\n");
 }
 
+#ifndef U3_OS_windows
+/* _test_image_fresh(): _ce_image_fresh() replaces the image with the
+**   loom's pages, leaves free pages as holes, and leaves no other file;
+**   when the new file can't be made, the image is untouched.
+*/
+static void
+_test_image_fresh(void)
+{
+  c3_c*     dir_c     = _tmpdir();
+  c3_c*     sav_dir_c = u3P.dir_c;
+  u3e_image sav_u     = u3P.img_u;
+  c3_c      pax_c[8192], new_c[8192];
+  c3_y      chk_y[_ce_page], nun_y[_ce_page], old_y[_ce_page];
+  struct stat buf_u;
+  c3_w      off_w = u3R->rut_p >> u3a_page;
+  c3_w      tot_w, fre_w = 0, liv_w = 0;
+  c3_i      fid_i;
+
+  memset(nun_y, 0x00, _ce_page);
+  memset(old_y, 0x5a, _ce_page);
+
+  //  free a run of pages below the top of the heap
+  //
+  {
+    void* big_v = u3a_walloc(4 << u3a_page);
+    void* top_v = u3a_walloc(2 << u3a_page);
+
+    memset(big_v, 0x33, _ce_len(4));
+    memset(top_v, 0x44, _ce_len(2));
+    u3a_wfree(big_v);
+
+    tot_w = (u3R->hat_p + (_ce_len_words(1) - 1)) >> u3a_page;
+  }
+
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb", dir_c);
+  u3_assert( 0 == c3_mkdir(pax_c, 0700) );
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/chk", dir_c);
+  u3_assert( 0 == c3_mkdir(pax_c, 0700) );
+
+  //  the old image: longer than the new one, and nothing like it
+  //
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/chk/image.bin", dir_c);
+  snprintf(new_c, sizeof(new_c), "%s/.urb/chk/image.bin.new", dir_c);
+  fid_i = c3_open(pax_c, O_RDWR | O_CREAT | O_EXCL, 0600);
+  u3_assert( -1 != fid_i );
+
+  for ( c3_w i_w = 0; i_w < (tot_w + 3); i_w++ ) {
+    u3_assert( _ce_page == pwrite(fid_i, old_y, _ce_page, _ce_len(i_w)) );
+  }
+
+  u3P.dir_c       = dir_c;
+  u3P.img_u.nam_c = "image";
+  u3P.img_u.fid_i = fid_i;
+  u3P.img_u.pgs_w = tot_w + 3;
+
+  //  the new file can't be made: nothing changes
+  //
+  u3_assert( 0 == c3_mkdir(new_c, 0700) );
+  u3_assert( c3n == _ce_image_fresh(tot_w) );
+  u3_assert( 0 == rmdir(new_c) );
+
+  u3_assert( fid_i == u3P.img_u.fid_i );
+  u3_assert( (tot_w + 3) == u3P.img_u.pgs_w );
+  u3_assert( 0 == fstat(fid_i, &buf_u) );
+  u3_assert( (off_t)_ce_len(tot_w + 3) == buf_u.st_size );
+
+  for ( c3_w i_w = 0; i_w < (tot_w + 3); i_w++ ) {
+    u3_assert( _ce_page == pread(fid_i, chk_y, _ce_page, _ce_len(i_w)) );
+    u3_assert( 0 == memcmp(chk_y, old_y, _ce_page) );
+  }
+
+  //  a leftover from a save that didn't finish is overwritten
+  //
+  {
+    c3_i lef_i = c3_open(new_c, O_RDWR | O_CREAT | O_EXCL, 0600);
+
+    u3_assert( -1 != lef_i );
+    u3_assert( _ce_page == pwrite(lef_i, old_y, _ce_page, _ce_len(tot_w + 9)) );
+    close(lef_i);
+  }
+
+  u3_assert( c3y == _ce_image_fresh(tot_w) );
+
+  u3_assert( tot_w == u3P.img_u.pgs_w );
+  u3_assert( -1 == stat(new_c, &buf_u) );
+  u3_assert( 0 == stat(pax_c, &buf_u) );
+  u3_assert( (off_t)_ce_len(tot_w) == buf_u.st_size );
+
+  //  the descriptor is the file at the image's path
+  //
+  {
+    struct stat fub_u;
+
+    u3_assert( 0 == fstat(u3P.img_u.fid_i, &fub_u) );
+    u3_assert( fub_u.st_ino == buf_u.st_ino );
+  }
+
+  for ( c3_w i_w = 0; i_w < tot_w; i_w++ ) {
+    u3_assert( _ce_page ==
+               pread(u3P.img_u.fid_i, chk_y, _ce_page, _ce_len(i_w)) );
+
+    if ( _ce_page_free(i_w, off_w) ) {
+      u3_assert( 0 == memcmp(chk_y, nun_y, _ce_page) );
+      fre_w++;
+    }
+    else {
+      u3_assert( 0 == memcmp(chk_y, _ce_ptr(i_w), _ce_page) );
+      liv_w++;
+    }
+  }
+
+  u3_assert( fre_w && liv_w );
+
+  close(u3P.img_u.fid_i);
+
+  u3P.img_u = sav_u;
+  u3P.dir_c = sav_dir_c;
+
+  _rmtree(dir_c);
+  c3_free(dir_c);
+  fprintf(stderr, "test_image_fresh: ok\r\n");
+}
+#endif
+
 /* _test_save_dryrun(): u3e_save under u3o_dryrun is a no-op.
 */
 static void
@@ -612,6 +736,9 @@ main(int argc, char* argv[])
   _test_patch_verify_version_mismatch();
   _test_patch_verify_truncated_control();
   _test_patch_apply_roundtrip();
+#ifndef U3_OS_windows
+  _test_image_fresh();
+#endif
   _test_save_dryrun();
 
   fprintf(stderr, "events okeedokee\r\n");
