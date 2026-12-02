@@ -83,6 +83,12 @@
     return u3i_bytes(32, out_y);
   }
 
+  u3_atom
+  u3qe_shax(u3_atom a)
+  {
+    return _cqe_shax(a);
+  }
+
   u3_noun
   u3we_shax(u3_noun cor)
   {

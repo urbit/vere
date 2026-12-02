@@ -128,6 +128,8 @@
   **/
     u3_noun u3qe_cue(u3_atom);
     u3_noun u3qe_jam(u3_atom);
+    u3_noun u3qe_jam_shax(u3_noun);
+    u3_noun u3qe_shax(u3_atom);
     u3_noun u3qe_mat(u3_atom);
     u3_noun u3qe_rub(u3_atom, u3_atom);
     u3_noun u3qe_leer(u3_atom);

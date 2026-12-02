@@ -230,6 +230,222 @@ u3s_jam_fib(u3i_slab* sab_u, u3_noun a)
   return fib_u.bit_w;
 }
 
+/* _cs_jam_sink: a jam written through a small buffer to a callback,
+**               so that the jam itself is never held.
+**
+**   bits collect low-first in [acc_d]; whole chubs move to [buf_y],
+**   and a full [buf_y] goes to [put_f]. everything is on the caller's
+**   stack: a bail or a signal that unwinds the walk leaks nothing.
+*/
+#define _CS_SINK_BYTES  (1 << 14)
+
+typedef struct _cs_jam_sink {
+  u3p(u3h_root) har_p;                  //  noun to bit offset
+  u3s_sink      put_f;                  //  where the bytes go
+  void*         put_v;                  //
+  c3_d          bit_d;                  //  bits written
+  c3_d          acc_d;                  //  bits not yet in [buf_y]
+  c3_y          off_y;                  //  how many: 0 to 63
+  c3_w          len_w;                  //  bytes in [buf_y]
+  c3_y          buf_y[_CS_SINK_BYTES];  //
+} _cs_jam_sink;
+
+/* _cs_sink_chub(): move one whole chub to the buffer.
+*/
+static inline void
+_cs_sink_chub(_cs_jam_sink* sin_u, c3_d dat_d)
+{
+  if ( _CS_SINK_BYTES == sin_u->len_w ) {
+    sin_u->put_f(sin_u->put_v, sin_u->buf_y, sin_u->len_w);
+    sin_u->len_w = 0;
+  }
+
+  //  XX assumes little-endian
+  //
+  memcpy(sin_u->buf_y + sin_u->len_w, &dat_d, 8);
+  sin_u->len_w += 8;
+}
+
+/* _cs_sink_bits(): write the low [len_y] bits of [dat_d]; [len_y] is
+**                  at most 64, and no bit above it is set.
+*/
+static inline void
+_cs_sink_bits(_cs_jam_sink* sin_u, c3_d dat_d, c3_y len_y)
+{
+  c3_y off_y = sin_u->off_y;
+
+  sin_u->bit_d += len_y;
+  sin_u->acc_d |= dat_d << off_y;
+
+  if ( (off_y + len_y) >= 64 ) {
+    _cs_sink_chub(sin_u, sin_u->acc_d);
+    sin_u->acc_d = off_y ? (dat_d >> (64 - off_y)) : 0;
+    sin_u->off_y = off_y + len_y - 64;
+  }
+  else {
+    sin_u->off_y = off_y + len_y;
+  }
+}
+
+/* _cs_sink_atom(): write the [met_w] bits of [a].
+*/
+static void
+_cs_sink_atom(_cs_jam_sink* sin_u, c3_w met_w, u3_atom a)
+{
+  if ( c3y == u3a_is_cat(a) ) {
+    _cs_sink_bits(sin_u, (c3_d)a, (c3_y)met_w);
+  }
+  else {
+    //  XX assumes little-endian
+    //
+    const c3_y* byt_y = (const c3_y*)((u3a_atom*)u3a_to_ptr(a))->buf_w;
+    c3_d        ful_d = (c3_d)met_w >> 6;
+    c3_y        rem_y = met_w & 63;
+    c3_d        dat_d;
+
+    //  on a byte boundary, whole chubs go as they lie in the atom: a
+    //  large one is never copied, only read
+    //
+    if ( ful_d && !(sin_u->off_y & 7) ) {
+      c3_y pen_y = sin_u->off_y >> 3;
+
+      if ( (sin_u->len_w + pen_y) > _CS_SINK_BYTES ) {
+        sin_u->put_f(sin_u->put_v, sin_u->buf_y, sin_u->len_w);
+        sin_u->len_w = 0;
+      }
+
+      memcpy(sin_u->buf_y + sin_u->len_w, &sin_u->acc_d, pen_y);
+      sin_u->len_w += pen_y;
+      sin_u->acc_d  = 0;
+      sin_u->off_y  = 0;
+
+      sin_u->put_f(sin_u->put_v, sin_u->buf_y, sin_u->len_w);
+      sin_u->len_w = 0;
+
+      sin_u->put_f(sin_u->put_v, byt_y, ful_d << 3);
+      sin_u->bit_d += ful_d << 6;
+    }
+    else {
+      for ( c3_d i_d = 0; i_d < ful_d; i_d++ ) {
+        memcpy(&dat_d, byt_y + (i_d << 3), 8);
+        _cs_sink_bits(sin_u, dat_d, 64);
+      }
+    }
+
+    if ( rem_y ) {
+      //  the atom's words may end before this chub does (32-bit words)
+      //
+      c3_d byt_d = ((c3_d)rem_y + 7) >> 3;
+
+      dat_d = 0;
+      memcpy(&dat_d, byt_y + (ful_d << 3), byt_d);
+      _cs_sink_bits(sin_u, dat_d & (((c3_d)1 << rem_y) - 1), rem_y);
+    }
+  }
+}
+
+/* _cs_sink_mat(): length-prefixed encode (mat) [a], as _cs_jam_fib_mat().
+*/
+static void
+_cs_sink_mat(_cs_jam_sink* sin_u, u3_atom a)
+{
+  if ( 0 == a ) {
+    _cs_sink_bits(sin_u, 1, 1);
+  }
+  else {
+    c3_w a_w = u3r_met(0, a);
+    c3_y b_y = (c3_y)c3_bits_word(a_w);
+
+    _cs_sink_bits(sin_u, (c3_d)1 << b_y, b_y + 1);
+    _cs_sink_bits(sin_u, (c3_d)a_w & (((c3_d)1 << (b_y - 1)) - 1), b_y - 1);
+    _cs_sink_atom(sin_u, a_w, a);
+  }
+}
+
+/* _cs_jam_sink_atom_cb(): encode atom or backref, as _cs_jam_fib_atom_cb().
+*/
+static void
+_cs_jam_sink_atom_cb(u3_atom a, void* ptr_v)
+{
+  _cs_jam_sink* sin_u = ptr_v;
+  u3_weak           b = u3h_git(sin_u->har_p, a);
+
+  if ( u3_none == b ) {
+    u3h_put(sin_u->har_p, a, u3i_chub(sin_u->bit_d));
+    _cs_sink_bits(sin_u, 0, 1);
+    _cs_sink_mat(sin_u, a);
+  }
+  else if ( u3r_met(0, a) <= u3r_met(0, b) ) {
+    _cs_sink_bits(sin_u, 0, 1);
+    _cs_sink_mat(sin_u, a);
+  }
+  else {
+    _cs_sink_bits(sin_u, 3, 2);
+    _cs_sink_mat(sin_u, b);
+  }
+}
+
+/* _cs_jam_sink_cell_cb(): encode cell or backref, as _cs_jam_fib_cell_cb().
+*/
+static c3_o
+_cs_jam_sink_cell_cb(u3_noun a, void* ptr_v)
+{
+  _cs_jam_sink* sin_u = ptr_v;
+  u3_weak           b = u3h_git(sin_u->har_p, a);
+
+  if ( u3_none == b ) {
+    u3h_put(sin_u->har_p, a, u3i_chub(sin_u->bit_d));
+    _cs_sink_bits(sin_u, 1, 2);
+    return c3y;
+  }
+  else {
+    _cs_sink_bits(sin_u, 3, 2);
+    _cs_sink_mat(sin_u, b);
+    return c3n;
+  }
+}
+
+/* u3s_jam_sink(): jam [a], handing its bytes to [put_f] in order as
+**                 they are made. produces the length in bits.
+*/
+c3_d
+u3s_jam_sink(u3_noun a, u3s_sink put_f, void* ptr_v)
+{
+  _cs_jam_sink sin_u;
+
+  sin_u.har_p = u3h_new();
+  sin_u.put_f = put_f;
+  sin_u.put_v = ptr_v;
+  sin_u.bit_d = 0;
+  sin_u.acc_d = 0;
+  sin_u.off_y = 0;
+  sin_u.len_w = 0;
+
+  u3a_walk_fore(a, &sin_u, _cs_jam_sink_atom_cb, _cs_jam_sink_cell_cb);
+
+  u3h_free(sin_u.har_p);
+
+  //  the bits left over, to the byte
+  //
+  {
+    c3_y pen_y = (sin_u.off_y + 7) >> 3;
+
+    if ( (sin_u.len_w + pen_y) > _CS_SINK_BYTES ) {
+      put_f(ptr_v, sin_u.buf_y, sin_u.len_w);
+      sin_u.len_w = 0;
+    }
+
+    memcpy(sin_u.buf_y + sin_u.len_w, &sin_u.acc_d, pen_y);
+    sin_u.len_w += pen_y;
+  }
+
+  if ( sin_u.len_w ) {
+    put_f(ptr_v, sin_u.buf_y, sin_u.len_w);
+  }
+
+  return sin_u.bit_d;
+}
+
 typedef struct _jam_xeno_s {
   u3p(u3h_root) har_p;
   ur_bsw_t      rit_u;

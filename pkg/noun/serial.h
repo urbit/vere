@@ -30,6 +30,17 @@
         c3_w
         u3s_jam_fib(u3i_slab* sab_u, u3_noun a);
 
+      /* u3s_sink: take the next [len_d] bytes of a stream.
+      */
+        typedef void (*u3s_sink)(void* ptr_v, const c3_y* byt_y, c3_d len_d);
+
+      /* u3s_jam_sink(): jam [a], handing its bytes to [put_f] in order
+      **                 as they are made: the jam is never held. produces
+      **                 the length in bits.
+      */
+        c3_d
+        u3s_jam_sink(u3_noun a, u3s_sink put_f, void* ptr_v);
+
       /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
       */
         c3_d

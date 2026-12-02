@@ -207,6 +207,22 @@ _test_mint(void)
     ret_i = 0;
   }
 
+  //  +jam-shax streams it: the hash of the jam, without the jam
+  //
+  {
+    u3_noun pag = u3nt(c3__mime, u3k(cob), u3i_string("page"));
+    u3_noun rag = u3nt(c3__mime, u3k(ref), u3i_string("page"));
+    u3_atom jam = u3qe_jam(rag);
+    u3_atom exp = u3qe_shax(jam);
+    u3_atom got = u3qe_jam_shax(pag);
+
+    if ( c3n == u3r_sing(exp, got) ) {
+      fprintf(stderr, "mint: jam-shax differs\r\n");
+      ret_i = 0;
+    }
+    u3z(pag); u3z(rag); u3z(jam); u3z(exp); u3z(got);
+  }
+
   //  jets read it in place
   //
   {
