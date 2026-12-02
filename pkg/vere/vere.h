@@ -564,6 +564,7 @@
             c3_o           ret_o;               //  result
             c3_d           eve_d;               //  first event
             c3_d           len_d;               //  number of events XX len_d
+            c3_d           tim_d;               //  nanoseconds in the write
             c3_y*          byt_y[100];          //  array of bytes
             size_t         siz_i[100];          //  array of lengths
           } sav_u;

@@ -51,6 +51,16 @@ _disk_commit_done(u3_disk* log_u)
 
   if ( c3y == ret_o ) {
     log_u->dun_d += len_d;
+
+    if ( u3e_measuring() ) {
+      c3_d byt_d = 0;
+
+      for ( c3_d i_d = 0; i_d < len_d; i_d++ ) {
+        byt_d += log_u->sav_u.siz_i[i_d];
+      }
+
+      u3e_measure_commit(len_d, byt_d, log_u->sav_u.tim_d / 1000);
+    }
   }
 
   if ( log_u->sav_u.don_f ) {
@@ -97,12 +107,17 @@ static void
 _disk_commit_cb(uv_work_t* ted_u)
 {
   u3_disk* log_u = ted_u->data;
+  c3_d     bef_d = uv_hrtime();
 
   log_u->sav_u.ret_o = u3_lmdb_save(log_u->mdb_u,
                                     log_u->sav_u.eve_d,
                                     log_u->sav_u.len_d,
                             (void**)log_u->sav_u.byt_y,
                                     log_u->sav_u.siz_i);
+
+  //  read on the main thread, in _disk_commit_done()
+  //
+  log_u->sav_u.tim_d = uv_hrtime() - bef_d;
 }
 
 /* _disk_commit_start(): queue async event-batch write.
@@ -285,6 +300,8 @@ u3_disk_sync(u3_disk* log_u)
   //  XX max 100
   //
   if ( c3y == _disk_batch(log_u) ) {
+    c3_d bef_d = uv_hrtime();
+
     ret_o = u3_lmdb_save(log_u->mdb_u,
                          log_u->sav_u.eve_d,
                          log_u->sav_u.len_d,
@@ -292,6 +309,7 @@ u3_disk_sync(u3_disk* log_u)
                          log_u->sav_u.siz_i);
 
     log_u->sav_u.ret_o = ret_o;
+    log_u->sav_u.tim_d = uv_hrtime() - bef_d;
 
     //  XX don't want callbacks
     //
