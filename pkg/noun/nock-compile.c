@@ -4542,29 +4542,14 @@ _nc_dire_fit(const u3nc_dire* dir_u, const u3nc_prog* gop_u)
 **   context needs no check, the subject being matched against the entry
 **   wherever it isn't the noun that matched last.  RETAINS.
 */
-static inline c3_h
-_nc_las_mug(u3_noun som)
-{
-  //  the mug a cell or an indirect atom remembers, without u3r_mug()'s
-  //  stack frame
-  //
-  if ( c3n == u3a_is_cat(som) ) {
-    c3_h mug_h = ((u3a_noun*)u3a_to_ptr(som))->mug_w;
-
-    if ( mug_h ) {
-      return mug_h;
-    }
-  }
-  return u3r_mug(som);
-}
 
 static u3_noun
 _nc_las_key(u3_noun sub, u3_noun fol)
 {
-  c3_h mug_h = _nc_las_mug(fol);
+  c3_h mug_h = u3r_mug(fol);
 
   if ( (c3y == u3du(sub)) && (c3y == u3du(u3t(sub))) ) {
-    mug_h = u3r_mug_both(mug_h, _nc_las_mug(u3t(u3t(sub))));
+    mug_h = u3r_mug_both(mug_h, u3r_mug(u3t(u3t(sub))));
   }
 
   return mug_h;
@@ -5239,8 +5224,8 @@ _nc_dec_cb(u3_noun kev, void* ptr_v)
 static inline c3_d
 _nc_dec_key(u3_noun sub, u3_noun fol)
 {
-  return ((c3_d)_nc_las_mug(fol) << 32)
-       | _nc_las_mug(( c3y == u3du(sub) ) ? u3h(sub) : sub);
+  return ((c3_d)u3r_mug(fol) << 32)
+       | u3r_mug(( c3y == u3du(sub) ) ? u3h(sub) : sub);
 }
 
 static inline c3_t
