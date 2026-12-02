@@ -922,6 +922,59 @@ u3m_soft_top(c3_w    mil_w,
              u3_noun   arg,
              void    (*hom_f)(void));
 
+/* _wide_bail(): u3m_soft_top() test fn: on a road with a heap, ask for
+**   more than the road has. _wide_love() (u3m_Love_f) reads the road's
+**   hat as its exit starts.
+*/
+static u3a_road* _wide_rod_u;
+static u3_post   _wide_was_p;
+static u3_post   _wide_now_p;
+
+static void
+_wide_love(void)
+{
+  _wide_now_p = _wide_rod_u->hat_p;
+}
+
+static u3_noun
+_wide_bail(u3_noun arg)
+{
+  u3_noun cel = u3nc(1, 2);
+
+  _wide_rod_u = u3R;
+  _wide_was_p = u3R->hat_p;
+
+  (void)u3a_walloc(u3a_open(u3R) + (((c3_w)1) << u3a_page));
+  return cel;
+}
+
+/* _test_wide_bail(): an allocation that doesn't fit leaves the hat
+**   where it was.
+*/
+static c3_i
+_test_wide_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  u3C.san_w  = 0;
+  u3m_Love_f = _wide_love;
+  gon = u3m_soft_top(0, (1 << 18), _wide_bail, 0, 0);
+  u3m_Love_f = 0;
+  u3C.san_w  = san_w;
+
+  if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+     || !_wide_was_p || (_wide_was_p != _wide_now_p) )
+  {
+    fprintf(stderr, "wide bail: hat %" PRIxc3_w " then %" PRIxc3_w "\r\n",
+                    _wide_was_p, _wide_now_p);
+    ret_i = 0;
+  }
+  u3z(gon);
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -1244,6 +1297,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test sand: ok\r\n");
+
+  if ( !_test_wide_bail() ) {
+    fprintf(stderr, "test wide bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test wide bail: ok\r\n");
 
   //  GC, failing on a leak
   //

@@ -301,13 +301,22 @@ _extend_heap(c3_w siz_w)  // num pages
     _extend_directory(siz_w);
   }
 
+  //  the hat moves only if the pages fit: a road that bails here keeps
+  //  the room it had, for the bail and for the exit that reads the hat
+  //
+  //  XX depend on the guard page for the cap?
+  //
   if ( 1 == HEAP.dir_ws ) {
-    if ( (u3R->hat_p + wor_w) < u3R->hat_p ) {  //  overflow
+    if (  ((u3R->hat_p + wor_w) < u3R->hat_p)  //  overflow
+       || ((u3R->hat_p + wor_w) >= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
   else {
-    if ( wor_w >= u3R->hat_p ) {  //  underflow (zero reserved)
+    if (  (wor_w >= u3R->hat_p)                //  underflow (zero reserved)
+       || ((u3R->hat_p - wor_w) <= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
@@ -315,19 +324,6 @@ _extend_heap(c3_w siz_w)  // num pages
   pag_p += HEAP.off_ws * (c3_ws)(siz_w << u3a_page);
 
   u3R->hat_p += HEAP.dir_ws * (c3_ws)(siz_w << u3a_page);
-
-  //  XX depend on the guard page for these?
-  //
-  if ( 1 == HEAP.dir_ws ) {
-    if ( u3R->hat_p >= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
-  else {
-    if ( u3R->hat_p <= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
 
   HEAP.len_w += siz_w;
 
