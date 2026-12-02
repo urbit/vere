@@ -548,7 +548,7 @@
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed
           c3_d             epo_d;               //  current epoch number
-          c3_h            hit_h[100];          //  batch histogram
+          c3_h            hit_h[101];          //  batch histogram, by length
           struct {                              //  new write queue
             u3_feat*       ent_u;               //  queue entry (highest)
             u3_feat*       ext_u;               //  queue exit (lowest)

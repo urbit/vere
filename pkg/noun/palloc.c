@@ -28,6 +28,9 @@
 
 #define page_to_post(pag_w)  (BASE + (HEAP.dir_ws * (c3_ws)((c3_w)(pag_w - HEAP.off_ws) << u3a_page)))
 #define post_to_page(som_p)  (_abs_dif(som_p, (c3_ws)BASE + HEAP.off_ws) >> u3a_page)
+//  the loom page (as the snapshot system counts them) of heap page [pag_w]
+//
+#define page_to_loom(pag_w)  (page_to_post(pag_w) >> u3a_page)
 
 #ifndef HEAP
   #define HEAP u3R->hep
@@ -301,13 +304,22 @@ _extend_heap(c3_w siz_w)  // num pages
     _extend_directory(siz_w);
   }
 
+  //  the hat moves only if the pages fit: a road that bails here keeps
+  //  the room it had, for the bail and for the exit that reads the hat
+  //
+  //  XX depend on the guard page for the cap?
+  //
   if ( 1 == HEAP.dir_ws ) {
-    if ( (u3R->hat_p + wor_w) < u3R->hat_p ) {  //  overflow
+    if (  ((u3R->hat_p + wor_w) < u3R->hat_p)  //  overflow
+       || ((u3R->hat_p + wor_w) >= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
   else {
-    if ( wor_w >= u3R->hat_p ) {  //  underflow (zero reserved)
+    if (  (wor_w >= u3R->hat_p)                //  underflow (zero reserved)
+       || ((u3R->hat_p - wor_w) <= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
@@ -315,19 +327,6 @@ _extend_heap(c3_w siz_w)  // num pages
   pag_p += HEAP.off_ws * (c3_ws)(siz_w << u3a_page);
 
   u3R->hat_p += HEAP.dir_ws * (c3_ws)(siz_w << u3a_page);
-
-  //  XX depend on the guard page for these?
-  //
-  if ( 1 == HEAP.dir_ws ) {
-    if ( u3R->hat_p >= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
-  else {
-    if ( u3R->hat_p <= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
 
   HEAP.len_w += siz_w;
 
@@ -622,7 +621,7 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
     pag_u = u3to(u3a_crag, _make_chunks(bit_g));
 
     if ( u3e_Measuring && (&(u3H->rod_u) == u3R) ) {
-      u3e_measure_alloc(pag_u->pag_w, 0);
+      u3e_measure_alloc(page_to_loom(pag_u->pag_w), 0);
     }
   }
   else {
@@ -635,13 +634,13 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
     if ( u3e_Measuring && (&(u3H->rod_u) == u3R) ) {
       c3_t alt_t = 0;
 
-      if ( !u3e_measure_dirty(pag_u->pag_w) ) {
+      if ( !u3e_measure_dirty(page_to_loom(pag_u->pag_w)) ) {
         u3_post nex_p = pag_u->nex_p;
         c3_w    i_w;
 
         for ( i_w = 0; nex_p && (i_w < 64); i_w++ ) {
           u3a_crag* nex_u = u3to(u3a_crag, nex_p);
-          if ( u3e_measure_dirty(nex_u->pag_w) ) {
+          if ( u3e_measure_dirty(page_to_loom(nex_u->pag_w)) ) {
             alt_t = 1;
             break;
           }
@@ -649,7 +648,7 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
         }
       }
 
-      u3e_measure_alloc(pag_u->pag_w, alt_t);
+      u3e_measure_alloc(page_to_loom(pag_u->pag_w), alt_t);
     }
 
     if ( 1 == pag_u->fre_s ) {

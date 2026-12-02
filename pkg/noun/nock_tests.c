@@ -49,6 +49,99 @@ _test_nock_meme(void)
   return ret_i;
 }
 
+/* _ward_fol(): a recursion without end that isn't in tail position, so
+**              that each level leaves a frame on the road's stack, for
+**              a subject [formula count]:
+**
+**                0: +(next), by nock 9 on a new core [formula +(count)]
+**                1: +(next), by nock 9 on the same core
+**                2: +(next), by nock 2 on a new subject
+**                3: +(next), by nock 2 on the same subject
+**
+**   the ones that make nothing push nothing between two frames.
+*/
+static u3_noun
+_ward_fol(c3_w kin_w)
+{
+  u3_noun nex = ( kin_w & 1 )
+              ? u3nc(0, 1)
+              : u3nc(u3nc(0, 2), u3nt(4, 0, 3));
+
+  return ( kin_w & 2 )
+       ? u3nc(4, u3nt(2, nex, u3nc(0, 2)))
+       : u3nc(4, u3nt(9, 2, nex));
+}
+
+/* _ward_run(): u3m_soft() test fn: with [pad kin] as [arg], runs
+**              _ward_fol(kin) under [pad] words of stack.
+*/
+static u3_noun
+_ward_run(u3_noun arg)
+{
+  u3_noun  fol = _ward_fol(u3t(arg));
+  u3a_pile pil_u;
+
+  if ( u3h(arg) ) {
+    u3a_pile_prep(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
+    u3a_push(&pil_u);
+  }
+
+  return u3n_nock_on(u3nc(u3k(fol), 0), fol);
+}
+
+/* _ward_deep(): u3m_soft() test fn: _ward_run(), a road down.
+*/
+static u3_noun
+_ward_down(u3_noun aga, u3_noun agb)
+{
+  return _ward_run(aga);
+}
+
+static u3_noun
+_ward_deep(u3_noun arg)
+{
+  return u3m_soft_run(u3_nul, _ward_down, arg, u3_nul);
+}
+
+/* _test_ward(): a stack that runs into the guard page, with its frames
+**               at every offset to the page.
+**
+**   the fault handler judges a hit on the guard page by the road's cap.
+**   the interpreter writes a frame under a cap that it has just moved:
+**   if the road still holds the old one, and that write is the first to
+**   touch the page, and the old cap is on the page before, the hit is
+**   taken for a bogus one, which is fatal.
+**
+**   for that the frame must reach past what the level has pushed, and
+**   the edge of the page must fall within it. so: recursions that push
+**   little or nothing between frames, each from [_ward_pad] offsets
+**   (more words than a level takes), on the road of the event and on
+**   one within it, which grows the other way.
+*/
+#define _ward_pad  16
+
+static c3_i
+_test_ward(void)
+{
+  c3_i ret_i = 1;
+  c3_w pad_w, kin_w;
+
+  for ( kin_w = 0; kin_w < 8; kin_w++ ) {
+    for ( pad_w = 0; pad_w < _ward_pad; pad_w++ ) {
+      u3_noun arg = u3nc(pad_w, kin_w & 3);
+      u3_noun gon = u3m_soft(0, (kin_w & 4) ? _ward_deep : _ward_run, arg);
+
+      if ( c3n == u3r_p(gon, c3__meme, 0) ) {
+        u3m_p("ward: unexpected mote", u3h(gon));
+        ret_i = 0;
+      }
+      u3z(gon);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_meme(void)
 {
@@ -56,6 +149,11 @@ _test_meme(void)
 
   if ( !_test_nock_meme() ) {
     fprintf(stderr, "test nock meme: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_ward() ) {
+    fprintf(stderr, "test ward: failed\r\n");
     ret_i = 0;
   }
 
@@ -824,6 +922,59 @@ u3m_soft_top(c3_w    mil_w,
              u3_noun   arg,
              void    (*hom_f)(void));
 
+/* _wide_bail(): u3m_soft_top() test fn: on a road with a heap, ask for
+**   more than the road has. _wide_love() (u3m_Love_f) reads the road's
+**   hat as its exit starts.
+*/
+static u3a_road* _wide_rod_u;
+static u3_post   _wide_was_p;
+static u3_post   _wide_now_p;
+
+static void
+_wide_love(void)
+{
+  _wide_now_p = _wide_rod_u->hat_p;
+}
+
+static u3_noun
+_wide_bail(u3_noun arg)
+{
+  u3_noun cel = u3nc(1, 2);
+
+  _wide_rod_u = u3R;
+  _wide_was_p = u3R->hat_p;
+
+  (void)u3a_walloc(u3a_open(u3R) + (((c3_w)1) << u3a_page));
+  return cel;
+}
+
+/* _test_wide_bail(): an allocation that doesn't fit leaves the hat
+**   where it was.
+*/
+static c3_i
+_test_wide_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  u3C.san_w  = 0;
+  u3m_Love_f = _wide_love;
+  gon = u3m_soft_top(0, (1 << 18), _wide_bail, 0, 0);
+  u3m_Love_f = 0;
+  u3C.san_w  = san_w;
+
+  if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+     || !_wide_was_p || (_wide_was_p != _wide_now_p) )
+  {
+    fprintf(stderr, "wide bail: hat %" PRIxc3_w " then %" PRIxc3_w "\r\n",
+                    _wide_was_p, _wide_now_p);
+    ret_i = 0;
+  }
+  u3z(gon);
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -998,6 +1149,60 @@ _test_tight_bail(void)
   return ret_i;
 }
 
+/* _full_bail(): u3m_soft_top() test fn: cells until the road has no
+**   room for another.
+*/
+static c3_t _full_zon_t;
+
+static u3_noun
+_full_bail(u3_noun arg)
+{
+  u3_noun lis = u3_nul;
+
+  _full_zon_t = !!(u3R->how.fag_w & u3a_flag_sand);
+
+  while ( 1 ) {
+    lis = u3nc(arg, lis);
+  }
+  return lis;
+}
+
+/* _test_full_bail(): a road filled with cells bails %meme, and the bail
+**   makes its ball: without a sand zone, with a small one (filled, and
+**   then the counted heap past it), and with one of half the road.
+*/
+static c3_i
+_test_full_bail(void)
+{
+  static const c3_w zon_w[3] = { 0, 1, 64 };
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    u3_noun gon;
+
+    u3C.san_w = zon_w[i_w];
+
+    gon = u3m_soft_top(0, (1 << 18), _full_bail, 0, 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (!!zon_w[i_w] != _full_zon_t) || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "full bail: zone of %d MB\r\n", (c3_i)zon_w[i_w]);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -1081,11 +1286,23 @@ main(int argc, char* argv[])
   }
   fprintf(stderr, "test tight bail: ok\r\n");
 
+  if ( !_test_full_bail() ) {
+    fprintf(stderr, "test full bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test full bail: ok\r\n");
+
   if ( !_test_sand() ) {
     fprintf(stderr, "test sand: failed\r\n");
     exit(1);
   }
   fprintf(stderr, "test sand: ok\r\n");
+
+  if ( !_test_wide_bail() ) {
+    fprintf(stderr, "test wide bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test wide bail: ok\r\n");
 
   //  GC, failing on a leak
   //

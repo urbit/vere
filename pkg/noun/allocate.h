@@ -719,6 +719,23 @@ STATIC_ASSERT( (((c3_w)1) << u3a_sole_log) == c3_wiseof(u3a_cell),
 
     /**  road stack.
     **/
+        /* u3a_tell(): set the road's cap with a store that is kept.
+        **
+        **   the fault handler reads [cap_p] to judge a hit on the guard
+        **   page, so a grown cap must be in the road before anything is
+        **   written under it. the compiler may drop an ordinary store
+        **   that another follows with no aliasing access between, and
+        **   a write to a stack frame is no such access.
+        **
+        **   a cap that shrinks needs no telling: a stale one only
+        **   overstates the stack.
+        */
+          inline void
+          u3a_tell(u3_post cap_p)
+          {
+            *(volatile __typeof__(u3R->cap_p)*)&u3R->cap_p = cap_p;
+          }
+
         /* u3a_drop(): drop a road stack frame per [pil_u].
         */
           inline void
@@ -749,7 +766,7 @@ STATIC_ASSERT( (((c3_w)1) << u3a_sole_log) == c3_wiseof(u3a_cell),
           inline void*
           u3a_push(const u3a_pile* pil_u)
           {
-            u3R->cap_p += pil_u->mov_ws;
+            u3a_tell(u3R->cap_p + pil_u->mov_ws);
 
 #ifndef U3_GUARD_PAGE
             //  !off means we're on a north road

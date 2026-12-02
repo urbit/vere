@@ -12,6 +12,66 @@ _setup(void)
   u3m_boot_lite(1 << 24);
 }
 
+#ifndef U3_MEMORY_DEBUG
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
+/* _test_meld_atoms(): atoms of one word and more come back from the
+**                     off-loom arena whole, at either word size.
+*/
+static c3_i
+_test_meld_atoms(void)
+{
+  static const c3_w len_w[] = { 4, 5, 8, 9, 12, 16, 17, 24, 40, 100 };
+  c3_y   byt_y[100], out_y[100];
+  c3_i   ret_i = 1;
+  c3_w   i_w, num_w = sizeof(len_w) / sizeof(len_w[0]);
+  u3_noun      roc = u3A->roc;
+  u3_noun      lis;
+
+  for ( i_w = 0; i_w < 100; i_w++ ) {
+    byt_y[i_w] = (c3_y)(i_w + 1);
+  }
+
+  lis = u3_nul;
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    lis = u3nc(u3i_bytes(len_w[i_w], byt_y), lis);
+  }
+
+  //  the walk starts from the kernel
+  //
+  u3A->roc = lis;
+  u3u_meld();
+  lis = u3A->roc;
+
+  {
+    u3_noun t = lis;
+
+    for ( i_w = num_w; i_w--; t = u3t(t) ) {
+      u3_atom a = u3h(t);
+
+      memset(out_y, 0, sizeof(out_y));
+      u3r_bytes(0, sizeof(out_y), out_y, a);
+
+      if (  (len_w[i_w] != u3r_met(3, a))
+         || (0 != memcmp(out_y, byt_y, len_w[i_w])) )
+      {
+        fprintf(stderr, "meld atoms: %u bytes came back as %u\r\n",
+                        (unsigned)len_w[i_w], (unsigned)u3r_met(3, a));
+        ret_i = 0;
+      }
+    }
+  }
+
+  u3z(lis);
+  u3A->roc = roc;
+
+  return ret_i;
+}
+
+#pragma GCC diagnostic pop
+#endif
+
 static void
 _byte_print(c3_d        out_d,
             c3_y*       out_y,
@@ -622,6 +682,13 @@ int
 main(int argc, char* argv[])
 {
   _setup();
+
+#ifndef U3_MEMORY_DEBUG
+  if ( !_test_meld_atoms() ) {
+    fprintf(stderr, "test meld atoms: failed\r\n");
+    exit(1);
+  }
+#endif
 
   if ( !_test_jam_roundtrip() ) {
     fprintf(stderr, "test jam: failed\r\n");
