@@ -333,7 +333,7 @@ _cm_yards_back(_cm_yards end_u)
 //
 static _cm_yards _cm_yards_top;
 
-//  a bail is making its ball (see u3m_bail())
+//  a bail is making its ball (see u3m_bail() and _cm_signal_recover())
 //
 static c3_t _cm_bail_bal_t;
 
@@ -342,7 +342,6 @@ static c3_t _cm_bail_bal_t;
 static void
 _cm_signal_reset(void)
 {
-  _cm_bail_bal_t = 0;
   u3R = &u3H->rod_u;
   u3R->cap_p = u3R->mat_p;
   u3R->ear_p = 0;
@@ -511,6 +510,12 @@ _cm_signal_recover(c3_m sig_m, u3_noun arg)
       }
     }
 #else
+    //  the signal may have cut a bail short while it made its ball
+    //  (see u3m_bail()). that bail is over: one from the exits below,
+    //  whose takes can run out of room, is not a bail from within it
+    //
+    _cm_bail_bal_t = 0;
+
     tax = _cm_stack_unwind();
 #endif
     pro = u3nt(3, sig_m, tax);
@@ -1262,7 +1267,9 @@ u3m_bail(u3_noun how)
   //    is enough to make them (u3m_road_min, below).
   //
   //  should one fail all the same, that is a bug, and it stops here.
-  //  (a signal can take the ball's place: _cm_signal_reset())
+  //
+  //  a signal that arrives while the ball is being made unwinds past
+  //  the clear below: _cm_signal_recover() clears the flag for it.
   //
   u3_assert( !_cm_bail_bal_t );
   _cm_bail_bal_t = 1;
