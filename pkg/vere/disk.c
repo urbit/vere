@@ -927,7 +927,7 @@ u3_disk_slog(u3_disk* log_u)
 
     u3l_log("    batch:");
 
-    for ( i_h = 0; i_h < 100; i_h++ ) {
+    for ( i_h = 0; i_h <= 100; i_h++ ) {
       len_h = log_u->hit_h[i_h];
       if ( len_h ) {
         u3l_log("      %u: %u", i_h, len_h);
