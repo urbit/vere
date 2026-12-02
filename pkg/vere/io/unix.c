@@ -516,18 +516,32 @@ _unix_know(u3_ufil* fil_u, const struct stat* buf_u, c3_m mug_w)
 }
 
 /* _unix_write_clob(): write [siz_d] bytes of the large atom [dat] to
-**                     [pax_c], overwriting what's there. the bytes go
-**                     straight from the atom, which may be a clob: one
-**                     copy, into the file. produces its mug, or 0.
+**                     [pax_c], overwriting what's there. a clob's file
+**                     is cloned; failing that the bytes go straight from
+**                     the atom: one copy, into the file. produces its
+**                     mug, or 0.
 */
 static c3_m
 _unix_write_clob(c3_c* pax_c, u3_atom dat, c3_d siz_d)
 {
-  c3_i        fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  u3a_clob*   cob_u = u3a_clob_of(dat);
   u3a_atom*   vat_u = u3a_to_ptr(dat);
   const c3_y* byt_y = (const c3_y*)vat_u->buf_w;
   c3_d        len_d = c3_min(siz_d, (c3_d)u3r_met(3, dat));
   c3_d        off_d = 0;
+  c3_i        fid_i;
+
+  //  the file is the clob's file, if it's as long: a clone copies nothing
+  //
+  if (  cob_u
+     && (cob_u->len_d == siz_d)
+     && (c3y == u3a_clob_send(dat, pax_c)) )
+  {
+    return u3r_mug(dat);
+  }
+
+  u3a_clob_warm(dat);
+  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 
   if ( fid_i < 0 ) {
     u3l_log("error opening %s for writing: %s", pax_c, strerror(errno));

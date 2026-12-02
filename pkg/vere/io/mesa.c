@@ -2383,9 +2383,21 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
         pac_u->pag_u.dat_u.fra_y = req_u->dat_y;
         pac_u->pag_u.dat_u.aut_u = req_u->aut_u;
 
-        c3_y* buf_y = c3_calloc(mesa_size_pact(pac_u));
-        c3_h res_h = mesa_etch_pact_to_buf(buf_y, mesa_size_pact(pac_u), pac_u);
-        pac = u3i_bytes(res_h, buf_y);
+        c3_y*   buf_y = c3_calloc(mesa_size_pact(pac_u));
+        c3_h    res_h = mesa_etch_pact_to_buf(buf_y, mesa_size_pact(pac_u), pac_u);
+        u3_weak   cob = u3_none;
+
+        //  a large message goes to a file once, and is a clob from
+        //  there (noun/clob.h): %ames is sent a link, and the event
+        //  log holds a name
+        //
+        if (  (res_h >= u3a_clob_min)
+           && (c3y == u3a_clob_live()) )
+        {
+          cob = u3a_clob_bytes(buf_y, res_h);
+        }
+
+        pac = ( u3_none != cob ) ? cob : u3i_bytes(res_h, buf_y);
         c3_free(buf_y);
       }
       cad = u3nt(c3__heer, lan, pac);
