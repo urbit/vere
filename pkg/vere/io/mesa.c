@@ -40,7 +40,17 @@ static c3_y are_y[524288];
 
 #define JUMBO_CACHE_MAX_SIZE 200000000 // 200 mb
 
+//  JUMBO_BOQ: the bloq of the one jumbo frame that carries a whole
+//             message between arvo and the driver. a frame of bloq 35
+//             holds 2^32 bytes: every message this driver can frame,
+//             whose byte counts are 32-bit. at bloq 31 a message over
+//             256MB was more than one frame, and was never sent.
+//
+#define JUMBO_BOQ            35
+
 #define PEEK_QUEUE_MAX       40
+#define PEEK_RETRY_MAX       6     //  resends of an unanswered request
+#define PEEK_RETRY_GAP       1000  //  ms before the first; doubles after
 #define POKE_QUEUE_MAX       30
 
 // logging and debug symbols
@@ -941,6 +951,7 @@ typedef struct _u3_mesa_resend_data {
   uv_timer_t           tim_u;
   u3_mesa_request_data dat_u;
   c3_y                 ret_y;  //  number of remaining retries
+  c3_h                 gap_h;  //  ms until the next retry
 } u3_mesa_resend_data;
 
 
@@ -1391,7 +1402,8 @@ _mesa_resend_timer_cb(uv_timer_t* tim_u)
   _mesa_send_bufs(dat_u->sam_u, NULL, dat_u->buf_y, dat_u->len_h, las_u);
 
   if ( res_u->ret_y ) {
-    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, 1000, 0);
+    res_u->gap_h *= 2;
+    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, res_u->gap_h, 0);
   }
   else {
     _mesa_del_request(res_u->dat_u.sam_u, res_u->dat_u.nam_u);
@@ -1462,7 +1474,13 @@ _mesa_ef_send(u3_mesa* sam_u, u3_noun las, u3_noun pac)
       dat_u->len_h = len_w;
     }
     {
-      res_u->ret_y = 2;
+      //  the request is forgotten with its last retry, and a page heard
+      //  after that is dropped. a peer may take many seconds to make the
+      //  first page of a large message, so the retries back off: they are
+      //  sent 1, 3, 7, 15, 31 and 63 seconds after the request
+      //
+      res_u->ret_y = PEEK_RETRY_MAX;
+      res_u->gap_h = PEEK_RETRY_GAP;
       uv_timer_init(u3L, &res_u->tim_u);
     }
     _mesa_put_request(sam_u, nam_u, (u3_pend_req*)CTAG_WAIT);
@@ -1470,7 +1488,7 @@ _mesa_ef_send(u3_mesa* sam_u, u3_noun las, u3_noun pac)
 
     u3_pit_addr* las_u = _mesa_lanes_to_addrs(las, &res_u->are_u);
     _mesa_send_bufs(sam_u, NULL, buf_y, len_w, las_u);
-    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, 1000, 0);
+    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, res_u->gap_h, 0);
   }
 
   u3z(pac);
@@ -1625,7 +1643,7 @@ static u3_noun
 _name_to_jumbo_scry(u3_mesa_name* nam_u)
 {
   u3_noun rif = _dire_etch_ud(nam_u->rif_h);
-  u3_noun boq = _dire_etch_ud(31); // XX make configurable
+  u3_noun boq = _dire_etch_ud(JUMBO_BOQ);
   u3_noun fag = _dire_etch_ud(0); // XX 1
   u3_noun pax = _mesa_encode_path(nam_u->pat_s, (c3_y*)nam_u->pat_c);
 
@@ -1641,7 +1659,7 @@ static c3_h
 _name_to_jumbo_str(u3_mesa_name* nam_u, c3_y* buf_y)
 {
   u3_mesa_name tmp_u = *nam_u;
-  tmp_u.boq_y = 31;
+  tmp_u.boq_y = JUMBO_BOQ;
   tmp_u.fra_d = 0;
   tmp_u.nit_o = c3n;
 
@@ -2365,7 +2383,7 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
                       lon_u);
   //  TODO: check return value before continuing?
 
-  c3_y boq_y = 31;
+  c3_y boq_y = JUMBO_BOQ;
   // c3_o done_with_jumbo_frame = __(0 == req_u->hav_d % boq_y);
   c3_o done_with_jumbo_frame = __(req_u->hav_d == req_u->tof_d); // TODO: fix for non-message-sized jumbo frames
   if ( c3y == done_with_jumbo_frame ) {
