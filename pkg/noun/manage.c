@@ -53,12 +53,18 @@
     **   so u3m_escape() stashes it in u3R->esc.why_w and longjmps with a
     **   literal 1. The ball is latched here, in the controlling expression,
     **   since esc.why_w lives on the road and is clobbered by the next bail.
+    **
+    **   The road has a trap from here on, so it's no longer marked as
+    **   entered without one (u3a_flag_bare, see u3m_bail()).
     */
 #ifndef VERE64
-#     define u3m_trap(why) ( 0 == ((why) = (u3_noun)_setjmp(u3R->esc.buf)) )
+#     define u3m_trap(why)                                    \
+        ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
+          0 == ((why) = (u3_noun)_setjmp(u3R->esc.buf)) )
 #else
-#     define u3m_trap(why) \
-        ( _setjmp(u3R->esc.buf) ? ((why) = u3R->esc.why_w, 0) : 1 )
+#     define u3m_trap(why)                                    \
+        ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
+          _setjmp(u3R->esc.buf) ? ((why) = u3R->esc.why_w, 0) : 1 )
 #endif
 
     /* u3m_escape(): raise (how) to the enclosing u3m_trap().  Does not
@@ -299,6 +305,37 @@ _cm_signal_handle_alrm(int x)
   _cm_signal_handle(c3__alrm);
 }
 
+/* _cm_yards: both yards' ends (see crib.h), as recorded wherever a
+**   longjmp is caught: what was taken past them belonged to what the
+**   jump unwound.
+*/
+typedef struct {
+  size_t wok_i;
+  size_t res_i;
+} _cm_yards;
+
+static inline _cm_yards
+_cm_yards_here(void)
+{
+  return (_cm_yards){ u3a_yard_here(&u3a_Yard_wok),
+                      u3a_yard_here(&u3a_Yard_res) };
+}
+
+static inline void
+_cm_yards_back(_cm_yards end_u)
+{
+  u3a_yard_back(&u3a_Yard_wok, end_u.wok_i);
+  u3a_yard_back(&u3a_Yard_res, end_u.res_i);
+}
+
+//  the ends at u3m_soft_top(), for a signal's recovery
+//
+static _cm_yards _cm_yards_top;
+
+//  a bail is making its ball (see u3m_bail() and _cm_signal_recover())
+//
+static c3_t _cm_bail_bal_t;
+
 /* _cm_signal_reset(): reset top road after signal longjmp.
 */
 static void
@@ -317,10 +354,10 @@ _cm_signal_reset(void)
   u3a_Take_home_t = 0;
   u3a_Take_open_t = 0;
 
-  //  nothing holds the yards' memory across an event (see crib.h)
+  //  the yards' ends go back where u3m_soft_top() found them (see
+  //  crib.h)
   //
-  u3a_yard_back(&u3a_Yard_wok, 0);
-  u3a_yard_back(&u3a_Yard_res, 0);
+  _cm_yards_back(_cm_yards_top);
 
   //  likewise a walk of the home road's hashcons set
   //
@@ -472,6 +509,12 @@ _cm_signal_recover(c3_m sig_m, u3_noun arg)
       }
     }
 #else
+    //  the signal may have cut a bail short while it made its ball
+    //  (see u3m_bail()). that bail is over: one from the exits below,
+    //  whose takes can run out of room, is not a bail from within it
+    //
+    _cm_bail_bal_t = 0;
+
     tax = _cm_stack_unwind();
 #endif
     pro = u3nt(3, sig_m, tax);
@@ -618,8 +661,8 @@ u3m_mark(void)
   return qua_u;
 }
 
-/* u3m_Pave_f: called partway through building a new road's tables
-**             (tests).
+/* u3m_Pave_f: called as a new road is set up: on home, partway
+**             through building its tables (tests).
 */
 void (*u3m_Pave_f)(void);
 
@@ -627,20 +670,26 @@ void (*u3m_Pave_f)(void);
 */
 void (*u3m_Love_f)(void);
 
-/* _pave_parts(): build internal tables.
+/* _pave_parts(): build the home road's heap and tables. an inner
+**   road's parts are made when they're first used: its heap and cell
+**   cache (with the cells a bail needs, see u3a_cell_spare()) by its
+**   first allocation outside its sand zone, each table by its first
+**   put. until then a root is 0, which reads as an empty table
+**   (u3h_need()). the zone, if the road has one, is already open
+**   (u3a_sand_open()), and its flags are kept.
 */
 static void
 _pave_parts(void)
 {
+  if ( &(u3H->rod_u) != u3R ) {
+    if ( c3_unlikely(0 != u3m_Pave_f) ) u3m_Pave_f();
+    u3R->tim       = u3_nul;
+    u3R->how.fag_w &= u3a_flag_zone;
+    return;
+  }
+
   u3a_init_heap();
 
-  //  a road with a sand zone gets its cell cache with its counted heap
-  //
-  if (  (&(u3H->rod_u) != u3R)
-     && !(u3R->how.fag_w & u3a_flag_sand) )
-  {
-    u3R->cel.cel_p = u3of(u3_post, u3a_walloc(((c3_w)1) << u3a_page));
-  }
   u3R->cax.har_p = u3h_new_cache(u3C.hap_w);  //  transient
   u3R->cax.per_p = u3h_new_cache(u3C.per_w);  //  persistent
   u3R->cax.for_p = u3h_new_cache(u3C.per_w);  //  ford
@@ -707,6 +756,12 @@ STATIC_ASSERT( ((c3_wiseof(u3v_home) * sizeof(c3_w)) == sizeof(u3v_home)),
                "home road alignment" );
 
 STATIC_ASSERT( U3N_VERLAT < (1U << 5), "5-bit bytecode version" );
+
+//  a sand zone takes at most half of a new road, and what is left must
+//  hold the heap and cell cache with a page of cells (see u3m_bail())
+//
+STATIC_ASSERT( ((u3m_road_min / 2) > u3a_heap_init_no),
+               "a road's room for its first heap" );
 
 /* _find_home(): in restored image, point to home road.
 */
@@ -1069,6 +1124,39 @@ u3m_stacktrace()
 #endif
 }
 
+/* _cm_bail_bare(): a bail on a road entered by u3m_hate() alone, with
+**   no u3m_trap() to escape to: bring the ball [how] back to the road
+**   that entered it, as a trap's failure path does (u3m_love()), and bail
+**   there, its trace after this road's, as u3m_soft_run() rebails. on
+**   home, that ends the process, as a bail on home always has; under a
+**   trap, the trap gets it. does not return.
+*/
+static void
+_cm_bail_bare(u3_noun how)
+{
+  u3_noun yod = u3m_love(how);
+  u3_noun pro;
+
+  switch ( u3h(yod) ) {
+    case 2: {
+      pro = u3nc(2, u3kb_weld(u3k(u3t(yod)), u3k(u3R->bug.tax)));
+    } break;
+
+    case 3: {
+      pro = u3nt(3, u3k(u3h(u3t(yod))),
+                    u3kb_weld(u3k(u3t(u3t(yod))), u3k(u3R->bug.tax)));
+    } break;
+
+    default: {
+      pro = yod;
+      yod = u3_nul;
+    } break;
+  }
+
+  u3z(yod);
+  u3m_bail(pro);
+}
+
 /* u3m_bail(): bail out.  Does not return.
 **
 **  Bail motes:
@@ -1164,10 +1252,35 @@ u3m_bail(u3_noun how)
     }
   }
 
-  //  release the emergency buffer, ensuring space for cells
+  //  the ball's two cells must not fail to be made: a bail from here
+  //  would come back here, with the same lack, until the C stack ran
+  //  out. so:
+  //
+  //  - the road's stack is given back. nothing returns to its frames:
+  //    every u3m_trap() is set on an empty stack, and a road with no
+  //    trap is left (_cm_bail_bare()).
+  //  - a road with a cell cache has the cells it set aside
+  //    (u3a_cell_spare()).
+  //  - a road with none has no heap (_extend_heap() makes both or
+  //    neither), so beyond its sand zone it has all its room, which
+  //    is enough to make them (u3m_road_min, below).
+  //
+  //  should one fail all the same, that is a bug, and it stops here.
+  //
+  //  a signal that arrives while the ball is being made unwinds past
+  //  the clear below: _cm_signal_recover() clears the flag for it.
+  //
+  u3_assert( !_cm_bail_bal_t );
+  _cm_bail_bal_t = 1;
+
+  u3R->cap_p = u3R->mat_p;
+
+  //  release the emergency buffer (home) or the cell cache's spare
+  //  cells (an inner road), ensuring space for the ball's cells
   //
   u3z(u3R->bug.mer);
   u3R->bug.mer = 0;
+  u3a_cell_spare();
 
   /* Reconstruct a correct error ball.
   */
@@ -1183,10 +1296,19 @@ u3m_bail(u3_noun how)
     }
   }
 
+  _cm_bail_bal_t = 0;
+
   // Reset the spin stack pointer
   if ( NULL != u3t_Spin ) {
     u3t_Spin->off_h = u3R->off_h;
     u3t_Spin->fow_h = u3R->fow_h;
+  }
+
+  //  a road entered without a trap has no escape buffer: the ball goes
+  //  back to the road that entered it, and bails there
+  //
+  if ( u3R->how.fag_w & u3a_flag_bare ) {
+    _cm_bail_bare(how);
   }
 
   u3m_escape(how);
@@ -1215,13 +1337,6 @@ u3m_leap(c3_w pad_w)
   if ( &(u3H->rod_u) == u3R ) {
     u3a_lose_leap();
     _cm_vis_leap();
-
-    //  nothing holds the yards' memory across an excursion (see
-    //  crib.h): a user that left some has a bug, and it goes
-    //
-    c3_dessert( !u3a_Yard_wok.use_i && !u3a_Yard_res.use_i );
-    u3a_yard_back(&u3a_Yard_wok, 0);
-    u3a_yard_back(&u3a_Yard_res, 0);
   }
 
   //  push a new road struct onto the stack
@@ -1317,10 +1432,10 @@ u3m_leap(c3_w pad_w)
     }
   }
 
-  //  until its tables are built, the new road can't be exited, so a
-  //  signal that recovers it (u3m_love() on every live road) must wait.
-  //  nor can it bail: its escape isn't set, and there's room for what
-  //  _pave_parts() allocates (u3m_road_min)
+  //  the new road is attached and made current in one step: a signal
+  //  that recovers (u3m_love() on every live road) must not find a
+  //  parent whose child isn't the current road. nor can a bail land
+  //  here: the new road's escape isn't set
   //
   u3m_hold();
 
@@ -1426,7 +1541,11 @@ u3m_hate(c3_w pad_w)
   c3_w fag_w = u3R->how.fag_w;
   u3m_leap(pad_w);
 
-  u3R->bug.mer = u3i_tape("emergency buffer");
+  //  no trap yet: a bail goes back to the road that entered this one,
+  //  until u3m_trap() sets one (see u3m_bail()). set before anything
+  //  is allocated here, the emergency buffer included
+  //
+  u3R->how.fag_w |= u3a_flag_bare;
 
   //  inherit forward-flowing flags
   //
@@ -1598,6 +1717,17 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
     u3h_wyt(byc_p), u3h_wyt(per_p), u3h_wyt(for_p), u3h_wyt(dup_p)
   };
 
+  //  an empty junior table is left behind with its road: nothing to
+  //  take, nothing to merge, and nothing to free
+  //
+  if ( !wyt_w[0] ) jed_u.war_p = 0;
+  if ( !wyt_w[1] ) jed_u.cod_p = 0;
+  if ( !wyt_w[2] ) jed_u.han_p = 0;
+  if ( !wyt_w[3] ) jed_u.bas_p = 0;
+  if ( !wyt_w[5] ) per_p = 0;
+  if ( !wyt_w[6] ) for_p = 0;
+  if ( !wyt_w[7] ) dup_p = 0;
+
   //  are there any timers on the road?
   //
   c3_o tim_o = u3du(u3R->tim);
@@ -1688,9 +1818,9 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3R->kid_p = 0;
 
   u3e_Phase = u3e_pha_take_per;
-  per_p = u3h_take(per_p);
+  if ( per_p ) per_p = u3h_take(per_p);
   u3e_Phase = u3e_pha_take_for;
-  for_p = u3h_take(for_p);
+  if ( for_p ) for_p = u3h_take(for_p);
 
   if ( hom_t ) {
     u3a_Take_home_t = 0;
@@ -1731,7 +1861,7 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
     if ( u3e_Measuring ) _cm_love_time(&us_d, 1);
   }
   else {
-    dup_p = u3h_take(dup_p);
+    if ( dup_p ) dup_p = u3h_take(dup_p);
 
     //  the values senior unification unpointed from slots on this road,
     //  and the child's entries for older roads copied up
@@ -1765,12 +1895,12 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3e_Phase = u3e_pha_reap_jet;
   u3j_reap(jed_u);
   u3e_Phase = u3e_pha_reap_per;
-  u3z_reap(u3z_memo_keep, per_p);
+  if ( per_p ) u3z_reap(u3z_memo_keep, per_p);
   u3e_Phase = u3e_pha_reap_for;
-  u3z_reap(u3z_memo_ford, for_p);
+  if ( for_p ) u3z_reap(u3z_memo_ford, for_p);
   u3e_Phase = u3e_pha_reap_dup;
   if ( dup_p ) {
-    u3h_uni(u3R->dup_p, dup_p);
+    u3h_uni(u3h_need(&u3R->dup_p, 0), dup_p);
     u3h_free(dup_p);
   }
 
@@ -1861,9 +1991,10 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
              u3_noun   arg,
              void    (*hom_f)(void))
 {
-  u3_noun pro;
-  c3_m    sig_m = 0;
-  u3_noun why = 0;
+  u3_noun   pro;
+  c3_m      sig_m = 0;
+  u3_noun   why = 0;
+  _cm_yards yar_u = _cm_yards_here();
 
   /* Enter internal signal regime.
    */
@@ -1871,6 +2002,7 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
 
   u3_assert(u3R == &u3H->rod_u);
   u3m_Ford_fresh_road_depth_h = 0;
+  _cm_yards_top = yar_u;
 
   if ( 0 != (sig_m = rsignal_setjmp(u3_Signal)) ) {
     //  reinitialize trace state
@@ -1938,6 +2070,10 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
     */
     _cm_signal_done();
 
+    //  what the failed computation took from the yards goes back
+    //
+    _cm_yards_back(yar_u);
+
     /* Overload the error result.
     */
     pro = u3m_love(why);
@@ -2002,9 +2138,10 @@ u3m_soft_cax(u3_funq fun_f,
              u3_noun aga,
              u3_noun agb)
 {
-  u3_noun pro;
-  u3_noun cax = u3_nul;
-  u3_noun why = 0;
+  u3_noun   pro;
+  u3_noun   cax = u3_nul;
+  u3_noun   why = 0;
+  _cm_yards yar_u = _cm_yards_here();
 
   /* Record the cap, and leap.
   */
@@ -2052,6 +2189,10 @@ u3m_soft_cax(u3_funq fun_f,
   else {
     u3t_init();
 
+    //  what the failed computation took from the yards goes back
+    //
+    _cm_yards_back(yar_u);
+
     /* Produce - or fall again.
     */
     {
@@ -2098,8 +2239,9 @@ u3m_soft_run(u3_noun gul,
              u3_noun aga,
              u3_noun agb)
 {
-  u3_noun pro;
-  u3_noun why = 0;
+  u3_noun   pro;
+  u3_noun   why = 0;
+  _cm_yards yar_u = _cm_yards_here();
 
   c3_t cash_t = !!(u3R->how.fag_w & u3a_flag_cash);
 
@@ -2151,6 +2293,10 @@ u3m_soft_run(u3_noun gul,
   }
   else {
     u3t_init();
+
+    //  what the failed computation took from the yards goes back
+    //
+    _cm_yards_back(yar_u);
 
     /* Produce - or fall again.
     */
@@ -2205,8 +2351,9 @@ u3m_soft_run(u3_noun gul,
 u3_noun
 u3m_soft_esc(u3_noun ref, u3_noun sam)
 {
-  u3_noun gul, pro;
-  u3_noun why = 0;
+  u3_noun   gul, pro;
+  u3_noun   why = 0;
+  _cm_yards yar_u = _cm_yards_here();
 
   /* Assert preconditions.
   */
@@ -2238,6 +2385,10 @@ u3m_soft_esc(u3_noun ref, u3_noun sam)
   }
   else {
     u3t_init();
+
+    //  what the failed computation took from the yards goes back
+    //
+    _cm_yards_back(yar_u);
 
     /* Push the error back up to the calling context - not the run we
     ** are in, but the caller of the run, matching pure nock semantics.
@@ -4651,12 +4802,17 @@ _cm_vis_bit_clr(c3_w* map_w, c3_w idx_w)
 void
 u3m_yard_size(size_t wok_i, size_t res_i)
 {
-  size_t max_i = (u3C.wor_i / 8) * sizeof(c3_w);
+  //  scratch: a word for every cell the loom can hold, so a walk that
+  //  keeps one for each cell of a noun (a jam's tails, serial.c) has
+  //  room for any noun. results: half that
+  //
+  size_t wom_i = (u3C.wor_i / 4) * sizeof(c3_w);
+  size_t rem_i = (u3C.wor_i / 8) * sizeof(c3_w);
 
   u3_assert( !u3a_Yard_wok.use_i && !u3a_Yard_res.use_i );
 
-  u3a_yard_init(&u3a_Yard_wok, wok_i ? wok_i : max_i);
-  u3a_yard_init(&u3a_Yard_res, res_i ? res_i : max_i);
+  u3a_yard_init(&u3a_Yard_wok, wok_i ? wok_i : wom_i);
+  u3a_yard_init(&u3a_Yard_res, res_i ? res_i : rem_i);
   _cm_wak_ovf_d = 0;
   u3e_Meter.cib_u[2].max_d = _cm_note.max_w;
   u3e_Meter.cib_u[3].max_d = u3a_Yard_res.max_i / sizeof(c3_w);

@@ -93,21 +93,6 @@ u3a_init_once(void)
 void
 u3a_init_heap(void)
 {
-  //  a road with a sand zone gets its page directory and its cell cache
-  //  when it first needs them (_ca_heap())
-  //
-  if ( u3R->how.fag_w & u3a_flag_sand ) {
-    if ( c3y == u3a_is_north(u3R) ) {
-      u3R->hep.dir_ws = 1;
-      u3R->hep.off_ws = 0;
-    }
-    else {
-      u3R->hep.dir_ws = -1;
-      u3R->hep.off_ws = -1;
-    }
-    return;
-  }
-
   _init_heap();
 }
 
@@ -248,7 +233,9 @@ _ca_reclaim_half(void)
 **   blocks of u3a_sand_big words or more are not sand: large atoms are
 **   worth editing and resizing in place, and worth freeing.  they go to
 **   the counted heap, past the zone, which gets its page directory and
-**   its cell cache when the first of them is allocated.  a counted
+**   its cell cache when the first of them is allocated, as on any inner
+**   road (_extend_heap()).  the cache is empty while the zone has room
+**   (_init_cells()), so cells go on coming from the zone.  a counted
 **   block that a cell of the zone refers to is not freed before the
 **   road ends, since the cell never lets go of it, so the words of such
 **   blocks allocated while the zone has room are added up (big_w), and
@@ -343,26 +330,22 @@ u3a_sand_open(void)
 
     rod_u->bas_p = rod_u->san_p = rod_u->rut_p;
 
+    //  the zone is read by the heap's direction, which is set here: the
+    //  rest of the heap (its page directory, the cell cache) is made by
+    //  the road's first counted allocation (_extend_heap())
+    //
     if ( c3y == u3a_is_north(rod_u) ) {
       rod_u->rut_p += san_w;
+      rod_u->hep.dir_ws = 1;
+      rod_u->hep.off_ws = 0;
     }
     else {
       rod_u->rut_p -= san_w;
+      rod_u->hep.dir_ws = -1;
+      rod_u->hep.off_ws = -1;
     }
     rod_u->hat_p = rod_u->rut_p;
     rod_u->how.fag_w |= u3a_flag_sand;
-  }
-}
-
-/* _ca_heap(): the counted heap of u3R, a road with a sand zone, made
-**             on first need.
-*/
-static inline void
-_ca_heap(void)
-{
-  if ( c3_unlikely(!u3R->hep.pag_p) ) {
-    _init_heap();
-    u3R->cel.cel_p = _imalloc(((c3_w)1) << u3a_page);
   }
 }
 
@@ -429,7 +412,6 @@ u3a_walloc(c3_w len_w)
         }
       }
     }
-    _ca_heap();
   }
   return u3a_into(_imalloc(len_w));
 }
@@ -570,6 +552,32 @@ u3a_free(void* tox_v)
   u3a_wfree((c3_w*)tox_v);
 }
 
+/* u3a_cell_spare(): see allocate.h. each slot is cleared as its cell
+**   is handed over, so a second call (a bail's rebail) finds nothing.
+**   a cache with no room left for one has cells enough already.
+*/
+void
+u3a_cell_spare(void)
+{
+  u3_post* cel_p;
+  u3_post* mer_p;
+  c3_w     i_w;
+
+  if ( !u3R->cel.cel_p ) {
+    return;
+  }
+
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+  mer_p = cel_p + u3a_cell_cap;
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    if ( mer_p[i_w] && (u3R->cel.hav_w < u3a_cell_cap) ) {
+      cel_p[u3R->cel.hav_w++] = mer_p[i_w];
+    }
+    mer_p[i_w] = 0;
+  }
+}
+
 /* u3a_celloc_cold(): allocate a cell, out of line.
 */
 c3_w*
@@ -584,14 +592,13 @@ u3a_celloc_cold(void)
     {
       return (c3_w*)cel_u;
     }
-    _ca_heap();
   }
 
   if ( u3R->cel.cel_p ) {
     cel_p = u3to(u3_post, u3R->cel.cel_p);
 
     if ( !u3R->cel.hav_w ) {
-      _rake_chunks(c3_wiseof(*cel_u), (((c3_w)1) << u3a_page),
+      _rake_chunks(c3_wiseof(*cel_u), u3a_cell_cap,
                    (u3R->cel.bat_w++ & 1), &u3R->cel.hav_w, cel_p);
     }
 
@@ -617,7 +624,7 @@ u3a_cfree(c3_w* cel_w)
   u3_post *cel_p;
 
   if ( u3R->cel.cel_p ) {
-    if ( u3R->cel.hav_w < (((c3_w)1) << u3a_page) ) {
+    if ( u3R->cel.hav_w < u3a_cell_cap ) {
       cel_p = u3to(u3_post, u3R->cel.cel_p);
       cel_p[u3R->cel.hav_w++] = u3a_outa(cel_w);
       return;
@@ -635,7 +642,7 @@ _ca_cfree(u3a_road* rod_u, u3a_cell* cel_u)
 {
   c3_w hav_w = rod_u->cel.hav_w;
 
-  if ( c3_likely(rod_u->cel.cel_p && (hav_w < (((c3_w)1) << u3a_page))) ) {
+  if ( c3_likely(rod_u->cel.cel_p && (hav_w < u3a_cell_cap)) ) {
     u3to(u3_post, rod_u->cel.cel_p)[hav_w] = u3a_outa(cel_u);
     rod_u->cel.hav_w = hav_w + 1;
   }
@@ -3232,6 +3239,14 @@ u3a_mark_road()
 
       for ( c3_w i_w = 0; i_w < u3R->cel.hav_w; i_w++ ) {
         cel_w += u3a_mark_ptr(u3a_into(cel_p[i_w]));
+      }
+
+      //  and the cells set aside for a bail (u3a_cell_spare())
+      //
+      for ( c3_w i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+        if ( cel_p[u3a_cell_cap + i_w] ) {
+          cel_w += u3a_mark_ptr(u3a_into(cel_p[u3a_cell_cap + i_w]));
+        }
       }
     }
 

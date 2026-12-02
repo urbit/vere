@@ -53,6 +53,23 @@ _har(u3a_road* rod_u, u3z_cid cid)
   u3_assert(0);
 }
 
+/* _har_need(): the current road's memo cache for the given cid, made
+**   if there's none (an inner road's are made by their first put).
+*/
+static u3p(u3h_root)
+_har_need(u3z_cid cid)
+{
+  switch ( cid ) {
+    case u3z_memo_toss:
+      return u3h_need(&u3R->cax.har_p, u3C.hap_w);
+    case u3z_memo_keep:
+      return u3h_need(&u3R->cax.per_p, u3C.per_w);
+    case u3z_memo_ford:
+      return u3h_need(&u3R->cax.for_p, u3C.per_w);
+  }
+  u3_assert(0);
+}
+
 //  RETAINS
 //  on hit returns the containing road via out_u
 static u3_weak
@@ -85,7 +102,7 @@ u3z_find(u3z_cid cid, u3_noun key)
     u3a_road* rod_u;
     u3_noun pro = _find_in_roads(cid, key, &rod_u);
     if ( u3_none != pro && rod_u != u3R ) {
-      u3h_put(_har(u3R, cid), key, u3k(pro));
+      u3h_put(_har_need(cid), key, u3k(pro));
     }
     return pro;
   }
@@ -135,7 +152,7 @@ u3z_find_m(u3z_cid cid, c3_m fun, u3_noun one)
 u3_noun
 u3z_save(u3z_cid cid, u3_noun key, u3_noun val)
 {
-  u3h_put(_har(u3R, cid), key, u3k(val));
+  u3h_put(_har_need(cid), key, u3k(val));
   u3z(key);
   return val;
 }
@@ -146,7 +163,7 @@ u3_noun
 u3z_save_m(u3z_cid cid, c3_m fun, u3_noun one, u3_noun val)
 {
   u3_noun key = u3nc(fun, u3k(one));
-  u3h_put(_har(u3R, cid), key, u3k(val));
+  u3h_put(_har_need(cid), key, u3k(val));
   u3z(key);
   return val;
 }
@@ -162,7 +179,7 @@ u3z_save_m_sole(u3z_cid cid, c3_m fun, u3_noun one, u3_noun val)
     val = u3m_sole_home(val);
   }
 
-  u3h_put(_har(u3R, cid), key, u3k(val));
+  u3h_put(_har_need(cid), key, u3k(val));
   u3z(key);
   return val;
 }
@@ -180,7 +197,7 @@ u3z_uniq(u3z_cid cid, u3_noun som)
     pro = val;
   }
   else {
-    u3h_put(_har(u3R, cid), key, u3k(som));
+    u3h_put(_har_need(cid), key, u3k(som));
     pro = som;
   }
   u3z(key);
@@ -194,6 +211,6 @@ u3z_reap(u3z_cid cid, u3p(u3h_root) har_p)
 {
   u3_assert(u3z_memo_toss != cid);
 
-  u3h_uni(_har(u3R, cid), har_p);
+  u3h_uni(_har_need(cid), har_p);
   u3h_free(har_p);
 }
