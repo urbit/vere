@@ -17,7 +17,11 @@
 ///   again after the image is loaded or remapped.
 ///
 ///   clobs are minted on the home road only, from a file. an atom built
-///   by computation is never a clob.
+///   by computation is an ordinary one where it's built, on an inner
+///   road. if it's u3a_clob_min or more when it's taken to the home road
+///   (allocate.c: u3a_take()), its bytes are written to a file there in
+///   place of the copy, and it arrives as a clob (u3a_clob_lift()): the
+///   snapshot and the event log then name it, and don't hold it.
 ///
 /// ### the file
 ///
@@ -45,6 +49,9 @@
 ///   (u3a_clob_gift()), who adopts it (u3a_clob_take()); each side owns
 ///   its own name, and the filesystem counts them. in the event log the
 ///   hole names the pinned file (u3a_clob_pin(), u3a_clob_load()).
+///
+///   a large atom that isn't a clob is passed between processes the
+///   same way, by a file written for the receiver (u3a_clob_gift()).
 ///
 ///   whoever can't make or pass a clob falls back to the bytes
 ///   themselves: the atom is serialized, or built, as it always was.
@@ -183,6 +190,17 @@
       u3_weak
       u3a_clob_bytes(const c3_y* byt_y, c3_d len_d);
 
+    /* u3a_clob_lift(): the atom of the [len_d] bytes at [byt_y], whose
+    **                  mug is [mug_h] if known or 0, as a clob over a new
+    **                  file of them, if policy makes it one: it's at
+    **                  least u3a_clob_min, and a snapshot could name it.
+    **                  none otherwise, and the caller builds the atom.
+    **                  for a computed atom that arrives on the home road
+    **                  (allocate.c: u3a_take()).
+    */
+      u3_weak
+      u3a_clob_lift(const c3_y* byt_y, c3_d len_d, c3_h mug_h);
+
     /* u3a_clob_send(): if [a] is a clob, make [pax_c] a private copy of
     **                  its file, replacing a plain file there: a clone
     **                  where the filesystem can. no means: write the
@@ -197,8 +215,10 @@
       u3a_clob_warm(u3_atom a);
 
     /* u3a_clob_gift(): if [a] is a clob, link its file for another
-    **                  process and describe it in [hol_u] (but for
-    **                  [bit_d]). no means: send the bytes.
+    **                  process; if it's any other atom of u3a_clob_min
+    **                  or more, write it a file. describe the file in
+    **                  [hol_u] (but for [bit_d]). no means: send the
+    **                  bytes.
     */
       c3_o
       u3a_clob_gift(u3_atom a, u3a_hole* hol_u);

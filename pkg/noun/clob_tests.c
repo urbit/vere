@@ -696,6 +696,145 @@ _test_wire(void)
   return ret_i;
 }
 
+/* _lift_make(): on an inner road, the atom of [len] bytes of a pattern.
+*/
+static u3_noun
+_lift_make(u3_noun len)
+{
+  c3_d    len_d = u3r_chub(0, len);
+  c3_y*   byt_y = _fill(len_d, 9);
+  u3_atom   pro = u3i_bytes(len_d, byt_y);
+
+  u3_assert( &(u3H->rod_u) != u3R );
+  u3_assert( !u3a_clob_of(pro) );
+
+  c3_free(byt_y);
+  return pro;
+}
+
+/* _test_lift(): a large atom that isn't a clob becomes one where it
+**               arrives: on the home road, and in another process.
+*/
+static c3_i
+_test_lift(void)
+{
+  c3_i ret_i = 1;
+
+  //  computed on an inner road, and taken home
+  //
+  {
+    c3_d    big_d = (2 * _MEG) + 77;
+    c3_d    sma_d = _MEG - 1;
+    c3_y*   big_y = _fill(big_d, 9);
+    c3_y*   sma_y = _fill(sma_d, 9);
+    u3_noun   big = u3m_soft(0, _lift_make, u3i_chub(big_d));
+    u3_noun   sma = u3m_soft(0, _lift_make, u3i_chub(sma_d));
+
+    if (  (c3n == u3du(big)) || (0 != u3h(big))
+       || !u3a_clob_of(u3t(big))
+       || !_same(u3t(big), big_d, big_y) )
+    {
+      fprintf(stderr, "lift: large atom didn't come home a clob\r\n");
+      ret_i = 0;
+    }
+    else {
+      u3_atom ref = u3i_bytes(big_d, big_y);
+
+      if (  (u3r_mug(ref) != u3r_mug(u3t(big)))
+         || (c3n == u3r_sing(ref, u3t(big))) )
+      {
+        fprintf(stderr, "lift: clob differs from its atom\r\n");
+        ret_i = 0;
+      }
+      u3z(ref);
+    }
+
+    if (  (c3n == u3du(sma)) || (0 != u3h(sma))
+       || u3a_clob_of(u3t(sma))
+       || !_same(u3t(sma), sma_d, sma_y) )
+    {
+      fprintf(stderr, "lift: small atom came home wrong\r\n");
+      ret_i = 0;
+    }
+
+    if ( 1 != _count(_T.tmp_c) ) {
+      fprintf(stderr, "lift: %" PRIc3_w " files for one clob\r\n",
+                      _count(_T.tmp_c));
+      ret_i = 0;
+    }
+
+    u3z(big); u3z(sma);
+    c3_free(big_y); c3_free(sma_y);
+
+    if ( 0 != _count(_T.tmp_c) ) {
+      fprintf(stderr, "lift: file outlives its clob\r\n");
+      ret_i = 0;
+    }
+  }
+
+  //  an ordinary atom, sent to another process
+  //
+  {
+    c3_d         len_d = (2 * _MEG) + 5;
+    c3_y*        byt_y = _fill(len_d, 4);
+    u3_atom        big = u3i_bytes(len_d, byt_y);
+    u3_atom        sma = u3i_bytes(_MEG - 1, byt_y);
+    u3_noun        msg = u3nt(u3k(big), sma, big);
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    c3_d         out_d;
+    c3_y*        out_y;
+    u3_weak        got;
+
+    u3_assert( !u3a_clob_of(big) && !u3a_clob_of(sma) );
+
+    u3s_jam_wire(msg, &out_d, &out_y);
+
+    //  the large atom is left out once; the small one is written
+    //
+    if (  (out_d < _MEG) || (out_d > (_MEG + 256))
+       || (1 != c3_sift_half(out_y + (out_d - 4)))
+       || (1 != _count(_T.tmp_c)) )
+    {
+      fprintf(stderr, "lift: wire: %" PRIu64 " bytes, %u holes, %" PRIc3_w
+                      " files\r\n", out_d,
+                      c3_sift_half(out_y + (out_d - 4)), _count(_T.tmp_c));
+      ret_i = 0;
+    }
+
+    got = u3s_cue_wire(sil_u, out_d, out_y);
+
+    if ( u3_none == got ) {
+      fprintf(stderr, "lift: wire: cue failed\r\n");
+      ret_i = 0;
+    }
+    else {
+      if (  !u3a_clob_of(u3h(got))
+         || (u3h(got) != u3t(u3t(got)))
+         || u3a_clob_of(u3h(u3t(got)))
+         || !_same(u3h(got), len_d, byt_y)
+         || (c3n == u3r_sing(msg, got)) )
+      {
+        fprintf(stderr, "lift: wire: receiver's noun is wrong\r\n");
+        ret_i = 0;
+      }
+      u3z(got);
+    }
+
+    u3z(msg);
+    c3_free(out_y);
+    c3_free(byt_y);
+    u3s_cue_xeno_done(sil_u);
+
+    if ( 0 != _count(_T.tmp_c) ) {
+      fprintf(stderr, "lift: wire: %" PRIc3_w " files left\r\n",
+                      _count(_T.tmp_c));
+      ret_i = 0;
+    }
+  }
+
+  return ret_i;
+}
+
 /* _test_pack(): a clob survives |pack, wherever it lands.
 */
 static c3_i
@@ -1247,6 +1386,11 @@ main(int argc, char* argv[])
 
   if ( !_test_wire() ) {
     fprintf(stderr, "test clob wire: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_lift() ) {
+    fprintf(stderr, "test clob lift: failed\r\n");
     exit(1);
   }
 

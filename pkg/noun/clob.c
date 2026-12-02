@@ -48,6 +48,7 @@ u3_weak u3a_clob_file(const c3_c* pax_c, c3_d* len_d) { (void)pax_c; (void)len_d
 u3_weak u3a_clob_take(const u3a_hole* hol_u) { (void)hol_u; return u3_none; }
 void    u3a_clob_warm(u3_atom a) { (void)a; }
 u3_weak u3a_clob_bytes(const c3_y* byt_y, c3_d len_d) { (void)byt_y; (void)len_d; return u3_none; }
+u3_weak u3a_clob_lift(const c3_y* byt_y, c3_d len_d, c3_h mug_h) { (void)byt_y; (void)len_d; (void)mug_h; return u3_none; }
 c3_o    u3a_clob_send(u3_atom a, const c3_c* pax_c) { (void)a; (void)pax_c; return c3n; }
 u3_weak u3a_clob_load(const u3a_hole* hol_u) { (void)hol_u; return u3_none; }
 
@@ -727,6 +728,40 @@ u3a_clob_file(const c3_c* pax_c, c3_d* len_d)
   }
 }
 
+/* _clob_spill(): write the [len_d] bytes at [byt_y] to a new loose
+**                file, and name it in [tok_d].
+*/
+static c3_o
+_clob_spill(const c3_y* byt_y, c3_d len_d, c3_d* tok_d)
+{
+  c3_c dst_c[_CLOB_PATH];
+  c3_i fid_i;
+  c3_o ret_o;
+
+  if ( !_clob_u.tmp_c || !len_d ) {
+    return c3n;
+  }
+
+  *tok_d = _clob_token();
+  _clob_tmp(dst_c, *tok_d);
+
+  if ( (fid_i = c3_open(dst_c, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0 ) {
+    return c3n;
+  }
+
+  ret_o = _clob_write(fid_i, byt_y, len_d);
+
+  if ( close(fid_i) < 0 ) {
+    ret_o = c3n;
+  }
+
+  if ( c3n == ret_o ) {
+    c3_unlink(dst_c);
+  }
+
+  return ret_o;
+}
+
 /* u3a_clob_bytes(): see clob.h.
 */
 u3_weak
@@ -734,33 +769,50 @@ u3a_clob_bytes(const c3_y* byt_y, c3_d len_d)
 {
   c3_c dst_c[_CLOB_PATH];
   c3_d tok_d;
-  c3_i fid_i;
 
-  if ( !_clob_u.tmp_c || !len_d ) {
+  if ( c3n == _clob_spill(byt_y, len_d, &tok_d) ) {
     return u3_none;
   }
 
-  tok_d = _clob_token();
   _clob_tmp(dst_c, tok_d);
+  return _clob_mint(dst_c, 0, tok_d, &len_d, 0);
+}
 
-  if ( (fid_i = c3_open(dst_c, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0 ) {
+/* u3a_clob_lift(): see clob.h.
+*/
+u3_weak
+u3a_clob_lift(const c3_y* byt_y, c3_d len_d, c3_h mug_h)
+{
+  c3_c    dst_c[_CLOB_PATH];
+  c3_d    tok_d;
+  u3_weak pro;
+
+  if ( len_d < u3a_clob_min ) {
     return u3_none;
   }
 
-  {
-    c3_o ret_o = _clob_write(fid_i, byt_y, len_d);
-
-    if ( close(fid_i) < 0 ) {
-      ret_o = c3n;
-    }
-
-    if ( c3n == ret_o ) {
-      c3_unlink(dst_c);
-      return u3_none;
-    }
+  //  a snapshot may come to name what we make, and a file with nowhere
+  //  to be pinned can't be named by one (as in u3a_clob_take())
+  //
+  if ( (c3y == _clob_u.kep_o) && !_clob_u.hom_c ) {
+    return u3_none;
   }
 
-  return _clob_mint(dst_c, 0, tok_d, &len_d, 0);
+  if ( c3n == _clob_spill(byt_y, len_d, &tok_d) ) {
+    return u3_none;
+  }
+
+  _clob_tmp(dst_c, tok_d);
+  pro = _clob_mint(dst_c, 0, tok_d, &len_d, mug_h);
+
+  //  the caller wants a clob or nothing
+  //
+  if ( (u3_none != pro) && !u3a_clob_of(pro) ) {
+    u3z(pro);
+    return u3_none;
+  }
+
+  return pro;
 }
 
 /* u3a_clob_send(): see clob.h.
@@ -817,8 +869,36 @@ u3a_clob_gift(u3_atom a, u3a_hole* hol_u)
   c3_c      dst_c[_CLOB_PATH];
   c3_d      tok_d;
 
-  if (  !cob_u
-     || !_clob_u.tmp_c
+  //  a large atom that isn't a clob is written to a file of its own for
+  //  the receiver, who maps it: one copy, where a pipe and a cue make
+  //  several. below u3a_clob_min the bytes are cheaper sent.
+  //
+  if ( !cob_u ) {
+    u3a_atom* vat_u;
+    c3_d      len_d;
+
+    if (  !_clob_u.tmp_c
+       || (c3y == u3a_is_cat(a))
+       || ((len_d = u3r_met(3, a)) < u3a_clob_min) )
+    {
+      return c3n;
+    }
+
+    //  XX assumes little-endian
+    //
+    vat_u = u3a_to_ptr(a);
+
+    if ( c3n == _clob_spill((c3_y*)vat_u->buf_w, len_d, &tok_d) ) {
+      return c3n;
+    }
+
+    hol_u->ide_d = tok_d;
+    hol_u->len_d = len_d;
+    hol_u->mug_h = vat_u->mug_w;
+    return c3y;
+  }
+
+  if (  !_clob_u.tmp_c
      || (c3n == _clob_path(src_c, cob_u)) )
   {
     return c3n;

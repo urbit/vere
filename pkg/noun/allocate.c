@@ -1066,6 +1066,28 @@ c3_t u3a_Take_open_t;
 static inline u3_atom
 _ca_take_atom(u3a_atom* old_u)
 {
+#ifdef U3A_CLOB
+  //  a large atom that arrives on the home road arrives as a clob (see
+  //  clob.h): its bytes go to a file, in place of the copy.
+  //
+  //    XX assumes little-endian
+  //
+  if (  c3_unlikely( old_u->len_w >= (u3a_clob_min / sizeof(c3_w)) )
+     && (&(u3H->rod_u) == u3R) )
+  {
+    c3_w    top_w = old_u->buf_w[old_u->len_w - 1];
+    c3_d    len_d = ((c3_d)(old_u->len_w - 1) * sizeof(c3_w))
+                  + ((c3_bits_chub((c3_d)top_w) + 7) >> 3);
+    u3_weak   cob = u3a_clob_lift((c3_y*)old_u->buf_w, len_d,
+                                  (c3_h)old_u->mug_w);
+
+    if ( u3_none != cob ) {
+      old_u->mug_w = cob;
+      return cob;
+    }
+  }
+#endif
+
   c3_w*     new_w = u3a_walloc(old_u->len_w + c3_wiseof(u3a_atom));
   u3a_atom* new_u = (u3a_atom*)(void *)new_w;
   u3_noun     new = u3a_to_pug(u3a_outa(new_u));
