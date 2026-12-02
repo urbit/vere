@@ -118,6 +118,12 @@ static u3j_core _135_hex__crc_d[] =
     {}
   };
 
+static u3j_harm _135_hex_lss_build_a[] = {{".2", u3we_lss_build, c3y}, {}};
+static u3j_core _135_hex_lss_d[] =
+  { { "build", 7, _135_hex_lss_build_a, 0, no_hashes },
+    {}
+  };
+
 static u3j_core _135_hex_checksum_d[] =
   { { "adler", 3, 0, _135_hex__adler_d, no_hashes },
     { "crc", 3, 0, _135_hex__crc_d, no_hashes},
@@ -1032,6 +1038,7 @@ static u3j_core _135_hex_d[] =
     { "mimes",  31, 0, _135_hex_mimes_d,  no_hashes },
     { "json",   31, 0, _135_hex_json_d,   no_hashes },
     { "checksum", 15, 0, _135_hex_checksum_d, no_hashes},
+    { "lss", 15, 0, _135_hex_lss_d, no_hashes },
     { "wasm-sur-v0", 3, 0, _135_hex_wasm_sur_d, no_hashes },
     { "bytestream-v0", 31, 0, _135_hex_bytestream_d, no_hashes},
     { "zlib-v0", 31, 0, _135_hex__zlib_d, no_hashes },

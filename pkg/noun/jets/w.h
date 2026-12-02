@@ -233,6 +233,7 @@
     u3_noun u3we_blake3_hash(u3_noun);
     u3_noun u3we_blake3_chunk_output(u3_noun);
     u3_noun u3we_blake3_compress(u3_noun);
+    u3_noun u3we_lss_build(u3_noun);
 
     u3_noun u3we_chacha_crypt(u3_noun);
     u3_noun u3we_chacha_xchacha(u3_noun);
