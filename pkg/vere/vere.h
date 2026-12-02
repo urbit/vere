@@ -112,6 +112,31 @@
         void*            ptr_v;             //  callback pointer
       } u3_mojo;
 
+    /* u3_weir_poke: frame callback. the font serves the frame's body,
+    **               and ends where it does. c3n, with nothing read
+    **               from the font: not now (see u3_newt_weir_wake()).
+    */
+      struct ur_font_s;
+      typedef c3_o (*u3_weir_poke)(void*, struct ur_font_s*);
+
+    /* u3_weir: inbound message stream, each frame read by its consumer.
+    */
+      typedef struct _u3_weir {
+        uv_pipe_t        pyp_u;             //  input stream
+        uv_timer_t       tim_u;             //  next-frame timer
+        u3_moor_bail     bal_f;             //  error response function
+        void*            ptr_v;             //  callback pointer
+        u3_weir_poke     pok_f;             //  action function
+        c3_y*            buf_y;             //  read buffer
+        c3_z             off_z;             //  first unread byte in it
+        c3_z             fil_z;             //  bytes in it
+        c3_o             red_o;             //  libuv is reading
+        uv_os_fd_t       fid_u;             //  for blocking reads
+#ifdef U3_OS_windows
+        HANDLE           eve_u;             //  for blocking reads
+#endif
+      } u3_weir;
+
     /* u3_moor: two-way message stream, linked list */
       typedef struct _u3_moor {
         uv_pipe_t        pyp_u;             //  duplex stream
@@ -1244,6 +1269,23 @@
       */
         void
         u3_newt_read(u3_moat* mot_u);
+
+      /* u3_newt_weir_read(): start reading frames from [pyp_u] (open).
+      **
+      **    libuv says when bytes have arrived, and reads them into one
+      **    buffer. a frame that is whole in the buffer is served from
+      **    it; one that runs past it is served from the pipe as its
+      **    consumer reads, with blocking reads that stop at its end.
+      **    one frame per turn of the loop.
+      */
+        void
+        u3_newt_weir_read(u3_weir* wir_u);
+
+      /* u3_newt_weir_wake(): offer the frame that [pok_f] declined again,
+      **                      on the next turn of the loop.
+      */
+        void
+        u3_newt_weir_wake(u3_weir* wir_u);
 
       /* u3_newt_moat_info(): status info as $mass.
       */

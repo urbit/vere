@@ -16,6 +16,11 @@
 #include "vere.h"
 
 #include "noun.h"
+#include "ur/ur.h"
+
+#ifndef U3_OS_windows
+#  include <poll.h>
+#endif
 
 /* _newt_mess_head(): await next msg header.
 */
@@ -324,6 +329,300 @@ u3_newt_moat_slog(u3_moat* mot_u)
   if ( len_w ) {
     u3l_log("    newt: %u inbound ipc messages pending", len_w);
   }
+}
+
+/* _weir_pull: a frame that runs past the buffer.
+*/
+typedef struct {
+  u3_weir* wir_u;
+  c3_d     lef_d;                           //  bytes still in the pipe
+  c3_i     err_i;                           //  0, UV_EOF or other
+} _weir_pull;
+
+#define WEIR_HEAD  5
+#define WEIR_SIZE  (1 << 16)
+
+/* _weir_block(): read at least one byte, waiting for it.
+**                0 at the end of the stream, -1 on error.
+*/
+static ssize_t
+_weir_block(u3_weir* wir_u, c3_y* buf_y, c3_z len_z)
+{
+#ifdef U3_OS_windows
+  OVERLAPPED ovl_u = { .hEvent = wir_u->eve_u };
+  DWORD      got_u = 0;
+
+  if ( len_z > 0x40000000 ) {
+    len_z = 0x40000000;
+  }
+
+  //  [ovl_u] is ignored unless the handle was opened for overlapped i/o
+  //
+  if ( !ReadFile(wir_u->fid_u, buf_y, (DWORD)len_z, &got_u, &ovl_u) ) {
+    DWORD err_u = GetLastError();
+
+    if (  (ERROR_IO_PENDING == err_u)
+       && GetOverlappedResult(wir_u->fid_u, &ovl_u, &got_u, TRUE) )
+    {
+      return (ssize_t)got_u;
+    }
+    else if ( ERROR_IO_PENDING == err_u ) {
+      err_u = GetLastError();
+    }
+
+    return (  (ERROR_BROKEN_PIPE == err_u)
+           || (ERROR_HANDLE_EOF  == err_u) ) ? 0 : -1;
+  }
+
+  return (ssize_t)got_u;
+#else
+  while ( 1 ) {
+    ssize_t ret_i = read(wir_u->fid_u, buf_y, len_z);
+
+    if ( ret_i >= 0 ) {
+      return ret_i;
+    }
+    //  libuv keeps the descriptor non-blocking
+    //
+    else if ( (EAGAIN == errno) || (EWOULDBLOCK == errno) ) {
+      struct pollfd pol_u = { .fd = wir_u->fid_u, .events = POLLIN };
+
+      if ( (0 > poll(&pol_u, 1, -1)) && (EINTR != errno) ) {
+        return -1;
+      }
+    }
+    else if ( EINTR != errno ) {
+      return -1;
+    }
+  }
+#endif
+}
+
+/* _weir_draw(): the rest of a frame, from the pipe.
+*/
+static void
+_weir_draw(ur_font_t* fon_u)
+{
+  _weir_pull* pul_u = fon_u->ptr;
+  u3_weir*    wir_u = pul_u->wir_u;
+  c3_z        max_z = c3_min(pul_u->lef_d, (c3_d)WEIR_SIZE);
+  ssize_t     ret_i;
+
+  if ( !max_z ) {
+    ur_font_end(fon_u);
+    return;
+  }
+
+  ret_i = _weir_block(wir_u, wir_u->buf_y, max_z);
+
+  if ( ret_i > 0 ) {
+    fon_u->base  += (c3_d)(fon_u->cursor - fon_u->start);
+    fon_u->start  = fon_u->cursor = wir_u->buf_y;
+    fon_u->end    = wir_u->buf_y + ret_i;
+    pul_u->lef_d -= (c3_d)ret_i;
+  }
+  else {
+    pul_u->err_i = ( 0 == ret_i ) ? UV_EOF : uv_translate_sys_error(errno);
+    pul_u->lef_d = 0;
+    fon_u->error = EIO;
+    ur_font_end(fon_u);
+  }
+}
+
+static void
+_weir_read_cb(uv_stream_t* str_u, ssize_t len_i, const uv_buf_t* buf_u);
+
+static void
+_weir_wake_cb(uv_timer_t* tim_u);
+
+/* _weir_alloc(): the buffer's free end.
+*/
+static void
+_weir_alloc(uv_handle_t* had_u, size_t len_i, uv_buf_t* buf_u)
+{
+  u3_weir* wir_u = (void*)had_u;
+
+  *buf_u = uv_buf_init((c3_c*)wir_u->buf_y + wir_u->fil_z,
+                       WEIR_SIZE - wir_u->fil_z);
+}
+
+/* _weir_stop(): no reads by libuv.
+*/
+static void
+_weir_stop(u3_weir* wir_u)
+{
+  if ( c3y == wir_u->red_o ) {
+    uv_read_stop((uv_stream_t*)&wir_u->pyp_u);
+    wir_u->red_o = c3n;
+  }
+}
+
+/* _weir_step(): serve the next frame, if its header is here.
+*/
+static void
+_weir_step(u3_weir* wir_u)
+{
+  c3_z hav_z = wir_u->fil_z - wir_u->off_z;
+
+  if ( hav_z >= WEIR_HEAD ) {
+    c3_y*     hed_y = wir_u->buf_y + wir_u->off_z;
+    c3_d      len_d = (((c3_d)hed_y[1]) <<  0)
+                    | (((c3_d)hed_y[2]) <<  8)
+                    | (((c3_d)hed_y[3]) << 16)
+                    | (((c3_d)hed_y[4]) << 24);
+    ur_font_t fon_u;
+
+    hav_z -= WEIR_HEAD;
+
+    //  check for version tag and nonzero length
+    //
+    if ( 0x0 != hed_y[0] || !len_d ) {
+      _weir_stop(wir_u);
+      wir_u->bal_f(wir_u->ptr_v, -1, "newt-decode");
+      return;
+    }
+
+    //  the frame is whole in the buffer
+    //
+    if ( len_d <= hav_z ) {
+      ur_font_mem(&fon_u, len_d, hed_y + WEIR_HEAD);
+
+      if ( c3n == wir_u->pok_f(wir_u->ptr_v, &fon_u) ) {
+        _weir_stop(wir_u);
+        return;
+      }
+
+      wir_u->off_z += WEIR_HEAD + len_d;
+    }
+    //  the buffer has its start, the pipe the rest
+    //
+    else {
+      _weir_pull pul_u = { .wir_u = wir_u, .lef_d = len_d - hav_z };
+
+      ur_font_mem(&fon_u, hav_z, hed_y + WEIR_HEAD);
+      fon_u.size = len_d;
+      fon_u.draw = _weir_draw;
+      fon_u.ptr  = &pul_u;
+
+      if ( c3n == wir_u->pok_f(wir_u->ptr_v, &fon_u) ) {
+        _weir_stop(wir_u);
+        return;
+      }
+
+      //  what the consumer left unread
+      //
+      while ( pul_u.lef_d ) {
+        fon_u.cursor = fon_u.end;
+        _weir_draw(&fon_u);
+      }
+
+      wir_u->off_z = wir_u->fil_z = 0;
+
+      if ( pul_u.err_i ) {
+        _weir_stop(wir_u);
+        wir_u->bal_f(wir_u->ptr_v, pul_u.err_i, uv_strerror(pul_u.err_i));
+        return;
+      }
+    }
+
+    hav_z = wir_u->fil_z - wir_u->off_z;
+  }
+
+  //  another header is here: its frame gets the next turn of the loop,
+  //  after whatever else is due (a commit's callback)
+  //
+  if ( hav_z >= WEIR_HEAD ) {
+    _weir_stop(wir_u);
+    uv_timer_start(&wir_u->tim_u, _weir_wake_cb, 0, 0);
+  }
+  //  await the next header, from the buffer's start
+  //
+  else {
+    if ( wir_u->off_z ) {
+      memmove(wir_u->buf_y, wir_u->buf_y + wir_u->off_z, hav_z);
+      wir_u->off_z = 0;
+      wir_u->fil_z = hav_z;
+    }
+
+    if ( c3n == wir_u->red_o ) {
+      c3_i sas_i = uv_read_start((uv_stream_t*)&wir_u->pyp_u,
+                                 _weir_alloc,
+                                 _weir_read_cb);
+
+      if ( 0 != sas_i ) {
+        fprintf(stderr, "newt: read failed %s\r\n", uv_strerror(sas_i));
+        wir_u->bal_f(wir_u->ptr_v, sas_i, uv_strerror(sas_i));
+        return;
+      }
+
+      wir_u->red_o = c3y;
+    }
+  }
+}
+
+/* _weir_read_cb(): bytes have arrived.
+*/
+static void
+_weir_read_cb(uv_stream_t* str_u, ssize_t len_i, const uv_buf_t* buf_u)
+{
+  u3_weir* wir_u = (void*)str_u;
+
+  if ( 0 > len_i ) {
+    _weir_stop(wir_u);
+
+    if ( UV_EOF != len_i ) {
+      fprintf(stderr, "newt: read failed %s\r\n", uv_strerror(len_i));
+    }
+    wir_u->bal_f(wir_u->ptr_v, len_i, uv_strerror(len_i));
+  }
+  else if ( len_i ) {
+    wir_u->fil_z += (c3_z)len_i;
+    _weir_step(wir_u);
+  }
+}
+
+/* _weir_wake_cb(): the timer's turn.
+*/
+static void
+_weir_wake_cb(uv_timer_t* tim_u)
+{
+  _weir_step(tim_u->data);
+}
+
+/* u3_newt_weir_wake(): offer the frame that [pok_f] declined again,
+**                      on the next turn of the loop.
+*/
+void
+u3_newt_weir_wake(u3_weir* wir_u)
+{
+  uv_timer_start(&wir_u->tim_u, _weir_wake_cb, 0, 0);
+}
+
+/* u3_newt_weir_read(): start reading frames from [pyp_u] (open).
+*/
+void
+u3_newt_weir_read(u3_weir* wir_u)
+{
+  c3_i sas_i;
+
+  wir_u->buf_y = c3_malloc(WEIR_SIZE);
+  wir_u->off_z = wir_u->fil_z = 0;
+  wir_u->red_o = c3n;
+
+  uv_timer_init(wir_u->pyp_u.loop, &wir_u->tim_u);
+  wir_u->tim_u.data = wir_u;
+
+  if ( 0 != (sas_i = uv_fileno((uv_handle_t*)&wir_u->pyp_u, &wir_u->fid_u)) ) {
+    fprintf(stderr, "newt: read failed %s\r\n", uv_strerror(sas_i));
+    wir_u->bal_f(wir_u->ptr_v, sas_i, uv_strerror(sas_i));
+    return;
+  }
+
+#ifdef U3_OS_windows
+  wir_u->eve_u = CreateEvent(NULL, TRUE, FALSE, NULL);
+#endif
+
+  _weir_step(wir_u);
 }
 
 /* n_req: write request for newt

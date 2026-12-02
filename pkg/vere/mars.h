@@ -40,7 +40,7 @@
           uv_timer_t tim_u;               //    timer
           c3_d       eve_d;               //    last saved
         } sav_u;                          //
-        u3_moat*     inn_u;               //  input stream
+        u3_weir*     inn_u;               //  input stream
         u3_mojo*     out_u;               //  output stream
         u3_cue_xeno* sil_u;               //  cue handle
         enum {                            //  state
@@ -65,7 +65,7 @@
     /* u3_mars_boot(): boot a new ship.
     */
       c3_o
-      u3_mars_boot(void* ram_u, c3_d len_d, c3_y* hun_y);
+      u3_mars_boot(void* ram_u, struct ur_font_s* fon_u);
 
     /* u3_mars_load(): load pier.
     */
@@ -80,7 +80,7 @@
     /* u3_mars_kick(): try to send a task into mars.
     */
       c3_o
-      u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y);
+      u3_mars_kick(void* ram_u, struct ur_font_s* fon_u);
 
     /* u3_mars_grab(): garbage collect.
     */

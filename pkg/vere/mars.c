@@ -959,6 +959,12 @@ top:
       _mars_gift(mar_u,
         u3nt(c3__sync, u3i_chub(mar_u->dun_d), mar_u->mug_h));
       mar_u->sat_e = u3_mars_work_e;
+
+      //  a task declined meanwhile is due
+      //
+      if ( mar_u->inn_u ) {
+        u3_newt_weir_wake(mar_u->inn_u);
+      }
       goto top;
     }
     else if ( u3_mars_exit_e == mar_u->sat_e ) {
@@ -996,7 +1002,7 @@ _mars_step_trace(const c3_c* dir_c)
 /* u3_mars_kick(): maybe perform a task.
 */
 c3_o
-u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y)
+u3_mars_kick(void* ram_u, ur_font_t* fon_u)
 {
   u3_mars* mar_u = ram_u;
   c3_o ret_o = c3n;
@@ -1010,7 +1016,14 @@ u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y)
 
     u3e_measure_seen();
     u3e_Phase     = u3e_pha_cue;
-    u3_weak jar   = u3s_cue_xeno_with(mar_u->sil_u, len_d, hun_y);
+    u3_weak jar   = u3s_cue_xeno_font(mar_u->sil_u, fon_u);
+
+    //  a failed read is the stream's to report
+    //
+    if ( (u3_none == jar) && fon_u->error ) {
+      u3e_Phase = u3e_pha_none;
+      return c3y;
+    }
 
     //  parse errors are fatal
     //
@@ -2086,7 +2099,7 @@ u3_mars_make(u3_mars* mar_u)
 *
 */
 c3_o
-u3_mars_boot(void* ram_u, c3_d len_d, c3_y* hun_y)
+u3_mars_boot(void* ram_u, ur_font_t* fon_u)
 {
   u3_mars*     mar_u = ram_u;
   u3_disk*     log_u = mar_u->log_u;
@@ -2112,7 +2125,17 @@ u3_mars_boot(void* ram_u, c3_d len_d, c3_y* hun_y)
   }
 
   {
-    u3_weak jar = u3s_cue_xeno(len_d, hun_y);
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    u3_weak        jar = u3s_cue_xeno_font(sil_u, fon_u);
+
+    u3s_cue_xeno_done(sil_u);
+
+    //  a failed read is the stream's to report
+    //
+    if ( (u3_none == jar) && fon_u->error ) {
+      return c3y;
+    }
+
     if (  (u3_none == jar)
        || (c3n == u3r_p(jar, c3__boot, &com)) )
     {

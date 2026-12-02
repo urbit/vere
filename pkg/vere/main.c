@@ -31,7 +31,7 @@
 #include "whereami.h"
 #include "mars.h"
 
-static u3_moat      inn_u;             //  input stream
+static u3_weir      inn_u;             //  input stream
 static u3_mojo      out_u;             //  output stream
 
 /* Require unsigned char
@@ -1114,8 +1114,6 @@ _cw_init_io(uv_loop_t* lup_u)
   //
   {
     c3_i err_i;
-    err_i = uv_timer_init(lup_u, &inn_u.tim_u);
-    u3_assert(!err_i);
     err_i = uv_pipe_init(lup_u, &inn_u.pyp_u, 0);
     u3_assert(!err_i);
     uv_pipe_open(&inn_u.pyp_u, inn_i);
@@ -3238,7 +3236,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
     //  set up stdio read/write callbacks
     //
     inn_u.ptr_v = &mar_u;
-    inn_u.pok_f = (u3_moor_poke)u3_mars_boot;
+    inn_u.pok_f = u3_mars_boot;
     inn_u.bal_f = _cw_io_fail;
     out_u.ptr_v = &mar_u;
     out_u.bal_f = _cw_io_fail;
@@ -3248,7 +3246,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
 
   //  start reading
   //
-  u3_newt_read(&inn_u);
+  u3_newt_weir_read(&inn_u);
   // does not return because _mars_flush does not return
   //
   uv_run(lup_u, UV_RUN_DEFAULT);
@@ -3391,7 +3389,7 @@ _cw_work(c3_i argc, c3_c* argv[])
     //  set up stdio read/write callbacks
     //
     inn_u.ptr_v = &mar_u;
-    inn_u.pok_f = (u3_moor_poke)u3_mars_kick;
+    inn_u.pok_f = u3_mars_kick;
     inn_u.bal_f = _cw_io_fail; // XX cleanup
     out_u.ptr_v = &mar_u;
     out_u.bal_f = _cw_io_fail; // XX cleanup
@@ -3399,7 +3397,7 @@ _cw_work(c3_i argc, c3_c* argv[])
 
   //  start reading
   //
-  u3_newt_read(&inn_u);
+  u3_newt_weir_read(&inn_u);
   // does not return becase _mars_flush does not return
   uv_run(lup_u, UV_RUN_DEFAULT);
 }
