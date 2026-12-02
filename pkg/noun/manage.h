@@ -110,12 +110,15 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
 
       /* u3m_road_min: the fewest pages a new road can have (roads are
       **               page-aligned). a leap into less bails %meme on
-      **               the road it leaves, since building the new road's
-      **               tables (5 pages, with the emergency buffer) can't.
+      **               the road it leaves: the new road wouldn't have
+      **               room for its heap, cell cache and first tables.
       */
 #       define u3m_road_min  16
 
-      /* u3m_hate(): new, integrated leap mechanism (enter).
+      /* u3m_hate(): new, integrated leap mechanism (enter). until the
+      **             caller sets a trap on the new road, a bail there
+      **             goes back to the road that entered it, and bails
+      **             again there (see u3m_bail()).
       */
         void
         u3m_hate(c3_w pad_w);
@@ -288,9 +291,9 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
 
       /* u3m_yard_size(): reserve the runtime's yards (see crib.h):
       **                  [wok_i] bytes of scratch and [res_i] for results
-      **                  (0 for the usual eighth of the loom). from
-      **                  u3m_init(); again from tests, on the home road,
-      **                  with both yards empty.
+      **                  (0 for the usual: a quarter of the loom, and an
+      **                  eighth). from u3m_init(); again from tests, on
+      **                  the home road, with both yards empty.
       */
         void
         u3m_yard_size(size_t wok_i, size_t res_i);

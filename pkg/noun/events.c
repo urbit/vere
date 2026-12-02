@@ -913,7 +913,8 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
 **                       count the home nouns its effects [fec]
 **                       reference from cells on this road. the take
 **                       gains these too, and u3e_measure_align() walks
-**                       only the state.
+**                       only the state. a noun in this road's sand
+**                       zone reads as senior, but is on this road.
 */
 void
 u3e_measure_effect(u3_noun fec)
@@ -934,7 +935,9 @@ u3e_measure_effect(u3_noun fec)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       u3e_Meter.fec_d++;
       if ( c3n == u3a_is_cell(n) ) u3e_Meter.fea_d++;
       continue;
@@ -1000,7 +1003,12 @@ u3e_measure_align(u3_noun new, u3_noun old)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    //  a noun in this road's sand zone reads as senior, but is on
+    //  this road: the take copies it
+    //
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       c3_t atm_t = ( c3n == u3a_is_cell(n) );
 
       u3e_Meter.aln_all_d++;

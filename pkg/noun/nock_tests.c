@@ -49,6 +49,99 @@ _test_nock_meme(void)
   return ret_i;
 }
 
+/* _ward_fol(): a recursion without end that isn't in tail position, so
+**              that each level leaves a frame on the road's stack, for
+**              a subject [formula count]:
+**
+**                0: +(next), by nock 9 on a new core [formula +(count)]
+**                1: +(next), by nock 9 on the same core
+**                2: +(next), by nock 2 on a new subject
+**                3: +(next), by nock 2 on the same subject
+**
+**   the ones that make nothing push nothing between two frames.
+*/
+static u3_noun
+_ward_fol(c3_w kin_w)
+{
+  u3_noun nex = ( kin_w & 1 )
+              ? u3nc(0, 1)
+              : u3nc(u3nc(0, 2), u3nt(4, 0, 3));
+
+  return ( kin_w & 2 )
+       ? u3nc(4, u3nt(2, nex, u3nc(0, 2)))
+       : u3nc(4, u3nt(9, 2, nex));
+}
+
+/* _ward_run(): u3m_soft() test fn: with [pad kin] as [arg], runs
+**              _ward_fol(kin) under [pad] words of stack.
+*/
+static u3_noun
+_ward_run(u3_noun arg)
+{
+  u3_noun  fol = _ward_fol(u3t(arg));
+  u3a_pile pil_u;
+
+  if ( u3h(arg) ) {
+    u3a_pile_prep(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
+    u3a_push(&pil_u);
+  }
+
+  return u3n_nock_on(u3nc(u3k(fol), 0), fol);
+}
+
+/* _ward_deep(): u3m_soft() test fn: _ward_run(), a road down.
+*/
+static u3_noun
+_ward_down(u3_noun aga, u3_noun agb)
+{
+  return _ward_run(aga);
+}
+
+static u3_noun
+_ward_deep(u3_noun arg)
+{
+  return u3m_soft_run(u3_nul, _ward_down, arg, u3_nul);
+}
+
+/* _test_ward(): a stack that runs into the guard page, with its frames
+**               at every offset to the page.
+**
+**   the fault handler judges a hit on the guard page by the road's cap.
+**   the interpreter writes a frame under a cap that it has just moved:
+**   if the road still holds the old one, and that write is the first to
+**   touch the page, and the old cap is on the page before, the hit is
+**   taken for a bogus one, which is fatal.
+**
+**   for that the frame must reach past what the level has pushed, and
+**   the edge of the page must fall within it. so: recursions that push
+**   little or nothing between frames, each from [_ward_pad] offsets
+**   (more words than a level takes), on the road of the event and on
+**   one within it, which grows the other way.
+*/
+#define _ward_pad  16
+
+static c3_i
+_test_ward(void)
+{
+  c3_i ret_i = 1;
+  c3_w pad_w, kin_w;
+
+  for ( kin_w = 0; kin_w < 8; kin_w++ ) {
+    for ( pad_w = 0; pad_w < _ward_pad; pad_w++ ) {
+      u3_noun arg = u3nc(pad_w, kin_w & 3);
+      u3_noun gon = u3m_soft(0, (kin_w & 4) ? _ward_deep : _ward_run, arg);
+
+      if ( c3n == u3r_p(gon, c3__meme, 0) ) {
+        u3m_p("ward: unexpected mote", u3h(gon));
+        ret_i = 0;
+      }
+      u3z(gon);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_meme(void)
 {
@@ -56,6 +149,11 @@ _test_meme(void)
 
   if ( !_test_nock_meme() ) {
     fprintf(stderr, "test nock meme: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_ward() ) {
+    fprintf(stderr, "test ward: failed\r\n");
     ret_i = 0;
   }
 
@@ -101,6 +199,113 @@ _test_soft_cax(void)
   }
 
   u3z(pro);
+  return ret_i;
+}
+
+/* _road_made(): the parts of the current road that have been made: bit
+**   0 its heap, bit 1 its cell cache, bits 2 and up its ten tables.
+*/
+static c3_w
+_road_made(void)
+{
+  c3_w tab_w[12] = {
+    u3R->hep.siz_w,    u3R->cel.cel_p,
+    u3R->cax.har_p,    u3R->cax.per_p,    u3R->cax.for_p,
+    u3R->jed.war_p,    u3R->jed.cod_p,    u3R->jed.han_p,
+    u3R->jed.bas_p,    u3R->byc.har_p,    u3R->lop_p,
+    u3R->dup_p
+  };
+  c3_w mad_w = 0, i_w;
+
+  for ( i_w = 0; i_w < 12; i_w++ ) {
+    if ( tab_w[i_w] ) mad_w |= ((c3_w)1 << i_w);
+  }
+  return mad_w;
+}
+
+/* _test_road_lazy(): an inner road is entered with nothing made. its
+**   first allocation makes its heap and its cell cache, with the spare
+**   cells a bail hands over; reading a table makes nothing, and a put
+**   makes that table alone, a memo cache with its bound.
+*/
+static c3_i
+_test_road_lazy(void)
+{
+  c3_i ret_i = 1;
+
+  u3m_hate(0);
+
+  if ( _road_made() || u3R->bug.mer || (u3R->hat_p != u3R->rut_p) ) {
+    fprintf(stderr, "road lazy: made at entry: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  //  reads make nothing
+  //
+  if (  (u3_none != u3h_get(u3R->jed.cod_p, 5))
+     || (u3_none != u3z_find(u3z_memo_keep, 7))
+     || (0 != u3h_wyt(u3R->byc.har_p))
+     || _road_made() )
+  {
+    fprintf(stderr, "road lazy: made by a read: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  //  the first allocation: the heap and the cell cache
+  //
+  {
+    u3_noun  som = u3nc(1, 2);
+    u3_post* mer_p;
+    c3_w     hav_w, i_w;
+
+    if ( 0x3 != _road_made() ) {
+      fprintf(stderr, "road lazy: after a cell: %" PRIxc3_w "\r\n", _road_made());
+      ret_i = 0;
+    }
+    u3z(som);
+
+    mer_p = u3to(u3_post, u3R->cel.cel_p) + u3a_cell_cap;
+    for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+      if ( !mer_p[i_w] ) {
+        fprintf(stderr, "road lazy: spare cell %" PRIc3_w " missing\r\n", i_w);
+        ret_i = 0;
+      }
+    }
+
+    //  handed over once, as a bail does
+    //
+    hav_w = u3R->cel.hav_w;
+    u3a_cell_spare();
+    if ( (hav_w + u3a_cell_spare_no) != u3R->cel.hav_w ) {
+      fprintf(stderr, "road lazy: spare cells not handed over\r\n");
+      ret_i = 0;
+    }
+    u3a_cell_spare();
+    if ( (hav_w + u3a_cell_spare_no) != u3R->cel.hav_w ) {
+      fprintf(stderr, "road lazy: spare cells handed over twice\r\n");
+      ret_i = 0;
+    }
+  }
+
+  //  a put: that table alone, bounded
+  //
+  u3z_save(u3z_memo_keep, 7, 8);
+
+  if (  (0xb != _road_made())
+     || (u3C.per_w != u3to(u3h_root, u3R->cax.per_p)->max_w)
+     || (8 != u3z_find(u3z_memo_keep, 7)) )
+  {
+    fprintf(stderr, "road lazy: after a memo save: %" PRIxc3_w "\r\n", _road_made());
+    ret_i = 0;
+  }
+
+  u3m_love(u3_nul);
+
+  if ( 8 != u3z_find(u3z_memo_keep, 7) ) {
+    fprintf(stderr, "road lazy: memo not promoted\r\n");
+    ret_i = 0;
+  }
+
   return ret_i;
 }
 
@@ -315,8 +520,10 @@ _test_defer(void)
   return ret_i;
 }
 
-/* _test_edit_road(): u3i_edit() copies on the home road, and edits a
-**                    uniquely held cell in place on a junior road.
+/* _test_edit_road(): u3i_edit() copies on the home road, edits a
+**                    uniquely held cell in place on a junior road, and
+**                    copies a cell of the sand zone of a junior road,
+**                    which is senior to it.
 */
 static c3_i
 _test_edit_road(void)
@@ -336,12 +543,14 @@ _test_edit_road(void)
     u3z(pro);
   }
 
-  //  junior road: edited in place
+  //  junior road without a sand zone: edited in place
   //
   {
+    c3_w    san_w = u3C.san_w;
     u3_noun q, pro;
     c3_t    our_t;
 
+    u3C.san_w = 0;
     u3m_hate(0);
 
     q     = u3nt(1, 2, 3);
@@ -350,6 +559,7 @@ _test_edit_road(void)
     u3z(pro);
 
     u3m_love(0);
+    u3C.san_w = san_w;
 
     if ( !our_t ) {
       fprintf(stderr, "edit: junior road not edited in place\r\n");
@@ -357,6 +567,160 @@ _test_edit_road(void)
     }
   }
 
+  //  junior road with a sand zone: the cell is senior to the road, so
+  //  the edit copies it, as it copies a cell of the home road
+  //
+  {
+    c3_w    san_w = u3C.san_w;
+    u3_noun q, pro;
+    c3_t    our_t;
+
+    u3C.san_w = 64;
+    u3m_hate(0);
+
+    q     = u3nt(1, 2, 3);
+    pro   = u3i_edit(u3k(q), 2, 99);
+    our_t = (pro != q) && (99 == u3h(pro)) && (2 == u3h(u3t(pro)))
+         && (1 == u3h(q)) && (c3y == u3a_is_senior(u3R, q));
+    u3z(pro); u3z(q);
+
+    u3m_love(0);
+    u3C.san_w = san_w;
+
+    if ( !our_t ) {
+      fprintf(stderr, "edit: sand of a junior road edited in place\r\n");
+      ret_i = 0;
+    }
+  }
+
+  return ret_i;
+}
+
+/* _sand_work(): on an inner road, whether its allocations are where
+**               they should be: with a sand zone (the tail of [arg]) a
+**               cell and a small atom are in the zone and senior to the
+**               road, and an atom of u3a_sand_big words or more is
+**               counted; without one everything is counted.  The
+**               counted atom brings the road's heap and its cell cache:
+**               with a zone the cache is empty but for the cells a bail
+**               needs, and the next cell is in the zone still.  In either
+**               case the home road has no zone.  If the head of [arg] is
+**               yes, the same again on a road within this one.
+*/
+static u3_noun _sand_work(u3_noun arg);
+
+static u3_noun
+_sand_inner(u3_noun top, u3_noun zon)
+{
+  u3_noun arg = u3nc(top, zon);
+  u3_noun pro = _sand_work(arg);
+
+  u3z(arg);
+  return pro;
+}
+
+static u3_noun
+_sand_work(u3_noun arg)
+{
+  c3_t    zon_t = ( c3y == u3t(arg) );
+  u3_noun cel   = u3nc(1, 2);
+  u3_noun sma   = u3qc_bex(100);
+  u3_noun big   = u3qc_bex(u3a_word_bits * (u3a_sand_big + 8));
+  c3_t    ok_t  = 1;
+
+  ok_t = ok_t && ( !!(u3R->how.fag_w & u3a_flag_sand) == zon_t );
+  ok_t = ok_t && ( (c3y == u3a_is_senior(u3R, cel)) == zon_t );
+  ok_t = ok_t && ( (c3y == u3a_is_senior(u3R, sma)) == zon_t );
+  ok_t = ok_t && ( u3a_in_sand(u3R, cel) == zon_t );
+  ok_t = ok_t && ( u3a_in_sand(u3R, sma) == zon_t );
+  ok_t = ok_t && ( c3n == u3a_is_senior(u3R, big) );
+  ok_t = ok_t && !u3a_in_sand(u3R, big);
+  ok_t = ok_t && ( 1 == u3a_use(big) );
+  ok_t = ok_t && !(u3H->rod_u.how.fag_w & u3a_flag_zone);
+
+  if ( zon_t ) {
+    u3_noun  nex   = u3nc(3, 4);
+    u3_post* mer_p = u3to(u3_post, u3R->cel.cel_p) + u3a_cell_cap;
+
+    ok_t = ok_t && u3R->cel.cel_p && !u3R->cel.hav_w;
+    ok_t = ok_t && (u3R->how.fag_w & u3a_flag_sand);
+    ok_t = ok_t && u3a_in_sand(u3R, nex);
+
+    for ( c3_w i_w = 0; ok_t && (i_w < u3a_cell_spare_no); i_w++ ) {
+      ok_t = ok_t && mer_p[i_w];
+    }
+    u3z(nex);
+  }
+
+  //  a road within this one
+  //
+  if ( c3y == u3h(arg) ) {
+    u3_noun pro = u3m_soft_run(u3_nul, _sand_inner, c3n, u3t(arg));
+
+    ok_t = ok_t && ( 0 == u3h(pro) ) && ( c3y == u3t(pro) );
+    u3z(pro);
+    ok_t = ok_t && ( !!(u3R->how.fag_w & u3a_flag_zone) == zon_t );
+  }
+
+  u3z(big); u3z(sma); u3z(cel);
+  return ok_t ? c3y : c3n;
+}
+
+/* _sand_run(): _sand_work() on a road of its own and on one within it.
+*/
+static c3_t
+_sand_run(const c3_c* cap_c, c3_t zon_t)
+{
+  u3_noun pro  = u3m_soft(0, _sand_work, u3nc(c3y, zon_t ? c3y : c3n));
+  c3_t    ok_t = ( 0 == u3h(pro) ) && ( c3y == u3t(pro) );
+
+  u3z(pro);
+  if ( !ok_t ) {
+    fprintf(stderr, "sand: %s: failed\r\n", cap_c);
+  }
+  return ok_t;
+}
+
+/* _test_sand(): sand zones: on inner roads when a size is set and the
+**               leak check is off, and never on the home road.
+*/
+static c3_i
+_test_sand(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_h    wag_h = u3C.wag_h;
+  u3_noun cel   = u3nc(1, 2);
+  c3_i    ret_i = 1;
+
+  if (  (&(u3H->rod_u) != u3R)
+     || (u3R->how.fag_w & u3a_flag_zone)
+     || (c3y == u3a_is_senior(u3R, cel))
+     || u3a_in_sand(u3R, cel)
+     || (1 != u3a_use(cel)) )
+  {
+    fprintf(stderr, "sand: a zone on the home road\r\n");
+    ret_i = 0;
+  }
+  u3z(cel);
+
+  u3C.san_w  = 64;
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+  ret_i = _sand_run("a zone on inner roads", 1) && ret_i;
+
+  u3C.wag_h |= u3o_debug_ram;
+  ret_i = _sand_run("none under the leak check", 0) && ret_i;
+
+  u3C.wag_h &= ~(c3_h)u3o_debug_ram;
+  u3C.san_w  = 0;
+  ret_i = _sand_run("none with a size of 0", 0) && ret_i;
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+
+  if ( u3H->rod_u.how.fag_w & u3a_flag_zone ) {
+    fprintf(stderr, "sand: a zone on the home road afterwards\r\n");
+    ret_i = 0;
+  }
   return ret_i;
 }
 
@@ -558,6 +922,59 @@ u3m_soft_top(c3_w    mil_w,
              u3_noun   arg,
              void    (*hom_f)(void));
 
+/* _wide_bail(): u3m_soft_top() test fn: on a road with a heap, ask for
+**   more than the road has. _wide_love() (u3m_Love_f) reads the road's
+**   hat as its exit starts.
+*/
+static u3a_road* _wide_rod_u;
+static u3_post   _wide_was_p;
+static u3_post   _wide_now_p;
+
+static void
+_wide_love(void)
+{
+  _wide_now_p = _wide_rod_u->hat_p;
+}
+
+static u3_noun
+_wide_bail(u3_noun arg)
+{
+  u3_noun cel = u3nc(1, 2);
+
+  _wide_rod_u = u3R;
+  _wide_was_p = u3R->hat_p;
+
+  (void)u3a_walloc(u3a_open(u3R) + (((c3_w)1) << u3a_page));
+  return cel;
+}
+
+/* _test_wide_bail(): an allocation that doesn't fit leaves the hat
+**   where it was.
+*/
+static c3_i
+_test_wide_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  u3C.san_w  = 0;
+  u3m_Love_f = _wide_love;
+  gon = u3m_soft_top(0, (1 << 18), _wide_bail, 0, 0);
+  u3m_Love_f = 0;
+  u3C.san_w  = san_w;
+
+  if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+     || !_wide_was_p || (_wide_was_p != _wide_now_p) )
+  {
+    fprintf(stderr, "wide bail: hat %" PRIxc3_w " then %" PRIxc3_w "\r\n",
+                    _wide_was_p, _wide_now_p);
+    ret_i = 0;
+  }
+  u3z(gon);
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -597,6 +1014,195 @@ _test_take_fail(void)
   return ret_i;
 }
 
+/* _bare_bail(): under the trap of the u3m_soft_top() that runs it, enter
+**   [dep] roads by u3m_hate() alone, put a cell on each, and bail [how]
+**   on the last. [arg] is [dep how].
+*/
+static u3_noun
+_bare_bail(u3_noun arg)
+{
+  c3_w dep_w = u3r_word(0, u3h(arg));
+  c3_m how_m = u3t(arg);
+
+  u3z(arg);
+
+  while ( dep_w-- ) {
+    u3m_hate(0);
+    (void)u3nc(1, 2);
+  }
+
+  u3m_bail(how_m);
+  return u3_none;
+}
+
+/* _test_bare_bail(): a bail on a road entered without a trap goes back
+**   to the road that entered it, and bails again there, one road at a
+**   time up to the trap: the trap gets the ball the bail made, and the
+**   roads it unwinds give back what they held.
+*/
+static c3_i
+_test_bare_bail(void)
+{
+  c3_i ret_i = 1;
+  c3_w dep_w;
+
+  for ( dep_w = 1; dep_w <= 3; dep_w++ ) {
+    u3_noun gon = u3m_soft_top(0, (1 << 18), _bare_bail,
+                               u3nc(dep_w, c3__exit), 0);
+
+    if ( (2 != u3h(gon)) || (&(u3H->rod_u) != u3R) ) {
+      fprintf(stderr, "bare bail: exit at %d deep\r\n", (c3_i)dep_w);
+      ret_i = 0;
+    }
+    u3z(gon);
+
+    gon = u3m_soft_top(0, (1 << 18), _bare_bail, u3nc(dep_w, c3__meme), 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "bare bail: meme at %d deep\r\n", (c3_i)dep_w);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  return ret_i;
+}
+
+/* _tight_bail(): u3m_soft_top() test fn: a bail on a road that has no
+**   heap, no room left in its sand zone if it has one, and its stack
+**   half a page from its hat. [arg] is the mote: %exit bails outright,
+**   %meme by making a cell there is no room for.
+*/
+static c3_t _tight_zon_t;
+
+static u3_noun
+_tight_bail(u3_noun arg)
+{
+  c3_w gap_w = ((c3_w)1) << (u3a_page - 1);
+
+  if ( u3R->hep.siz_w || u3R->cel.cel_p ) {
+    return c3n;
+  }
+
+  _tight_zon_t = !!(u3R->how.fag_w & u3a_flag_sand);
+
+  if ( _tight_zon_t ) {
+    u3R->san_p = u3R->rut_p;
+  }
+
+  u3R->cap_p = ( c3y == u3a_is_north(u3R) )
+             ? (u3R->hat_p + gap_w)
+             : (u3R->hat_p - gap_w);
+
+  if ( c3__exit == arg ) {
+    return u3m_bail(c3__exit);
+  }
+  return u3nc(1, 2);
+}
+
+/* _test_tight_bail(): the ball of a bail is made where nothing else
+**   can be: the road's stack is given back first, and a road with no
+**   heap has room for one then. The mote is the bail's own: an %exit
+**   stays an %exit.
+*/
+static c3_i
+_test_tight_bail(void)
+{
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 2; i_w++ ) {
+    c3_t    zon_t = !i_w;
+    u3_noun gon;
+
+    u3C.san_w = zon_t ? 64 : 0;
+
+    gon = u3m_soft_top(0, (1 << 18), _tight_bail, c3__exit, 0);
+
+    if (  (2 != u3h(gon)) || (zon_t != _tight_zon_t)
+       || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "tight bail: exit, zone %d\r\n", (c3_i)zon_t);
+      ret_i = 0;
+    }
+    u3z(gon);
+
+    gon = u3m_soft_top(0, (1 << 18), _tight_bail, c3__meme, 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (zon_t != _tight_zon_t) || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "tight bail: meme, zone %d\r\n", (c3_i)zon_t);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
+/* _full_bail(): u3m_soft_top() test fn: cells until the road has no
+**   room for another.
+*/
+static c3_t _full_zon_t;
+
+static u3_noun
+_full_bail(u3_noun arg)
+{
+  u3_noun lis = u3_nul;
+
+  _full_zon_t = !!(u3R->how.fag_w & u3a_flag_sand);
+
+  while ( 1 ) {
+    lis = u3nc(arg, lis);
+  }
+  return lis;
+}
+
+/* _test_full_bail(): a road filled with cells bails %meme, and the bail
+**   makes its ball: without a sand zone, with a small one (filled, and
+**   then the counted heap past it), and with one of half the road.
+*/
+static c3_i
+_test_full_bail(void)
+{
+  static const c3_w zon_w[3] = { 0, 1, 64 };
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    u3_noun gon;
+
+    u3C.san_w = zon_w[i_w];
+
+    gon = u3m_soft_top(0, (1 << 18), _full_bail, 0, 0);
+
+    if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+       || (!!zon_w[i_w] != _full_zon_t) || (&(u3H->rod_u) != u3R) )
+    {
+      fprintf(stderr, "full bail: zone of %d MB\r\n", (c3_i)zon_w[i_w]);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -604,6 +1210,11 @@ main(int argc, char* argv[])
 
   if ( !_test_meme() ) {
     fprintf(stderr, "test meme: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_road_lazy() ) {
+    fprintf(stderr, "test road lazy: failed\r\n");
     exit(1);
   }
 
@@ -618,6 +1229,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test defer: ok\r\n");
+
+  //  a failure at the top level asks for a grab (u3o_check_corrupt),
+  //  and until it runs a leak is expected, and not a crash: run it
+  //  here, so that the check at the end holds for the tests after
+  //
+  u3m_vgrab_check(0, 0);
 
   if ( !_test_reap() ) {
     fprintf(stderr, "test reap: failed\r\n");
@@ -635,6 +1252,20 @@ main(int argc, char* argv[])
     fprintf(stderr, "test take fail: failed\r\n");
     exit(1);
   }
+
+  //  the failed exit left part of what it took on the home road, and
+  //  asked for the grab that frees it
+  //
+  if ( !(u3C.wag_h & u3o_check_corrupt) ) {
+    fprintf(stderr, "test take fail: no grab asked for\r\n");
+    exit(1);
+  }
+  u3m_vgrab_check(0, 0);
+
+  if ( !u3a_sweep_leaked() ) {
+    fprintf(stderr, "test take fail: nothing left by the failed takes\r\n");
+    exit(1);
+  }
   fprintf(stderr, "test take fail: ok\r\n");
 
   if ( !_test_edit_road() ) {
@@ -642,6 +1273,36 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test edit road: ok\r\n");
+
+  if ( !_test_bare_bail() ) {
+    fprintf(stderr, "test bare bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test bare bail: ok\r\n");
+
+  if ( !_test_tight_bail() ) {
+    fprintf(stderr, "test tight bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test tight bail: ok\r\n");
+
+  if ( !_test_full_bail() ) {
+    fprintf(stderr, "test full bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test full bail: ok\r\n");
+
+  if ( !_test_sand() ) {
+    fprintf(stderr, "test sand: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test sand: ok\r\n");
+
+  if ( !_test_wide_bail() ) {
+    fprintf(stderr, "test wide bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test wide bail: ok\r\n");
 
   //  GC, failing on a leak
   //

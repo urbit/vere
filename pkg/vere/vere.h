@@ -296,6 +296,7 @@
         c3_y    lom_y;                      //      loom bex
         c3_y    lut_y;                      //      urth-loom bex
         c3_w    per_w;                      //  -M, cap persistent memo cache
+        c3_w    san_w;                      //      sand zone of a road, in MB
         c3_c*   til_c;                      //  -n, play till eve_d
         c3_o    pro;                        //  -P, profile
         c3_s    per_s;                      //      http port
@@ -549,7 +550,7 @@
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed
           c3_d             epo_d;               //  current epoch number
-          c3_h            hit_h[100];          //  batch histogram
+          c3_h            hit_h[101];          //  batch histogram, by length
           struct {                              //  new write queue
             u3_feat*       ent_u;               //  queue entry (highest)
             u3_feat*       ext_u;               //  queue exit (lowest)

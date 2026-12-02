@@ -617,6 +617,58 @@ _edit_bench(void)
 
 /* main(): run all benchmarks
 */
+/* _hop_run(): enter and leave a road [num_w] times, making and freeing
+**   [cel_w] cells on each; ns a hop.
+*/
+static double
+_hop_run(c3_w num_w, c3_w cel_w)
+{
+  c3_d ber_d = _bench_ns();
+  c3_w i_w, j_w;
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    u3_noun som = u3_nul;
+
+    u3m_hate(0);
+    for ( j_w = 0; j_w < cel_w; j_w++ ) som = u3nc(j_w, som);
+    u3z(som);
+    u3m_love(u3_nul);
+  }
+  return (double)(_bench_ns() - ber_d) / (double)num_w;
+}
+
+/* _hop_row(): a road's entry and exit with [cel_w] cells made on it,
+**   from home and from an inner road.
+*/
+static void
+_hop_row(const c3_c* lab_c, c3_w cel_w)
+{
+  c3_w   num_w = 200000;
+  double hom_f = _hop_run(num_w, cel_w);
+  double inn_f;
+
+  u3m_hate(0);
+  inn_f = _hop_run(num_w, cel_w);
+  u3m_love(u3_nul);
+
+  fprintf(stderr, "  %-12s %8.1f ns  %8.1f ns\r\n", lab_c, inn_f, hom_f);
+}
+
+/* _hop_bench(): the cost of a road: its entry and exit, unused and with
+**   cells made on it.
+*/
+static void
+_hop_bench(void)
+{
+  fprintf(stderr, "\r\nroad entry and exit:\r\n");
+  fprintf(stderr, "  %-12s %11s  %11s\r\n", "", "inner", "home");
+
+  _hop_row("unused", 0);
+  _hop_row("1 cell", 1);
+  _hop_row("16 cells", 16);
+  _hop_row("256 cells", 256);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -626,6 +678,7 @@ main(int argc, char* argv[])
   _cue_bench();
   _cue_soft_bench();
   _alloc_bench();
+  _hop_bench();
   _edit_bench();
 
   //  GC
