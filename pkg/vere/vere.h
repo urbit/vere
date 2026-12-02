@@ -873,14 +873,14 @@
         u3_disk*
         u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e);
 
-      /* u3_disk_etch(): serialize an event for persistence, every atom
-      **                 in full. RETAIN [eve]
+      /* u3_disk_clob_home(): the clobs a snapshot of the pier at [pax_c]
+      **                      names are in its latest epoch: tell the
+      **                      clob store, without loading the pier. for
+      **                      whoever calls u3m_boot() on its own, and
+      **                      only reads.
       */
-        size_t
-        u3_disk_etch(u3_disk* log_u,
-                     u3_noun    eve,
-                     c3_h     mug_h,
-                     c3_y**   out_y);
+        void
+        u3_disk_clob_home(const c3_c* pax_c);
 
       /* u3_disk_sift(): parse a persisted event buffer that names
       **                 no clobs.

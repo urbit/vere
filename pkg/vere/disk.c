@@ -87,6 +87,7 @@ static c3_o
 _disk_commit_work(u3_disk* log_u)
 {
   c3_o ret_o = c3y;
+  c3_t dir_t = ( 0 != log_u->sav_u.fid_w );
 
   for ( c3_w i_w = 0; i_w < log_u->sav_u.fid_w; i_w++ ) {
     c3_i fid_i = log_u->sav_u.fid_i[i_w];
@@ -101,6 +102,29 @@ _disk_commit_work(u3_disk* log_u)
   c3_free(log_u->sav_u.fid_i);
   log_u->sav_u.fid_i = 0;
   log_u->sav_u.fid_w = 0;
+
+  //  every file the batch pinned was named in the current epoch: one
+  //  sync of that directory covers them all
+  //
+  if ( dir_t && (c3y == ret_o) ) {
+    c3_c epo_c[8193];
+    c3_i epo_i;
+
+    snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d,
+                    log_u->com_u->pax_c, log_u->epo_d);
+
+    if (  (-1 == (epo_i = c3_open(epo_c, O_RDONLY)))
+       || (-1 == c3_sync(epo_i)) )
+    {
+      fprintf(stderr, "disk: clob sync %s failed: %s\r\n",
+                      epo_c, strerror(errno));
+      ret_o = c3n;
+    }
+
+    if ( -1 != epo_i ) {
+      close(epo_i);
+    }
+  }
 
   if ( c3n == ret_o ) {
     return c3n;
@@ -154,47 +178,6 @@ _disk_commit_start(u3_disk* log_u)
                                           _disk_commit_after_cb);
 }
 
-/* u3_disk_etch(): serialize an event for persistence. RETAIN [eve]
-*/
-size_t
-u3_disk_etch(u3_disk* log_u,
-             u3_noun    eve,
-             c3_h     mug_h,
-             c3_y**   out_y)
-{
-  size_t len_i;
-  c3_y*  dat_y;
-#ifdef DISK_TRACE_JAM
-  u3t_event_trace("disk etch", 'B');
-#endif
-
-  //  XX check version number in log_u
-  //  XX needs api redesign to limit allocations
-  //
-  {
-    u3_atom mat = u3qe_jam(eve);
-    c3_w  len_w = u3r_met(3, mat);
-
-    len_i = 4 + len_w;
-    dat_y = c3_malloc(len_i);
-
-    dat_y[0] = mug_h & 0xff;
-    dat_y[1] = (mug_h >> 8) & 0xff;
-    dat_y[2] = (mug_h >> 16) & 0xff;
-    dat_y[3] = (mug_h >> 24) & 0xff;
-    u3r_bytes(0, len_w, dat_y + 4, mat);
-
-    u3z(mat);
-  }
-
-#ifdef DISK_TRACE_JAM
-  u3t_event_trace("disk etch", 'E');
-#endif
-
-  *out_y = dat_y;
-  return len_i;
-}
-
 /* _disk_pin_cb(): leave a clob out of an event, pinning it.
 */
 static c3_o
@@ -205,10 +188,10 @@ _disk_pin_cb(void* ptr_v, u3_atom a, u3a_hole* hol_u)
   return u3a_clob_pin(a, hol_u, &fet_u->fid_i, &fet_u->fid_w);
 }
 
-/* _disk_etch_feat(): serialize an event for persistence in [fet_u]: the
-**                    event as u3_disk_etch() writes it but with each
-**                    clob left out, and the holes they leave, for the
-**                    CLOBS table. RETAIN [eve]
+/* _disk_etch_feat(): serialize an event for persistence in [fet_u]: its
+**                    mug (4 bytes, little-endian), then its jam with
+**                    each clob left out; and the holes they leave, for
+**                    the CLOBS table. RETAIN [eve]
 */
 static void
 _disk_etch_feat(u3_feat* fet_u, u3_noun eve, c3_h mug_h)
@@ -1178,6 +1161,47 @@ _disk_epoc_meta(u3_disk*    log_u,
   return c3y;
 }
 
+/* _disk_epoc_mark(): durably set the version of the epoch at [epo_c].
+*/
+static c3_o
+_disk_epoc_mark(const c3_c* epo_c, c3_h ver_h)
+{
+  c3_c  epi_c[8193];
+  c3_c  epv_c[8193];
+  FILE* epv_f;
+
+  snprintf(epi_c, sizeof(epi_c), "%s/epoc.tmp", epo_c);
+  snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
+
+  if (  !(epv_f = fopen(epi_c, "w"))
+     || (0 > fprintf(epv_f, "%d", ver_h))
+     || fflush(epv_f)
+     || (-1 == c3_sync(fileno(epv_f)))
+     || fclose(epv_f)
+     || (-1 == rename(epi_c, epv_c)) )
+  {
+    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+    return c3n;
+  }
+
+#ifndef U3_OS_windows
+  {
+    c3_i epo_i = c3_open(epo_c, O_RDONLY);
+
+    if ( (-1 == epo_i) || (-1 == c3_sync(epo_i)) ) {
+      fprintf(stderr, "disk: sync epoch dir failed: %s\r\n", strerror(errno));
+      if ( -1 != epo_i ) {
+        close(epo_i);
+      }
+      return c3n;
+    }
+    close(epo_i);
+  }
+#endif
+
+  return c3y;
+}
+
 /* _disk_epoc_zero: make epoch zero.
 */
 static c3_o
@@ -1208,22 +1232,12 @@ _disk_epoc_zero(c3_c* pax_c)
 #endif
 
   //  create epoch version file, overwriting any existing file
-  c3_c epi_c[8193];
   c3_c epv_c[8193];
-  snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
   snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
-  FILE* epv_f = fopen(epi_c, "w");  // XX errors
 
   //  NB: an epoch is U3E_VER3 only once it holds a clob
   //
-  if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", U3E_VER2))
-     || fflush(epv_f)
-     || (-1 == c3_sync(fileno(epv_f)))
-     || fclose(epv_f)
-     || (-1 == rename(epi_c, epv_c)) )
-  {
-    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+  if ( c3n == _disk_epoc_mark(epo_c, U3E_VER2) ) {
     goto fail3;
   }
 
@@ -1267,47 +1281,6 @@ _disk_epoc_zero(c3_c* pax_c)
   return c3n;
 }
 
-/* _disk_epoc_mark(): durably set the version of the epoch at [epo_c].
-*/
-static c3_o
-_disk_epoc_mark(const c3_c* epo_c, c3_h ver_h)
-{
-  c3_c  epi_c[8193];
-  c3_c  epv_c[8193];
-  FILE* epv_f;
-
-  snprintf(epi_c, sizeof(epi_c), "%s/epoc.tmp", epo_c);
-  snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
-
-  if (  !(epv_f = fopen(epi_c, "w"))
-     || (0 > fprintf(epv_f, "%d", ver_h))
-     || fflush(epv_f)
-     || (-1 == c3_sync(fileno(epv_f)))
-     || fclose(epv_f)
-     || (-1 == rename(epi_c, epv_c)) )
-  {
-    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
-    return c3n;
-  }
-
-#ifndef U3_OS_windows
-  {
-    c3_i epo_i = c3_open(epo_c, O_RDONLY);
-
-    if ( (-1 == epo_i) || (-1 == c3_sync(epo_i)) ) {
-      fprintf(stderr, "disk: sync epoch dir failed: %s\r\n", strerror(errno));
-      if ( -1 != epo_i ) {
-        close(epo_i);
-      }
-      return c3n;
-    }
-    close(epo_i);
-  }
-#endif
-
-  return c3y;
-}
-
 /* _disk_epoc_clob(): the current epoch is about to hold its first clob.
 **
 **   an older binary reads an event that names a clob as holding 0 in
@@ -1342,6 +1315,45 @@ _disk_epoc_home(u3_disk* log_u, c3_d epo_d, c3_h ver_h)
   snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d, log_u->com_u->pax_c, epo_d);
 
   u3a_clob_home(epo_c, ( U3E_VER3 > ver_h ) ? _disk_epoc_clob : 0, log_u);
+}
+
+/* u3_disk_clob_home(): see vere.h.
+*/
+void
+u3_disk_clob_home(const c3_c* pax_c)
+{
+  c3_c           log_c[8193];
+  c3_c           epo_c[8193];
+  DIR*           dir_u;
+  struct dirent* den_u;
+  c3_o           hav_o = c3n;
+  c3_d           lat_d = 0;
+
+  snprintf(log_c, sizeof(log_c), "%s/.urb/log", pax_c);
+
+  if ( !(dir_u = c3_opendir(log_c)) ) {
+    return;
+  }
+
+  while ( (den_u = readdir(dir_u)) ) {
+    c3_d val_d;
+    c3_i car_i;
+
+    if (  (1 == sscanf(den_u->d_name, "0i%" SCNu64 "%n", &val_d, &car_i))
+       && (0 < car_i)
+       && ('\0' == den_u->d_name[car_i]) )
+    {
+      hav_o = c3y;
+      lat_d = c3_max(lat_d, val_d);
+    }
+  }
+
+  closedir(dir_u);
+
+  if ( c3y == hav_o ) {
+    snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d, log_c, lat_d);
+    u3a_clob_home(epo_c, 0, 0);
+  }
 }
 
 /* _disk_epoc_roll: epoch rollover.
@@ -1413,20 +1425,10 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
 #endif
 
   //  create epoch version file, overwriting any existing file
-  c3_c epi_c[8193];
   c3_c epv_c[8193];
-  snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
   snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
-  FILE* epv_f = fopen(epi_c, "w");
 
-  if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", epv_h))
-     || fflush(epv_f)
-     || (-1 == c3_sync(fileno(epv_f)))
-     || fclose(epv_f)
-     || (-1 == rename(epi_c, epv_c)) )
-  {
-    fprintf(stderr, "disk: write epoc.txt failed %s\r\n", strerror(errno));
+  if ( c3n == _disk_epoc_mark(epo_c, epv_h) ) {
     goto fail3;
   }
 
