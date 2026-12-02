@@ -171,10 +171,30 @@
     /* u3a_clob_file(): the bytes of the file at [pax_c], as an atom over
     **                  a private copy of it, [len_d] bytes long; none if
     **                  that can't be done, and the caller should read the
-    **                  file instead.
+    **                  file instead. the atom's mug is known.
     */
       u3_weak
       u3a_clob_file(const c3_c* pax_c, c3_d* len_d);
+
+    /* u3a_clob_bytes(): the atom of the [len_d] bytes at [byt_y], over a
+    **                   new file of them; none if that can't be done, and
+    **                   the caller should build the atom instead.
+    */
+      u3_weak
+      u3a_clob_bytes(const c3_y* byt_y, c3_d len_d);
+
+    /* u3a_clob_send(): if [a] is a clob, make [pax_c] a private copy of
+    **                  its file, replacing a plain file there: a clone
+    **                  where the filesystem can. no means: write the
+    **                  bytes.
+    */
+      c3_o
+      u3a_clob_send(u3_atom a, const c3_c* pax_c);
+
+    /* u3a_clob_warm(): if [a] is a clob, all of it is about to be read.
+    */
+      void
+      u3a_clob_warm(u3_atom a);
 
     /* u3a_clob_gift(): if [a] is a clob, link its file for another
     **                  process and describe it in [hol_u] (but for

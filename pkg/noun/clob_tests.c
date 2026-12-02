@@ -342,6 +342,211 @@ _test_norm(void)
   return ret_i;
 }
 
+/* _slurp(): the [len_d] bytes of the file at [pax_c], or null.
+*/
+static c3_y*
+_slurp(const c3_c* pax_c, c3_d len_d)
+{
+  struct stat buf_u;
+  c3_i        fid_i = open(pax_c, O_RDONLY);
+  c3_y*       byt_y;
+
+  if ( fid_i < 0 ) {
+    return 0;
+  }
+
+  if ( fstat(fid_i, &buf_u) || ((c3_d)buf_u.st_size != len_d) ) {
+    close(fid_i);
+    return 0;
+  }
+
+  byt_y = c3_malloc(len_d);
+  u3_assert( (ssize_t)len_d == read(fid_i, byt_y, len_d) );
+  close(fid_i);
+  return byt_y;
+}
+
+/* _test_made(): the mug a staged file is given, clobs made of bytes,
+**               and a clob written out as a file.
+*/
+static c3_i
+_test_made(void)
+{
+  static const c3_d len_d[] = {
+    9, 4096, 65535, 65536, 65537,
+    _MEG - 1, _MEG, _MEG + 1, _MEG + 2, _MEG + 3, (2 * _MEG) + 7
+  };
+  c3_i ret_i = 1;
+
+  //  the mug read from the file is the mug of the atom
+  //
+  for ( c3_w i_w = 0; i_w < (sizeof(len_d) / sizeof(len_d[0])); i_w++ ) {
+    for ( c3_w pad_w = 0; pad_w < 2; pad_w++ ) {
+      c3_d    all_d = len_d[i_w] + (pad_w ? 70000 : 0);
+      c3_y*   byt_y = c3_calloc(all_d);
+      c3_y*   pat_y = _fill(len_d[i_w], (c3_y)(i_w + 3));
+      u3_weak cob;
+      u3_atom ref;
+
+      memcpy(byt_y, pat_y, len_d[i_w]);
+      c3_free(pat_y);
+
+      cob = _stage(all_d, byt_y);
+      ref = u3i_bytes(all_d, byt_y);
+
+      if (  (u3_none == cob)
+         || !u3a_clob_of(cob)
+         || !((u3a_atom*)u3a_to_ptr(cob))->mug_w
+         || (((u3a_atom*)u3a_to_ptr(cob))->mug_w != u3r_mug(ref)) )
+      {
+        fprintf(stderr, "made: mug of %" PRIu64 " bytes (+%" PRIu64 " zeros)\r\n",
+                        len_d[i_w], all_d - len_d[i_w]);
+        ret_i = 0;
+      }
+
+      if ( u3_none != cob ) {
+        u3z(cob);
+      }
+      u3z(ref);
+      c3_free(byt_y);
+    }
+  }
+
+  //  a clob of bytes, and out to a file again
+  //
+  {
+    c3_d    siz_d = (3 * _MEG) + 11;
+    c3_y*   byt_y = _fill(siz_d, 21);
+    u3_weak   cob = u3a_clob_bytes(byt_y, siz_d);
+    u3_atom   ref = u3i_bytes(siz_d, byt_y);
+    c3_c    out_c[2048];
+    c3_c    lnk_c[2048];
+
+    snprintf(out_c, sizeof(out_c), "%s/out.bin", _T.pir_c);
+    snprintf(lnk_c, sizeof(lnk_c), "%s/lnk.bin", _T.pir_c);
+
+    if (  (u3_none == cob)
+       || !u3a_clob_of(cob)
+       || (1 != _count(_T.tmp_c))
+       || !_same(cob, siz_d, byt_y)
+       || (c3n == u3r_sing(cob, ref))
+       || (u3r_mug(cob) != u3r_mug(ref)) )
+    {
+      fprintf(stderr, "made: clob of bytes\r\n");
+      ret_i = 0;
+    }
+    else {
+      struct stat buf_u;
+      c3_y*       got_y;
+
+      //  a new file
+      //
+      if (  (c3n == u3a_clob_send(cob, out_c))
+         || !(got_y = _slurp(out_c, siz_d)) )
+      {
+        fprintf(stderr, "made: send\r\n");
+        ret_i = 0;
+      }
+      else {
+        if ( memcmp(got_y, byt_y, siz_d) ) {
+          fprintf(stderr, "made: sent bytes differ\r\n");
+          ret_i = 0;
+        }
+        c3_free(got_y);
+      }
+
+      //  over a file that's there, whose mode it keeps
+      //
+      {
+        c3_y* oth_y = _fill(100, 5);
+
+        _spit(out_c, 100, oth_y);
+        c3_free(oth_y);
+        u3_assert( 0 == chmod(out_c, 0640) );
+      }
+
+      if (  (c3n == u3a_clob_send(cob, out_c))
+         || !(got_y = _slurp(out_c, siz_d)) )
+      {
+        fprintf(stderr, "made: send over a file\r\n");
+        ret_i = 0;
+      }
+      else {
+        if (  memcmp(got_y, byt_y, siz_d)
+           || stat(out_c, &buf_u)
+           || (0640 != (buf_u.st_mode & 0777)) )
+        {
+          fprintf(stderr, "made: sent over a file wrongly\r\n");
+          ret_i = 0;
+        }
+        c3_free(got_y);
+      }
+
+      //  the file sent is its own: writing it leaves the clob alone
+      //
+      {
+        c3_y* oth_y = _fill(siz_d, 77);
+
+        _spit(out_c, siz_d, oth_y);
+        c3_free(oth_y);
+
+        if ( !_same(cob, siz_d, byt_y) ) {
+          fprintf(stderr, "made: clob follows the file sent\r\n");
+          ret_i = 0;
+        }
+      }
+
+      //  not through a link, nor over a second name: the caller writes
+      //
+      u3_assert( 0 == symlink(out_c, lnk_c) );
+
+      if ( c3y == u3a_clob_send(cob, lnk_c) ) {
+        fprintf(stderr, "made: sent through a symlink\r\n");
+        ret_i = 0;
+      }
+
+      u3_assert( 0 == unlink(lnk_c) );
+      u3_assert( 0 == link(out_c, lnk_c) );
+
+      if ( c3y == u3a_clob_send(cob, out_c) ) {
+        fprintf(stderr, "made: sent over a linked file\r\n");
+        ret_i = 0;
+      }
+
+      unlink(lnk_c);
+      unlink(out_c);
+
+      //  nothing of ours is left but the clob's own file
+      //
+      if ( 1 != _count(_T.tmp_c) ) {
+        fprintf(stderr, "made: %" PRIc3_w " loose files after send\r\n",
+                        _count(_T.tmp_c));
+        ret_i = 0;
+      }
+    }
+
+    //  an ordinary atom is not sent
+    //
+    if ( c3y == u3a_clob_send(ref, out_c) ) {
+      fprintf(stderr, "made: sent a plain atom\r\n");
+      ret_i = 0;
+    }
+
+    if ( u3_none != cob ) {
+      u3z(cob);
+    }
+    u3z(ref);
+    c3_free(byt_y);
+  }
+
+  if ( 0 != _count(_T.tmp_c) ) {
+    fprintf(stderr, "made: files left\r\n");
+    ret_i = 0;
+  }
+
+  return ret_i;
+}
+
 /* _test_wire(): a message carries a clob as a link, not as bytes.
 */
 static c3_i
@@ -994,6 +1199,11 @@ main(int argc, char* argv[])
 
   if ( !_test_norm() ) {
     fprintf(stderr, "test clob norm: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_made() ) {
+    fprintf(stderr, "test clob made: failed\r\n");
     exit(1);
   }
 

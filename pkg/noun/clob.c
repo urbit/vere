@@ -46,6 +46,9 @@ void    u3a_clob_fall(u3a_clob* cob_u) { (void)cob_u; }
 c3_i    u3a_clob_open(const u3a_clob* cob_u) { (void)cob_u; return -1; }
 u3_weak u3a_clob_file(const c3_c* pax_c, c3_d* len_d) { (void)pax_c; (void)len_d; return u3_none; }
 u3_weak u3a_clob_take(const u3a_hole* hol_u) { (void)hol_u; return u3_none; }
+void    u3a_clob_warm(u3_atom a) { (void)a; }
+u3_weak u3a_clob_bytes(const c3_y* byt_y, c3_d len_d) { (void)byt_y; (void)len_d; return u3_none; }
+c3_o    u3a_clob_send(u3_atom a, const c3_c* pax_c) { (void)a; (void)pax_c; return c3n; }
 u3_weak u3a_clob_load(const u3a_hole* hol_u) { (void)hol_u; return u3_none; }
 
 void
@@ -81,9 +84,10 @@ u3a_clob_roll(const c3_c* epo_c, c3_w* num_w)
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <sys/mman.h>
 
 #if defined(U3_OS_osx)
 #  include <sys/attr.h>
@@ -270,6 +274,208 @@ _clob_copy(const c3_c* src_c, const c3_c* dst_c)
   return ret_o;
 }
 
+/* _clob_write(): write all [len_d] bytes at [byt_y] to [fid_i].
+*/
+static c3_o
+_clob_write(c3_i fid_i, const c3_y* byt_y, c3_d len_d)
+{
+  c3_d off_d = 0;
+
+  while ( off_d < len_d ) {
+    size_t ned_i  = (size_t)c3_min(len_d - off_d, (c3_d)1 << 30);
+    c3_zs  rit_zs = write(fid_i, byt_y + off_d, ned_i);
+
+    if ( rit_zs < 0 ) {
+      if ( EINTR == errno ) {
+        continue;
+      }
+      return c3n;
+    }
+    off_d += (c3_d)rit_zs;
+  }
+
+  return c3y;
+}
+
+/* _clob_read(): read [len_i] bytes of [fid_i] at [off_d] into [buf_y].
+*/
+static c3_o
+_clob_read(c3_i fid_i, c3_y* buf_y, size_t len_i, c3_d off_d)
+{
+  size_t got_i = 0;
+
+  while ( got_i < len_i ) {
+    c3_zs red_zs = pread(fid_i, buf_y + got_i, len_i - got_i,
+                         (off_t)(off_d + got_i));
+
+    if ( red_zs < 0 ) {
+      if ( EINTR == errno ) {
+        continue;
+      }
+      return c3n;
+    }
+    else if ( !red_zs ) {
+      return c3n;
+    }
+    got_i += (size_t)red_zs;
+  }
+
+  return c3y;
+}
+
+#define _CLOB_BUF  ((size_t)1 << 20)
+
+static inline c3_h
+_clob_rotl(c3_h x_h, c3_y r_y)
+{
+  return (x_h << r_y) | (x_h >> (32 - r_y));
+}
+
+/* _clob_murmur(): MurmurHash3_x86_32 (Austin Appleby, public domain) of
+**                 the first [len_h] bytes of [fid_i], seeded [syd_h],
+**                 read through [buf_y] (_CLOB_BUF bytes).
+*/
+static c3_o
+_clob_murmur(c3_i fid_i, c3_h len_h, c3_h syd_h, c3_y* buf_y, c3_h* out_h)
+{
+  c3_h has_h = syd_h;
+  c3_h off_h = 0;
+
+  while ( 1 ) {
+    //  every read but the last is a whole number of blocks
+    //
+    size_t ned_i = (size_t)c3_min((c3_d)(len_h - off_h), (c3_d)_CLOB_BUF);
+    size_t blk_i = ned_i >> 2;
+    size_t i_i;
+
+    if ( ned_i && (c3n == _clob_read(fid_i, buf_y, ned_i, off_h)) ) {
+      return c3n;
+    }
+
+    for ( i_i = 0; i_i < blk_i; i_i++ ) {
+      c3_h key_h;
+
+      //  XX: assumes little-endian, as u3r_mug_bytes() does
+      //
+      memcpy(&key_h, buf_y + (i_i << 2), 4);
+
+      key_h *= 0xcc9e2d51;
+      key_h  = _clob_rotl(key_h, 15);
+      key_h *= 0x1b873593;
+
+      has_h ^= key_h;
+      has_h  = _clob_rotl(has_h, 13);
+      has_h  = (has_h * 5) + 0xe6546b64;
+    }
+
+    off_h += (c3_h)ned_i;
+
+    if ( off_h == len_h ) {
+      const c3_y* tal_y = buf_y + (blk_i << 2);
+      c3_h        key_h = 0;
+
+      c3_y        tal_i = (c3_y)(len_h & 3);
+
+      if ( tal_i ) {
+        key_h ^= ( tal_i > 2 ) ? ((c3_h)tal_y[2] << 16) : 0;
+        key_h ^= ( tal_i > 1 ) ? ((c3_h)tal_y[1] << 8)  : 0;
+        key_h ^= (c3_h)tal_y[0];
+        key_h *= 0xcc9e2d51;
+        key_h  = _clob_rotl(key_h, 15);
+        key_h *= 0x1b873593;
+        has_h ^= key_h;
+      }
+      break;
+    }
+  }
+
+  has_h ^= len_h;
+  has_h ^= has_h >> 16;
+  has_h *= 0x85ebca6b;
+  has_h ^= has_h >> 13;
+  has_h *= 0xc2b2ae35;
+  has_h ^= has_h >> 16;
+
+  *out_h = has_h;
+  return c3y;
+}
+
+/* _clob_mug_fd(): the mug of the atom whose bytes are the [len_d] of
+**                 [fid_i], as u3r_mug() would have it, by reading the
+**                 file: no page of it need be mapped. 0 if it can't be
+**                 read.
+**
+**   a first pass over a fresh mapping takes a fault a page; reading is
+**   several times quicker, and leaves the reader's memory as it was.
+*/
+static c3_m
+_clob_mug_fd(c3_i fid_i, c3_d len_d)
+{
+  c3_y* buf_y = c3_malloc(_CLOB_BUF);
+  c3_h  syd_h = 0xcafebabe;
+  c3_m  mug_m = 0;
+  c3_h  len_h;
+  c3_w  i_w;
+
+  //  an atom ends at its last byte that isn't zero
+  //
+  while ( len_d ) {
+    size_t ned_i = (size_t)c3_min(len_d, (c3_d)(1 << 16));
+    size_t i_i   = ned_i;
+
+    if ( c3n == _clob_read(fid_i, buf_y, ned_i, len_d - ned_i) ) {
+      goto done;
+    }
+
+    while ( i_i && !buf_y[i_i - 1] ) {
+      i_i--;
+    }
+
+    len_d -= (ned_i - i_i);
+
+    if ( i_i ) {
+      break;
+    }
+  }
+
+  //  u3r_mug_bytes() takes a 32-bit length; so must we, to agree with it
+  //
+  len_h = (c3_h)len_d;
+
+  for ( i_w = 0; i_w < 8; i_w++ ) {
+    c3_h haz_h;
+
+    if ( c3n == _clob_murmur(fid_i, len_h, syd_h, buf_y, &haz_h) ) {
+      goto done;
+    }
+
+    if ( (mug_m = (haz_h >> 31) ^ (haz_h & 0x7fffffff)) ) {
+      goto done;
+    }
+    syd_h++;
+  }
+
+  mug_m = 0x7fff;
+
+done:
+  c3_free(buf_y);
+  return mug_m;
+}
+
+/* _clob_warm(): all of the clob [a] is about to be read.
+*/
+static void
+_clob_warm(u3_atom a)
+{
+  u3a_clob* cob_u = u3a_clob_of(a);
+
+  if ( cob_u ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    (void)madvise((void*)vat_u->buf_w, (size_t)cob_u->len_d, MADV_WILLNEED);
+  }
+}
+
 /* _clob_mint(): the clob over the file at [pax_c], which must be
 **               [*len_d] bytes (or any length, if 0, and then [*len_d]
 **               is set). the file is let go if no clob comes of it.
@@ -311,7 +517,6 @@ _clob_bytes(c3_d tok_d, c3_d len_d)
   c3_c        pax_c[_CLOB_PATH];
   struct stat buf_u;
   c3_i        fid_i;
-  void*       map_v;
   u3_weak     pro = u3_none;
 
   _clob_tmp(pax_c, tok_d);
@@ -319,12 +524,28 @@ _clob_bytes(c3_d tok_d, c3_d len_d)
   if ( (fid_i = c3_open(pax_c, O_RDONLY | O_CLOEXEC)) >= 0 ) {
     if (  (0 == fstat(fid_i, &buf_u))
        && S_ISREG(buf_u.st_mode)
-       && (len_d == (c3_d)buf_u.st_size)
-       && (MAP_FAILED != (map_v = mmap(0, (size_t)len_d, PROT_READ,
-                                       MAP_PRIVATE, fid_i, 0))) )
+       && (len_d == (c3_d)buf_u.st_size) )
     {
-      pro = u3i_bytes((c3_w)len_d, map_v);
-      munmap(map_v, (size_t)len_d);
+      u3i_slab sab_u;
+      c3_d     off_d = 0;
+
+      u3i_slab_init(&sab_u, 3, len_d);
+
+      while ( off_d < len_d ) {
+        size_t ned_i = (size_t)c3_min(len_d - off_d, (c3_d)1 << 26);
+
+        if ( c3n == _clob_read(fid_i, sab_u.buf_y + off_d, ned_i, off_d) ) {
+          break;
+        }
+        off_d += ned_i;
+      }
+
+      if ( off_d == len_d ) {
+        pro = u3i_slab_mint(&sab_u);
+      }
+      else {
+        u3i_slab_free(&sab_u);
+      }
     }
     close(fid_i);
   }
@@ -485,8 +706,105 @@ u3a_clob_file(const c3_c* pax_c, c3_d* len_d)
     return u3_none;
   }
 
-  *len_d = 0;
-  return _clob_mint(dst_c, 0, tok_d, len_d, 0);
+  //  whoever takes a file from the mount wants to know if it changed:
+  //  hash it now, while that's a read
+  //
+  {
+    struct stat buf_u;
+    c3_i        fid_i = c3_open(dst_c, O_RDONLY | O_CLOEXEC);
+    c3_m        mug_m = 0;
+
+    if ( (fid_i >= 0) && (0 == fstat(fid_i, &buf_u)) && (buf_u.st_size > 0) ) {
+      mug_m = _clob_mug_fd(fid_i, (c3_d)buf_u.st_size);
+    }
+
+    if ( fid_i >= 0 ) {
+      close(fid_i);
+    }
+
+    *len_d = 0;
+    return _clob_mint(dst_c, 0, tok_d, len_d, mug_m);
+  }
+}
+
+/* u3a_clob_bytes(): see clob.h.
+*/
+u3_weak
+u3a_clob_bytes(const c3_y* byt_y, c3_d len_d)
+{
+  c3_c dst_c[_CLOB_PATH];
+  c3_d tok_d;
+  c3_i fid_i;
+
+  if ( !_clob_u.tmp_c || !len_d ) {
+    return u3_none;
+  }
+
+  tok_d = _clob_token();
+  _clob_tmp(dst_c, tok_d);
+
+  if ( (fid_i = c3_open(dst_c, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0 ) {
+    return u3_none;
+  }
+
+  {
+    c3_o ret_o = _clob_write(fid_i, byt_y, len_d);
+
+    if ( close(fid_i) < 0 ) {
+      ret_o = c3n;
+    }
+
+    if ( c3n == ret_o ) {
+      c3_unlink(dst_c);
+      return u3_none;
+    }
+  }
+
+  return _clob_mint(dst_c, 0, tok_d, &len_d, 0);
+}
+
+/* u3a_clob_send(): see clob.h.
+*/
+c3_o
+u3a_clob_send(u3_atom a, const c3_c* pax_c)
+{
+  u3a_clob*   cob_u = u3a_clob_of(a);
+  struct stat buf_u;
+  c3_c        src_c[_CLOB_PATH];
+  c3_c        dst_c[_CLOB_PATH];
+  mode_t      mod_u = 0644;
+
+  if (  !cob_u
+     || !_clob_u.tmp_c
+     || (c3n == _clob_path(src_c, cob_u)) )
+  {
+    return c3n;
+  }
+
+  //  we replace the name, so it must be a plain file's only one
+  //
+  if ( 0 == lstat(pax_c, &buf_u) ) {
+    if ( !S_ISREG(buf_u.st_mode) || (1 != buf_u.st_nlink) ) {
+      return c3n;
+    }
+    mod_u = buf_u.st_mode & 0777;
+  }
+  else if ( ENOENT != errno ) {
+    return c3n;
+  }
+
+  _clob_tmp(dst_c, _clob_token());
+
+  if ( c3n == _clob_copy(src_c, dst_c) ) {
+    return c3n;
+  }
+
+  if ( chmod(dst_c, mod_u) || c3_rename(dst_c, pax_c) ) {
+    c3_unlink(dst_c);
+    return c3n;
+  }
+
+  return c3y;
 }
 
 /* u3a_clob_gift(): see clob.h.
@@ -515,7 +833,7 @@ u3a_clob_gift(u3_atom a, u3a_hole* hol_u)
 
   hol_u->ide_d = tok_d;
   hol_u->len_d = cob_u->len_d;
-  hol_u->mug_h = u3r_mug(a);
+  hol_u->mug_h = ((u3a_atom*)u3a_to_ptr(a))->mug_w;
   return c3y;
 }
 
@@ -553,6 +871,14 @@ u3a_clob_take(const u3a_hole* hol_u)
   }
 
   return pro;
+}
+
+/* u3a_clob_warm(): see clob.h.
+*/
+void
+u3a_clob_warm(u3_atom a)
+{
+  _clob_warm(a);
 }
 
 /* _clob_pin(): move the loose file of [cob_u] into the epoch.
@@ -631,7 +957,7 @@ u3a_clob_pin(u3_atom a, u3a_hole* hol_u, c3_i** fid_i, c3_w* num_w)
 
   hol_u->ide_d = cob_u->ide_d;
   hol_u->len_d = cob_u->len_d;
-  hol_u->mug_h = u3r_mug(a);
+  hol_u->mug_h = ((u3a_atom*)u3a_to_ptr(a))->mug_w;
   return c3y;
 }
 
