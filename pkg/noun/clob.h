@@ -211,10 +211,11 @@
 
     /* u3a_clob_pin(): if [a] is a clob, pin it and describe it in [hol_u]
     **                 (but for [bit_d]). if its file is not known to be
-    **                 synced, append to [fid_i] two descriptors, of the
-    **                 file and of its directory, for the caller to sync
-    **                 and close before it commits anything that names the
-    **                 clob. no means: write the bytes.
+    **                 synced, append to [fid_i] a descriptor of it. the
+    **                 caller syncs and closes each, and syncs the
+    **                 directory of pinned files (u3a_clob_home()) once,
+    **                 before it commits anything that names the clob.
+    **                 no means: write the bytes.
     */
       c3_o
       u3a_clob_pin(u3_atom a, u3a_hole* hol_u, c3_i** fid_i, c3_w* num_w);

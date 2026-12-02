@@ -911,7 +911,7 @@ _save_one(c3_c* pir_c, c3_c* epo_c, c3_d len_d, c3_h wag_h)
 
     u3_assert( 1 == num_w );
     u3_assert( 1 == _pro_w );
-    u3_assert( 2 == fid_u.num_w );
+    u3_assert( 1 == fid_u.num_w );
     u3_assert( jam_d < 16 );
     u3_assert( u3a_clob_of(one)->fag_d & u3a_clob_fag_pin );
 
@@ -966,6 +966,33 @@ _save_one(c3_c* pir_c, c3_c* epo_c, c3_d len_d, c3_h wag_h)
 
   //  no clean shutdown: the snapshot is all that's left
   //
+  _exit(0);
+}
+
+/* _save_peek(): in a process of its own: boot the pier as a command
+**               that only reads does, the store told the epoch and
+**               nothing else. the clobs are there; nothing is written.
+*/
+static void
+_save_peek(c3_c* pir_c, c3_c* epo_c, c3_d len_d, c3_h wag_h)
+{
+  c3_y* one_y = _fill(len_d, 21);
+  c3_y* two_y = _fill(len_d, 22);
+
+  u3C.wag_h |= wag_h;
+
+  u3a_clob_home(epo_c, 0, 0);
+  u3m_boot(pir_c, (size_t)1 << 28);
+
+  u3_assert( c3n == u3a_clob_live() );
+  u3_assert( 2 == u3A->eve_d );
+  u3_assert( u3a_clob_of(u3h(u3A->roc)) && u3a_clob_of(u3t(u3A->roc)) );
+  u3_assert( _same(u3h(u3A->roc), len_d, one_y) );
+  u3_assert( _same(u3t(u3A->roc), len_d, two_y) );
+
+  u3C.wag_h |= u3o_leak_crash;
+  u3m_grab();
+
   _exit(0);
 }
 
@@ -1126,6 +1153,17 @@ _test_save(c3_h wag_h)
     {
       fprintf(stderr, "save: image of %" PRIu64 " bytes holds %" PRIu64 "\r\n",
                       (c3_d)buf_u.st_size, (c3_d)buf_u.st_blocks * 512);
+      ret_i = 0;
+    }
+
+    if ( !(pid_i = fork()) ) {
+      _save_peek(pir_c, epo_c, len_d, wag_h);
+    }
+
+    u3_assert( pid_i == waitpid(pid_i, &sas_i, 0) );
+
+    if ( !WIFEXITED(sas_i) || WEXITSTATUS(sas_i) ) {
+      fprintf(stderr, "save: read-only boot failed\r\n");
       ret_i = 0;
     }
 

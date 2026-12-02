@@ -3784,28 +3784,16 @@ u3a_clob_veil(u3a_clob* cob_u, c3_i fid_i)
 void
 u3a_clob_raze(void)
 {
-  u3a_road* rod_u = &(u3H->rod_u);
+  u3_assert( &(u3H->rod_u) == u3R );
 
-  if ( rod_u->hep.pag_p ) {
-    u3p(u3a_crag)* dir_u = u3to(u3p(u3a_crag), rod_u->hep.pag_p);
-    c3_w           len_w = rod_u->hep.len_w;
+  if ( HEAP.pag_p ) {
+    u3p(u3a_crag)* dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    c3_w           len_w = HEAP.len_w;
 
     for ( c3_w pag_w = 0; pag_w < len_w; pag_w++ ) {
       if ( u3a_clob_pg == dir_u[pag_w] ) {
-        u3_post pag_p = rod_u->rut_p + (pag_w << u3a_page);
-        c3_w    bod_w = 0;
-
-        u3a_clob_fall(u3to(u3a_clob, pag_p));
-
-        dir_u[pag_w] = u3a_head_pg;
-
-        while (  ((pag_w + bod_w + 1) < len_w)
-              && (u3a_body_pg == dir_u[pag_w + bod_w + 1]) )
-        {
-          dir_u[pag_w + ++bod_w] = u3a_rest_pg;
-        }
-
-        u3e_bare((pag_p >> u3a_page) + 1, bod_w);
+        u3a_clob_fall(u3to(u3a_clob, page_to_post(pag_w)));
+        _clob_plain(pag_w);
       }
     }
   }

@@ -909,8 +909,20 @@ _clob_pin(u3a_clob* cob_u)
   _clob_hom(dst_c, _clob_u.hom_c, seq_d);
 
   if ( c3_rename(src_c, dst_c) ) {
-    u3l_log("clob: pin %s: %s", dst_c, strerror(errno));
-    return c3n;
+    //  the epoch is on another filesystem: a copy there, and the loose
+    //  file let go. the mapping keeps the old file until the image is
+    //  next mapped over it (u3a_clob_cover()); the bytes are the same.
+    //
+    if (  (EXDEV != errno)
+       || (c3n == _clob_copy(src_c, dst_c)) )
+    {
+      u3l_log("clob: pin %s: %s", dst_c, strerror(errno));
+      return c3n;
+    }
+
+    if ( c3_unlink(src_c) && (ENOENT != errno) ) {
+      u3l_log("clob: unlink %s: %s", src_c, strerror(errno));
+    }
   }
 
   _clob_u.seq_d = seq_d + 1;
@@ -940,19 +952,18 @@ u3a_clob_pin(u3_atom a, u3a_hole* hol_u, c3_i** fid_i, c3_w* num_w)
 
   if ( !(cob_u->fag_d & u3a_clob_fag_syn) ) {
     c3_i fil_i = u3a_clob_open(cob_u);
-    c3_i dir_i = c3_open(_clob_u.hom_c, O_RDONLY | O_CLOEXEC);
 
     //  we hold the file mapped and just named it: this can't fail but
-    //  for want of descriptors, and then nothing can be made durable
+    //  for want of descriptors. the caller writes the bytes instead;
+    //  the file stays pinned, to be synced before the next snapshot
     //
-    if ( (fil_i < 0) || (dir_i < 0) ) {
+    if ( fil_i < 0 ) {
       u3l_log("clob: open %" PRIu64 ": %s", cob_u->ide_d, strerror(errno));
-      u3_assert(!"clob: pin");
+      return c3n;
     }
 
-    *fid_i = c3_realloc(*fid_i, (*num_w + 2) * sizeof(c3_i));
+    *fid_i = c3_realloc(*fid_i, (*num_w + 1) * sizeof(c3_i));
     (*fid_i)[(*num_w)++] = fil_i;
-    (*fid_i)[(*num_w)++] = dir_i;
   }
 
   hol_u->ide_d = cob_u->ide_d;
