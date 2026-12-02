@@ -34,6 +34,8 @@ c3_w u3a_to_pug(c3_w off);
 c3_w u3a_to_pom(c3_w off);
 
 void
+u3a_tell(u3_post cap_p);
+void
 u3a_drop(const u3a_pile* pil_u);
 void*
 u3a_peek(const u3a_pile* pil_u);
