@@ -49,6 +49,99 @@ _test_nock_meme(void)
   return ret_i;
 }
 
+/* _ward_fol(): a recursion without end that isn't in tail position, so
+**              that each level leaves a frame on the road's stack, for
+**              a subject [formula count]:
+**
+**                0: +(next), by nock 9 on a new core [formula +(count)]
+**                1: +(next), by nock 9 on the same core
+**                2: +(next), by nock 2 on a new subject
+**                3: +(next), by nock 2 on the same subject
+**
+**   the ones that make nothing push nothing between two frames.
+*/
+static u3_noun
+_ward_fol(c3_w kin_w)
+{
+  u3_noun nex = ( kin_w & 1 )
+              ? u3nc(0, 1)
+              : u3nc(u3nc(0, 2), u3nt(4, 0, 3));
+
+  return ( kin_w & 2 )
+       ? u3nc(4, u3nt(2, nex, u3nc(0, 2)))
+       : u3nc(4, u3nt(9, 2, nex));
+}
+
+/* _ward_run(): u3m_soft() test fn: with [pad kin] as [arg], runs
+**              _ward_fol(kin) under [pad] words of stack.
+*/
+static u3_noun
+_ward_run(u3_noun arg)
+{
+  u3_noun  fol = _ward_fol(u3t(arg));
+  u3a_pile pil_u;
+
+  if ( u3h(arg) ) {
+    u3a_pile_prep(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
+    u3a_push(&pil_u);
+  }
+
+  return u3n_nock_on(u3nc(u3k(fol), 0), fol);
+}
+
+/* _ward_deep(): u3m_soft() test fn: _ward_run(), a road down.
+*/
+static u3_noun
+_ward_down(u3_noun aga, u3_noun agb)
+{
+  return _ward_run(aga);
+}
+
+static u3_noun
+_ward_deep(u3_noun arg)
+{
+  return u3m_soft_run(u3_nul, _ward_down, arg, u3_nul);
+}
+
+/* _test_ward(): a stack that runs into the guard page, with its frames
+**               at every offset to the page.
+**
+**   the fault handler judges a hit on the guard page by the road's cap.
+**   the interpreter writes a frame under a cap that it has just moved:
+**   if the road still holds the old one, and that write is the first to
+**   touch the page, and the old cap is on the page before, the hit is
+**   taken for a bogus one, which is fatal.
+**
+**   for that the frame must reach past what the level has pushed, and
+**   the edge of the page must fall within it. so: recursions that push
+**   little or nothing between frames, each from [_ward_pad] offsets
+**   (more words than a level takes), on the road of the event and on
+**   one within it, which grows the other way.
+*/
+#define _ward_pad  16
+
+static c3_i
+_test_ward(void)
+{
+  c3_i ret_i = 1;
+  c3_w pad_w, kin_w;
+
+  for ( kin_w = 0; kin_w < 8; kin_w++ ) {
+    for ( pad_w = 0; pad_w < _ward_pad; pad_w++ ) {
+      u3_noun arg = u3nc(pad_w, kin_w & 3);
+      u3_noun gon = u3m_soft(0, (kin_w & 4) ? _ward_deep : _ward_run, arg);
+
+      if ( c3n == u3r_p(gon, c3__meme, 0) ) {
+        u3m_p("ward: unexpected mote", u3h(gon));
+        ret_i = 0;
+      }
+      u3z(gon);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_meme(void)
 {
@@ -56,6 +149,11 @@ _test_meme(void)
 
   if ( !_test_nock_meme() ) {
     fprintf(stderr, "test nock meme: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_ward() ) {
+    fprintf(stderr, "test ward: failed\r\n");
     ret_i = 0;
   }
 
