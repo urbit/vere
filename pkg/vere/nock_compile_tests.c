@@ -390,16 +390,14 @@ _run(const c3_c* nam_c, u3_funk fun_f, u3_noun bus, u3_noun fol)
   if ( _nock_nc == fun_f ) {
 #define D(f)  (u3nc_Stat.f - sav_u.f)
     _run_jet_d = D(jet_d);
-    fprintf(stderr, "  stat con %" PRIu64 " uni %" PRIu64 " tok %" PRIu64
-                    " rus %" PRIu64
-                    " spa %" PRIu64 " spg %" PRIu64 " spw %" PRIu64
+    fprintf(stderr, "  stat con %" PRIu64
                     " dek %" PRIu64 " deb %" PRIu64
                     " dro %" PRIu64 " drt %" PRIu64
                     " kal %" PRIu64 " gan %" PRIu64 " bor %" PRIu64
                     " bok %" PRIu64 " bot %" PRIu64
                     " dbi %" PRIu64 " ali %" PRIu64 " alx %" PRIu64
                     " dir %" PRIu64 " sub %" PRIu64 " jet %" PRIu64 "\r\n",
-            D(con_d), D(uni_d), D(tok_d), D(rus_d), D(spa_d), D(spg_d), D(spw_d),
+            D(con_d),
             D(dek_d), D(deb_d), D(dro_d), D(drt_d),
             D(kal_d), D(gan_d), D(bor_d), D(bok_d), D(bot_d),
             D(dbi_d), D(ali_d), D(alx_d),

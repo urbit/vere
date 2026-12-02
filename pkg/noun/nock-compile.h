@@ -106,8 +106,6 @@
                     //    the same noun on both sides
       c3_d hus_c;   //    TSC cycles in those comparisons
       c3_d con_d;   //  cells made by CON
-      c3_d uni_d;   //  cells freed by a consuming HED or TAL: the only
-                    //  reference to the cell was the slot's
       c3_d dro_d;   //  indirect nouns dropped by DRO
       c3_d byc_d;   //  bytes of bytecode compiled
       c3_d lit_d;   //  literal table entries compiled
@@ -123,15 +121,9 @@
       c3_d iml_d;   //  IR iml ops (literal loads) encoded
       c3_d tra_d;   //  calls of transferring array jets (CAX, JMX)
       c3_d mut_d;   //  arguments a transferring jet edited in place
-      //  reuse and borrowing opportunity counters (U3NC_STAT)
+      //  borrowing opportunity counters (U3NC_STAT)
       c3_d dek_d;   //  consuming HED/TAL executed
       c3_d deb_d;   //  borrowing HED/TAL executed
-      c3_d tok_d;   //  HER/TAR executed: consuming HED/TAL paired with a COR
-      c3_d rus_d;   //  cells reused by COR
-      c3_d spa_d;   //  CONs that find a spare cell freed by an unpaired
-                    //  HED/TAL earlier in the same activation
-      c3_d spg_d;   //  CONs that find such a spare cell, global (any activation)
-      c3_d spw_d;   //  unpaired unique frees wasted: a global spare was held
       c3_d drt_d;   //  DROs executed
       c3_d kal_d;   //  arguments moved into callees (CAL, CAM, JMP, JMS)
       c3_d gan_d;   //  of them, gained (the caller keeps its reference)

@@ -66,12 +66,6 @@
 **    CON   h t d    [h t] -> d
 **    HED   s d      -.s -> d, s is guaranteed to be a cell by Hoon IR emitter
 **    TAL   s d      +.s -> d, s is guaranteed to be a cell by Hoon IR emitter
-**    HER   s d      HED consuming s, paired with a COR: pushes the cell of
-**                   s on the stack for it when the slot's reference was
-**                   the only one, the cell giving d its reference to the
-**                   head and losing the tail, else 0 (_nc_reuse())
-**    TAR   s d      TAL the same way, for the tail
-**    COR   h t d    CON into the cell a HER or TAR pushed, popped, if any
 **    CEL   p        crash unless p is a cell
 **    LOB   p        crash unless p is a loobean
 **    EQU   l r      =(l r), for the side effect
@@ -171,9 +165,6 @@
   X(con, CON, 2,   1,   0,   0,   0,   2,   0)                                  \
   X(hed, HED, 1,   1,   0,   0,   0,   1,   0)                                  \
   X(tal, TAL, 1,   1,   0,   0,   0,   1,   0)                                  \
-  X(her, HER, 1,   1,   0,   0,   0,   0,   0)                                  \
-  X(tar, TAR, 1,   1,   0,   0,   0,   0,   0)                                  \
-  X(cor, COR, 2,   1,   0,   0,   0,   2,   0)                                  \
   X(cel, CEL, 1,   0,   0,   0,   0,   1,   0)                                  \
   X(lob, LOB, 1,   0,   0,   0,   0,   1,   0)                                  \
   X(equ, EQU, 2,   0,   0,   0,   0,   2,   0)                                  \
@@ -429,26 +420,6 @@ u3nc_stat u3nc_Stat;
 #  define _nc_stat(fel)  (u3nc_Stat.fel++)
 #  define _nc_stat_if(con, fel)  do { if ( con ) { u3nc_Stat.fel++; } } while(0)
 #  define _nc_stat_add(fel, n)  (u3nc_Stat.fel += (n))
-
-/*  models of cell reuse beyond the pairing, for the statistics: a spare
-**  cell kept by the last unique free of an unpaired consuming HED/TAL and
-**  taken by the next CON, globally (_nc_spg_t) or within an activation
-**  (_nc_spa_t, saved in the frame across calls).
-*/
-static c3_t _nc_spg_t, _nc_spa_t;
-
-#  define _nc_stat_uni(uni_t)  do {                                             \
-    if ( uni_t ) {                                                              \
-      u3nc_Stat.uni_d++;                                                        \
-      if ( _nc_spg_t ) { u3nc_Stat.spw_d++; }                                   \
-      _nc_spg_t = 1;                                                            \
-      _nc_spa_t = 1;                                                            \
-    }                                                                           \
-  } while ( 0 )
-#  define _nc_stat_con()  do {                                                  \
-    if ( _nc_spg_t ) { u3nc_Stat.spg_d++; _nc_spg_t = 0; }                      \
-    if ( _nc_spa_t ) { u3nc_Stat.spa_d++; _nc_spa_t = 0; }                      \
-  } while ( 0 )
 #  define _nc_stat_move(gop_u, kon_y, len_h, tai_t)  do {                       \
     for ( c3_h _j = 0; _j < (len_h); _j++ ) {                                   \
       c3_t _b = (_j < 64) && (((gop_u)->bor_d >> _j) & 1);                      \
@@ -472,22 +443,12 @@ static c3_t _nc_spg_t, _nc_spa_t;
       }                                                                         \
     }                                                                           \
   } while ( 0 )
-#  define _nc_stat_spa_set(v)  (_nc_spa_t = (v))
-#  define _nc_stat_spa_get()   (_nc_spa_t)
-#  define _nc_stat_frame(f)    ((f)->spa_y = _nc_spa_t)
-#  define _nc_stat_unframe(f)  (_nc_spa_t = (f)->spa_y)
 #else
 #  define _nc_stat(fel)  ((void)0)
 #  define _nc_stat_if(con, fel)  ((void)0)
 #  define _nc_stat_add(fel, n)  ((void)0)
-#  define _nc_stat_uni(uni_t)  ((void)0)
-#  define _nc_stat_con()  ((void)0)
 #  define _nc_stat_move(gop_u, kon_y, len_h, tai_t)  ((void)0)
 #  define _nc_stat_ali(pog_u, ip, pro, K)  ((void)0)
-#  define _nc_stat_spa_set(v)  ((void)0)
-#  define _nc_stat_spa_get()   0
-#  define _nc_stat_frame(f)    ((void)0)
-#  define _nc_stat_unframe(f)  ((void)0)
 #endif
 
 #ifdef U3NC_VERBOSE
@@ -3678,9 +3639,7 @@ _nc_print(u3nc_prog* pog_u)
         static const c3_c* edg_c[] = { "", "!f", "!j", "!" };
         const c3_c*        kon_c   = _nc_edgy(fam_y)
                                    ? edg_c[(kon_y >> (2 * i_h)) & 3]
-                                   : ( ((kon_y >> i_h) & 1)
-                                     || (_nc_her == fam_y)
-                                     || (_nc_tar == fam_y) ) ? "!" : "";
+                                   : ((kon_y >> i_h) & 1) ? "!" : "";
         fprintf(stderr, " %u%s", _nc_read(pog, &ip_h, wid_y), kon_c);
       }
       if ( _nc_fam[fam_y].dst_y ) {
@@ -3953,7 +3912,7 @@ _nc_stat_borrow(nc_gen* gen_u, c3_h arg_h)
       switch ( fam_y ) {
         default: break;
 
-        case _nc_inc: case _nc_con: case _nc_cor: {
+        case _nc_inc: case _nc_con: {
           for ( c3_h k_h = 0; k_h < _nc_fam[fam_y].src_y; k_h++ ) {
             if ( (op_u->kon_y >> k_h) & 1 ) {
               con_y[_nc_root(op_u->src_h[k_h])] = 1;
@@ -4012,7 +3971,7 @@ _nc_stat_consumes(nc_gen* gen_u, nc_op* op_u, c3_h r_h)
   switch ( fam_y ) {
     default: return 0;
 
-    case _nc_mov: case _nc_inc: case _nc_con: case _nc_cor: {
+    case _nc_mov: case _nc_inc: case _nc_con: {
       for ( c3_h k_h = 0; k_h < _nc_fam[fam_y].src_y; k_h++ ) {
         if ( (op_u->src_h[k_h] == r_h) && ((op_u->kon_y >> k_h) & 1) ) {
           return 1;
@@ -4131,70 +4090,6 @@ _nc_stat_alias(nc_gen* gen_u)
 }
 #endif
 
-/* _nc_reuse(): pair each CON with a consuming HED or TAL before it in
-**              its block, whose cell it reuses when the slot's reference
-**              was the only one: the HED or TAL becomes a HER or TAR,
-**              which pushes the cell it frees, or 0, on the road stack,
-**              and the CON a COR, which pops it.  The tokens nest on the
-**              stack, so a CON takes the latest pending one.  Nothing
-**              else touches the stack between the ops of a block but a
-**              hint prologue or epilogue, which pushes or pops its own
-**              word, so those cut the pending tokens off.  Runs after
-**              _nc_lives() and the slot assignment, when the consume
-**              bits are final; a block runs through in order, so every
-**              token pushed is popped before its block ends, and a bail
-**              in between abandons the road, tokens and all.
-*/
-static void
-_nc_reuse(nc_gen* gen_u)
-{
-  c3_h* pen_h = NULL;   //  pending tokens: the ops that push them
-  c3_h  pen_n = 0, pec_h = 0;
-  c3_h  i_h, j_h;
-
-  for ( i_h = 0; i_h < gen_u->lan_h; i_h++ ) {
-    nc_blk* blk_u = &(gen_u->blk_u[gen_u->lay_h[i_h]]);
-
-    pen_n = 0;
-
-    for ( j_h = 0; j_h < blk_u->len_h; j_h++ ) {
-      c3_h   o_h  = blk_u->fir_h + j_h;
-      nc_op* op_u = &(gen_u->ops_u[o_h]);
-
-      switch ( op_u->fam_y ) {
-        default: break;
-
-        case _nc_hed:
-        case _nc_tal: {
-          if ( op_u->kon_y & 1 ) {
-            _nc_grow(pen_h, pen_n, pec_h, c3_h);
-            pen_h[pen_n++] = o_h;
-          }
-        } break;
-
-        case _nc_con: {
-          if ( pen_n ) {
-            nc_op* tok_u = &(gen_u->ops_u[pen_h[--pen_n]]);
-
-            tok_u->fam_y = ( _nc_hed == tok_u->fam_y ) ? _nc_her : _nc_tar;
-            tok_u->kon_y = 0;
-            op_u->fam_y  = _nc_cor;
-          }
-        } break;
-
-        case _nc_hsp: case _nc_hse:
-        case _nc_hdp: case _nc_hde: case _nc_hlp: {
-          pen_n = 0;
-        } break;
-      }
-    }
-  }
-
-  if ( pen_h ) {
-    u3a_free(pen_h);
-  }
-}
-
 /* _nc_emit(): lay the ops out and assemble the program.  RETAINS ned.
 */
 static u3nc_prog*
@@ -4249,8 +4144,6 @@ _nc_emit(nc_gen* gen_u, u3_noun ned, c3_h arg_h)
     gen_u->opc_h = cap_h;
     gen_u->opn_h = new_h;
   }
-
-  _nc_reuse(gen_u);
 
   //  the literals the ops still read, in the order they were made: dead
   //  code elimination and _nc_fold() leave others behind.  An index only
@@ -6015,9 +5908,6 @@ typedef struct __attribute__((__packed__)) {
   c3_h       des_h;   //  caller slot for the product
   u3_weak    key;     //  memo key to save the product under
   c3_h       cid_h;   //  memo cache
-#ifdef U3NC_STAT
-  c3_y       spa_y;   //  the caller's activation-local spare (_nc_spa_t)
-#endif
 } nc_frame;
 
 #define _nc_frame_w  c3_wiseof(nc_frame)
@@ -6461,12 +6351,12 @@ _nc_nock_on(u3_noun bus, u3_noun fol, c3_t lit_t)
                     "%" PRIu64 " jetted sites, %" PRIu64 " unresolved rings, "
                     "%" PRIu64 " direct calls, %" PRIu64 " subject calls, "
                     "%" PRIu64 " jet hits, %" PRIu64 " cons, "
-                    "%" PRIu64 " unique decons, %" PRIu64 " drops, "
+                    "%" PRIu64 " drops, "
                     "%" PRIu64 " transferring calls, "
                     "%" PRIu64 " edits in place\r\n",
             u3nc_Stat.ent_d, u3nc_Stat.com_d, u3nc_Stat.arm_d,
             u3nc_Stat.rin_d, u3nc_Stat.dir_d, u3nc_Stat.sub_d,
-            u3nc_Stat.jet_d, u3nc_Stat.con_d, u3nc_Stat.uni_d,
+            u3nc_Stat.jet_d, u3nc_Stat.con_d,
             u3nc_Stat.dro_d, u3nc_Stat.tra_d, u3nc_Stat.mut_d);
   }
 

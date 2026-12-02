@@ -328,7 +328,6 @@ static const OP_F WTAB[] = { WIDES };
     _f->des_h = (des);                                                          \
     _f->key   = u3_none;                                                        \
     _f->cid_h = 0;                                                              \
-    _nc_stat_frame(_f);                                                         \
     _f;                                                                         \
   })
 
@@ -435,7 +434,6 @@ static const OP_F WTAB[] = { WIDES };
         reg[_i] = 0;                                                            \
       }                                                                         \
     }                                                                           \
-    _nc_stat_spa_set(0);                                                        \
     ip = pog_u->byc_u.ops_y;                                                    \
     BURN();                                                                     \
   } while ( 0 )
@@ -511,9 +509,7 @@ _nc_burn(u3nc_prog* pog_u, u3_noun* arg, c3_h len_h)
 
   fam_u = PUSH(_nc_frame_w);
   fam_u->pog_u = NULL;
-  _nc_stat_frame(fam_u);
   _nc_stat_pog(ent_d);
-  _nc_stat_spa_set(0);
 
   ip   = pog_u->byc_u.ops_y;
   op_y = *ip++;
@@ -535,7 +531,6 @@ OP(done) ARGS CONV
   EMPTY();
 
   fam_u = TOP(_nc_frame_w);
-  _nc_stat_unframe(fam_u);
 
   if ( !fam_u->pog_u ) {
     POP(_nc_frame_w + pog_u->tot_h);
@@ -593,7 +588,6 @@ OP2K(INC, a_h, d_h, BODY_INC)
   TAKEN(h, a_h, KA);                                                            \
   TAKEN(t, b_h, KB);                                                            \
   _nc_stat(con_d);                                                              \
-  _nc_stat_con();                                                               \
   _nc_stat_pog(con_d);                                                          \
   PUT(d_h, u3nc(h, t));                                                         \
   BURN();
@@ -614,18 +608,11 @@ OP3KK(CON, a_h, b_h, d_h, BODY_CON)
 #  define CELL(x)  ((u3a_cell*)u3a_to_ptr(x))
 #endif
 
-//  UNIQUE(x, K): for the statistics, whether consuming the cell x frees it
-//
-#define UNIQUE(x, K)                                                            \
-  (  (K) && (c3y == _nc_normal(rod_u, x))                                       \
-  && (1 == ((u3a_noun*)u3a_to_ptr(x))->use_w) )
-
 #define BODY_HED(K)                                                             \
   u3_noun x = reg[a_h];                                                         \
   u3_noun h = GAIN(CELL(x)->hed);                                               \
   _nc_stat_if(K, dek_d);                                                        \
   _nc_stat_if(!(K), deb_d);                                                     \
-  _nc_stat_uni(UNIQUE(x, K));                                                   \
   _nc_stat_ali(pog_u, ip, h, K);                                                \
   DROP(a_h, K);                                                                 \
   PUT(d_h, h);                                                                  \
@@ -637,96 +624,11 @@ OP2K(HED, a_h, d_h, BODY_HED)
   u3_noun t = GAIN(CELL(x)->tel);                                               \
   _nc_stat_if(K, dek_d);                                                        \
   _nc_stat_if(!(K), deb_d);                                                     \
-  _nc_stat_uni(UNIQUE(x, K));                                                   \
   _nc_stat_ali(pog_u, ip, t, K);                                                \
   DROP(a_h, K);                                                                 \
   PUT(d_h, t);                                                                  \
   BURN();
 OP2K(TAL, a_h, d_h, BODY_TAL)
-
-//  REUSE(x): whether a consuming HER or TAR may keep the cell x for its
-//  COR: the slot's reference is the only one, and the cell is on this
-//  road, not the home road, whose hash-cons set may hold it
-//
-#define REUSE(x)                                                                \
-  (  (c3y == _nc_normal(rod_u, x))                                              \
-  && (1 == ((u3a_noun*)u3a_to_ptr(x))->use_w)                                   \
-  && (rod_u != &(u3H->rod_u)) )
-
-//  HER and TAR: a consuming HED or TAL paired with a COR (_nc_reuse()).
-//  The cell, when it would be freed, goes on the stack instead, as the
-//  token the COR pops: it gives the product its reference to the part
-//  taken and loses the other part.  Shared, it is read and released as
-//  by HED_1 or TAL_1, and the token is 0.
-//
-#define BODY_HER()                                                              \
-  u3_noun   x     = reg[a_h], tok, h;                                           \
-  u3a_cell* cel_u = CELL(x);                                                    \
-  ZERO(a_h);                                                                    \
-  _nc_stat(dek_d);                                                              \
-  _nc_stat(tok_d);                                                              \
-  if ( REUSE(x) ) {                                                             \
-    _nc_stat(uni_d);                                                            \
-    tok = x;                                                                    \
-    h   = cel_u->hed;                                                           \
-    LOSE(cel_u->tel);                                                           \
-  }                                                                             \
-  else {                                                                        \
-    tok = 0;                                                                    \
-    h   = GAIN(cel_u->hed);                                                     \
-    LOSE(x);                                                                    \
-  }                                                                             \
-  *(u3_noun*)PUSH(1) = tok;                                                     \
-  PUT(d_h, h);                                                                  \
-  BURN();
-OP2(HER, a_h, d_h, BODY_HER)
-
-#define BODY_TAR()                                                              \
-  u3_noun   x     = reg[a_h], tok, t;                                           \
-  u3a_cell* cel_u = CELL(x);                                                    \
-  ZERO(a_h);                                                                    \
-  _nc_stat(dek_d);                                                              \
-  _nc_stat(tok_d);                                                              \
-  if ( REUSE(x) ) {                                                             \
-    _nc_stat(uni_d);                                                            \
-    tok = x;                                                                    \
-    t   = cel_u->tel;                                                           \
-    LOSE(cel_u->hed);                                                           \
-  }                                                                             \
-  else {                                                                        \
-    tok = 0;                                                                    \
-    t   = GAIN(cel_u->tel);                                                     \
-    LOSE(x);                                                                    \
-  }                                                                             \
-  *(u3_noun*)PUSH(1) = tok;                                                     \
-  PUT(d_h, t);                                                                  \
-  BURN();
-OP2(TAR, a_h, d_h, BODY_TAR)
-
-//  COR: CON into the cell its HER or TAR pushed, if it pushed one
-//
-#define BODY_COR(KA, KB)                                                        \
-  u3_noun h   = reg[a_h], t = reg[b_h];                                         \
-  u3_noun tok = *(u3_noun*)TOP(1);                                              \
-  POP(1);                                                                       \
-  TAKEN(h, a_h, KA);                                                            \
-  TAKEN(t, b_h, KB);                                                            \
-  _nc_stat(con_d);                                                              \
-  _nc_stat_con();                                                               \
-  _nc_stat_pog(con_d);                                                          \
-  if ( tok ) {                                                                  \
-    u3a_cell* cel_u = (u3a_cell*)u3a_to_ptr(tok);                               \
-    _nc_stat(rus_d);                                                            \
-    cel_u->mug_w = 0;                                                           \
-    cel_u->hed   = h;                                                           \
-    cel_u->tel   = t;                                                           \
-    PUT(d_h, tok);                                                              \
-  }                                                                             \
-  else {                                                                        \
-    PUT(d_h, u3nc(h, t));                                                       \
-  }                                                                             \
-  BURN();
-OP3KK(COR, a_h, b_h, d_h, BODY_COR)
 
 #define BODY_CEL(K)                                                             \
   if ( c3n == u3du(reg[a_h]) ) {                                                \
@@ -1425,7 +1327,6 @@ OP(WIDE) ARGS CONV
 #undef TAKEN
 #undef TAKE
 #undef DROP
-#undef UNIQUE
 #undef CELL
 #undef DECODE1
 #undef DECODE2
@@ -1463,10 +1364,6 @@ OP(WIDE) ARGS CONV
 #undef BODY_CON
 #undef BODY_HED
 #undef BODY_TAL
-#undef REUSE
-#undef BODY_HER
-#undef BODY_TAR
-#undef BODY_COR
 #undef BODY_CEL
 #undef BODY_LOB
 #undef BODY_EQU
