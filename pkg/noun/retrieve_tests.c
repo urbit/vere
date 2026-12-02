@@ -1334,10 +1334,10 @@ static void
 _dirty(c3_w len_w)
 {
   u3_noun som[64];
-  c3_w*   buf_w = c3_malloc(len_w << 2);
+  c3_w*   buf_w = c3_malloc(len_w * sizeof(c3_w));
   c3_w    i_w;
 
-  memset(buf_w, 0xff, len_w << 2);
+  memset(buf_w, 0xff, len_w * sizeof(c3_w));
 
   for ( i_w = 0; i_w < 64; i_w++ ) {
     som[i_w] = u3i_words(len_w, buf_w);
@@ -1935,8 +1935,9 @@ main(int argc, char* argv[])
     exit(1);
   }
 
-  //  GC
+  //  GC, failing on a leak
   //
+  u3C.wag_h |= u3o_leak_crash;
   u3m_grab();
 
   fprintf(stderr, "retrieve_tests: ok\n");

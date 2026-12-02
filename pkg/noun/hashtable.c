@@ -264,6 +264,8 @@ _ch_slot_put(u3h_slot* sot_w, u3_noun kev, c3_h lef_h, c3_h rem_h, c3_w* use_w)
 u3_weak
 u3h_put_get(u3p(u3h_root) har_p, u3_noun key, u3_noun val)
 {
+  u3_assert( har_p );
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   u3_noun   kev   = u3nc(u3k(key), val);
   c3_h      mug_h = u3r_mug(key);
@@ -445,6 +447,8 @@ _ch_some_del(u3h_slot* sot_w, u3_noun key, c3_h lef_h, c3_h rem_h)
 void
 u3h_del(u3p(u3h_root) har_p, u3_noun key)
 {
+  if ( !har_p ) return;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h      mug_h = u3r_mug(key);
   c3_h      inx_h = (mug_h >> 25);
@@ -588,6 +592,8 @@ _ch_prune_slot(u3h_slot* sot_w,
 void
 u3h_prune_with(u3p(u3h_root) har_p, c3_o (*fun_f)(u3_noun, void*), void* wit)
 {
+  if ( !har_p ) return;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_w      del_w = 0;
   c3_h      i_h;
@@ -796,6 +802,8 @@ u3h_trim_to(u3p(u3h_root) har_p, c3_h n_h)
 void
 u3h_trim_with(u3p(u3h_root) har_p, c3_h n_h, void (*del_cb)(u3_noun))
 {
+  if ( !har_p ) return;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
 
   while ( har_u->use_w > n_h ) {
@@ -962,6 +970,8 @@ _ch_node_git(u3h_node* han_u, c3_h lef_h, c3_h rem_h, u3_noun key)
 u3_weak
 u3h_git(u3p(u3h_root) har_p, u3_noun key)
 {
+  if ( !har_p ) return u3_none;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h      mug_h = u3r_mug(key);
   c3_h      inx_h = (mug_h >> 25);
@@ -1053,6 +1063,8 @@ _ch_free_node(u3h_node* han_u, c3_h lef_h, c3_o pin_o)
 void
 u3h_free(u3p(u3h_root) har_p)
 {
+  if ( !har_p ) return;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h        i_h;
 
@@ -1118,6 +1130,8 @@ _ch_walk_node_h(u3h_node_h* han_u, c3_h lef_h, void (*fun_f)(c3_h, void*), void*
 void
 u3h_walk_with_h(c3_h har_p, void (*fun_f)(c3_h, void*), void* wit)
 {
+  if ( !har_p ) return;
+
   u3h_root_h* har_u = (u3h_root_h *)u3a_into_h(har_p);
   c3_h         i_h;
 
@@ -1182,6 +1196,8 @@ _ch_walk_node_d(u3h_node_d* han_u, c3_h lef_h, void (*fun_f)(c3_d, void*), void*
 void
 u3h_walk_with_d(c3_d har_p, void (*fun_f)(c3_d, void*), void* wit)
 {
+  if ( !har_p ) return;
+
   u3h_root_d* har_u = (u3h_root_d *)u3a_into_d(har_p);
   c3_h         i_h;
 
@@ -1280,6 +1296,8 @@ _ch_take_node(u3h_slot sot_w, c3_h lef_h, u3_funk fun_f)
 u3p(u3h_root)
 u3h_take_with(u3p(u3h_root) har_p, u3_funk fun_f)
 {
+  if ( !har_p ) return 0;
+
   u3h_root*     har_u = u3to(u3h_root, har_p);
   u3p(u3h_root) rah_p = u3h_new_cache(har_u->max_w);
   u3h_root*     rah_u = u3to(u3h_root, rah_p);
@@ -1373,6 +1391,8 @@ _ch_mark_node(u3h_node* han_u, c3_h lef_h, u3h_mass* mas_u)
 void
 u3h_mark(u3p(u3h_root) har_p, u3h_mass* mas_u)
 {
+  if ( !har_p ) return;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h        i_h;
 
@@ -1468,6 +1488,8 @@ _ch_relocate_slot(u3h_slot *sot_w, c3_h lef_h)
 void
 u3h_relocate(u3p(u3h_root) *har_p)
 {
+  if ( !*har_p ) return;
+
   u3_post new_p, old_p = *har_p;
   u3h_root*      har_u = u3to(u3h_root, old_p);
   c3_h    i_h;
@@ -1543,6 +1565,8 @@ _ch_count_node(u3h_node* han_u, c3_h lef_h)
 c3_w
 u3h_count(u3p(u3h_root) har_p)
 {
+  if ( !har_p ) return 0;
+
   c3_w tot_w = 0;
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h        i_h;
@@ -1623,6 +1647,8 @@ _ch_discount_node(u3h_node* han_u, c3_h lef_h)
 c3_w
 u3h_discount(u3p(u3h_root) har_p)
 {
+  if ( !har_p ) return 0;
+
   c3_w tot_w = 0;
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h        i_h;
@@ -1652,6 +1678,8 @@ u3h_discount(u3p(u3h_root) har_p)
 c3_w
 u3h_wyt(u3p(u3h_root) har_p)
 {
+  if ( !har_p ) return 0;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   return har_u->use_w;
 }

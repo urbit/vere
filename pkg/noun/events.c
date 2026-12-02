@@ -97,12 +97,30 @@
 #include <sys/stat.h>
 #include <stddef.h>
 
+#include "hashtable.h"
 #include "log.h"
+#include "manage.h"
 #include "murmur3.h"
+#include "nock.h"
 #include "options.h"
+#include "retrieve.h"
+#include "vortex.h"
+
+#include <sys/time.h>
+#include <time.h>
+
+#ifndef U3_OS_windows
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 #ifdef U3_OS_windows
 #include "wloom.h"
+#include <psapi.h>
+#endif
+
+#ifdef U3_OS_osx
+#include <mach/mach.h>
 #endif
 
 /* _ce_len:       byte length of pages
@@ -117,6 +135,1447 @@
 
 /// Snapshotting system.
 u3e_pool u3e_Pool;
+
+/// Measurement (jb/measure-base). See events.h.
+///
+///   every first write to a clean page faults (one fault per page per
+///   snapshot interval). the fault handler records the current phase
+///   and, from palloc's page directory, which part of an allocation the
+///   faulting store hit. at each snapshot, the patch pages are tallied
+///   by those attributes. separately, after each task, dirty pages are
+///   hashed to find every page the task changed (not just first writes),
+///   for the per-event overlap measurement.
+///
+///   all state is off-loom; the fault-handler path only does stores into
+///   preallocated arrays.
+///
+volatile c3_y u3e_Phase;
+u3e_meter     u3e_Meter;
+
+static c3_h _ce_muk_page(void* ptr_v);
+
+/* page kinds, by where the first store landed
+*/
+enum {
+  _ce_kin_other = 0,  //  outside the home heap directory's range
+  _ce_kin_dir   = 1,  //  the home heap's page directory
+  _ce_kin_crag  = 2,  //  in-page chunk metadata (u3a_crag)
+  _ce_kin_w0    = 3,  //  word 0 of a chunk (refcount, for nouns)
+  _ce_kin_w1    = 4,  //  word 1 of a chunk (mug, for nouns)
+  _ce_kin_body  = 5,  //  any later word of a chunk
+  _ce_kin_large = 6,  //  page of a multi-page allocation
+  _ce_kin_free  = 7,  //  free page
+  _ce_kin_max   = 8
+};
+
+static const c3_c* _ce_pha_names[u3e_pha_max] = {
+  "none", "cue", "poke", "peek", "road",
+  "take-pro", "take-jet", "take-byc", "take-per", "take-for", "take-dup",
+  "ford-drop",
+  "reap-jet", "reap-byc", "reap-per", "reap-for", "reap-dup",
+  "roc-lose", "roc-misc", "mug-roc", "feck", "etch", "jam", "io-free",
+  "post", "save", "task", "pack",
+  "rec-wish", "rec-han", "rec-byc", "rec-memo", "rec-dup",
+  "trim-per", "trim-for",
+  "mend",
+  "take-pek", "jam-pek", "free-pek"
+};
+
+static const c3_c* _ce_kin_names[_ce_kin_max] = {
+  "other", "dir", "crag", "w0", "w1", "body", "large", "free"
+};
+
+static const c3_c* _ce_tab_names[8] = {
+  "war", "cod", "han", "bas", "byc", "per", "for", "dup"
+};
+
+#define _CE_MEAS_LOGS 16
+
+static struct {
+  c3_t   on_t;                  //  measuring (NB: not c3_o; c3y is 0)
+  c3_t   has_t;                 //  per-event hashing enabled
+  FILE*  fil_u;                 //  log file
+  c3_w   pag_w;                 //  pages tracked (u3P.pag_w at init)
+  c3_y*  pha_y;                 //  [pag] phase at first fault
+  c3_y*  kin_y;                 //  [pag] kind at first fault
+  c3_y*  log_y;                 //  [pag] chunk size log2 at first fault
+  c3_y*  fla_y;                 //  [pag] 1: faulted this interval
+                                //        2: faulted this task
+                                //        4: hash valid
+  c3_h*  has_h;                 //  [pag] page hash at last task end
+  c3_w*  tem_w;                 //  [pag] scratch: pages changed by a task
+  c3_d   tal_d[u3e_pha_max][_ce_kin_max][_CE_MEAS_LOGS];
+  c3_d   uns_d;                 //  patch pages with no fault this interval
+  c3_d   tak_d;                 //  tasks this interval
+  c3_d   wok_d[u3e_wok_max][2]; //  [kind] tasks, microseconds this interval
+  c3_d   lon_d;                 //  longest event this interval, microseconds
+  c3_d   pek_d;                 //  longest peek this interval, microseconds
+  c3_d   sen_d;                 //  when the last message was seen
+  c3_d   end_d;                 //  when the last task or save ended
+  c3_d   run_d;                 //  when this run of work began
+  c3_t   bak_t;                 //  the last message followed work at once
+  c3_d   wai_d[5];              //  this interval: peeks that followed work
+                                //  at once, the sum and the most of the
+                                //  bound on their wait; events that did;
+                                //  the longest run of work
+  c3_d   hol_d[4];              //  effects this interval: events released,
+                                //  microseconds held, the longest hold,
+                                //  times any were released
+  c3_d   las_d;                 //  the last event computed, microseconds
+  c3_d   van_d[27][3];          //  [vane a-z, other] events this interval,
+                                //  their microseconds, the longest
+  c3_d   vat_d[27];             //  [vane] the longest's card tag
+  c3_d   cru_d[8][3];           //  [cause] first failures this interval,
+                                //  their microseconds, those recovered
+  c3_d   flt_d[2][2];           //  page faults (minor, major) so far, at
+                                //  the last save's end and this save's start
+  c3_y*  alf_y;                 //  [pag] page records and allocation:
+                                //        1: dirtied by a free's page
+                                //           record this interval
+                                //        2: then allocated into
+                                //        4: first written by a chunk
+                                //           allocation this interval
+} _ce_meas;
+
+/* _ce_meas_us(): wall-clock microseconds.
+*/
+static c3_d
+_ce_meas_us(void)
+{
+  struct timeval tim_u;
+
+  gettimeofday(&tim_u, 0);
+  return ((c3_d)tim_u.tv_sec * 1000000) + (c3_d)tim_u.tv_usec;
+}
+
+/* _CE_MEAS_BACK: a message seen within this many microseconds of the
+**                last task's end counts as having followed it at once.
+*/
+#define _CE_MEAS_BACK  2000
+
+/* _ce_meas_gap(): [now_d] less [was_d], or 0 if a count fell.
+**
+**   on macos, getrusage()'s minor faults are the task's faults less
+**   its page-ins, and one fault can page in a cluster. so the count
+**   falls when page-ins outrun faults, as they do during a save.
+*/
+static c3_d
+_ce_meas_gap(c3_d now_d, c3_d was_d)
+{
+  return ( now_d > was_d ) ? (now_d - was_d) : 0;
+}
+
+/* _ce_cru_names: causes of an event's first failure (u3e_measure_crud()).
+*/
+static const c3_c* _ce_cru_names[8] = {
+  "exit", "meme", "alrm", "intr", "over", "oops", "evil", "other"
+};
+
+/* _ce_meas_load(): the host's 1-minute load average, times 100.
+*/
+static c3_d
+_ce_meas_load(void)
+{
+#ifndef U3_OS_windows
+  double lod_f;
+
+  if ( 1 == getloadavg(&lod_f, 1) ) {
+    return (c3_d)(lod_f * 100.0);
+  }
+#endif
+  return 0;
+}
+
+/* _ce_meas_cpus(): processors online on the host, or 0.
+*/
+static c3_w
+_ce_meas_cpus(void)
+{
+#ifdef U3_OS_windows
+  SYSTEM_INFO inf_u;
+
+  GetSystemInfo(&inf_u);
+  return (c3_w)inf_u.dwNumberOfProcessors;
+#else
+  long num_i = sysconf(_SC_NPROCESSORS_ONLN);
+
+  return ( num_i > 0 ) ? (c3_w)num_i : 0;
+#endif
+}
+
+/* _ce_meas_faults(): the process's page faults so far: minor (no I/O)
+**                    and major (read from disk). zeros on windows.
+*/
+static void
+_ce_meas_faults(c3_d* flt_d)
+{
+  flt_d[0] = flt_d[1] = 0;
+
+#ifndef U3_OS_windows
+  {
+    struct rusage rus_u;
+
+    if ( !getrusage(RUSAGE_SELF, &rus_u) ) {
+      flt_d[0] = (c3_d)rus_u.ru_minflt;
+      flt_d[1] = (c3_d)rus_u.ru_majflt;
+    }
+  }
+#endif
+}
+
+/* _ce_meas_readable(): yes if loom word [som_p] can be read safely.
+*/
+static inline c3_t
+_ce_meas_readable(u3_post som_p)
+{
+  c3_w pag_w = som_p >> u3a_page;
+  return (som_p < u3C.wor_i) && (pag_w < u3P.pag_w) && (pag_w != u3P.gar_w);
+}
+
+/* _ce_meas_kind(): classify a store into home-road page [pag_w].
+**                  reads only; called from the fault handler.
+*/
+static c3_y
+_ce_meas_kind(c3_w pag_w, u3_post off_p, c3_y* log_y)
+{
+  u3a_road* rod_u = &(u3H->rod_u);
+  c3_w      off_w = rod_u->rut_p >> u3a_page;
+  u3_post   dir_p = rod_u->hep.pag_p;
+
+  *log_y = 0;
+
+  if ( dir_p && (off_p >= dir_p) && (off_p < (dir_p + rod_u->hep.siz_w)) ) {
+    return _ce_kin_dir;
+  }
+
+  if ( !dir_p || (pag_w < off_w) || ((pag_w - off_w) >= rod_u->hep.len_w) ) {
+    return _ce_kin_other;
+  }
+
+  //  NB: we are in the fault handler. never read the guard page or
+  //  outside the loom, or we fault again and die.
+  //
+  if ( !_ce_meas_readable(dir_p + (pag_w - off_w)) ) {
+    return _ce_kin_other;
+  }
+
+  {
+    u3_post cag_p = (u3to(u3_post, dir_p))[pag_w - off_w];
+
+    if ( u3a_free_pg == cag_p ) return _ce_kin_free;
+    if ( (u3a_head_pg == cag_p) || (u3a_rest_pg == cag_p) ) {
+      return _ce_kin_large;
+    }
+
+    if (  !_ce_meas_readable(cag_p)
+       || !_ce_meas_readable(cag_p + c3_wiseof(u3a_crag) - 1) )
+    {
+      return _ce_kin_other;
+    }
+
+    {
+      u3a_crag* pag_u = u3to(u3a_crag, cag_p);
+      c3_s      log_s = pag_u->log_s;
+      c3_w      wof_w = off_p & ((((c3_w)1) << u3a_page) - 1);
+      c3_w      chu_w = wof_w >> log_s;
+      c3_w      wic_w = wof_w & ((((c3_w)1) << log_s) - 1);
+
+      if ( (log_s < u3a_min_log) || (log_s >= u3a_page) ) {
+        return _ce_kin_other;  //  not a chunk page after all
+      }
+
+      *log_y = (c3_y)log_s;
+
+      if ( chu_w < u3a_Hunk[log_s - u3a_min_log].hun_s ) {
+        return _ce_kin_crag;
+      }
+
+      return ( 0 == wic_w ) ? _ce_kin_w0
+           : ( 1 == wic_w ) ? _ce_kin_w1
+           : _ce_kin_body;
+    }
+  }
+}
+
+/* _ce_meas_fault(): record a first write to [pag_w]. fault-handler safe.
+*/
+static inline void
+_ce_meas_fault(c3_w pag_w, u3_post off_p)
+{
+  if ( !_ce_meas.on_t || (pag_w >= _ce_meas.pag_w) ) {
+    return;
+  }
+
+  c3_y log_y = 0;
+  c3_y kin_y = ( u3e_pha_pack == u3e_Phase )
+             ? _ce_kin_other  //  page metadata is in flux
+             : _ce_meas_kind(pag_w, off_p, &log_y);
+
+  _ce_meas.pha_y[pag_w] = u3e_Phase;
+  _ce_meas.kin_y[pag_w] = kin_y;
+  _ce_meas.log_y[pag_w] = log_y;
+  _ce_meas.fla_y[pag_w] |= 3;
+}
+
+/* _ce_meas_page(): tally a page going into a patch.
+*/
+static inline void
+_ce_meas_page(c3_w pag_w)
+{
+  if ( !_ce_meas.on_t || (pag_w >= _ce_meas.pag_w) ) {
+    return;
+  }
+
+  if ( _ce_meas.fla_y[pag_w] & 1 ) {
+    c3_y pha_y = _ce_meas.pha_y[pag_w];
+    c3_y kin_y = _ce_meas.kin_y[pag_w];
+    c3_y log_y = _ce_meas.log_y[pag_w];
+
+    if ( pha_y >= u3e_pha_max )     pha_y = u3e_pha_none;
+    if ( log_y >= _CE_MEAS_LOGS )   log_y = 0;
+
+    _ce_meas.tal_d[pha_y][kin_y][log_y]++;
+  }
+  else {
+    _ce_meas.uns_d++;
+  }
+}
+
+/* _ce_meas_map_wyt(): entries in a hoon map, read-only.
+*/
+static c3_d
+_ce_meas_map_wyt(u3_noun a)
+{
+  if ( u3_nul == a ) {
+    return 0;
+  }
+  else {
+    u3_noun l = u3h(u3t(a)), r = u3t(u3t(a));
+    return 1 + _ce_meas_map_wyt(l) + _ce_meas_map_wyt(r);
+  }
+}
+
+/* _ce_meas_mem(): this process's memory, in bytes: resident, resident
+**                 and anonymous, resident and file-backed, and swapped
+**                 (compressed, on macOS); 0 where the system doesn't say.
+*/
+static void
+_ce_meas_mem(c3_d* res_d, c3_d* ano_d, c3_d* fil_d, c3_d* swp_d)
+{
+  *res_d = *ano_d = *fil_d = *swp_d = 0;
+
+#if defined(U3_OS_linux)
+  {
+    FILE* fil_u = fopen("/proc/self/status", "r");
+    c3_c  lin_c[256];
+    unsigned long long kib;
+
+    if ( !fil_u ) {
+      return;
+    }
+
+    while ( fgets(lin_c, sizeof(lin_c), fil_u) ) {
+      if ( 1 == sscanf(lin_c, "VmRSS: %llu", &kib) ) {
+        *res_d = (c3_d)kib << 10;
+      }
+      else if ( 1 == sscanf(lin_c, "RssAnon: %llu", &kib) ) {
+        *ano_d = (c3_d)kib << 10;
+      }
+      else if ( 1 == sscanf(lin_c, "RssFile: %llu", &kib) ) {
+        *fil_d = (c3_d)kib << 10;
+      }
+      else if ( 1 == sscanf(lin_c, "VmSwap: %llu", &kib) ) {
+        *swp_d = (c3_d)kib << 10;
+      }
+    }
+
+    fclose(fil_u);
+  }
+#elif defined(U3_OS_osx)
+  {
+    task_vm_info_data_t    inf_u;
+    mach_msg_type_number_t cot_u = TASK_VM_INFO_COUNT;
+
+    if ( KERN_SUCCESS == task_info(mach_task_self(), TASK_VM_INFO,
+                                   (task_info_t)&inf_u, &cot_u) )
+    {
+      *res_d = (c3_d)inf_u.resident_size;
+      *ano_d = (c3_d)inf_u.internal;
+      *fil_d = (c3_d)inf_u.external;
+      *swp_d = (c3_d)inf_u.compressed;
+    }
+  }
+#elif defined(U3_OS_windows)
+  {
+    PROCESS_MEMORY_COUNTERS_EX mem_u;
+
+    if ( K32GetProcessMemoryInfo(GetCurrentProcess(),
+                                 (PROCESS_MEMORY_COUNTERS*)&mem_u,
+                                 sizeof(mem_u)) )
+    {
+      *res_d = (c3_d)mem_u.WorkingSetSize;
+      *ano_d = (c3_d)mem_u.PrivateUsage;
+    }
+  }
+#endif
+}
+
+/* _ce_meter_zero(): reset the meters for a new interval. the cribs'
+**   capacities and ceilings are states, and stay.
+*/
+static void
+_ce_meter_zero(void)
+{
+  c3_d cap_d[7], max_d[7];
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 7; i_w++ ) {
+    cap_d[i_w] = u3e_Meter.cib_u[i_w].cap_d;
+    max_d[i_w] = u3e_Meter.cib_u[i_w].max_d;
+  }
+  memset(&u3e_Meter, 0, sizeof(u3e_Meter));
+
+  for ( i_w = 0; i_w < 7; i_w++ ) {
+    u3e_Meter.cib_u[i_w].cap_d = cap_d[i_w];
+    u3e_Meter.cib_u[i_w].top_d = cap_d[i_w];
+    u3e_Meter.cib_u[i_w].max_d = max_d[i_w];
+  }
+}
+
+/* _ce_meas_save(): report and reset per-interval measurements. the line
+**   formats are listed in measure-report.py; keep it in step.
+*/
+static void
+_ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
+{
+  FILE* fil_u = _ce_meas.fil_u;
+  c3_w  i_w, j_w, k_w;
+
+  if ( !_ce_meas.on_t ) {
+    return;
+  }
+
+  fprintf(fil_u, "S %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                 (c3_d)u3A->eve_d, (c3_d)time(0),
+                 (c3_d)pgs_w, (c3_d)sip_w, _ce_meas.tak_d);
+
+  //  J: events computed, failed events and peeks: count and
+  //  microseconds of each; the longest event; and how long this save
+  //  took, up to here (the serf does no work meanwhile)
+  //
+  fprintf(fil_u, "J %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64,
+                 _ce_meas.wok_d[u3e_wok_poke][0], _ce_meas.wok_d[u3e_wok_poke][1],
+                 _ce_meas.wok_d[u3e_wok_fail][0], _ce_meas.wok_d[u3e_wok_fail][1],
+                 _ce_meas.wok_d[u3e_wok_peek][0], _ce_meas.wok_d[u3e_wok_peek][1],
+                 _ce_meas.lon_d, _ce_meas_us() - bef_d);
+
+  //  ...and page faults, minor then major: between the last save and
+  //  this one (a save maps the image again, so everything the ship
+  //  uses is faulted back in), then during this save
+  //
+  {
+    c3_d now_d[2];
+
+    _ce_meas_faults(now_d);
+    fprintf(fil_u, " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   _ce_meas_gap(_ce_meas.flt_d[1][0], _ce_meas.flt_d[0][0]),
+                   _ce_meas_gap(_ce_meas.flt_d[1][1], _ce_meas.flt_d[0][1]),
+                   _ce_meas_gap(now_d[0], _ce_meas.flt_d[1][0]),
+                   _ce_meas_gap(now_d[1], _ce_meas.flt_d[1][1]));
+    _ce_meas.flt_d[0][0] = now_d[0];
+    _ce_meas.flt_d[0][1] = now_d[1];
+  }
+
+  //  w: tasks that waited. a message seen within _CE_MEAS_BACK of the
+  //  last task's end (or a save's) was most likely queued behind it,
+  //  and a run is tasks so joined. peeks that followed work at once,
+  //  and the sum and the most of the bound on their wait (from the
+  //  run's start to when the peek was seen); events that followed work
+  //  at once; the longest run; the longest peek; and the host's
+  //  1-minute load average, times 100 (0 on windows), and its
+  //  processors online
+  //
+  fprintf(fil_u, "w %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                 _ce_meas.wai_d[0], _ce_meas.wai_d[1], _ce_meas.wai_d[2],
+                 _ce_meas.wai_d[3], _ce_meas.wai_d[4], _ce_meas.pek_d,
+                 _ce_meas_load(), (c3_d)_ce_meas_cpus());
+
+  //  c: effects held for the log. an event's effects go to the king
+  //  only once the event is committed, and the serf sees a commit only
+  //  between tasks. events whose effects were released, the
+  //  microseconds between computing each and releasing its effects,
+  //  the longest such, and the times any were released (so events per
+  //  release is the size of a batch)
+  //
+  fprintf(fil_u, "c %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                 _ce_meas.hol_d[0], _ce_meas.hol_d[1],
+                 _ce_meas.hol_d[2], _ce_meas.hol_d[3]);
+
+  //  v: events computed, by the vane their wire names (- for none,
+  //  as on a %crud): how many, their microseconds, the longest, and
+  //  the longest's card tag
+  //
+  for ( i_w = 0; i_w < 27; i_w++ ) {
+    if ( _ce_meas.van_d[i_w][0] ) {
+      c3_c tag_c[9];
+
+      for ( j_w = 0; j_w < 8; j_w++ ) {
+        c3_y byt_y = (c3_y)(_ce_meas.vat_d[i_w] >> (8 * j_w));
+
+        if ( !byt_y ) {
+          break;
+        }
+        tag_c[j_w] = (  ((byt_y >= 'a') && (byt_y <= 'z'))
+                     || ((byt_y >= '0') && (byt_y <= '9'))
+                     || ('-' == byt_y) ) ? (c3_c)byt_y : '?';
+      }
+      if ( !j_w ) {
+        tag_c[j_w++] = '-';
+      }
+      tag_c[j_w] = 0;
+
+      fprintf(fil_u, "v %c %" PRIu64 " %" PRIu64 " %" PRIu64 " %s\n",
+                     ( 26 == i_w ) ? '-' : (c3_c)('a' + i_w),
+                     _ce_meas.van_d[i_w][0], _ce_meas.van_d[i_w][1],
+                     _ce_meas.van_d[i_w][2], tag_c);
+    }
+  }
+
+  //  x: events whose first attempt failed, by cause: how many, the
+  //  microseconds the failed attempts took, and how many were then
+  //  recovered (the %crud computed, and was logged in the event's
+  //  place). the J line counts a recovered event as computed, and
+  //  as failed only one that left nothing in the log
+  //
+  for ( i_w = 0; i_w < 8; i_w++ ) {
+    if ( _ce_meas.cru_d[i_w][0] ) {
+      fprintf(fil_u, "x %s %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                     _ce_cru_names[i_w], _ce_meas.cru_d[i_w][0],
+                     _ce_meas.cru_d[i_w][1], _ce_meas.cru_d[i_w][2]);
+    }
+  }
+
+  //  the save is work too: a message that came in during it waited
+  //
+  _ce_meas.end_d = _ce_meas_us();
+
+  //  Q 0 (a Q line whose first field is 0 is not a sample): the G and
+  //  Y lines by kind. gains deferred on atoms and of those cancelled;
+  //  alignment's references to atoms and of those at the same
+  //  position; home nouns the effects reference and of those atoms
+  //
+  fprintf(fil_u, "Q 0 %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 " %" PRIu64 "\n",
+                 u3e_Meter.dfa_d, u3e_Meter.dfb_d,
+                 u3e_Meter.ala_d, u3e_Meter.alp_d,
+                 u3e_Meter.fec_d, u3e_Meter.fea_d);
+
+  for ( i_w = 0; i_w < u3e_pha_max; i_w++ ) {
+    for ( j_w = 0; j_w < _ce_kin_max; j_w++ ) {
+      for ( k_w = 0; k_w < _CE_MEAS_LOGS; k_w++ ) {
+        c3_d num_d = _ce_meas.tal_d[i_w][j_w][k_w];
+        if ( num_d ) {
+          fprintf(fil_u, "F %s %s %" PRIu64 " %" PRIu64 "\n",
+                         _ce_pha_names[i_w], _ce_kin_names[j_w],
+                         (c3_d)k_w, num_d);
+        }
+      }
+    }
+  }
+  fprintf(fil_u, "U %" PRIu64 "\n", _ce_meas.uns_d);
+
+  for ( i_w = 0; i_w < 8; i_w++ ) {
+    fprintf(fil_u, "R %s %" PRIu64 " %" PRIu64 " %" PRIu64
+                      " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   _ce_tab_names[i_w],
+                   u3e_Meter.tab_u[i_w].exi_d[1],
+                   u3e_Meter.tab_u[i_w].nul_d[1],
+                   u3e_Meter.tab_u[i_w].ent_d[1],
+                   u3e_Meter.tab_u[i_w].exi_d[0],
+                   u3e_Meter.tab_u[i_w].nul_d[0],
+                   u3e_Meter.tab_u[i_w].ent_d[0]);
+  }
+
+  //  home-road page records and allocation: what dirty-first allocation
+  //  and page records off data pages would save
+  //
+  fprintf(fil_u, "A %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                 u3e_Meter.fre_cln_d, u3e_Meter.alc_cln_d,
+                 u3e_Meter.alc_alt_d, u3e_Meter.alc_reu_d);
+  memset(_ce_meas.alf_y, 0, _ce_meas.pag_w);
+
+  //  this process's memory now: resident, anonymous, file-backed, swapped
+  //
+  {
+    c3_d res_d, ano_d, fil_d, swp_d;
+
+    _ce_meas_mem(&res_d, &ano_d, &fil_d, &swp_d);
+    fprintf(fil_u, "M %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   res_d, ano_d, fil_d, swp_d);
+  }
+
+  //  home-road table sizes at this snapshot, and reclaims since the last
+  //
+  {
+    u3a_road* rod_u = &u3H->rod_u;
+    fprintf(fil_u, "T %" PRIc3_w " %" PRIc3_w " %" PRIc3_w " %" PRIc3_w
+                   " %" PRIc3_w " %" PRIc3_w " %" PRIc3_w " %" PRIc3_w
+                   " %" PRIc3_w " %" PRIu64 "\n",
+                   u3h_wyt(rod_u->jed.war_p), u3h_wyt(rod_u->jed.cod_p),
+                   u3h_wyt(rod_u->jed.han_p), u3h_wyt(rod_u->jed.bas_p),
+                   u3h_wyt(rod_u->byc.har_p), u3h_wyt(rod_u->cax.per_p),
+                   u3h_wyt(rod_u->cax.for_p), u3h_wyt(rod_u->dup_p),
+                   u3h_wyt(rod_u->cax.har_p), _ce_meas_map_wyt(u3A->yot));
+    //  C: u3m_reclaim() calls and what they cleared; two retired
+    //  fields (older logs: the dedup prune); then bytecode cap clears
+    //  and the programs they cleared, which u3m_reclaim() doesn't see
+    //
+    fprintf(fil_u, "C %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " 0 0 %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.rec_d, u3e_Meter.rcb_d, u3e_Meter.rch_d,
+                   u3e_Meter.rcc_d, u3e_Meter.rcp_d);
+
+    //  bytecode programs: the home table now (count, bytes, formulas only
+    //  their key holds), programs looked up from it, and compiles and
+    //  additions to it this interval
+    //
+    {
+      c3_d num_d, byt_d, ded_d, use_d;
+
+      u3n_meas(&num_d, &byt_d, &ded_d, &use_d);
+      fprintf(fil_u, "P %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                     " %" PRIu64 " %" PRIu64 "\n",
+                     num_d, byt_d, ded_d, use_d,
+                     u3e_Meter.bcc_d, u3e_Meter.bca_d);
+    }
+
+    //  home-road hashcons set: size and memory now; additions,
+    //  removals and rebuilds this interval; cells per root at the
+    //  last rebuild
+    //
+    {
+      c3_d vat_d, cel_d, byt_d;
+      c3_w i_w;
+
+      u3m_sole_stat(&vat_d, &cel_d, &byt_d);
+      fprintf(fil_u, "H %" PRIu64 " %" PRIu64 " %" PRIu64
+                     " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64,
+                     vat_d, cel_d, byt_d,
+                     u3e_Meter.hca_d, u3e_Meter.hcd_d,
+                     u3e_Meter.hcr_d, u3e_Meter.hcm_d);
+      for ( i_w = 0; i_w < 7; i_w++ ) {
+        fprintf(fil_u, " %" PRIu64, u3e_Meter.hcc_d[i_w]);
+      }
+      fputc('\n', fil_u);
+    }
+
+    //  home-road hashcons traffic: probes by path and hits by the
+    //  member's origin this interval; cell buckets now, and pages an
+    //  on-loom table would have written; faults in the last rebuild
+    //
+    {
+      c3_d buc_d, pag_d, tab_d[6];
+
+      u3m_sole_meas(&buc_d, &pag_d);
+      u3m_sole_tab_meas(tab_d);
+      fprintf(fil_u, "D %" PRIu64 " %" PRIu64 " %" PRIu64
+                     " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                     " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64,
+                     u3e_Meter.hcp_d[0], u3e_Meter.hcp_d[1], u3e_Meter.hcp_d[2],
+                     u3e_Meter.hch_d[0], u3e_Meter.hch_d[1],
+                     u3e_Meter.hch_d[2], u3e_Meter.hch_d[3],
+                     buc_d, pag_d, u3e_Meter.hcf_d[0], u3e_Meter.hcf_d[1]);
+
+      //  the set's tables: lookup steps, members compared, resizes
+      //  between events and at the limit, time resizing (us), the
+      //  largest distance
+      //
+      for ( c3_w i_w = 0; i_w < 6; i_w++ ) {
+        fprintf(fil_u, " %" PRIu64, tab_d[i_w]);
+      }
+      fputc('\n', fil_u);
+    }
+
+    //  deferred gains across the state swap
+    //
+    fprintf(fil_u, "G %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 "\n",
+                   u3e_Meter.dfw_d, u3e_Meter.dfg_d, u3e_Meter.dfn_d,
+                   u3e_Meter.dfx_d, u3e_Meter.dfc_d, u3e_Meter.dfs_d,
+                   u3e_Meter.dfr_d, u3e_Meter.dfe_d, u3e_Meter.dfk_d);
+
+    //  the grab u3o_check_corrupt asks for: times asked, by cause;
+    //  grabs run, their time, and the words they freed as leaks
+    //
+    fprintf(fil_u, "V %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.ccs_d[0], u3e_Meter.ccs_d[1], u3e_Meter.ccs_d[2],
+                   u3e_Meter.ccg_d, u3e_Meter.ccm_d, u3e_Meter.ccl_d);
+
+    //  alignment of the new arvo states with the old
+    //
+    fprintf(fil_u, "Y %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.aln_all_d, u3e_Meter.aln_pos_d,
+                   u3e_Meter.aln_exc_d);
+
+    //  unification: senior merges, give-ups, slot writes (outside home
+    //  memory, in it), home writes refused
+    //
+    fprintf(fil_u, "W %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 "\n",
+                   u3e_Meter.wvm_d, u3e_Meter.wsg_d,
+                   u3e_Meter.wsw_d[0], u3e_Meter.wsw_d[1],
+                   u3e_Meter.wsk_d);
+
+    //  the lose lists, home then inner
+    //
+    fprintf(fil_u, "X %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.wlp_d[0], u3e_Meter.wlf_d[0], u3e_Meter.wll_d[0],
+                   u3e_Meter.wlm_d[0], u3e_Meter.wlx_d[0],
+                   u3e_Meter.wlp_d[1], u3e_Meter.wlf_d[1], u3e_Meter.wll_d[1],
+                   u3e_Meter.wlm_d[1], u3e_Meter.wlx_d[1], u3e_Meter.wlc_d);
+
+    //  canonicalizing on inner roads (u3m_sole_try())
+    //
+    fprintf(fil_u, "I %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.eic_d[0], u3e_Meter.eic_d[1],
+                   u3e_Meter.eij_d, u3e_Meter.eiv_d,
+                   u3e_Meter.eih_d[0], u3e_Meter.eih_d[1]);
+
+    //  exits to home: the canonicalizing take, time; then the pass
+    //  after the takes: exits with one, its time in all and the most
+    //  at one exit, and slots repointed and words freed by the take
+    //  that noted the noun
+    //
+    fprintf(fil_u, "Z %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64,
+                   u3e_Meter.ctk_d, u3e_Meter.ctf_d, u3e_Meter.ctr_d,
+                   u3e_Meter.cus_d[0], u3e_Meter.cus_d[1],
+                   u3e_Meter.cam_d[0], u3e_Meter.cam_d[1],
+                   u3e_Meter.cmn_d, u3e_Meter.cmu_d[0], u3e_Meter.cmu_d[1]);
+    for ( i_w = 0; i_w < 4; i_w++ ) {
+      fprintf(fil_u, " %" PRIu64, u3e_Meter.cms_d[i_w]);
+    }
+    for ( i_w = 0; i_w < 4; i_w++ ) {
+      fprintf(fil_u, " %" PRIu64, u3e_Meter.cmw_d[i_w]);
+    }
+    fputc('\n', fil_u);
+
+    //  cribs, the yards' users and the yards, one line each
+    //
+    u3m_yard_meas();
+    {
+      static const c3_c* nam_c[7] = { "visited-set", "lose-list", "notes",
+                                      "home-marks", "walk-frames",
+                                      "yard-scratch", "yard-result" };
+
+      for ( i_w = 0; i_w < 7; i_w++ ) {
+        if ( u3e_Meter.cib_u[i_w].max_d ) {
+          fprintf(fil_u, "N %s %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                         " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                         " %" PRIu64 "\n",
+                         nam_c[i_w],
+                         u3e_Meter.cib_u[i_w].cap_d, u3e_Meter.cib_u[i_w].top_d,
+                         u3e_Meter.cib_u[i_w].max_d, u3e_Meter.cib_u[i_w].pek_d,
+                         u3e_Meter.cib_u[i_w].gro_d, u3e_Meter.cib_u[i_w].shr_d,
+                         u3e_Meter.cib_u[i_w].clg_d, u3e_Meter.cib_u[i_w].cdp_d,
+                         u3e_Meter.cib_u[i_w].ovf_d);
+        }
+      }
+    }
+  }
+  fflush(fil_u);
+
+  memset(_ce_meas.tal_d, 0, sizeof(_ce_meas.tal_d));
+  _ce_meter_zero();
+  _ce_meas.uns_d = 0;
+  _ce_meas.tak_d = 0;
+  memset(_ce_meas.wok_d, 0, sizeof(_ce_meas.wok_d));
+  memset(_ce_meas.wai_d, 0, sizeof(_ce_meas.wai_d));
+  memset(_ce_meas.cru_d, 0, sizeof(_ce_meas.cru_d));
+  memset(_ce_meas.hol_d, 0, sizeof(_ce_meas.hol_d));
+  memset(_ce_meas.van_d, 0, sizeof(_ce_meas.van_d));
+  memset(_ce_meas.vat_d, 0, sizeof(_ce_meas.vat_d));
+  _ce_meas.lon_d = 0;
+  _ce_meas.pek_d = 0;
+
+  for ( i_w = 0; i_w < _ce_meas.pag_w; i_w++ ) {
+    _ce_meas.fla_y[i_w] &= ~(c3_y)3;
+  }
+}
+
+/* u3e_measure_effect(): at the end of a poke, on the event's road,
+**                       count the home nouns its effects [fec]
+**                       reference from cells on this road. the take
+**                       gains these too, and u3e_measure_align() walks
+**                       only the state. a noun in this road's sand
+**                       zone reads as senior, but is on this road.
+*/
+void
+u3e_measure_effect(u3_noun fec)
+{
+  u3_noun* sac_u;
+  c3_w     len_w = 0, cap_w = 1024;
+
+  if ( !_ce_meas.on_t ) return;
+
+  //  effects are a tree far smaller than the state; cells on this
+  //  road that are shared are walked again, which overcounts a little
+  //
+  sac_u = c3_malloc(cap_w * sizeof(*sac_u));
+  sac_u[len_w++] = fec;
+
+  while ( len_w ) {
+    u3_noun n = sac_u[--len_w];
+
+    if ( c3y == u3a_is_cat(n) ) continue;
+
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
+      u3e_Meter.fec_d++;
+      if ( c3n == u3a_is_cell(n) ) u3e_Meter.fea_d++;
+      continue;
+    }
+
+    if ( c3n == u3a_is_cell(n) ) continue;
+
+    if ( (len_w + 2) > cap_w ) {
+      cap_w *= 2;
+      sac_u = c3_realloc(sac_u, cap_w * sizeof(*sac_u));
+    }
+    sac_u[len_w++] = u3h(n);
+    sac_u[len_w++] = u3t(n);
+  }
+
+  c3_free(sac_u);
+}
+
+/* u3e_measuring(): measurement is on.
+*/
+c3_t
+u3e_measuring(void)
+{
+  return _ce_meas.on_t;
+}
+
+#define NAME    _ce_vis
+#define KEY_TY  u3_noun
+#define HASH_FN vt_hash_integer
+#define CMPR_FN vt_cmpr_integer
+#include "verstable.h"
+
+typedef struct { u3_noun new, old; c3_t exc_t; } _ce_aln;
+
+/* u3e_measure_align(): at the end of a poke, on the event's road (just
+**                      below home), compare the new arvo state [new]
+**                      with the old [old] by position.
+**
+**   for each reference from a cell on this road (which the take will
+**   copy) to a home noun (which it will gain), count whether the old
+**   state has the same noun at the same position, and whether every old
+**   cell on the way there has a refcount of 1 (releasing the old state
+**   frees them, so the gain would cancel by position alone). as states
+**   diverge, deferring gains pays off less; alignment, observable
+**   during the take, is a candidate predictor for bounding it.
+*/
+void
+u3e_measure_align(u3_noun new, u3_noun old)
+{
+  _ce_vis  vis_u;
+  _ce_aln* sac_u;
+  c3_w     len_w = 0, cap_w = 1024;
+
+  if ( !_ce_meas.on_t ) return;
+
+  _ce_vis_init(&vis_u);
+  sac_u = c3_malloc(cap_w * sizeof(*sac_u));
+  sac_u[len_w++] = (_ce_aln){ new, old, 1 };
+
+  while ( len_w ) {
+    _ce_aln aln_u = sac_u[--len_w];
+    u3_noun n = aln_u.new, o = aln_u.old;
+
+    if ( c3y == u3a_is_cat(n) ) continue;
+
+    //  a noun in this road's sand zone reads as senior, but is on
+    //  this road: the take copies it
+    //
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
+      c3_t atm_t = ( c3n == u3a_is_cell(n) );
+
+      u3e_Meter.aln_all_d++;
+      if ( atm_t ) u3e_Meter.ala_d++;
+      if ( n == o ) {
+        u3e_Meter.aln_pos_d++;
+        if ( atm_t ) u3e_Meter.alp_d++;
+        if ( aln_u.exc_t ) u3e_Meter.aln_exc_d++;
+      }
+      continue;
+    }
+
+    if ( c3n == u3a_is_cell(n) ) continue;
+
+    {
+      _ce_vis_itr itr_u = _ce_vis_get(&vis_u, n);
+      if ( !_ce_vis_is_end(itr_u) ) continue;
+      _ce_vis_insert(&vis_u, n);
+    }
+
+    {
+      u3_noun oh = u3_none, ot = u3_none;
+      c3_t    exc_t = 0;
+
+      if ( (u3_none != o) && (c3y == u3a_is_cell(o)) ) {
+        oh = u3h(o); ot = u3t(o);
+        exc_t = aln_u.exc_t
+             && (c3y == u3a_is_senior(u3R, o))
+             && (1 == u3a_use(o));
+      }
+
+      if ( (len_w + 2) > cap_w ) {
+        cap_w *= 2;
+        sac_u = c3_realloc(sac_u, cap_w * sizeof(*sac_u));
+      }
+      sac_u[len_w++] = (_ce_aln){ u3h(n), oh, exc_t };
+      sac_u[len_w++] = (_ce_aln){ u3t(n), ot, exc_t };
+    }
+  }
+
+  c3_free(sac_u);
+  _ce_vis_cleanup(&vis_u);
+}
+
+/* _ce_meas_head(): write a log's header line.
+*/
+static void
+_ce_meas_head(FILE*       fil_u,
+              c3_w        pag_w,
+              const c3_c* ver_c,
+              const c3_c* who_c,
+              const c3_c* mod_c,
+              c3_d        sas_d,
+              c3_d        sae_d)
+{
+  fprintf(fil_u, "# measure v1 time=%" PRIu64
+                 " word_bits=%u page_bytes=%" PRIu64
+                 " pages=%" PRIu64 " event=%" PRIu64
+                 " mode=%s snap_secs=%" PRIu64 " snap_events=%" PRIu64
+                 " ship=%s vere=%s os=%s arch=%s\n",
+                 (c3_d)time(0), (unsigned)u3a_word_bits,
+                 (c3_d)_ce_page, (c3_d)pag_w, (c3_d)u3A->eve_d,
+                 mod_c, sas_d, sae_d,
+                 who_c ? who_c : "unknown",
+                 ver_c ? ver_c : "unknown",
+#if   defined(U3_OS_linux)
+                 "linux",
+#elif defined(U3_OS_osx)
+                 "macos",
+#elif defined(U3_OS_windows)
+                 "windows",
+#elif defined(U3_OS_bsd)
+                 "bsd",
+#else
+                 "unknown",
+#endif
+#if   defined(__aarch64__)
+                 "aarch64"
+#elif defined(__x86_64__)
+                 "x86_64"
+#else
+                 "unknown"
+#endif
+                 );
+}
+
+/* u3e_measure_init(): start measuring if U3_MEASURE is set.
+*/
+void
+u3e_measure_init(const c3_c* dir_c,
+                 const c3_c* ver_c,
+                 const c3_c* who_c,
+                 const c3_c* mod_c,
+                 c3_d        sas_d,
+                 c3_d        sae_d)
+{
+  c3_c* env_c = getenv("U3_MEASURE");
+
+  if ( !env_c || !*env_c || ('0' == *env_c) || _ce_meas.on_t ) {
+    return;
+  }
+
+  {
+    c3_w pag_w = u3P.pag_w;
+    c3_c pax_c[2048];
+
+    //  logs go in their own directory, to be easy to collect and remove
+    //
+    snprintf(pax_c, sizeof(pax_c), "%s/.urb/measure", dir_c);
+    if ( c3_mkdir(pax_c, 0700) && (EEXIST != errno) ) {
+      fprintf(stderr, "measure: mkdir %s: %s\r\n", pax_c, strerror(errno));
+      return;
+    }
+
+    snprintf(pax_c, sizeof(pax_c), "%s/.urb/measure/measure-%" PRIu64 ".log",
+                    dir_c, (c3_d)time(0));
+
+    if ( !(_ce_meas.fil_u = fopen(pax_c, "w")) ) {
+      fprintf(stderr, "measure: open %s: %s\r\n", pax_c, strerror(errno));
+      return;
+    }
+
+    _ce_meas.pag_w = pag_w;
+    _ce_meas.pha_y = c3_calloc(pag_w);
+    _ce_meas.kin_y = c3_calloc(pag_w);
+    _ce_meas.log_y = c3_calloc(pag_w);
+    _ce_meas.fla_y = c3_calloc(pag_w);
+    _ce_meas.alf_y = c3_calloc(pag_w);
+    _ce_meas.has_h = c3_calloc(sizeof(c3_h) * pag_w);
+    _ce_meas.tem_w = c3_calloc(sizeof(c3_w) * pag_w);
+
+    //  per-task page hashing is costly (~100ms/task); opt in with
+    //  U3_MEASURE_HASH=1
+    //
+    {
+      c3_c* has_c = getenv("U3_MEASURE_HASH");
+      _ce_meas.has_t = ( has_c && *has_c && ('0' != *has_c) );
+    }
+
+    _ce_meas_head(_ce_meas.fil_u, pag_w, ver_c, who_c, mod_c, sas_d, sae_d);
+    fflush(_ce_meas.fil_u);
+
+    //  keep the startup rebuild of the hashcons set, which ran before
+    //  measurement began, and the members jet registration added after
+    //  it, for the first interval
+    //
+    {
+      u3e_meter met_u = u3e_Meter;
+
+      _ce_meter_zero();
+      u3e_Meter.hcr_d = met_u.hcr_d;
+      u3e_Meter.hcm_d = met_u.hcm_d;
+      memcpy(u3e_Meter.hcc_d, met_u.hcc_d, sizeof(met_u.hcc_d));
+      memcpy(u3e_Meter.hcf_d, met_u.hcf_d, sizeof(met_u.hcf_d));
+      u3e_Meter.hca_d = met_u.hca_d;
+    }
+    _ce_meas.on_t = 1;
+    u3e_Measuring = 1;
+
+    fprintf(stderr, "measure: logging to %s\r\n", pax_c);
+  }
+}
+
+/* u3e_measure_ms(): wall-clock milliseconds.
+*/
+c3_d
+u3e_measure_ms(void)
+{
+  struct timeval tim_u;
+
+  gettimeofday(&tim_u, 0);
+  return ((c3_d)tim_u.tv_sec * 1000) + ((c3_d)tim_u.tv_usec / 1000);
+}
+
+/* u3e_measure_us(): wall-clock microseconds, for short steps.
+*/
+c3_d
+u3e_measure_us(void)
+{
+  struct timeval tim_u;
+
+  gettimeofday(&tim_u, 0);
+  return ((c3_d)tim_u.tv_sec * 1000000) + (c3_d)tim_u.tv_usec;
+}
+
+/* _ce_meas_op(): write an O line: time, event, operation, why, melt
+**                options, milliseconds taken, words freed (negative
+**                if the operation shrank free space, as a melt can).
+*/
+static void
+_ce_meas_op(FILE*       fil_u,
+            const c3_c* op_c,
+            const c3_c* why_c,
+            c3_w        opt_w,
+            c3_d        bef_d,
+            c3_w        gan_w)
+{
+  c3_d now_d = u3e_measure_ms();
+
+  fprintf(fil_u, "O %" PRIu64 " %" PRIu64 " %s %s %" PRIu64
+                 " %" PRIu64 " %" PRIi64 "\n",
+                 now_d / 1000, (c3_d)u3A->eve_d, op_c, why_c,
+                 (c3_d)opt_w, now_d - bef_d, (c3_ds)(c3_ws)gan_w);
+  fflush(fil_u);
+}
+
+/* u3e_measure_op(): if measuring, log a pack, meld or melt.
+*/
+void
+u3e_measure_op(const c3_c* op_c,
+               const c3_c* why_c,
+               c3_w        opt_w,
+               c3_d        bef_d,
+               c3_w        gan_w)
+{
+  if ( _ce_meas.on_t ) {
+    _ce_meas_op(_ce_meas.fil_u, op_c, why_c, opt_w, bef_d, gan_w);
+  }
+}
+
+/* u3e_measure_dir(): the pier at [dir_c] keeps measurement logs.
+*/
+c3_t
+u3e_measure_dir(const c3_c* dir_c)
+{
+  c3_c        pax_c[2048];
+  struct stat buf_u;
+
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/measure", dir_c);
+  return ( !stat(pax_c, &buf_u) && S_ISDIR(buf_u.st_mode) );
+}
+
+/* u3e_measure_note(): log an offline operation in a log of its own.
+*/
+void
+u3e_measure_note(const c3_c* dir_c,
+                 const c3_c* ver_c,
+                 const c3_c* who_c,
+                 const c3_c* op_c,
+                 c3_w        opt_w,
+                 c3_d        bef_d,
+                 c3_w        gan_w)
+{
+  c3_c  pax_c[2048];
+  FILE* fil_u;
+
+  if ( !u3e_measure_dir(dir_c) ) {
+    return;
+  }
+
+  //  named for the operation, so as not to collide with a serf's log
+  //  started in the same second
+  //
+  snprintf(pax_c, sizeof(pax_c), "%s/.urb/measure/measure-%" PRIu64 "-%s.log",
+                  dir_c, (c3_d)time(0), op_c);
+
+  if ( !(fil_u = fopen(pax_c, "w")) ) {
+    fprintf(stderr, "measure: open %s: %s\r\n", pax_c, strerror(errno));
+    return;
+  }
+
+  _ce_meas_head(fil_u, u3P.pag_w, ver_c, who_c, "offline", 0, 0);
+  _ce_meas_op(fil_u, op_c, "offline", opt_w, bef_d, gan_w);
+  fclose(fil_u);
+}
+
+/* u3e_dirty(): pages written since the last save, free pages included.
+**              call on the home road.
+*/
+c3_w
+u3e_dirty(void)
+{
+  u3_post low_p, hig_p;
+  c3_w    max_w, blk_w, bit_w, i_w, num_w = 0;
+
+  //  pages past the heap are marked dirty, but hold nothing
+  //
+  u3m_water(&low_p, &hig_p);
+  max_w = (low_p + (_ce_len_words(1) - 1)) >> u3a_page;
+  if ( max_w > u3P.pag_w ) max_w = u3P.pag_w;
+
+  blk_w = max_w >> u3a_chub_bits_log;
+  bit_w = max_w & (u3a_chub_bits - 1);
+
+  for ( i_w = 0; i_w < blk_w; i_w++ ) {
+    num_w += __builtin_popcountll(u3P.dit_d[i_w]);
+  }
+
+  if ( bit_w ) {
+    num_w += __builtin_popcountll(u3P.dit_d[blk_w] & (((c3_d)1 << bit_w) - 1));
+  }
+
+  return num_w;
+}
+
+/* u3e_measure_work(): the task just run took [use_d] microseconds.
+*/
+void
+u3e_measure_work(c3_w kin_w, c3_d use_d)
+{
+  if ( _ce_meas.on_t && (kin_w < u3e_wok_max) ) {
+    _ce_meas.wok_d[kin_w][0]++;
+    _ce_meas.wok_d[kin_w][1] += use_d;
+
+    if ( (u3e_wok_poke == kin_w) && (use_d > _ce_meas.lon_d) ) {
+      _ce_meas.lon_d = use_d;
+    }
+    if ( u3e_wok_poke == kin_w ) {
+      _ce_meas.las_d = use_d;
+    }
+    if ( (u3e_wok_peek == kin_w) && (use_d > _ce_meas.pek_d) ) {
+      _ce_meas.pek_d = use_d;
+    }
+
+    if ( _ce_meas.bak_t ) {
+      if ( u3e_wok_peek == kin_w ) {
+        c3_d bon_d = _ce_meas.sen_d - _ce_meas.run_d;
+
+        _ce_meas.wai_d[0]++;
+        _ce_meas.wai_d[1] += bon_d;
+        if ( bon_d > _ce_meas.wai_d[2] ) {
+          _ce_meas.wai_d[2] = bon_d;
+        }
+      }
+      else {
+        _ce_meas.wai_d[3]++;
+      }
+      _ce_meas.bak_t = 0;
+    }
+  }
+}
+
+/* u3e_measure_hold(): an event's effects were released.
+*/
+void
+u3e_measure_hold(c3_d use_d, c3_o fir_o)
+{
+  if ( _ce_meas.on_t ) {
+    _ce_meas.hol_d[0]++;
+    _ce_meas.hol_d[1] += use_d;
+    if ( use_d > _ce_meas.hol_d[2] ) {
+      _ce_meas.hol_d[2] = use_d;
+    }
+    if ( c3y == fir_o ) {
+      _ce_meas.hol_d[3]++;
+    }
+  }
+}
+
+/* u3e_measure_vane(): the event just computed was [ovo].
+*/
+void
+u3e_measure_vane(u3_noun ovo)
+{
+  if ( _ce_meas.on_t && (c3y == u3du(ovo)) ) {
+    u3_noun wir = u3h(ovo);
+    u3_noun cad = u3t(ovo);
+    u3_noun van = ( c3y == u3du(wir) ) ? u3h(wir) : 0;
+    u3_noun tag = ( c3y == u3du(cad) ) ? u3h(cad) : cad;
+    c3_w  idx_w = ( (van >= 'a') && (van <= 'z') ) ? (c3_w)(van - 'a') : 26;
+
+    _ce_meas.van_d[idx_w][0]++;
+    _ce_meas.van_d[idx_w][1] += _ce_meas.las_d;
+
+    if ( _ce_meas.las_d >= _ce_meas.van_d[idx_w][2] ) {
+      _ce_meas.van_d[idx_w][2] = _ce_meas.las_d;
+      _ce_meas.vat_d[idx_w]    = ( c3y == u3ud(tag) ) ? u3r_chub(0, tag) : 0;
+    }
+  }
+}
+
+/* u3e_measure_crud(): an event's first attempt failed with [mot].
+*/
+void
+u3e_measure_crud(u3_noun mot, c3_d use_d, c3_o rec_o)
+{
+  if ( _ce_meas.on_t ) {
+    c3_w kin_w;
+
+    switch ( mot ) {
+      case c3__exit: kin_w = 0; break;
+      case c3__meme: kin_w = 1; break;
+      case c3__alrm: kin_w = 2; break;
+      case c3__intr: kin_w = 3; break;
+      case c3__over: kin_w = 4; break;
+      case c3__oops: kin_w = 5; break;
+      case c3__evil: kin_w = 6; break;
+      default:       kin_w = 7; break;
+    }
+
+    _ce_meas.cru_d[kin_w][0]++;
+    _ce_meas.cru_d[kin_w][1] += use_d;
+    if ( c3y == rec_o ) {
+      _ce_meas.cru_d[kin_w][2]++;
+    }
+  }
+}
+
+/* u3e_measure_seen(): a message has come off the pipe.
+*/
+void
+u3e_measure_seen(void)
+{
+  if ( _ce_meas.on_t ) {
+    c3_d now_d = _ce_meas_us();
+
+    _ce_meas.bak_t = _ce_meas.end_d
+                  && (now_d >= _ce_meas.end_d)
+                  && ((now_d - _ce_meas.end_d) < _CE_MEAS_BACK);
+
+    if ( !_ce_meas.bak_t ) {
+      _ce_meas.run_d = now_d;
+    }
+    _ce_meas.sen_d = now_d;
+  }
+}
+
+/* u3e_measure_event(): record pages changed by the task just completed.
+*/
+void
+u3e_measure_event(c3_d eve_d, const c3_c* tag_c)
+{
+  if ( !_ce_meas.on_t ) {
+    return;
+  }
+
+  _ce_meas.tak_d++;
+
+  //  the task's end, and the run of work it ends so far (not in replay,
+  //  where no message is seen)
+  //
+  if ( _ce_meas.sen_d ) {
+    _ce_meas.end_d = _ce_meas_us();
+
+    if (  (_ce_meas.end_d >= _ce_meas.run_d)
+       && ((_ce_meas.end_d - _ce_meas.run_d) > _ce_meas.wai_d[4]) )
+    {
+      _ce_meas.wai_d[4] = _ce_meas.end_d - _ce_meas.run_d;
+    }
+  }
+
+  //  Q: a sample of the interval so far, at each power of two tasks:
+  //  tasks, events computed and their microseconds, microseconds of
+  //  failed events and of peeks, dirty pages
+  //
+  if ( !(_ce_meas.tak_d & (_ce_meas.tak_d - 1)) ) {
+    fprintf(_ce_meas.fil_u, "Q %" PRIu64 " %" PRIu64 " %" PRIu64
+                            " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                            _ce_meas.tak_d,
+                            _ce_meas.wok_d[u3e_wok_poke][0],
+                            _ce_meas.wok_d[u3e_wok_poke][1],
+                            _ce_meas.wok_d[u3e_wok_fail][1],
+                            _ce_meas.wok_d[u3e_wok_peek][1],
+                            (c3_d)u3e_dirty());
+  }
+
+  if ( !_ce_meas.has_t ) {
+    return;
+  }
+
+  {
+    struct timeval b4_u, af_u, dif_u;
+    u3_post low_p, hig_p;
+    c3_w    nor_w, i_w, len_w = 0, fal_w = 0, dit_w = 0;
+
+    gettimeofday(&b4_u, 0);
+
+    u3m_water(&low_p, &hig_p);
+    nor_w = (low_p + (_ce_len_words(1) - 1)) >> u3a_page;
+    if ( nor_w > _ce_meas.pag_w ) nor_w = _ce_meas.pag_w;
+
+    for ( i_w = 0; i_w < nor_w; i_w++ ) {
+      c3_w blk_w = i_w >> u3a_chub_bits_log;
+      c3_w bit_w = i_w & (u3a_chub_bits - 1);
+      c3_y fla_y = _ce_meas.fla_y[i_w];
+
+      if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w)) ) {
+        continue;
+      }
+
+      dit_w++;
+
+      {
+        c3_h has_h = _ce_muk_page(_ce_ptr(i_w));
+        c3_t new_t = (fla_y & 2)                     //  first write this task
+                  || !(fla_y & 4)                    //  never hashed
+                  || (has_h != _ce_meas.has_h[i_w]); //  contents changed
+
+        if ( fla_y & 2 ) fal_w++;
+
+        _ce_meas.has_h[i_w] = has_h;
+        _ce_meas.fla_y[i_w] = (fla_y & ~(c3_y)2) | 4;
+
+        if ( new_t ) {
+          _ce_meas.tem_w[len_w++] = i_w;
+        }
+      }
+    }
+
+    gettimeofday(&af_u, 0);
+    timersub(&af_u, &b4_u, &dif_u);
+
+    fprintf(_ce_meas.fil_u, "E %" PRIu64 " %s %" PRIu64 " %" PRIu64
+                            " %" PRIu64 " %" PRIu64 ":",
+                            eve_d, tag_c, (c3_d)len_w, (c3_d)fal_w, (c3_d)dit_w,
+                            (c3_d)(dif_u.tv_sec * 1000000 + dif_u.tv_usec));
+    for ( i_w = 0; i_w < len_w; i_w++ ) {
+      fprintf(_ce_meas.fil_u, " %" PRIu64, (c3_d)_ce_meas.tem_w[i_w]);
+    }
+    fputc('\n', _ce_meas.fil_u);
+  }
+}
+
+c3_t u3e_Measuring;
+
+/* u3e_measure_dirty(): page [pag_w] is dirty since the last save, or new.
+*/
+c3_t
+u3e_measure_dirty(c3_w pag_w)
+{
+  //  pages past the image are new: unprotected, and saved regardless
+  //
+  if ( pag_w >= u3P.img_u.pgs_w ) {
+    return 1;
+  }
+
+  return 0 != (u3P.dit_d[pag_w >> u3a_chub_bits_log]
+               & ((c3_d)1 << (pag_w & (u3a_chub_bits - 1))));
+}
+
+/* u3e_measure_free(): a free will write the page record on [pag_w].
+*/
+void
+u3e_measure_free(c3_w pag_w)
+{
+  if ( (pag_w < _ce_meas.pag_w) && !u3e_measure_dirty(pag_w) ) {
+    u3e_Meter.fre_cln_d++;
+    _ce_meas.alf_y[pag_w] |= 1;
+  }
+}
+
+/* u3e_measure_alloc(): a chunk allocation will write [pag_w];
+**                      [alt_t] if a dirty page in its class has room.
+*/
+void
+u3e_measure_alloc(c3_w pag_w, c3_t alt_t)
+{
+  if ( pag_w >= _ce_meas.pag_w ) {
+    return;
+  }
+  //  count each clean page once per interval: allocations (e.g. for
+  //  the cell pool) can be made before any of them is written
+  //
+  else if ( !u3e_measure_dirty(pag_w) ) {
+    if ( !(_ce_meas.alf_y[pag_w] & 4) ) {
+      _ce_meas.alf_y[pag_w] |= 4;
+      u3e_Meter.alc_cln_d++;
+      if ( alt_t ) u3e_Meter.alc_alt_d++;
+    }
+  }
+  else if ( 1 == (_ce_meas.alf_y[pag_w] & (1|2)) ) {
+    u3e_Meter.alc_reu_d++;
+    _ce_meas.alf_y[pag_w] |= 2;
+  }
+}
 
 static c3_h
 _ce_muk_buf(c3_z len_z, void* ptr_v)
@@ -288,6 +1747,8 @@ u3e_fault(u3_post low_p, u3_post hig_p, u3_post off_p)
   }
 
   u3P.dit_d[blk_w] |= ((c3_d)1 << bit_w);
+
+  _ce_meas_fault(pag_w, off_p);
 
 #ifndef U3_OS_windows
   if ( u3P.eph_i ) {
@@ -712,6 +2173,8 @@ _ce_patch_save_page(u3_ce_patch* pat_u,
     }
 
     c3_w* mem_w = _ce_ptr(pag_w);
+
+    _ce_meas_page(pag_w);
 
     pat_u->con_u->mem_u[pgc_w].pag_w = pag_w;
     pat_u->con_u->mem_u[pgc_w].has_h = _ce_muk_page(mem_w);
@@ -1416,9 +2879,17 @@ u3e_save(u3_post low_p, u3_post hig_p)
 {
   u3_ce_patch* pat_u;
   c3_w old_w = u3P.img_u.pgs_w;
+  c3_w sav_w, sip_w;
+  c3_d bef_d;
 
   if ( u3C.wag_h & u3o_dryrun ) {
     return;
+  }
+
+  bef_d = _ce_meas.on_t ? _ce_meas_us() : 0;
+
+  if ( _ce_meas.on_t ) {
+    _ce_meas_faults(_ce_meas.flt_d[1]);
   }
 
   //  XX discard hig_p and friends
@@ -1467,6 +2938,9 @@ u3e_save(u3_post low_p, u3_post hig_p)
 
   u3_assert( c3y == _ce_image_sync(&u3P.img_u) );
 
+  sav_w = pat_u->con_u->pgs_w;
+  sip_w = pat_u->sip_w;
+
   _ce_patch_free(pat_u);
   _ce_patch_delete();
 
@@ -1498,6 +2972,8 @@ u3e_save(u3_post low_p, u3_post hig_p)
     _ce_loom_mapf(u3P.img_u.fid_i, u3P.img_u.pgs_w, old_w);
   }
 
+  _ce_meas_save(sav_w, sip_w, bef_d);
+
   u3e_toss(low_p, hig_p);
 }
 
@@ -1510,7 +2986,7 @@ _ce_toss_pages(c3_w nor_w, c3_w sou_w)
   void* ptr_v = _ce_ptr(nor_w);
 
   #ifdef U3_OS_windows
-  //  NB: returns resident pages, but not commit charge; see wloom.h.
+  //  NB: decommits, returning commit charge; see wloom.h.
   //
   u3_wnd_loom_toss(ptr_v, _ce_len(pgs_w));
   #else

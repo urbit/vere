@@ -17,6 +17,20 @@
 #include "vortex.h"
 #include "xtract.h"
 #include "zave.h"
+#include "events.h"
+
+//  measurement: home-road programs looked up this interval
+//
+#define NAME    _cn_used
+#define KEY_TY  u3_post
+#define HASH_FN vt_hash_integer
+#define CMPR_FN vt_cmpr_integer
+#include "verstable.h"
+
+static struct {
+  c3_t     ini_t;
+  _cn_used use_u;
+} _cn_meas_u;
 
 
 // define to have each opcode printed as it executes,
@@ -1528,7 +1542,7 @@ _n_comp(u3_noun* ops, u3_noun fol, c3_o los_o, c3_o tel_o)
 static inline void
 _n_push(c3_ys mov, c3_ys off, u3_noun a)
 {
-  u3R->cap_p += mov;
+  u3a_tell(u3R->cap_p + mov);
 
   //  XX switch to u3a_push()
   //
@@ -1708,6 +1722,20 @@ _cn_to_prog(c3_w pog_w)
   return u3to(u3n_prog, pog_p);
 }
 
+/* _cn_meas_use(): note a lookup of home-road program [pog_u].
+*/
+static void
+_cn_meas_use(u3n_prog* pog_u)
+{
+  if ( u3e_measuring() ) {
+    if ( !_cn_meas_u.ini_t ) {
+      _cn_used_init(&_cn_meas_u.use_u);
+      _cn_meas_u.ini_t = 1;
+    }
+    (void)_cn_used_insert(&_cn_meas_u.use_u, u3of(u3n_prog, pog_u));
+  }
+}
+
 /* _n_find(): return prog for given formula with prefix (u3_nul for none).
  *            RETAIN.
  ** @Refcount: retains arguments
@@ -1719,10 +1747,15 @@ _n_find(u3_noun pre, u3_noun fol)
   u3_weak pog = u3h_git(u3R->byc.har_p, key);
   if ( u3_none != pog ) {
     u3z(key);
+    if ( &u3H->rod_u == u3R ) {
+      _cn_meas_use(_cn_to_prog(pog));
+    }
     return _cn_to_prog(pog);
   }
-  
-  key = u3m_dedup(key);
+
+  //  a senior road's key is already canonical, and ours is dropped when
+  //  the program merges back at road exit, so canonicalize only a new key
+  //
   if ( u3R != &u3H->rod_u ) {
     u3a_road* rod_u = u3R;
     while ( rod_u->par_p ) {
@@ -1730,7 +1763,13 @@ _n_find(u3_noun pre, u3_noun fol)
       pog   = u3h_git(rod_u->byc.har_p, key);
       if ( u3_none != pog ) {
         c3_w i_w;
-        u3n_prog* old = _n_prog_old(_cn_to_prog(pog));
+        u3n_prog* old;
+
+        if ( !rod_u->par_p ) {
+          _cn_meas_use(_cn_to_prog(pog));
+        }
+
+        old = _n_prog_old(_cn_to_prog(pog));
         for ( i_w = 0; i_w < old->reg_u.len_w; ++i_w ) {
           u3j_rite* rit_u = &(old->reg_u.rit_u[i_w]);
           rit_u->own_o = c3n;
@@ -1741,16 +1780,22 @@ _n_find(u3_noun pre, u3_noun fol)
           sit_u->pog_p = 0;
           sit_u->fon_o = c3n;
         }
-        u3h_put(u3R->byc.har_p, key, _cn_of_prog(old));
+        u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(old));
         u3z(key);
         return old;
       }
     }
   }
 
+  key = u3m_sole_try(key);
+
   {
     u3n_prog* gop = _n_bite(fol);
-    u3h_put(u3R->byc.har_p, key, _cn_of_prog(gop));
+    u3e_Meter.bcc_d++;
+    if ( &u3H->rod_u == u3R ) {
+      u3e_Meter.bca_d++;
+    }
+    u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(gop));
     u3z(key);
     return gop;
   }
@@ -1945,7 +1990,7 @@ _n_hilt_fore(u3_noun hin, u3_noun bus, u3_noun* out)
       if ( u3_none != u3h_git(u3R->lop_p, key) ) {
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       *out = u3nc(tag, key);
     } break;
 
@@ -2072,7 +2117,7 @@ _n_hint_fore(u3_cell hin, u3_noun bus, u3_noun* clu)
         u3t_mean(*clu);
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       u3z(*clu);
       *clu = u3nc(tag, key);
     } break;
@@ -2451,7 +2496,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
     nock_in:
       x          = _n_pep(mov, off);
       fam        = u3to(burnframe, u3R->cap_p) + off + mov;
-      u3R->cap_p = u3of(burnframe, fam - off);
+      u3a_tell(u3of(burnframe, fam - off));
       fam->ip_w  = ip_w;
       fam->pog_u = pog_u;
       _n_push(mov, off, x);
@@ -2612,7 +2657,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
         _n_pop(mov);
 
         fam         = u3to(burnframe, u3R->cap_p) + off + mov;
-        u3R->cap_p  = u3of(burnframe, fam - off);
+        u3a_tell(u3of(burnframe, fam - off));
         fam->ip_w   = ip_w;
         fam->pog_u  = pog_u;
 
@@ -2814,12 +2859,12 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
       top = _n_peek(off);
       o   = *top;
       if ( u3z_memo_ford == u3h(o) && ( 0 == u3R->ski.gul ) ) {
-        x = u3z_save_m_dedup(u3h(o), 136 + c3__ford, u3t(o), x);
+        x = u3z_save_m_sole(u3h(o), 136 + c3__ford, u3t(o), x);
       }
       else if ( ( u3z_memo_toss == u3h(o) )
          ? ( &(u3H->rod_u) != u3R )
          : ( 0 == u3R->ski.gul ) ) {  //  prevents persistent memoization when scrying is avaliable
-        x = u3z_save_m_dedup(u3h(o), 144 + c3__nock, u3t(o), x);
+        x = u3z_save_m_sole(u3h(o), 144 + c3__nock, u3t(o), x);
       }
       // XX can we still print?
       // else if ( u3z_memo_keep == u3h(o) ) {
@@ -3086,79 +3131,181 @@ _cn_take_prog_cb(c3_w pog_w)
   return _cn_of_prog(gop_u);
 }
 
-/* u3n_take(): copy junior bytecode state.
-*/
-u3p(u3h_root)
-u3n_take(u3p(u3h_root) har_p)
-{
-  return u3h_take_with(har_p, _cn_take_prog_cb);
-}
-
-/* _cn_merge_prog_dat(): copy references from src_u u3n_prog to dst_u.
+/* _cn_reap_prog_dat(): merge junior [src_u] into [dst_u], reading
+**                      junior memory, writing only what changed.
+**
+**   a junior copy of a parent's program borrows its literals and
+**   call-site nouns, so most fields are the same pointers; taking them
+**   would gain references only to lose them again in the merge, and
+**   storing an equal value still dirties a clean page.
 */
 static void
-_cn_merge_prog_dat(u3n_prog* dst_u, u3n_prog* src_u)
+_cn_reap_prog_dat(u3n_prog* dst_u, u3n_prog* src_u)
 {
   c3_w i_w;
 
   for ( i_w = 0; i_w < src_u->lit_u.len_w; ++i_w ) {
-    u3z(dst_u->lit_u.non[i_w]);
-    dst_u->lit_u.non[i_w] = src_u->lit_u.non[i_w];
+    if ( dst_u->lit_u.non[i_w] != src_u->lit_u.non[i_w] ) {
+      u3_noun lit = u3a_take(src_u->lit_u.non[i_w]);
+      u3a_lose_later(dst_u->lit_u.non[i_w]);
+      dst_u->lit_u.non[i_w] = lit;
+    }
   }
 
   for ( i_w = 0; i_w < src_u->mem_u.len_w; ++i_w ) {
     u3n_memo* emo_u = &(dst_u->mem_u.sot_u[i_w]);
     u3n_memo* ome_u = &(src_u->mem_u.sot_u[i_w]);
-    u3z(emo_u->key);
-    emo_u->sip_l    = ome_u->sip_l;
-    emo_u->key      = ome_u->key;
-    emo_u->cid      = ome_u->cid;
+
+    if ( emo_u->key != ome_u->key ) {
+      u3_noun key = u3a_take(ome_u->key);
+      u3a_lose_later(emo_u->key);
+      emo_u->key = key;
+    }
+
+    if ( emo_u->sip_l != ome_u->sip_l ) emo_u->sip_l = ome_u->sip_l;
+    if ( emo_u->cid   != ome_u->cid   ) emo_u->cid   = ome_u->cid;
   }
 
   for ( i_w = 0; i_w < src_u->cal_u.len_w; ++i_w ) {
-    u3j_site_merge(&(dst_u->cal_u.sit_u[i_w]),
-                   &(src_u->cal_u.sit_u[i_w]));
+    u3j_site_reap(&(dst_u->cal_u.sit_u[i_w]),
+                  &(src_u->cal_u.sit_u[i_w]));
   }
 
   for ( i_w = 0; i_w < src_u->reg_u.len_w; ++i_w ) {
-    u3j_rite_merge(&(dst_u->reg_u.rit_u[i_w]),
-                   &(src_u->reg_u.rit_u[i_w]));
+    u3j_rite_reap(&(dst_u->reg_u.rit_u[i_w]),
+                  &(src_u->reg_u.rit_u[i_w]));
   }
 }
 
-/*  _cn_merge_prog_cb(): u3h_walk_with cb for integrating taken u3n_prog's.
+/*  _cn_reap_prog_cb(): u3h_walk_with cb for integrating junior u3n_prog's.
 */
 static void
-_cn_merge_prog_cb(u3_noun kev, void* wit)
+_cn_reap_prog_cb(u3_noun kev, void* wit)
 {
   u3p(u3h_root) har_p = *(u3p(u3h_root)*)wit;
-  u3n_prog*     pog_u;
-  u3_weak         got;
   u3_noun         key;
   c3_w          pog_w;
+  u3_weak         got;
+  u3_weak         yek = u3_none;
   u3x_cell(kev, &key, &pog_w);
 
-  pog_u = _cn_to_prog(pog_w);
-  got   = u3h_git(har_p, key);
-
-  if ( u3_none != got ) {
-    u3n_prog* sep_u = _cn_to_prog(got);
-    _cn_merge_prog_dat(sep_u, pog_u);
-    u3a_free(pog_u);
-    pog_u = sep_u;
+  //  a key can have left already, as a part of a key or a literal taken
+  //  earlier in this walk (keys are deduplicated, see _n_find()): its mug
+  //  slot holds the address of its copy, which is looked up in its place
+  //
+  //    a key that hasn't left is looked up as it is. parts of it can
+  //    have left (its formula, say, with the product): the mug and
+  //    equality allow for those (u3r_mug(), u3r_sing()).
+  //
+  if (  (c3y == u3a_is_junior(u3R, key))
+     && (c3y == u3a_left(key)) )
+  {
+    yek = u3a_take(key);
+    key = yek;
   }
 
-  u3h_put(har_p, key, _cn_of_prog(pog_u));
+  got = u3h_git(har_p, key);
+
+  if ( u3_none != got ) {
+    _cn_reap_prog_dat(_cn_to_prog(got), _cn_to_prog(pog_w));
+
+    //  the copy is held by what took it first: this loses the count
+    //  gained above, and frees nothing
+    //
+    if ( u3_none != yek ) {
+      u3z(yek);
+    }
+  }
+  else {
+    u3p(u3n_prog) gop_p;
+
+    if ( u3_none == yek ) {
+      yek = u3a_take(key);
+    }
+
+    gop_p = _cn_take_prog_cb(pog_w);
+
+    if ( har_p == u3H->rod_u.byc.har_p ) {
+      u3e_Meter.bca_d++;
+    }
+
+    u3h_put(har_p, yek, gop_p);
+    u3z(yek);
+  }
 }
 
-/* u3n_reap(): promote bytecode state.
+/* _cn_meas_size(): bytes allocated for [pog_u], excluding padding.
+*/
+static c3_d
+_cn_meas_size(u3n_prog* pog_u)
+{
+  return sizeof(u3n_prog)
+       + pog_u->byc_u.len_w
+       + (c3_d)sizeof(u3_noun)  * pog_u->lit_u.len_w
+       + (c3_d)sizeof(u3n_memo) * pog_u->mem_u.len_w
+       + (c3_d)sizeof(u3j_site) * pog_u->cal_u.len_w
+       + (c3_d)sizeof(u3j_rite) * pog_u->reg_u.len_w;
+}
+
+typedef struct {
+  c3_d num_d;
+  c3_d byt_d;
+  c3_d ded_d;
+} _cn_meas_tab;
+
+static void
+_cn_meas_cb(u3_noun kev, void* ptr_v)
+{
+  _cn_meas_tab* tab_u = ptr_v;
+  u3_noun       fol   = u3t(u3h(kev));
+
+  tab_u->num_d++;
+  tab_u->byt_d += _cn_meas_size(_cn_to_prog(u3t(kev)));
+
+  //  the key's formula is held by nothing but the key
+  //
+  if ( (c3n == u3a_is_cat(fol)) && (1 == u3a_use(fol)) ) {
+    tab_u->ded_d++;
+  }
+}
+
+/* u3n_meas(): the home road's programs: count, bytes, those whose
+**             formula only their key holds, and those looked up since
+**             the last call.
+*/
+void
+u3n_meas(c3_d* num_d, c3_d* byt_d, c3_d* ded_d, c3_d* use_d)
+{
+  _cn_meas_tab tab_u = {0};
+
+  u3h_walk_with(u3H->rod_u.byc.har_p, _cn_meas_cb, &tab_u);
+
+  *num_d = tab_u.num_d;
+  *byt_d = tab_u.byt_d;
+  *ded_d = tab_u.ded_d;
+  *use_d = 0;
+
+  if ( _cn_meas_u.ini_t ) {
+    *use_d = _cn_used_size(&_cn_meas_u.use_u);
+    _cn_used_clear(&_cn_meas_u.use_u);
+  }
+}
+
+/* u3n_reap(): promote junior bytecode state [har_p], in place.
+**
+**   call after u3m_fall(), while the junior heap is still intact, with
+**   the parent's [kid_p] still set (see u3m_love()): keys are compared
+**   against the parent's, and unifying equality must not repoint a
+**   parent noun into junior memory. the junior table is discarded with
+**   the junior heap.
 */
 void
 u3n_reap(u3p(u3h_root) har_p)
 {
-  u3h_walk_with(har_p, _cn_merge_prog_cb, &u3R->byc.har_p);
-  // NB *not* u3n_free, _cn_merge_prog_cb() transfers u3n_prog's
-  u3h_free(har_p);
+  if ( !u3h_wyt(har_p) ) return;
+
+  (void)u3h_need(&u3R->byc.har_p, 0);
+  u3h_walk_with(har_p, _cn_reap_prog_cb, &u3R->byc.har_p);
 }
 
 /* _n_ream(): ream program call sites

@@ -291,3 +291,7 @@ tools/__pycache__
 /nel
 /nev
 /fes
+
+# Python
+__pycache__/
+*.pyc

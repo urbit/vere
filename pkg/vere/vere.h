@@ -296,6 +296,7 @@
         c3_y    lom_y;                      //      loom bex
         c3_y    lut_y;                      //      urth-loom bex
         c3_w    per_w;                      //  -M, cap persistent memo cache
+        c3_w    san_w;                      //      sand zone of a road, in MB
         c3_c*   til_c;                      //  -n, play till eve_d
         c3_o    pro;                        //  -P, profile
         c3_s    per_s;                      //      http port
@@ -1488,14 +1489,23 @@
         c3_h
         u3_readdir_r(DIR *dirp, struct dirent *entry, struct dirent **result);
 
-      /* u3_melt_all(): canonicalize persistent state
+      /* u3_melt_opt: melt and meld options, as a bitmap.
       */
-        c3_w
-        u3_melt_all(FILE*);
+        enum {
+          u3_melt_memo = 1 << 0,  //  drop the persistent memo cache
+          u3_melt_ford = 1 << 1,  //  drop the ford memo cache
+          u3_melt_cold = 1 << 2,  //  prune cold state of unreachable batteries
+        };
 
-      /* u3_meld_all(): canonicalize persistent nouns and compact state.
+      /* u3_melt_all(): canonicalize persistent state, per options [opt_w].
       */
         c3_w
-        u3_meld_all(FILE*, c3_o, c3_o);
+        u3_melt_all(FILE*, c3_w opt_w);
+
+      /* u3_meld_all(): canonicalize persistent nouns and compact state,
+      **                per options [opt_w].
+      */
+        c3_w
+        u3_meld_all(FILE*, c3_w opt_w);
 
 #endif /* ifndef U3_VERE_H */
