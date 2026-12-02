@@ -3147,7 +3147,7 @@ _cw_work(c3_i argc, c3_c* argv[])
       { "loom",                  required_argument, NULL, 'l' },
       { "snap-time",             required_argument, NULL, 'n' },
       { "snap-dirty",            required_argument, NULL, 'd' },
-      { "snap-tasks",            required_argument, NULL, 'a' },
+      { "snap-tasks",            required_argument, NULL, 'i' },
       { "persistent-cache-size", required_argument, NULL, 'p' },
       { "runtime-config",        required_argument, NULL, 'r' },
       { "snap-dir",              required_argument, NULL, 's' },
@@ -3160,11 +3160,11 @@ _cw_work(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "a:c:d:e:k:l:n:p:r:s:t:u:w:z:",
+                   "c:d:e:i:k:l:n:p:r:s:t:u:w:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
-        case 'a': {  //  snap-tasks
+        case 'i': {  //  snap-tasks
           sscanf(optarg, "%" SCNu32, &u3_Host.ops_u.sat_h);
           break;
         }
