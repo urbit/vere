@@ -88,6 +88,22 @@
 #     define u3a_page_d    11ULL
 #     define u3a_page      U3_NATIVE(u3a_page)
 
+    /* u3a_cell_spare_no: cells an inner road's cell cache sets aside for
+    **                    u3m_bail(), in the last slots of its page: the
+    **                    two of the largest ball, [3 mote trace]. the
+    **                    road makes nothing else before it is left.
+    ** u3a_cell_cap: the cells the cache holds besides.
+    */
+#     define u3a_cell_spare_no  2
+#     define u3a_cell_cap       ((((c3_w)1) << u3a_page) - u3a_cell_spare_no)
+
+    /* u3a_heap_init_no: the most pages an inner road's heap and cell
+    **                   cache take when they're made (_extend_heap()):
+    **                   the page directory, the cache, a page of cells,
+    **                   and the pages of what describes them.
+    */
+#     define u3a_heap_init_no  6
+
     /* u3a_pages: maximum number of pages in memory.
     */
 #     define u3a_pages   (1ULL << (u3a_bits + u3a_vits - u3a_page) )
@@ -365,9 +381,10 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
         u3a_flag_cash  = 1 << 2,              //  memo cache harvesting, flows forward
         u3a_flag_nest  = 1 << 3,              //  root +nest:ut call on the stack
         u3a_flag_froz  = 1 << 4,              //  a full sand zone
-        u3a_flag_mink  = 1 << 5,              //  we are in +mink jet
-        u3a_flag_ska1  = 1 << 6,              //  SKA core poke depth, low bit
-        u3a_flag_ska2  = 1 << 7,              //  SKA core poke depth, high bit
+        u3a_flag_bare  = 1 << 5,              //  entered without a trap (see u3m_bail())
+        u3a_flag_mink  = 1 << 6,              //  we are in +mink jet
+        u3a_flag_ska1  = 1 << 7,              //  SKA core poke depth, low bit
+        u3a_flag_ska2  = 1 << 8,              //  SKA core poke depth, high bit
       };
 
     /* u3a_flag_zone: the road has a sand zone, with room or full: memory
@@ -380,7 +397,8 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
     **   in a poke made from inside one (the core compiling its own code).
     */
 #define u3a_flag_ska  (c3_w)(u3a_flag_ska1 | u3a_flag_ska2)
-#define u3a_ska_depth(fag_w) (((fag_w) & u3a_flag_ska) >> 6)
+#define u3a_ska_depth(fag_w)    \
+  (((fag_w) & u3a_flag_ska) >> c3_tz_w((c3_w)u3a_flag_ska1))
 
 #define u3a_flag_fore (c3_w)(u3a_flag_cash | u3a_flag_ska)
 #define u3a_flag_back (c3_w)0
@@ -731,6 +749,23 @@ STATIC_ASSERT( (((c3_w)1) << u3a_sole_log) == c3_wiseof(u3a_cell),
 
     /**  road stack.
     **/
+        /* u3a_tell(): set the road's cap with a store that is kept.
+        **
+        **   the fault handler reads [cap_p] to judge a hit on the guard
+        **   page, so a grown cap must be in the road before anything is
+        **   written under it. the compiler may drop an ordinary store
+        **   that another follows with no aliasing access between, and
+        **   a write to a stack frame is no such access.
+        **
+        **   a cap that shrinks needs no telling: a stale one only
+        **   overstates the stack.
+        */
+          inline void
+          u3a_tell(u3_post cap_p)
+          {
+            *(volatile __typeof__(u3R->cap_p)*)&u3R->cap_p = cap_p;
+          }
+
         /* u3a_drop(): drop a road stack frame per [pil_u].
         */
           inline void
@@ -761,7 +796,7 @@ STATIC_ASSERT( (((c3_w)1) << u3a_sole_log) == c3_wiseof(u3a_cell),
           inline void*
           u3a_push(const u3a_pile* pil_u)
           {
-            u3R->cap_p += pil_u->mov_ws;
+            u3a_tell(u3R->cap_p + pil_u->mov_ws);
 
 #ifndef U3_GUARD_PAGE
             //  !off means we're on a north road
@@ -847,6 +882,18 @@ u3a_post_info(u3_post);
         */
           void*
           u3a_walloc(c3_w len_w);
+
+        /* u3a_cell_spare(): on an inner road, put the cells its cell
+        **                   cache set aside (u3a_cell_spare_no of them,
+        **                   when the cache was made) where the next
+        **                   allocations find them. u3m_bail() calls it,
+        **                   so that building the error ball can't run
+        **                   out of memory in turn. a road with no cache
+        **                   has allocated nothing outside its sand zone,
+        **                   and has all the room of its counted heap.
+        */
+          void
+          u3a_cell_spare(void);
 
         /* u3a_sand_big: a block of this many words or more is not sand:
         **               it is counted, freed and resized in place.

@@ -254,12 +254,13 @@
         void
         u3j_load(u3_noun rel);
 
-      /* u3j_reap(): promote jet state.
+      /* u3j_reap(): promote jet state. a table that is 0 is left out.
       */
         void
         u3j_reap(u3a_jets jed_u);
 
-      /* u3j_take(): copy junior jet state.
+      /* u3j_take(): copy junior jet state. a table that is 0 is left
+      **             out.
       */
         u3a_jets
         u3j_take(u3a_jets jed_u);
