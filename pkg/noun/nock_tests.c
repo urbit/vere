@@ -1047,16 +1047,20 @@ _test_bare_bail(void)
   c3_w dep_w;
 
   for ( dep_w = 1; dep_w <= 3; dep_w++ ) {
-    u3_noun gon = u3m_soft_top(0, (1 << 18), _bare_bail,
-                               u3nc(dep_w, c3__exit), 0);
+    u3_noun arg = u3nc(dep_w, c3__exit);
+    u3_noun gon = u3m_soft_top(0, (1 << 18), _bare_bail, arg, 0);
 
+    u3z(arg);
     if ( (2 != u3h(gon)) || (&(u3H->rod_u) != u3R) ) {
       fprintf(stderr, "bare bail: exit at %d deep\r\n", (c3_i)dep_w);
       ret_i = 0;
     }
     u3z(gon);
 
-    gon = u3m_soft_top(0, (1 << 18), _bare_bail, u3nc(dep_w, c3__meme), 0);
+    arg = u3nc(dep_w, c3__meme);
+    gon = u3m_soft_top(0, (1 << 18), _bare_bail, arg, 0);
+
+    u3z(arg);
 
     if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
        || (&(u3H->rod_u) != u3R) )
