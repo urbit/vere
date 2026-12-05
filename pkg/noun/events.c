@@ -2080,6 +2080,24 @@ _ce_patch_open(void)
 
   snprintf(ful_c, 8192, "%s/.urb/chk/control.bin", u3P.dir_c);
   if ( -1 == (ctl_i = c3_open(ful_c, O_RDWR)) ) {
+    //  no control file, no patch. but _ce_patch_delete() unlinks the
+    //  control file first: a crash between its two unlinks (or a
+    //  filesystem that only persisted the first) leaves the memory file
+    //  behind. it's useless without its control file, and it would fail
+    //  the exclusive create of the next patch, so remove it.
+    //
+    if ( ENOENT == errno ) {
+      snprintf(ful_c, 8192, "%s/.urb/chk/memory.bin", u3P.dir_c);
+
+      if ( !unlink(ful_c) ) {
+        fprintf(stderr, "loom: removed orphaned memory.bin\r\n");
+      }
+      else if ( ENOENT != errno ) {
+        fprintf(stderr, "loom: failed to remove orphaned memory.bin: %s\r\n",
+                        strerror(errno));
+      }
+    }
+
     return 0;
   }
 
