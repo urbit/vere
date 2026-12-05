@@ -947,7 +947,7 @@ fn buildBinary(
                 if (cfg.ubsan) test_exe.linkSystemLibrary("clang_rt.ubsan_osx_dynamic");
             }
 
-            test_exe.stack_size = 0;
+            test_exe.stack_size = if (t.os.tag == .windows) 67108864 else 0;
             test_exe.linkLibC();
             for (tst.deps) |dep| {
                 test_exe.linkLibrary(dep);

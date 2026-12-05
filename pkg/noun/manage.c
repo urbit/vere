@@ -583,7 +583,7 @@ _cm_signal_done(void)
 #ifndef U3_OS_windows
   stackoverflow_deinstall_handler();
 #else
-  rsignal_install_handler(SIGSTK, _cm_signal_handle_over);
+  rsignal_deinstall_handler(SIGSTK);
 #endif
 #endif
   {
