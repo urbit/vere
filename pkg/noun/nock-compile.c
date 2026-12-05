@@ -5920,16 +5920,19 @@ typedef struct __attribute__((__packed__)) {
 static inline __attribute__((always_inline)) void*
 _nc_push(u3a_road* rod_u, c3_ws mov_ws, c3_w len_w)
 {
-  u3_post bas_p;
+  u3_post bas_p, cap_p;
 
+  //  the grown cap is stored before the frame is written, and kept: the
+  //  fault handler reads it to judge a hit on the guard page (u3a_tell())
+  //
   if ( mov_ws < 0 ) {
-    rod_u->cap_p -= len_w;
-    bas_p = rod_u->cap_p;
+    cap_p = bas_p = rod_u->cap_p - len_w;
   }
   else {
     bas_p = rod_u->cap_p;
-    rod_u->cap_p += len_w;
+    cap_p = bas_p + len_w;
   }
+  *(volatile __typeof__(rod_u->cap_p)*)&rod_u->cap_p = cap_p;
 
 #ifndef U3_GUARD_PAGE
   if ( (mov_ws < 0) ? !(rod_u->cap_p > rod_u->hat_p)
