@@ -1037,6 +1037,8 @@ u3_weak
 u3h_git_by(u3p(u3h_root) har_p, c3_h mug_h,
            c3_o (*fun_f)(u3_noun, void*), void* ptr_v)
 {
+  if ( !har_p ) return u3_none;
+
   u3h_root* har_u = u3to(u3h_root, har_p);
   c3_h      inx_h = (mug_h >> 25);
   c3_h      rem_h = CUT_END(mug_h, 25);

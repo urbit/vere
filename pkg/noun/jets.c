@@ -734,7 +734,7 @@ u3j_ska_put(u3_weak rec, c3_o new_o)
     }
   }
 
-  u3h_put(u3R->ska.tem_p, bat, u3nc(u3k(rec), u3k(lis)));
+  u3h_put(u3h_need(&u3R->ska.tem_p, 0), bat, u3nc(u3k(rec), u3k(lis)));
 
   if ( (c3y == new_o) && (u3_nul != u3R->ska.cor) ) {
     u3R->ska.new = u3nc(u3k(rec), u3R->ska.new);

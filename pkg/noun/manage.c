@@ -1936,12 +1936,12 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   }
   u3z(u3R->ska.cor);
   u3R->ska.cor = cor;
-  u3h_uni(u3R->ska.tem_p, tem_p);
+  if ( u3h_wyt(tem_p) ) u3h_uni(u3h_need(&u3R->ska.tem_p, 0), tem_p);
   u3h_free(tem_p);
   u3z(u3R->ska.new);
   u3R->ska.new = new;
   u3nc_link_deferred(def_p);
-  u3h_uni(u3R->ska.def_p, def_p);
+  if ( u3h_wyt(def_p) ) u3h_uni(u3h_need(&u3R->ska.def_p, 0), def_p);
   u3h_free(def_p);
 
   u3e_Phase = pha_y;

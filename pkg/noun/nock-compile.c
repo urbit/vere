@@ -4903,7 +4903,7 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
   //  is first needed
   //
   for (u3_road* rod_u = u3R; rod_u; rod_u = u3tn(u3_road, rod_u->par_p)) {
-    if ( 0 == u3to(u3h_root, rod_u->ska.ent_p)->use_w ) {
+    if ( 0 == u3h_wyt(rod_u->ska.ent_p) ) {
       continue;
     }
     if ( c3y == u3du(sub) ) {
@@ -4935,7 +4935,8 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
   }
 
   if ( !hom_t ) {
-    u3h_put(u3R->cax.har_p, key, u3nt(u3k(got), u3k(sub), u3k(fol)));
+    u3h_put(u3h_need(&u3R->cax.har_p, u3C.hap_w), key,
+            u3nt(u3k(got), u3k(sub), u3k(fol)));
     hin_u->key_h = (c3_h)key;
     hin_u->i     = got;
   }
@@ -5153,7 +5154,7 @@ _nc_declined(u3_noun sub, u3_noun fol)
   if (  (u3_none == u3h_git(u3R->ska.ent_p, key))
      && (u3_none == u3h_git(u3H->rod_u.ska.ent_p, key)) )
   {
-    u3h_put(u3R->ska.ent_p, key, u3_nul);
+    u3h_put(u3h_need(&u3R->ska.ent_p, 0), key, u3_nul);
   }
   u3z(key);
   return 1;
@@ -5269,7 +5270,7 @@ _nc_callee(u3nc_prog* pog_u, u3nc_dire* dir_u)
     gop_u = _nc_compile(u3d_dire(dir_u->bell, dir_u->mon_o),
                         ( c3n == dir_u->mon_o ) ? dir_u->bell : u3_none);
     _nc_dec_out(arm_t);
-    u3h_put(u3R->ska.dir_p, key, _nc_of(gop_u));
+    u3h_put(u3h_need(&u3R->ska.dir_p, 0), key, _nc_of(gop_u));
   }
 
   u3z(key);
@@ -5285,7 +5286,7 @@ _nc_callee(u3nc_prog* pog_u, u3nc_dire* dir_u)
       return gop_u;
     }
     if ( gop_t ) {
-      u3h_put(u3R->ska.def_p, _nc_of(pog_u), u3_nul);
+      u3h_put(u3h_need(&u3R->ska.def_p, 0), _nc_of(pog_u), u3_nul);
       return gop_u;
     }
   }
@@ -5360,7 +5361,7 @@ _nc_mono(const u3nc_dire* dir_u)
 
     gop_u = _nc_compile(u3d_dire(dir_u->bell, c3y), u3_none);
     _nc_dec_out(arm_t);
-    u3h_put(u3R->ska.dir_p, key, _nc_of(gop_u));
+    u3h_put(u3h_need(&u3R->ska.dir_p, 0), key, _nc_of(gop_u));
   }
 
   u3t_on(noc_o);
@@ -5468,7 +5469,7 @@ _nc_entry(u3_noun sub, u3_noun fol, c3_t lit_t)
     old = u3h_get(u3R->ska.ent_p, key);
     lis = u3nc(u3nc(u3k(u3h(bell)), _nc_of(pog_u)),
                ( u3_none == old ) ? u3_nul : old);
-    u3h_put(u3R->ska.ent_p, key, lis);
+    u3h_put(u3h_need(&u3R->ska.ent_p, 0), key, lis);
     u3z(key);
     u3z(bell);
   }
@@ -6252,7 +6253,7 @@ _nc_mean_run(u3_noun bell, u3_noun arg)
 
   if ( !pog_u ) {
     pog_u = _nc_compile(u3d_dire(bell, c3n), bell);
-    u3h_put(u3R->ska.dir_p, key, _nc_of(pog_u));
+    u3h_put(u3h_need(&u3R->ska.dir_p, 0), key, _nc_of(pog_u));
   }
   u3z(key);
 
@@ -6833,7 +6834,7 @@ _nc_reap_dir_cb(u3_noun kev, void* ptr_v)
   u3x_cell(kev, &bell, &pog);
 
   if ( u3_none == u3h_git(u3R->ska.dir_p, bell) ) {
-    u3h_put(u3R->ska.dir_p, bell, pog);
+    u3h_put(u3h_need(&u3R->ska.dir_p, 0), bell, pog);
   }
   else {
     _nc_prog_free(_nc_to(pog));
@@ -6851,7 +6852,7 @@ _nc_reap_ent_cb(u3_noun kev, void* ptr_v)
 
   old = u3h_get(u3R->ska.ent_p, fol);
   lis = u3kb_weld(u3k(lis), ( u3_none == old ) ? u3_nul : old);
-  u3h_put(u3R->ska.ent_p, fol, lis);
+  u3h_put(u3h_need(&u3R->ska.ent_p, 0), fol, lis);
 }
 
 /* _nc_link_dir_cb(): link a promoted direct program.
@@ -6883,7 +6884,7 @@ u3nc_reap(u3p(u3h_root) dir_p, u3p(u3h_root) ent_p)
   //  the entries of the home road change: nc_bate
   //
   if (  (&(u3H->rod_u) == u3R)
-     && (u3to(u3h_root, dir_p)->use_w || u3to(u3h_root, ent_p)->use_w) )
+     && (u3h_wyt(dir_p) || u3h_wyt(ent_p)) )
   {
     u3nc_Gen_d++;
   }

@@ -195,7 +195,7 @@ u3z_save_sole(u3z_cid cid, u3_noun key, u3_noun val)
     val = u3m_sole_home(val);
   }
 
-  u3h_put(_har(u3R, cid), key, u3k(val));
+  u3h_put(_har_need(cid), key, u3k(val));
   u3z(key);
   return val;
 }
