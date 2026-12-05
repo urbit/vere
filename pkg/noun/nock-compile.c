@@ -1636,7 +1636,9 @@ static c3_h
 _nc_ls_pop(const c3_d* set_d, c3_h wor_h)
 {
   c3_h pop_h = 0;
-  for ( c3_h w_h = 0; w_h < wor_h; w_h++ ) pop_h += __builtin_popcountll(set_d[w_h]);
+  for ( c3_h w_h = 0; w_h < wor_h; w_h++ ) {
+    pop_h += c3_pc_d(set_d[w_h]);
+  }
   return pop_h;
 }
 
