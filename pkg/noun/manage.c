@@ -1,4 +1,6 @@
 /// @file
+/// @Refcount: all functions are custom unless asserted otherwise
+/// -- implements or sits below the refcount machinery.
 
 #include "manage.h"
 #include "crib.h"
@@ -1554,6 +1556,7 @@ u3m_hate(c3_w pad_w)
 }
 
 //  RETAINS `now`.
+// @Refcount: retains `now`
 //
 static void
 _m_renew_timer(u3_atom now)
@@ -1687,6 +1690,7 @@ _cm_love_time(c3_d* us_d, c3_w i_w)
 
 /* _cm_love(): return product from leap, running [hom_f] (if any) once
 **             back on the parent road, before anything is taken.
+** @Refcount: passthrough `pro`
 */
 static u3_noun
 _cm_love(u3_noun pro, void (*hom_f)(void))
@@ -1909,6 +1913,7 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
 }
 
 /* u3m_love(): return product from leap.
+** @Refcount: passthrough `pro`
 */
 u3_noun
 u3m_love(u3_noun pro)
@@ -2570,6 +2575,7 @@ u3m_soft_with(c3_w    mil_w,
 }
 
 /* _cm_is_tas(): yes iff som (RETAIN) is @tas.
+** @Refcount: retains `som`
 */
 static c3_o
 _cm_is_tas(u3_atom som, c3_w len_w)
@@ -2591,6 +2597,7 @@ _cm_is_tas(u3_atom som, c3_w len_w)
 }
 
 /* _cm_is_ta(): yes iff som (RETAIN) is @ta.
+** @Refcount: retains `som`
 */
 static c3_o
 _cm_is_ta(u3_noun som, c3_w len_w)
@@ -2706,6 +2713,7 @@ _cm_in_pretty(u3_noun som, c3_o sel_o, c3_c* str_c)
 }
 
 /* u3m_pretty(): dumb prettyprint to string.
+** @Refcount: retains arguments
 */
 c3_c*
 u3m_pretty(u3_noun som)
@@ -2769,6 +2777,7 @@ _cm_in_pretty_path(u3_noun som, c3_c* str_c)
 }
 
 /* u3m_pretty_path(): prettyprint a path to string.
+** @Refcount: retains arguments
 */
 c3_c*
 u3m_pretty_path(u3_noun som)
@@ -2782,6 +2791,7 @@ u3m_pretty_path(u3_noun som)
 }
 
 /* u3m_p(): dumb print with caption.
+** @Refcount: retains arguments
 */
 void
 u3m_p(const c3_c* cap_c, u3_noun som)
@@ -3283,7 +3293,7 @@ u3m_boot(c3_c* dir_c, size_t len_i)
   */
   if ( (c3n == nuu_o) && (u3C.wag_h & u3o_check_corrupt) ) {
     u3l_log("boot: gc requested");
-    u3m_grab_check(u3_none);
+    u3m_grab_check();
     if ( u3a_sweep_leaked() ) {
       u3a_print_memory(stderr, "boot: gc: leaked", u3a_sweep_leaked());
     }

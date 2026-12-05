@@ -54,6 +54,7 @@ static u3_noun _hits_reg = u3_nul;
 static u3_noun _hits_gil = u3_nul;
 
 //  drop every `som` from unordered list `hit`
+//  @Refcount: transfers `hit`, transfers product
 static u3_noun
 _set_drop(u3_noun hit, u3_noun som)
 {
@@ -76,8 +77,10 @@ _set_drop(u3_noun hit, u3_noun som)
 u3_noun
 u3wfu_nest_dext2(u3_noun dext_core)
 {
-  u3_noun nest_in_core, nest_core;
-  u3_noun bat, sut, ref, van, seg, reg, gil, tel, vet;
+  u3_weak nest_in_core;
+  u3_noun nest_core;
+  u3_weak bat, sut, vet;
+  u3_noun ref, van, seg, reg, gil, tel;
 
   if (  (u3_none == (nest_in_core = u3r_at(3, dext_core)))
      || (c3n == u3r_mean(nest_in_core, {u3x_sam_2, &seg},
@@ -183,7 +186,7 @@ u3wfu_nest_dext2(u3_noun dext_core)
       _hits_reg = _hits_gil = u3_nul;
       u3R->how.fag_w &= ~(c3_w)u3a_flag_nest;
     }
-    else {
+    else {  // @Refcount: assert transfer -- the globals own the hits
       //  hand undischarged hits to the outer frames
       //
       _hits_reg = u3kb_weld(here_reg, stash_reg);

@@ -462,7 +462,7 @@ main(int argc, char* argv[])
   }
 
   u3C.wag_h |= u3o_leak_crash;
-  u3m_grab(u3_none);
+  u3m_grab();
 
   fprintf(stderr, "test mesa: ok\r\n");
   return 0;
