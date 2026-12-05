@@ -3226,7 +3226,9 @@ u3a_mark_road()
 
   qua_u[8] = c3_calloc(sizeof(*qua_u[8]));
   qua_u[8]->nam_c = strdup("page directory");
-  qua_u[8]->siz_w = u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w);
+  qua_u[8]->siz_w = ( u3R->hep.pag_p )
+                  ? u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w)
+                  : 0;
 
   qua_u[9] = c3_calloc(sizeof(*qua_u[9]));
   qua_u[9]->nam_c = strdup("cell pool");
