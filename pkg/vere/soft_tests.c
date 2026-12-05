@@ -100,6 +100,7 @@ _setup(void)
   c3_w  lom_w = lom_c ? (c3_w)atoi(lom_c) : 28;
 
   u3m_boot_lite((size_t)1 << lom_w);
+  u3C.wag_h |= u3o_hashless;
   if ( getenv("SOFT_TEST_RAW") ) {
     u3v_Ivory_canon_t = 0;
   }
