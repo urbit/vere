@@ -223,14 +223,14 @@ _ca_reclaim_half(void)
 **
 **   a noun is senior to a road when it lies outside the road's memory,
 **   and a senior noun is not counted, not freed and not edited in
-**   place, by every path of the runtime.  an inner road can therefore
-**   allocate without counting, by allocating outside [rut, hat): when a
-**   road is made, the first u3C.san_w megabytes of its heap are set
-**   aside as its sand zone, and its rut and hat start past them.  cells
-**   and small blocks are taken from the zone by moving a pointer
-**   (san_p); they are senior to the road that made them from the moment
-**   they exist, and nothing in the zone is freed before the road ends,
-**   when the product is copied out as it always is.
+**   place, by every path of the runtime and of compiled nock.  an inner
+**   road can therefore allocate without counting, by allocating outside
+**   [rut, hat): when a road is made, the first u3C.san_w megabytes of
+**   its heap are set aside as its sand zone, and its rut and hat start
+**   past them.  cells and small blocks are taken from the zone by moving
+**   a pointer (san_p); they are senior to the road that made them from
+**   the moment they exist, and nothing in the zone is freed before the
+**   road ends, when the product is copied out as it always is.
 **
 **   blocks of u3a_sand_big words or more are not sand: large atoms are
 **   worth editing and resizing in place, and worth freeing.  they go to
@@ -249,12 +249,25 @@ _ca_reclaim_half(void)
 **
 **   what is senior by its address is still the road's own to write
 **   where that is safe: u3a_wed() unifies nouns of a road's sand, since
-**   nothing there is counted or freed, and u3m_dedup() writes its cells.
+**   nothing there is counted or freed, and u3m_sole_try() writes its cells.
 **
 **   the home road has no zone: its nouns outlive the event.  nor has
 **   any road under u3o_debug_ram: the leak check marks through counted
 **   nouns and sweeps the counted heap.
 */
+
+/* u3a_here(): [som_p] is in the heap of [rod_u], with its sand.
+*/
+c3_t
+u3a_here(u3a_road* rod_u, u3_post som_p)
+{
+  u3_post rut_p = ( rod_u->how.fag_w & u3a_flag_zone )
+                  ? rod_u->bas_p : rod_u->rut_p;
+
+  return ( c3y == u3a_is_north(rod_u) )
+       ? ((som_p >= rut_p) && (som_p < rod_u->hat_p))
+       : ((som_p >= rod_u->hat_p) && (som_p < rut_p));
+}
 
 /* _ca_counted(): [som_p] is in the counted heap of u3R.
 */
@@ -580,12 +593,21 @@ u3a_cell_spare(void)
   }
 }
 
+#ifdef U3NC_STAT
+/* u3a_Cel_d: cells allocated, for comparing the interpreters (-Dska-stat)
+*/
+c3_d u3a_Cel_d;
+#endif
+
 /* u3a_celloc_cold(): allocate a cell, out of line.
 */
 c3_w*
 u3a_celloc_cold(void)
 {
   u3a_cell *cel_u;
+#ifdef U3NC_STAT
+  u3a_Cel_d++;
+#endif
   u3_post  *cel_p;
 
   if ( u3R->how.fag_w & u3a_flag_zone ) {
@@ -1929,6 +1951,26 @@ u3a_lose(u3_noun som)
   u3t_off(mal_o);
 }
 
+/* u3a_lose_free(): lose an indirect noun, straight to the loop that
+**                  frees: for a caller that has found the count at 1
+**                  and the noun on u3R.  The loop tests both again, so
+**                  any indirect noun is in order.
+*/
+void
+u3a_lose_free(u3_noun som)
+{
+  u3t_on(mal_o);
+
+  if ( _(u3a_is_north(u3R)) ) {
+    _me_free_north(som);
+  }
+  else {
+    _me_free_south(som);
+  }
+
+  u3t_off(mal_o);
+}
+
 /* u3a_use(): reference count.
 */
 c3_w
@@ -3226,7 +3268,9 @@ u3a_mark_road()
 
   qua_u[8] = c3_calloc(sizeof(*qua_u[8]));
   qua_u[8]->nam_c = strdup("page directory");
-  qua_u[8]->siz_w = u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w);
+  qua_u[8]->siz_w = ( u3R->hep.pag_p )
+                  ? u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w)
+                  : 0;
 
   qua_u[9] = c3_calloc(sizeof(*qua_u[9]));
   qua_u[9]->nam_c = strdup("cell pool");
