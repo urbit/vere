@@ -40,8 +40,10 @@ _migrate_load(void)
 void
 u3_migrate_v6(c3_d eve_d)
 {
-  static_assert( offsetof(u3a_road, ska) + sizeof(u3R->ska)
-              == sizeof(u3a_road),
+  //  in the 64-bit layout, as the 32-bit one may pad the road's end
+  //
+  static_assert( offsetof(u3a_road_d, ska) + sizeof(((u3a_road_d*)0)->ska)
+              == sizeof(u3a_road_d),
                  "SKA state last in the road" );
 
   _migrate_load();
@@ -69,6 +71,7 @@ u3_migrate_v6(c3_d eve_d)
   u3R->ska.ent_p = u3h_new();
   u3R->ska.def_p = u3h_new();
   u3R->ska.tem_p = u3h_new();
+  u3R->ska.las_p = u3h_new_cache(u3C.hap_w);
 
   fprintf(stderr, "loom: %" PRIc3_w " cores registered for SKA\r\n",
                   u3j_ska_ream());

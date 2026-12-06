@@ -251,6 +251,7 @@ _test_pier(void)
   _CHECK( u3_nul == u3R->ska.new, "no pending registrations" );
   _CHECK( u3_nul == u3R->ska.cor, "no SKA core" );
   _CHECK( u3R->lop_p && u3R->cax.for_p && u3R->dup_p, "older tables made" );
+  _CHECK( u3R->ska.las_p, "last entry table made" );
   for ( i_w = 0; i_w < c3_array_len(u3R->fut_w); i_w++ ) {
     _CHECK( 0 == u3R->fut_w[i_w], "futureproof buffer clear" );
   }

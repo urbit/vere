@@ -4423,28 +4423,17 @@ _nc_dire_fit(const u3nc_dire* dir_u, const u3nc_prog* gop_u)
   }
 }
 
-/* _nc_las_key(): the key, in this road's transient memo cache, of the
-**   entry found last for a formula and a subject with sub's context: the
-**   tail of its tail, what a gate keeps when its sample changes.  A rule
-**   that a parser picks from a table is called over and over as the same
-**   noun but for its sample, and many rules share a formula.  The cache
-**   lives and dies with the road, as the subjects may.
-**
-**   The key is a direct atom, the mugs of the two joined: no key of a
-**   memoized computation is an atom, and nothing is allocated, hashed
-**   through or compared to look it up.  Two formulas may share one, so the
-**   value holds the formula, [entry subject formula], to be checked; the
-**   context needs no check, the subject being matched against the entry
-**   wherever it isn't the noun that matched last.  RETAINS.
+/* _nc_las_key(): key for program lookup: mug of the formula with the mug
+**                of the context if present. RETAINS
 */
 
 static u3_noun
 _nc_las_key(u3_noun sub, u3_noun fol)
 {
   c3_h mug_h = u3r_mug(fol);
-
-  if ( (c3y == u3du(sub)) && (c3y == u3du(u3t(sub))) ) {
-    mug_h = u3r_mug_both(mug_h, u3r_mug(u3t(u3t(sub))));
+  u3_weak con = u3r_at(u3x_con, sub);
+  if ( u3_none != con ) {
+    mug_h = u3r_mug_both(mug_h, u3r_mug(con));
   }
 
   return mug_h;
@@ -4815,7 +4804,7 @@ _nc_ent_list(u3_road* rod_u, u3_noun sub, u3_noun key, nc_hint* hin_u,
 **   specific whose sock sub matches (_nc_ent_list()).  Off the home road,
 **   which would keep subjects alive from one event to the next, the entry
 **   that a subject with the same context matched last is tried first,
-**   [entry subject formula] in the cache (_nc_las_key()): sub is checked
+**   [entry subject formula] in ska.las_p (_nc_las_key()): sub is checked
 **   against it only where it is not the same noun as that subject.
 **   lit_t: fol is a literal of a program of u3n (nc_bate).  RETAINS.
 */
@@ -4882,7 +4871,7 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
     key   = _nc_las_key(sub, fol);
     hin_u = _nc_hint_slot((c3_h)key);
     {
-      u3_weak las = u3h_git(u3R->cax.har_p, key);
+      u3_weak las = u3h_git(u3R->ska.las_p, key);
 
       if ( u3_none != las ) {
         u3_noun i, old, lof;
@@ -4935,7 +4924,7 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
   }
 
   if ( !hom_t ) {
-    u3h_put(u3h_need(&u3R->cax.har_p, u3C.hap_w), key,
+    u3h_put(u3h_need(&u3R->ska.las_p, u3C.hap_w), key,
             u3nt(u3k(got), u3k(sub), u3k(fol)));
     hin_u->key_h = (c3_h)key;
     hin_u->i     = got;
@@ -6947,7 +6936,7 @@ _nc_mark_ent_cb(u3_noun kev, void* ptr_v)
 u3m_quac*
 u3nc_mark(void)
 {
-  u3m_quac** qua_u = c3_malloc(sizeof(*qua_u) * 7);
+  u3m_quac** qua_u = c3_malloc(sizeof(*qua_u) * 8);
   u3m_quac*  tot_u = c3_calloc(sizeof(*tot_u));
   c3_h       i_h;
 
@@ -6977,7 +6966,11 @@ u3nc_mark(void)
   qua_u[5]->nam_c = strdup("deffered linking table");
   qua_u[5]->siz_w = u3h_mark_tot(u3R->ska.def_p) * sizeof(c3_w);
 
-  qua_u[6] = NULL;
+  qua_u[6] = c3_calloc(sizeof(*qua_u[6]));
+  qua_u[6]->nam_c = strdup("last entry table");
+  qua_u[6]->siz_w = u3h_mark_tot(u3R->ska.las_p) * sizeof(c3_w);
+
+  qua_u[7] = NULL;
 
   //  the contexts nc_idin holds for this stay in the road: counted
   //  references that nothing in the loom accounts for
@@ -7034,6 +7027,7 @@ u3nc_free(void)
   u3h_free(u3R->ska.dir_p);
   u3h_free(u3R->ska.ent_p);
   u3h_free(u3R->ska.def_p);
+  u3h_free(u3R->ska.las_p);
 }
 
 /* u3nc_reclaim(): free the programs to reclaim memory.
@@ -7045,6 +7039,7 @@ u3nc_reclaim(void)
   u3R->ska.dir_p = u3h_new();
   u3R->ska.ent_p = u3h_new();
   u3R->ska.def_p = u3h_new();
+  u3R->ska.las_p = u3h_new_cache(u3C.hap_w);
 }
 
 /* _nc_drop_dir(): free the program under a key of ska.dir_p, if there is
@@ -7122,6 +7117,7 @@ u3nc_rewrite_compact(void)
   u3h_relocate(&(u3R->ska.dir_p));
   u3h_relocate(&(u3R->ska.ent_p));
   u3h_relocate(&(u3R->ska.def_p));
+  u3h_relocate(&(u3R->ska.las_p));
 }
 
 /* _nc_prog_ream(): fix the pointers of a restored program.

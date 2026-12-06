@@ -710,6 +710,7 @@ _pave_parts(void)
   u3R->ska.ent_p = u3h_new();
   u3R->ska.def_p = u3h_new();
   u3R->ska.tem_p = u3h_new();
+  u3R->ska.las_p = u3h_new_cache(u3C.hap_w);
 }
 
 static c3_d
