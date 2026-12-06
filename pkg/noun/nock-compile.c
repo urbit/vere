@@ -4446,7 +4446,7 @@ _nc_las_key(u3_noun sub, u3_noun fol)
 **
 **   - it is filled and read off the home road only, and holds nouns of the
 **     home road only (the formula, the context unless it is a direct atom,
-**     the entry [sock program] of the home road's table).  While any other
+**     the entry [sock fol program] of the home road's table).  While any other
 **     road runs, nothing on the home road is freed or moved, and no
 **     program of it is dropped: u3a_wed() may point a slot of the home
 **     road at an equal noun, but what the slot held is kept until the exit
@@ -4630,25 +4630,42 @@ u3nc_road(void)
   _nc_idin_d++;
 }
 
-/* nc_bate: the entry a subject matched last, by the nouns of its formula
-**          and of its battery (the head of the subject), across events.
+/* An entry of ska.ent_p, [sock fol program]: what the program assumes of
+** the subject, the formula it was compiled for, and the program.
+*/
+#define _nc_ent_fol(i)  u3h(u3t(i))
+#define _nc_ent_pog(i)  _nc_to(u3t(u3t(i)))
+
+/* _nc_ent_is(): is fol the formula of the entry i?  The same noun, or an
+**               equal one.  RETAINS.
+*/
+static inline c3_t
+_nc_ent_is(u3_noun i, u3_noun fol)
+{
+  u3_noun lof = _nc_ent_fol(i);
+
+  return (fol == lof) || (c3y == u3r_sing(fol, lof));
+}
+
+/* nc_bate: the entry a subject matched last, by the mug of its formula and
+**          the noun of its battery (the head of the subject), across
+**          events.
 **
-**   The cache above is of one era, and by the context: a vane's context is
-**   its state, a new noun after every event, so the first call of a vane's
-**   arm in an event went the long way (keys, three lookups, the match, a
-**   put in the road's cache), where the arm itself may take less.  What a
-**   program assumes of its subject is the sock of its entry, which is
-**   checked here in full (u3d_fits_las() with nothing known), so the
-**   battery is only where to look.  The formula has to be the same formula
-**   though, and a noun is that only while it lives: so this is for
-**   formulas that are literals of u3n's bytecode on the home road (the
-**   %ska op's, u3nc_hint_on()), which live as long as their programs, and
-**   everything here is forgotten (u3nc_Gen_d) when a program of u3n on the
-**   home road goes or moves, or the entries of the home road change.
+**   The caches above are of one era or one stay, and by the context: a
+**   vane's context is its state, a new noun after every event, so the
+**   first call of a vane's arm in an event went the long way (keys, three
+**   lookups, the match, a put in the road's cache), where the arm itself
+**   may take less.  What a program assumes of its subject is the sock of
+**   its entry, which is checked here in full (u3d_fits_las() with nothing
+**   known), and the formula is compared with the entry's own: so the
+**   battery and the mug are only where to look.  That check costs more
+**   than theirs, so this is tried after the caches above, and a hit fills
+**   them.  It holds no references: the entry is one of the home road's,
+**   and everything here is forgotten (_nc_gen_d) when those change.
 */
 typedef struct {
   c3_d    gen_d;
-  u3_noun fol;
+  c3_h    mug_h;    //  of the formula
   u3_noun bat;
   u3_noun i;
 } nc_bate;
@@ -4657,14 +4674,42 @@ typedef struct {
 
 static nc_bate _nc_bate_u[1 << _nc_bate_bits];
 
-c3_d u3nc_Gen_d = 1;
+/* _nc_gen_d: the changes so far of the entries of the home road.
+*/
+static c3_d _nc_gen_d = 1;
 
 static inline nc_bate*
-_nc_bate_slot(u3_noun fol, u3_noun bat)
+_nc_bate_slot(c3_h mug_h, u3_noun bat)
 {
-  c3_h has_h = ((c3_h)fol * 0x9e3779b1u) ^ ((c3_h)bat * 0x85ebca77u);
+  c3_h has_h = (mug_h * 0x9e3779b1u) ^ ((c3_h)bat * 0x85ebca77u);
 
   return &(_nc_bate_u[has_h >> (32 - _nc_bate_bits)]);
+}
+
+/* _nc_bate_get(): the entry in nc_bate for [sub fol], or u3_none; *bat_u is
+**                 its slot, *mug_h the formula's mug.  RETAINS.
+*/
+static inline u3_weak
+_nc_bate_get(u3_noun sub, u3_noun fol, nc_bate** bat_u, c3_h* mug_h)
+{
+  nc_bate* bot_u;
+
+  if ( c3n == u3du(sub) ) {
+    return u3_none;
+  }
+  *mug_h = u3r_mug(fol);
+  *bat_u = bot_u = _nc_bate_slot(*mug_h, u3h(sub));
+
+  if (  (_nc_gen_d == bot_u->gen_d)
+     && (*mug_h == bot_u->mug_h)
+     && (u3h(sub) == bot_u->bat)
+     && _nc_ent_is(bot_u->i, fol)
+     && (c3y == u3d_fits_las(bot_u->i, sub, u3_none)) )
+  {
+    _nc_stat(idm_d);
+    return bot_u->i;
+  }
+  return u3_none;
 }
 
 static inline c3_t
@@ -4767,7 +4812,7 @@ _nc_hint_slot(c3_h key_h)
   return &(_nc_hint_u[(key_h * 0x9e3779b1u) >> (32 - _nc_hint_bits)]);
 }
 
-/* _nc_ent_list(): the entry [sock program] among those of a road under a
+/* _nc_ent_list(): the entry [sock fol program] among those of a road under a
 **   key of ska.ent_p that is the most specific for sub; or the one of
 **   them that hin_u names, if sub matches it.  RETAINS.
 */
@@ -4804,36 +4849,21 @@ _nc_ent_list(u3_road* rod_u, u3_noun sub, u3_noun key, nc_hint* hin_u,
 **   specific whose sock sub matches (_nc_ent_list()).  Off the home road,
 **   which would keep subjects alive from one event to the next, the entry
 **   that a subject with the same context matched last is tried first,
-**   [entry subject formula] in ska.las_p (_nc_las_key()): sub is checked
-**   against it only where it is not the same noun as that subject.
-**   lit_t: fol is a literal of a program of u3n (nc_bate).  RETAINS.
+**   [entry subject] in ska.las_p (_nc_las_key()): sub is checked against
+**   it only where it is not the same noun as that subject.  RETAINS.
 */
 static u3nc_prog*
-_nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
+_nc_ent_get(u3_noun sub, u3_noun fol)
 {
   u3_weak  got   = u3_none;
   c3_t     hom_t = ( &(u3H->rod_u) == u3R );
   nc_idem* ide_u = NULL;
   nc_idin* idn_u = NULL;
   nc_bate* bat_u = NULL;
+  c3_h     mug_h = 0;
   u3_noun  key   = u3_nul;
   u3_weak  ke2   = u3_none, ke4 = u3_none;
   nc_hint* hin_u = NULL;
-
-  //  across events, by the nouns of the formula and the battery (nc_bate)
-  //
-  if ( lit_t && (c3y == u3du(sub)) && _nc_home(fol) ) {
-    bat_u = _nc_bate_slot(fol, u3h(sub));
-
-    if (  (u3nc_Gen_d == bat_u->gen_d)
-       && (fol == bat_u->fol)
-       && (u3h(sub) == bat_u->bat)
-       && (c3y == u3d_fits_las(bat_u->i, sub, u3_none)) )
-    {
-      _nc_stat(idm_d);
-      return _nc_to(u3t(bat_u->i));
-    }
-  }
 
   if ( !hom_t ) {
     //  by the nouns of the formula and the context (nc_idem)
@@ -4849,7 +4879,7 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
          && (c3y == u3d_fits_con(ide_u->i, sub)) )
       {
         _nc_stat(idm_d);
-        return _nc_to(u3t(ide_u->i));
+        return _nc_ent_pog(ide_u->i);
       }
 
       //  by the nouns of the formula and a context of this road (nc_idin)
@@ -4862,11 +4892,19 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
          && (c3y == u3d_fits_con(idn_u->i, sub)) )
       {
         _nc_stat(idm_d);
-        return _nc_to(u3t(idn_u->i));
+        return _nc_ent_pog(idn_u->i);
       }
     }
+  }
 
-    //  [entry subject formula], the cache's: nothing here allocates
+  //  across events, by the formula and the battery (nc_bate)
+  //
+  if ( u3_none != (got = _nc_bate_get(sub, fol, &bat_u, &mug_h)) ) {
+    goto done;
+  }
+
+  if ( !hom_t ) {
+    //  [entry subject], the cache's: nothing here allocates
     //
     key   = _nc_las_key(sub, fol);
     hin_u = _nc_hint_slot((c3_h)key);
@@ -4874,10 +4912,10 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
       u3_weak las = u3h_git(u3R->ska.las_p, key);
 
       if ( u3_none != las ) {
-        u3_noun i, old, lof;
+        u3_noun i, old;
 
-        u3x_trel(las, &i, &old, &lof);
-        if (  ((fol == lof) || (c3y == u3r_sing(fol, lof)))
+        u3x_cell(las, &i, &old);
+        if (  _nc_ent_is(i, fol)
            && (c3y == u3d_fits_las(i, sub, old)) )
         {
           got = i;
@@ -4899,14 +4937,16 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
       if ( u3_none == ke2 ) {
         ke2 = _nc_ent_idx(2, fol, u3h(sub));
       }
-      if ( u3_none != (got = _nc_ent_list(rod_u, sub, ke2, hin_u, (c3_h)key)) ) {
+      got = _nc_ent_list(rod_u, sub, ke2, hin_u, (c3_h)key);
+      if ( u3_none != got ) {
         break;
       }
       if ( c3y == u3du(u3h(sub)) ) {
         if ( u3_none == ke4 ) {
           ke4 = _nc_ent_idx(4, fol, u3h(u3h(sub)));
         }
-        if ( u3_none != (got = _nc_ent_list(rod_u, sub, ke4, hin_u, (c3_h)key)) ) {
+        got = _nc_ent_list(rod_u, sub, ke4, hin_u, (c3_h)key);
+        if ( u3_none != got ) {
           break;
         }
       }
@@ -4925,7 +4965,7 @@ _nc_ent_get(u3_noun sub, u3_noun fol, c3_t lit_t)
 
   if ( !hom_t ) {
     u3h_put(u3h_need(&u3R->ska.las_p, u3C.hap_w), key,
-            u3nt(u3k(got), u3k(sub), u3k(fol)));
+            u3nc(u3k(got), u3k(sub)));
     hin_u->key_h = (c3_h)key;
     hin_u->i     = got;
   }
@@ -4959,12 +4999,12 @@ done:
     idn_u->i     = got;
   }
   if ( bat_u && _nc_home(got) ) {
-    bat_u->gen_d = u3nc_Gen_d;
-    bat_u->fol   = fol;
+    bat_u->gen_d = _nc_gen_d;
+    bat_u->mug_h = mug_h;
     bat_u->bat   = u3h(sub);
     bat_u->i     = got;
   }
-  return _nc_to(u3t(got));
+  return _nc_ent_pog(got);
 }
 
 /* _nc_link(): set the callee programs of the call sites that have been
@@ -5072,7 +5112,7 @@ _nc_lose_slow(u3_noun som)
 **  declined by itself: its failure is laid to the compilation that poked
 **  the core.
 */
-#define _nc_dec_tag  c3_s4('s','k','i','p')
+#define _nc_dec_tag  c3__skip
 
 static struct {
   c3_t  ini_t;          //  the keys of earlier processes have been read
@@ -5368,7 +5408,7 @@ _nc_mono(const u3nc_dire* dir_u)
 **              it analyzes.  The boundary of code that is compiled only
 **              under hints of its own.
 */
-#define _nc_bare_tag  c3_s4('b','a','r','e')
+#define _nc_bare_tag  c3__bare
 
 static inline c3_t
 _nc_plain(u3_noun fol)
@@ -5379,18 +5419,17 @@ _nc_plain(u3_noun fol)
 
 /* _nc_entry(): entry program for [sub fol], compiling it if needed; or
 **              NULL if it is to run in u3n: a formula under %bare, or one
-**              that is declined (above).  lit_t: fol is a literal of a
-**              program of u3n (_nc_ent_get()).  RETAINS.
+**              that is declined (above).  RETAINS.
 */
 static u3nc_prog*
-_nc_entry(u3_noun sub, u3_noun fol, c3_t lit_t)
+_nc_entry(u3_noun sub, u3_noun fol)
 {
   u3nc_prog* pog_u;
 
   if ( _nc_plain(fol) ) {
     return NULL;
   }
-  pog_u = _nc_ent_get(sub, fol, lit_t);
+  pog_u = _nc_ent_get(sub, fol);
 
   _nc_stat(ent_d);
 
@@ -5456,7 +5495,7 @@ _nc_entry(u3_noun sub, u3_noun fol, c3_t lit_t)
 
     key = _nc_ent_key(bell);
     old = u3h_get(u3R->ska.ent_p, key);
-    lis = u3nc(u3nc(u3k(u3h(bell)), _nc_of(pog_u)),
+    lis = u3nc(u3nt(u3k(u3h(bell)), u3k(u3t(bell)), _nc_of(pog_u)),
                ( u3_none == old ) ? u3_nul : old);
     u3h_put(u3h_need(&u3R->ska.ent_p, 0), key, lis);
     u3z(key);
@@ -5681,7 +5720,7 @@ _nc_plan_same(const c3_y** ops_y, u3_noun* arg, u3_noun som)
   {
     u3_noun one = arg[op_y - _nc_plan_arg];
 
-    return ( one == som ) ? c3y : u3r_sing(one, som);
+    return u3r_sing(one, som);
   }
 }
 
@@ -6278,6 +6317,7 @@ u3nc_mean(u3_noun bell, u3_noun arg)
   return u3m_soft_run(u3_nul, _nc_mean_run, u3k(bell), u3k(arg));
 }
 
+//  this one is only changed in tests
 c3_t u3nc_Self = 1;
 
 /* u3nc_able(): can this road run compiled nock.
@@ -6292,7 +6332,8 @@ u3nc_able(void)
   return __(  (u3_nul != u3R->ska.cor)
            && !u3nc_Off
            && !(u3R->how.fag_w & u3a_flag_mink)
-           && (u3a_ska_depth(u3R->how.fag_w) < (u3nc_Self ? 2 : 1)) );
+           && (u3a_ska_depth(u3R->how.fag_w) < (c3_likely(u3nc_Self) ? 2 : 1))
+  );
 }
 
 /* u3nc_slam_on(): produce (gat sam), compiled where it can be.
@@ -6306,12 +6347,10 @@ u3nc_slam_on(u3_noun gat, u3_noun sam)
   return u3nc_nock_on(cor, u3nq(9, 2, 0, 1));
 }
 
-/* _nc_nock_on(): produce .*(bus fol); with u3n if this road can't.
-**                lit_t: fol is a literal of a program of u3n
-**                (_nc_ent_get()).
+/* u3nc_nock_on(): produce .*(bus fol); with u3n if this road can't.
 */
-static u3_noun
-_nc_nock_on(u3_noun bus, u3_noun fol, c3_t lit_t)
+u3_noun
+u3nc_nock_on(u3_noun bus, u3_noun fol)
 {
   u3nc_prog* pog_u;
   u3_noun    pro;
@@ -6333,7 +6372,7 @@ _nc_nock_on(u3_noun bus, u3_noun fol, c3_t lit_t)
     _nc_decl.top_d = _nc_dec_key(bus, fol);
   }
 
-  if ( !(pog_u = _nc_entry(bus, fol, lit_t)) ) {
+  if ( !(pog_u = _nc_entry(bus, fol)) ) {
     return u3n_nock_on(bus, fol);
   }
   u3z(fol);
@@ -6358,30 +6397,12 @@ _nc_nock_on(u3_noun bus, u3_noun fol, c3_t lit_t)
   return pro;
 }
 
-/* u3nc_nock_on(): produce .*(bus fol); with u3n if this road can't.
-*/
-u3_noun
-u3nc_nock_on(u3_noun bus, u3_noun fol)
-{
-  return _nc_nock_on(bus, fol, 0);
-}
-
-/* u3nc_hint_on(): u3nc_nock_on() for the %ska op of u3n: fol is a literal
-**                 of its program, by which its entry is found across
-**                 events (nc_bate).
-*/
-u3_noun
-u3nc_hint_on(u3_noun bus, u3_noun fol)
-{
-  return _nc_nock_on(bus, fol, 1);
-}
-
 /* u3nc_entered(): is there an entry program for [bus fol]?  RETAINS.
 */
 c3_o
 u3nc_entered(u3_noun bus, u3_noun fol)
 {
-  return __(0 != _nc_ent_get(bus, fol, 0));
+  return __(0 != _nc_ent_get(bus, fol));
 }
 
 /* _nc_regs_cb(): count the arguments of an n-ary program.
@@ -6469,7 +6490,7 @@ _nc_hot_ent_cb(u3_noun kev, void* ptr_v)
   u3_noun lis;
 
   for ( lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
-    _nc_hot_add(ptr_v, _nc_to(u3t(u3h(lis))), 0);
+    _nc_hot_add(ptr_v, _nc_ent_pog(u3h(lis)), 0);
   }
 }
 
@@ -6530,7 +6551,7 @@ _nc_hof_cb(u3_noun kev, void* ptr_v)
 
   for ( lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
     num_w++;
-    act_d += _nc_to(u3t(u3h(lis)))->ent_d;
+    act_d += _nc_ent_pog(u3h(lis))->ent_d;
   }
   if ( hof_u->len_w == hof_u->cap_w ) {
     hof_u->cap_w = hof_u->cap_w ? 2 * hof_u->cap_w : 64;
@@ -6710,7 +6731,7 @@ u3nc_hot(c3_w num_w, c3_w dum_w)
 void
 u3nc_scan(u3_noun bus, u3_noun fol)
 {
-  _nc_entry(bus, fol, 0);
+  _nc_entry(bus, fol);
   u3z(bus);
   u3z(fol);
 }
@@ -6785,20 +6806,20 @@ _nc_take_dir_cb(u3_noun pog)
   return _nc_of(_nc_prog_take(_nc_to(pog)));
 }
 
-/* _nc_take_ent_cb(): take a list of entry programs [sock program].
+/* _nc_take_ent_cb(): take a list of entry programs [sock fol program].
 */
 static u3_noun
 _nc_take_ent_cb(u3_noun lis)
 {
-  u3_noun out, i, sock, pog;
+  u3_noun out, i, sock, fol, pog;
   u3_noun *h, *nex, *t = &out;
 
   while ( u3_nul != lis ) {
     u3x_cell(lis, &i, &lis);
-    u3x_cell(i, &sock, &pog);
+    u3x_trel(i, &sock, &fol, &pog);
     *t = u3i_defcons(&h, &nex);
     t  = nex;
-    *h = u3nc(u3a_take(sock), _nc_take_dir_cb(pog));
+    *h = u3nt(u3a_take(sock), u3a_take(fol), _nc_take_dir_cb(pog));
   }
 
   *t = u3_nul;
@@ -6864,7 +6885,7 @@ _nc_link_ent_cb(u3_noun kev, void* ptr_v)
 
   while ( u3_nul != lis ) {
     u3x_cell(lis, &i, &lis);
-    _nc_link(_nc_to(u3t(i)));
+    _nc_link(_nc_ent_pog(i));
   }
 }
 
@@ -6878,7 +6899,7 @@ u3nc_reap(u3p(u3h_root) dir_p, u3p(u3h_root) ent_p)
   if (  (&(u3H->rod_u) == u3R)
      && (u3h_wyt(dir_p) || u3h_wyt(ent_p)) )
   {
-    u3nc_Gen_d++;
+    _nc_gen_d++;
   }
   u3h_walk_with(dir_p, _nc_reap_dir_cb, NULL);
   u3h_walk_with(ent_p, _nc_reap_ent_cb, NULL);
@@ -6927,7 +6948,7 @@ _nc_mark_ent_cb(u3_noun kev, void* ptr_v)
 
   while ( u3_nul != lis ) {
     u3x_cell(lis, &i, &lis);
-    *(c3_w*)ptr_v += _nc_prog_mark(_nc_to(u3t(i)));
+    *(c3_w*)ptr_v += _nc_prog_mark(_nc_ent_pog(i));
   }
 }
 
@@ -7012,7 +7033,7 @@ _nc_free_ent_cb(u3_noun kev)
 
   while ( u3_nul != lis ) {
     u3x_cell(lis, &i, &lis);
-    _nc_prog_free(_nc_to(u3t(i)));
+    _nc_prog_free(_nc_ent_pog(i));
   }
 }
 
@@ -7021,7 +7042,7 @@ _nc_free_ent_cb(u3_noun kev)
 void
 u3nc_free(void)
 {
-  u3nc_Gen_d++;   //  nc_bate
+  _nc_gen_d++;   //  nc_bate
   u3h_walk(u3R->ska.dir_p, _nc_free_dir_cb);
   u3h_walk(u3R->ska.ent_p, _nc_free_ent_cb);
   u3h_free(u3R->ska.dir_p);
@@ -7076,7 +7097,7 @@ _nc_drop_ent(u3_noun bell)
     i = u3h(lis);
 
     if ( c3y == u3r_sing(u3h(i), u3h(bell)) ) {
-      _nc_prog_free(_nc_to(u3t(i)));
+      _nc_prog_free(_nc_ent_pog(i));
     }
     else {
       out = u3nc(u3k(i), out);
@@ -7094,7 +7115,7 @@ _nc_drop_ent(u3_noun bell)
 void
 u3nc_drop(u3_noun lis)
 {
-  u3nc_Gen_d++;   //  nc_bate
+  _nc_gen_d++;   //  nc_bate
   u3_assert( u3R == &(u3H->rod_u) );
 
   for ( ; u3_nul != lis; lis = u3t(lis) ) {
@@ -7112,7 +7133,7 @@ u3nc_drop(u3_noun lis)
 void
 u3nc_rewrite_compact(void)
 {
-  u3nc_Gen_d++;   //  nc_bate
+  _nc_gen_d++;   //  nc_bate
   u3a_relocate_noun(&(u3R->ska.cor));
   u3h_relocate(&(u3R->ska.dir_p));
   u3h_relocate(&(u3R->ska.ent_p));
@@ -7151,7 +7172,7 @@ _nc_ream_ent_cb(u3_noun kev)
 
   while ( u3_nul != lis ) {
     u3x_cell(lis, &i, &lis);
-    _nc_prog_ream(_nc_to(u3t(i)));
+    _nc_prog_ream(_nc_ent_pog(i));
   }
 }
 
@@ -7160,7 +7181,7 @@ _nc_ream_ent_cb(u3_noun kev)
 void
 u3nc_ream(void)
 {
-  u3nc_Gen_d++;   //  nc_bate
+  _nc_gen_d++;   //  nc_bate
   u3_assert( u3R == &(u3H->rod_u) );
   u3h_walk(u3R->ska.dir_p, _nc_ream_dir_cb);
   u3h_walk(u3R->ska.ent_p, _nc_ream_ent_cb);

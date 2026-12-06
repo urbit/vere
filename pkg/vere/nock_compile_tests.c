@@ -1471,7 +1471,7 @@ static void
 _links_ent_cb(u3_noun kev, void* ptr_v)
 {
   for ( u3_noun lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
-    _links_prog(ptr_v, u3t(u3h(lis)));
+    _links_prog(ptr_v, u3t(u3t(u3h(lis))));
   }
 }
 
@@ -1576,7 +1576,7 @@ static void
 _rings_ent_cb(u3_noun kev, void* ptr_v)
 {
   for ( u3_noun lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
-    _rings_prog(ptr_v, u3t(u3h(lis)));
+    _rings_prog(ptr_v, u3t(u3t(u3h(lis))));
   }
 }
 
