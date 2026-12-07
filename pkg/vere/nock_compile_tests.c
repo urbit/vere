@@ -617,16 +617,6 @@ _test(const c3_c* nam_c, u3_noun bus, u3_noun fol, c3_t jet_t)
     }
     fprintf(stderr, "  slogs: %" PRIu64 " printed in %.3f s\r\n",
                     _slog_d[0], _slog_d[1] / 1.99e9);
-#ifdef U3NC_STAT
-    if ( getenv("U3NC_PROF_ARMS") ) {
-      for ( c3_w p_w = 0; p_w < U3WE_PROF_N; p_w++ ) {
-        fprintf(stderr, "  arm %-26s %9.3f s in %7" PRIu64 " outer calls, %8" PRIu64 " calls%s\r\n",
-                        u3we_prof_nam_c[p_w], u3we_prof_d[p_w][0] / 1.99e9,
-                        u3we_prof_d[p_w][1], u3we_prof_d[p_w][2],
-                        u3we_prof_dep_w[p_w] ? " (unbalanced)" : "");
-      }
-    }
-#endif
   }
 
   while ( rep_w-- ) {
@@ -1173,7 +1163,9 @@ _test_sew_one(const c3_c* nam_c, const c3_c* src_c, u3_noun sam, c3_d mut_d)
 **              shorter atom, a direct one and zero, bit and word bloqs,
 **              spans across word boundaries, a value wider than its span,
 **              an empty span, and a tail call.  The oracles are +rep and
-**              +cut, and the copying driver that u3n runs.
+**              +cut, and the copying driver that u3n runs.  The atoms of
+**              the edge cases have u3a_sand_big words or more: a smaller
+**              one may be sand, which is senior and so never edited.
 */
 static c3_i
 _test_sew(void)
@@ -1219,28 +1211,29 @@ _test_sew(void)
   ret_i = _test_sew_one("sew edges",
                         "|=  n=@\n"
                         "=/  w=@  (mul 64 n)\n"
-                        ":*  (sew 3 [8 1 0xff] (bex w))\n"
-                        "    (sew 3 [12 1 0xff] (bex w))\n"
-                        "    (sew 3 [8 1 0] (bex w))\n"
-                        "    (sew 3 [8 1 0] (add (bex w) 5))\n"
-                        "    (sew 3 [8 1 0] (add (bex w) (bex 40)))\n"
+                        "=/  b=@  (div w 8)\n"
+                        ":*  (sew 3 [b 1 0xff] (bex w))\n"
+                        "    (sew 3 [(add b 4) 1 0xff] (bex w))\n"
+                        "    (sew 3 [b 1 0] (bex w))\n"
+                        "    (sew 3 [b 1 0] (add (bex w) 5))\n"
+                        "    (sew 3 [b 1 0] (add (bex w) (bex 40)))\n"
                         "    (sew 0 [31 2 0b11] (bex w))\n"
                         "    (sew 5 [1 1 0xdead.beef] (bex w))\n"
                         "    (sew 3 [1 1 0x1234] (bex w))\n"
                         "    (sew 3 [0 8 (bex (add w 6))] (bex w))\n"
                         "    (sew 3 [0 0 0xff] (bex w))\n"
-                        "    (sew 4 [2 3 (dec (bex 48))] (bex w))\n"
-                        "    (sew 3 [7 2 0xffff] (bex w))\n"
-                        "    (sew 3 [0 9 (dec (bex 72))] (bex w))\n"
+                        "    (sew 4 [(sub (div w 16) 2) 3 (dec (bex 48))] (bex w))\n"
+                        "    (sew 3 [(dec b) 2 0xffff] (bex w))\n"
+                        "    (sew 3 [0 +(b) (dec (bex (add w 8)))] (bex w))\n"
                         "    =/  e=@  (bex w)\n"
-                        "    [(sew 3 [8 1 0xff] e) e]\n"
+                        "    [(sew 3 [b 1 0xff] e) e]\n"
                         "==\n",
-                        1, 2 * 11) && ret_i;
+                        u3a_sand_big, 2 * 11) && ret_i;
 
   ret_i = _test_sew_one("sew tail",
                         "|=  n=@\n"
-                        "(sew 3 [8 1 0xff] (bex (mul 64 n)))\n",
-                        1, 2 * 1) && ret_i;
+                        "(sew 3 [(mul 8 n) 1 0xff] (bex (mul 64 n)))\n",
+                        u3a_sand_big, 2 * 1) && ret_i;
 
   return ret_i;
 }

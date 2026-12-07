@@ -5,6 +5,8 @@
 
 static c3_c* no_hashes[] = { 0 };
 
+/*  old kernels only, before registration changes
+*/
 static u3j_harm _135_hex_mimes_base16_en_a[] = {{".2", u3we_en_base16}, {}};
 static u3j_harm _135_hex_mimes_base16_de_a[] = {{".2", u3we_de_base16}, {}};
 static u3j_core _135_hex_mimes_base16_d[] =
@@ -102,7 +104,6 @@ static u3j_core _135_hex_aes_d[] =
   };
 
 static u3j_harm _135_hex_leer_a[] = {{".2", u3we_leer}, {}};
-static u3j_harm _135_hex_lore_a[] = {{".2", u3we_lore}, {}};
 static u3j_harm _135_hex_loss_a[] = {{".2", u3we_loss}, {}};
 static u3j_harm _135_hex_lune_a[] = {{".2", u3we_lune}, {}};
 
@@ -123,15 +124,6 @@ static u3j_core _135_hex_checksum_d[] =
     { "crc", 3, 0, _135_hex__crc_d, no_hashes},
     {}
   };
-
-
-static u3j_harm _135_hex__decompress_zlib_a[] = {{".2", u3we_decompress_zlib}, {}};
-static u3j_harm _135_hex__decompress_gzip_a[] = {{".2", u3we_decompress_gzip}, {}};
-static u3j_core _135_hex__zlib_d[] = {
-  {"decompress-zlib", 7, _135_hex__decompress_zlib_a, 0, no_hashes },
-  {"decompress-gzip", 7, _135_hex__decompress_gzip_a, 0, no_hashes },
-  {}};
-
 
 static u3j_harm _135_hex_coed__ed_scad_a[] = {{".2", u3wee_scad}, {}};
 static u3j_harm _135_hex_coed__ed_scas_a[] = {{".2", u3wee_scas}, {}};
@@ -209,26 +201,8 @@ static u3j_core _135_hex_coed_d[] =
   };
 
 static u3j_harm _135_hex_hmac_hmac_a[] = {{".2", u3we_hmac}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha1_a[] = {{".2", u3we_hmac_sha1}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha256_a[] = {{".2", u3we_hmac_sha256}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha512_a[] = {{".2", u3we_hmac_sha512}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha1t_a[] = {{".2", u3we_hmac_sha1t}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha256t_a[] = {{".2", u3we_hmac_sha256t}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha512t_a[] = {{".2", u3we_hmac_sha512t}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha1l_a[] = {{".2", u3we_hmac_sha1l}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha256l_a[] = {{".2", u3we_hmac_sha256l}, {}};
-static u3j_harm _135_hex_hmac_hmac_sha512l_a[] = {{".2", u3we_hmac_sha512l}, {}};
 static u3j_core _135_hex_hmac_d[] =
   { { "hmac", 7, _135_hex_hmac_hmac_a, 0, no_hashes },
-    { "hmac-sha1", 7, _135_hex_hmac_hmac_sha1_a, 0, no_hashes },
-    { "hmac-sha256", 7, _135_hex_hmac_hmac_sha256_a, 0, no_hashes },
-    { "hmac-sha512", 7, _135_hex_hmac_hmac_sha512_a, 0, no_hashes },
-    { "hmac-sha1t", 7, _135_hex_hmac_hmac_sha1t_a, 0, no_hashes },
-    { "hmac-sha256t", 7, _135_hex_hmac_hmac_sha256t_a, 0, no_hashes },
-    { "hmac-sha512t", 7, _135_hex_hmac_hmac_sha512t_a, 0, no_hashes },
-    { "hmac-sha1l", 7, _135_hex_hmac_hmac_sha1l_a, 0, no_hashes },
-    { "hmac-sha256l", 7, _135_hex_hmac_hmac_sha256l_a, 0, no_hashes },
-    { "hmac-sha512l", 7, _135_hex_hmac_hmac_sha512l_a, 0, no_hashes },
     {}
   };
 
@@ -305,38 +279,54 @@ static u3j_core _135_hex_ripe_d[] =
     {}
   };
 
+static u3j_harm _135_hex_blake3_hash_a[] = {{".2", u3we_blake3_hash, c3y}, {}};
+static u3j_harm _135_hex_blake3_compress_a[] = {{".2", u3we_blake3_compress, c3y}, {}};
+static u3j_harm _135_hex_blake3_chunk_output_a[] = {{".2", u3we_blake3_chunk_output, c3y}, {}};
 
+static u3j_core _135_hex_blake3_d[] =
+  { { "hash", 7, _135_hex_blake3_hash_a, 0, no_hashes },
+    { "chunk-output", 7, _135_hex_blake3_chunk_output_a, 0, no_hashes },
+    {}
+  };
+
+
+static u3j_core _135_hex_blake3_impl_d[] =
+  { { "compress", 7, _135_hex_blake3_compress_a, 0, no_hashes },
+    { "blake3",   7, 0,          _135_hex_blake3_d, no_hashes },
+    {}
+  };
+
+static u3j_harm _135_hex_blake2b_a[] = {{".2", u3we_blake2b, c3y}, {}};
+
+static u3j_core _135_hex_blake_d[] =
+  { { "blake2b",     7, _135_hex_blake2b_a,     0, no_hashes },
+    { "blake3-impl", 7, 0, _135_hex_blake3_impl_d, no_hashes },
+    {}
+  };
+
+
+static u3j_harm _135_hex_chacha_crypt_a[] = {{".2", u3we_chacha_crypt, c3y}, {}};
+static u3j_harm _135_hex_chacha_xchacha_a[] = {{".2", u3we_chacha_xchacha, c3y}, {}};
+static u3j_core _135_hex_chacha_d[] =
+  { { "crypt",   7, _135_hex_chacha_crypt_a,   0, no_hashes },
+    { "xchacha", 7, _135_hex_chacha_xchacha_a, 0, no_hashes },
+    {}
+  };
+
+static u3j_harm _135_hex_json_de_a[] = {{".2", u3we_json_de}, {}};
+static u3j_harm _135_hex_json_en_a[] = {{".2", u3we_json_en}, {}};
+static u3j_core _135_hex_json_d[] =
+  { { "de", 15, _135_hex_json_de_a, 0, no_hashes },
+    { "en", 15, _135_hex_json_en_a, 0, no_hashes },
+    {}
+  };
+
+/*  end of old kernels only
+*/
 
 /* layer five
  */
 static u3j_harm _135_pen_cell_a[] = {{".2", u3wf_cell}, {}};
-static u3j_harm _135_pen_core_chains_a[] = {{".2", u3we_core_chains}, {}};
-#ifdef U3NC_STAT
-static u3j_harm _135_pen__prof_ska_callgraph_a[] = {{".2", u3we_prof_ska_callgraph}, {}};
-static u3j_harm _135_pen__prof_ska_analyze_a[] = {{".2", u3we_prof_ska_analyze}, {}};
-static u3j_harm _135_pen__prof_ska_callgraph_iteration_a[] = {{".2", u3we_prof_ska_callgraph_iteration}, {}};
-static u3j_harm _135_pen__prof_fol_loop_a[] = {{".2", u3we_prof_fol_loop}, {}};
-static u3j_harm _135_pen__prof_register_fast_a[] = {{".2", u3we_prof_register_fast}, {}};
-static u3j_harm _135_pen__prof_know_a[] = {{".2", u3we_prof_know}, {}};
-static u3j_harm _135_pen__prof_bake_graph_a[] = {{".2", u3we_prof_bake_graph}, {}};
-static u3j_harm _135_pen__prof_poke_scc_loop_a[] = {{".2", u3we_prof_poke_scc_loop}, {}};
-static u3j_harm _135_pen__prof_eval_finalized_a[] = {{".2", u3we_prof_eval_finalized}, {}};
-static u3j_harm _135_pen__prof_scc_of_a[] = {{".2", u3we_prof_scc_of}, {}};
-static u3j_harm _135_pen__prof_compile_unary_a[] = {{".2", u3we_prof_compile_unary}, {}};
-static u3j_harm _135_pen__prof_huge_a[] = {{".2", u3we_prof_huge}, {}};
-static u3j_harm _135_pen__prof_pull_a[] = {{".2", u3we_prof_pull}, {}};
-static u3j_harm _135_pen__prof_alias_a[] = {{".2", u3we_prof_alias}, {}};
-static u3j_harm _135_pen__prof_bake_need_a[] = {{".2", u3we_prof_bake_need}, {}};
-static u3j_harm _135_pen__prof_poke_tarjan_a[] = {{".2", u3we_prof_poke_tarjan}, {}};
-static u3j_harm _135_pen__prof_remove_hops_a[] = {{".2", u3we_prof_remove_hops}, {}};
-static u3j_harm _135_pen__prof_compile_scc_in_a[] = {{".2", u3we_prof_compile_scc_in}, {}};
-static u3j_harm _135_pen__prof_optimize_a[] = {{".2", u3we_prof_optimize}, {}};
-static u3j_core _135_pen__so_d[] =
-  { { "huge", 7, _135_pen__prof_huge_a, 0, no_hashes },
-    { "pull", 7, _135_pen__prof_pull_a, 0, no_hashes },
-    {}
-  };
-#endif
 static u3j_harm _135_pen_comb_a[] = {{".2", u3wf_comb}, {}};
 static u3j_harm _135_pen_cons_a[] = {{".2", u3wf_cons}, {}};
 static u3j_harm _135_pen_core_a[] = {{".2", u3wf_core}, {}};
@@ -830,40 +820,14 @@ static u3j_core _135_lull_plot_d[] =
   };
 
 
-static u3j_harm _135_hex_blake3_hash_a[] = {{".2", u3we_blake3_hash, c3y}, {}};
-static u3j_harm _135_hex_blake3_compress_a[] = {{".2", u3we_blake3_compress, c3y}, {}};
-static u3j_harm _135_hex_blake3_chunk_output_a[] = {{".2", u3we_blake3_chunk_output, c3y}, {}};
+static u3j_harm _135_hex_lore_a[] = {{".2", u3we_lore}, {}};
 
-static u3j_core _135_hex_blake3_d[] =
-  { { "hash", 7, _135_hex_blake3_hash_a, 0, no_hashes },
-    { "chunk-output", 7, _135_hex_blake3_chunk_output_a, 0, no_hashes },
-    {}
-  };
-
-
-static u3j_core _135_hex_blake3_impl_d[] =
-  { { "compress", 7, _135_hex_blake3_compress_a, 0, no_hashes },
-    { "blake3",   7, 0,          _135_hex_blake3_d, no_hashes },
-    {}
-  };
-
-static u3j_harm _135_hex_blake2b_a[] = {{".2", u3we_blake2b, c3y}, {}};
-
-static u3j_core _135_hex_blake_d[] =
-  { { "blake2b",     7, _135_hex_blake2b_a,     0, no_hashes },
-    { "blake3-impl", 7, 0, _135_hex_blake3_impl_d, no_hashes },
-    {}
-  };
-
-
-static u3j_harm _135_hex_chacha_crypt_a[] = {{".2", u3we_chacha_crypt, c3y}, {}};
-static u3j_harm _135_hex_chacha_xchacha_a[] = {{".2", u3we_chacha_xchacha, c3y}, {}};
-static u3j_core _135_hex_chacha_d[] =
-  { { "crypt",   7, _135_hex_chacha_crypt_a,   0, no_hashes },
-    { "xchacha", 7, _135_hex_chacha_xchacha_a, 0, no_hashes },
-    {}
-  };
-
+static u3j_harm _135_hex__decompress_zlib_a[] = {{".2", u3we_decompress_zlib}, {}};
+static u3j_harm _135_hex__decompress_gzip_a[] = {{".2", u3we_decompress_gzip}, {}};
+static u3j_core _135_hex__zlib_d[] = {
+  {"decompress-zlib", 7, _135_hex__decompress_zlib_a, 0, no_hashes },
+  {"decompress-gzip", 7, _135_hex__decompress_gzip_a, 0, no_hashes },
+  {}};
 
 //+|  %utilities
 static u3j_harm _135_hex_bytestream_rip_octs_a[] = {{".2", u3we_bytestream_rip_octs, c3y}, {}};
@@ -918,13 +882,6 @@ static u3j_core _135_hex_bytestream_d[] =
     {}
   };
 
-static u3j_harm _135_hex_json_de_a[] = {{".2", u3we_json_de}, {}};
-static u3j_harm _135_hex_json_en_a[] = {{".2", u3we_json_en}, {}};
-static u3j_core _135_hex_json_d[] =
-  { { "de", 15, _135_hex_json_de_a, 0, no_hashes },
-    { "en", 15, _135_hex_json_en_a, 0, no_hashes },
-    {}
-  };
 
 /* /lib jets in non core
 */
@@ -1047,15 +1004,8 @@ static u3j_core _135_hex_wasm_sur_d[] = {
   {}
 };
 
-/*  zuse's jetted cores, registered twice over.  The old set, under hex
-**  above, is where develop and master (and any kernel before dozreg/ska's
-**  registration fixes) register them: zuse's cores name ..part, the hex
-**  core, as their parent.  The new set, under lull's zuse below, follows
-**  the chain dozreg/ska registers them in: lull -> zuse -> crypto/format/
-**  differ/html/userlib/checksum -> the cores, with +en and +de of json a
-**  rules core over the jetted gate.  The two sets share no array: the
-**  install writes each node's jax_l into its static child array, and each
-**  harm's cop_u.
+/*  new kernels: zuse's cores under lull's zuse. u3j_core[] and u3j_harm[]
+**  can't be reused because we write to them
 */
 static u3j_harm _135_zuse_mimes_base16_en_a[] = {{".2", u3we_en_base16}, {}};
 
@@ -1516,6 +1466,12 @@ static u3j_core _135_hex_d[] =
 
     { "lore",  63, _135_hex_lore_a, 0, no_hashes },
 
+    { "wasm-sur-v0", 3, 0, _135_hex_wasm_sur_d, no_hashes },
+    { "bytestream-v0", 31, 0, _135_hex_bytestream_d, no_hashes},
+    { "zlib-v0", 31, 0, _135_hex__zlib_d, no_hashes },
+
+    //  old kernels only
+    //
     { "leer",  63, _135_hex_leer_a, 0, no_hashes },
     { "loss",  63, _135_hex_loss_a, 0, no_hashes },
     { "lune", 127, _135_hex_lune_a, 0, no_hashes },
@@ -1536,9 +1492,6 @@ static u3j_core _135_hex_d[] =
     { "mimes",  31, 0, _135_hex_mimes_d,  no_hashes },
     { "json",   31, 0, _135_hex_json_d,   no_hashes },
     { "checksum", 15, 0, _135_hex_checksum_d, no_hashes},
-    { "wasm-sur-v0", 3, 0, _135_hex_wasm_sur_d, no_hashes },
-    { "bytestream-v0", 31, 0, _135_hex_bytestream_d, no_hashes},
-    { "zlib-v0", 31, 0, _135_hex__zlib_d, no_hashes },
     {}
   };
 
@@ -1555,27 +1508,6 @@ static u3j_core _135_pen_d[] =
     { "look", 7, _135_pen_look_a, 0, no_hashes },
     { "loot", 7, _135_pen_loot_a, 0, no_hashes },
     { "ut", 15, 0, _135_pen__ut_d, no_hashes, _135_pen__ut_ho },
-    { "core-chains", 2047, _135_pen_core_chains_a, 0, no_hashes },
-#ifdef U3NC_STAT
-    { "ska-callgraph", 3, _135_pen__prof_ska_callgraph_a, 0, no_hashes },
-    { "ska-analyze", 3, _135_pen__prof_ska_analyze_a, 0, no_hashes },
-    { "ska-callgraph-iteration", 3, _135_pen__prof_ska_callgraph_iteration_a, 0, no_hashes },
-    { "fol-loop", 3, _135_pen__prof_fol_loop_a, 0, no_hashes },
-    { "register-fast", 3, _135_pen__prof_register_fast_a, 0, no_hashes },
-    { "know", 3, _135_pen__prof_know_a, 0, no_hashes },
-    { "bake-graph", 3, _135_pen__prof_bake_graph_a, 0, no_hashes },
-    { "poke-scc-loop", 3, _135_pen__prof_poke_scc_loop_a, 0, no_hashes },
-    { "eval-finalized", 3, _135_pen__prof_eval_finalized_a, 0, no_hashes },
-    { "scc-of", 3, _135_pen__prof_scc_of_a, 0, no_hashes },
-    { "compile-unary", 3, _135_pen__prof_compile_unary_a, 0, no_hashes },
-    { "bake-need", 3, _135_pen__prof_bake_need_a, 0, no_hashes },
-    { "poke-tarjan", 3, _135_pen__prof_poke_tarjan_a, 0, no_hashes },
-    { "remove-hops", 3, _135_pen__prof_remove_hops_a, 0, no_hashes },
-    { "compile-scc-in", 3, _135_pen__prof_compile_scc_in_a, 0, no_hashes },
-    { "optimize", 3, _135_pen__prof_optimize_a, 0, no_hashes },
-    { "alias", 3, _135_pen__prof_alias_a, 0, no_hashes },
-    { "so", 3, 0, _135_pen__so_d, no_hashes },
-#endif
     {}
   };
 
