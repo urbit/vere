@@ -83,7 +83,7 @@ _ward_run(u3_noun arg)
   u3a_pile pil_u;
 
   if ( u3h(arg) ) {
-    u3a_pile_prep(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
+    u3a_pile_prep_raw(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
     u3a_push(&pil_u);
   }
 
