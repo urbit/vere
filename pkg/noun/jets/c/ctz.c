@@ -20,7 +20,7 @@ u3qc_ctz(u3_atom a)
   while ( !wor_w );
 
   {
-    c3_w bit_d = i_w - 1;
+    c3_d bit_d = i_w - 1;
     bit_d *= u3a_word_bits;
     bit_d += c3_tz_w(wor_w);
     return u3i_chub(bit_d);
