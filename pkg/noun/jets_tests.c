@@ -2,13 +2,13 @@
 
 #include "noun.h"
 
-/* _setup(): prepare for tests.
+/* _setup(): prepare for tests, with room and a guard page for an inner
+**           road.
 */
 static void
 _setup(void)
 {
-  u3m_init(1 << 20);
-  u3m_pave(c3y);
+  u3m_boot_lite(1 << 24);
 }
 
 static inline c3_i
@@ -1216,10 +1216,266 @@ _test_tree(void)
   return ret_i;
 }
 
+//  _tree_ran(): the state of the generator, seeded for each case
+//
+static c3_d _tree_ran_d;
+
+/* _tree_ran(): a pseudo-random number below [top_w].
+*/
+static c3_w
+_tree_ran(c3_w top_w)
+{
+  _tree_ran_d = (_tree_ran_d * 6364136223846793005ULL)
+              + 1442695040888963407ULL;
+  return (c3_w)((_tree_ran_d >> 33) % top_w);
+}
+
+/* _tree_key(): a random key: small atoms, atoms whose mugs are equal in
+**              pairs, cells, indirect atoms.
+*/
+static u3_noun
+_tree_key(void)
+{
+  //  six pairs of atoms, each pair with one mug
+  //
+  static const c3_w par_w[] = {
+    228527, 258008, 169944, 256044,  95208, 232580,
+    123098, 231643,  11165, 222228, 114115, 136618
+  };
+  u3_noun hed;
+  c3_w    ran_w;
+
+  switch ( _tree_ran(10) ) {
+    case 0: case 1: case 2: {
+      return _tree_ran(40);
+    }
+
+    case 3: case 4: {
+      return par_w[_tree_ran(12)];
+    }
+
+    case 5: {
+      hed = par_w[_tree_ran(12)];
+      return u3nc(hed, _tree_ran(2));
+    }
+
+    case 6: {
+      hed = _tree_ran(4);
+      return u3nc(hed, _tree_ran(4));
+    }
+
+    case 7: {
+      return u3i_chub(0xc001d00d00000000ULL
+                      + (_tree_ran(2) ? 0xb33f : 0x12a3e));
+    }
+
+    case 8: {
+      ran_w = _tree_ran(1000);
+      return u3i_chub((0x100000000ULL * (1 + ran_w)) + _tree_ran(7));
+    }
+
+    default: {
+      return _tree_ran(100000);
+    }
+  }
+}
+
+/* _tree_size(): a random size, mostly small.
+*/
+static c3_w
+_tree_size(void)
+{
+  switch ( _tree_ran(8) ) {
+    case 0: case 1: case 2: return _tree_ran(6);
+    case 3: case 4:         return _tree_ran(40);
+    case 5: case 6:         return 100 + _tree_ran(300);
+    default:                return 300 + _tree_ran(900);
+  }
+}
+
+/* _tree_list(): a list of [len_w] random keys, or key-value pairs.
+*/
+static u3_noun
+_tree_list(c3_w len_w, c3_t map_t)
+{
+  u3_noun lis = u3_nul;
+  u3_noun key;
+
+  while ( len_w-- ) {
+    key = _tree_key();
+    lis = u3nc(map_t ? u3nc(key, _tree_ran(3)) : key, lis);
+  }
+
+  return lis;
+}
+
+/* _tree_bend(): [a] with one node out of order; retains [a].
+*/
+static u3_noun
+_tree_bend(u3_noun a, c3_t map_t)
+{
+  u3_noun n, l, r, key;
+
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+
+  u3x_trel(a, &n, &l, &r);
+
+  switch ( _tree_ran(14) ) {
+    case 0: {
+      return u3nt(u3k(n), u3k(r), u3k(l));
+    }
+
+    case 1: {
+      key = _tree_key();
+      return u3nt(map_t ? u3nc(key, u3k(u3t(n))) : key, u3k(l), u3k(r));
+    }
+
+    case 2: {
+      return u3nt(u3k(n), u3nt(u3k(n), u3_nul, u3_nul), u3k(r));
+    }
+
+    case 3: {
+      return u3nt(u3k(n), u3k(l), u3k(l));
+    }
+
+    case 4: case 5: case 6: case 7: case 8: {
+      return u3nt(u3k(n), _tree_bend(l, map_t), u3k(r));
+    }
+
+    default: {
+      return u3nt(u3k(n), u3k(l), _tree_bend(r, map_t));
+    }
+  }
+}
+
+/* _tree_keys(): the set of the keys of map [a], in its shape; retains [a].
+*/
+static u3_noun
+_tree_keys(u3_noun a)
+{
+  u3_noun n, l, r;
+
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+
+  u3x_trel(a, &n, &l, &r);
+  return u3nt(u3k(u3h(n)), _tree_keys(l), _tree_keys(r));
+}
+
+/* _tree_ops(): every +by and +in jet on maps [a] [b], sets [sa] [sb],
+**              key [x], and lists [g] (of pairs) and [h] (of keys);
+**              retains them all and keeps nothing.
+*/
+static void
+_tree_ops(u3_noun a,  u3_noun b,  u3_noun sa, u3_noun sb,
+          u3_noun x,  u3_noun g,  u3_noun h)
+{
+  u3z(u3qdb_put(a, x, 1));    u3z(u3qdb_del(a, x));    u3z(u3qdb_get(a, x));
+  u3z(u3qdb_has(a, x));       u3z(u3qdb_bif(a, x));    u3z(u3qdb_gas(a, g));
+  u3z(u3qdb_key(a));          u3z(u3qdb_apt(a));       u3z(u3qdb_tap(a));
+  u3z(u3qdb_uni(a, b));       u3z(u3qdb_int(a, b));    u3z(u3qdb_dif(a, b));
+  u3z(u3qdb_uni(b, a));       u3z(u3qdb_int(b, a));    u3z(u3qdb_dif(b, a));
+  u3z(u3qdb_uni(a, a));       u3z(u3qdb_int(a, a));    u3z(u3qdb_dif(a, a));
+
+  u3z(u3qdi_put(sa, x));      u3z(u3qdi_del(sa, x));   u3z(u3qdi_has(sa, x));
+  u3z(u3qdi_bif(sa, x));      u3z(u3qdi_gas(sa, h));   u3z(u3qdi_apt(sa));
+  u3z(u3qdi_tap(sa));
+  u3z(u3qdi_uni(sa, sb));     u3z(u3qdi_int(sa, sb));  u3z(u3qdi_dif(sa, sb));
+  u3z(u3qdi_uni(sa, sa));     u3z(u3qdi_int(sa, sa));  u3z(u3qdi_dif(sa, sa));
+}
+
+/* _test_tree_leaks(): +by and +in jets on random maps and sets, some of
+**   them out of order, on the home road and again on an inner road with
+**   the samples senior; then a counting sweep with no roots finds what
+**   they leaked.
+**
+**   the cases come from a fixed generator, the same on every platform.
+**   raise [num_w] for a longer run.
+*/
+static c3_i
+_test_tree_leaks(void)
+{
+  c3_w    num_w = 2000;
+  c3_w    cas_w, kin_w, len_w, leq_w;
+  c3_t    big_t;
+  c3_h    wag_h;
+  u3_noun lis, ext, a0, b0, a, b, sa, sb, x, g, h;
+
+  for ( cas_w = 0; cas_w < num_w; cas_w++ ) {
+    _tree_ran_d = 0x9e3779b97f4a7c15ULL * (cas_w + 1);
+    kin_w = _tree_ran(8);
+    big_t = !_tree_ran(3);
+
+    //  [a0], a well-formed map; [b0], the same with a few more keys,
+    //  or another
+    //
+    len_w = big_t ? 150 + _tree_ran(800) : _tree_size();
+    lis   = _tree_list(len_w, 1);
+    a0    = u3qdb_gas(u3_nul, lis);
+
+    if ( !_tree_ran(3) ) {
+      ext = _tree_list(_tree_ran(6), 1);
+      b0  = u3qdb_gas(a0, ext);
+    }
+    else {
+      len_w = big_t ? 150 + _tree_ran(800) : _tree_size();
+      ext   = _tree_list(len_w, 1);
+      b0    = u3qdb_gas(u3_nul, ext);
+    }
+
+    //  [a] out of order in half the cases, [b] in a quarter
+    //
+    a  = ( kin_w >= 4 ) ? _tree_bend(a0, 1) : u3k(a0);
+    b  = ( kin_w >= 6 ) ? _tree_bend(b0, 1) : u3k(b0);
+    sa = _tree_keys(a);
+    sb = _tree_keys(b);
+    x  = ( (u3_nul != lis) && _tree_ran(2) ) ? u3k(u3h(u3h(lis)))
+                                              : _tree_key();
+    len_w = !_tree_ran(3) ? 64 + _tree_ran(200) : _tree_ran(10);
+    g     = _tree_list(len_w, 1);
+    len_w = !_tree_ran(3) ? 64 + _tree_ran(200) : _tree_ran(10);
+    h     = _tree_list(len_w, 0);
+
+    _tree_ops(a, b, sa, sb, x, g, h);
+
+    u3m_hate(1 << 18);
+    _tree_ops(a, b, sa, sb, x, g, h);
+    u3z(u3m_love(u3_nul));
+
+    u3z(lis); u3z(ext); u3z(a0); u3z(b0); u3z(a); u3z(b);
+    u3z(sa); u3z(sb); u3z(x); u3z(g); u3z(h);
+  }
+
+  //  a counting sweep reports a leak and frees it, so that main()'s
+  //  final sweep doesn't crash on it without naming this test
+  //
+  wag_h = u3C.wag_h;
+  u3C.wag_h |= u3o_debug_ram;
+  u3m_grab();
+  u3C.wag_h = wag_h;
+
+  if ( 0 != (leq_w = u3a_sweep_leaked()) ) {
+    fprintf(stderr, "test jets: tree leaks: %" PRIc3_w " words\r\n", leq_w);
+    return 0;
+  }
+
+  return 1;
+}
+
 static c3_i
 _test_jets(void)
 {
   c3_i ret_i = 1;
+
+  //  first, so that its sweep finds only its own leaks
+  //
+  if ( !_test_tree_leaks() ) {
+    fprintf(stderr, "test jets: tree leaks: failed\r\n");
+    ret_i = 0;
+  }
 
   if ( !_test_json_de_array() ) {
     fprintf(stderr, "test jets: json_de_array: failed\r\n");
