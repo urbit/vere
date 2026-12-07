@@ -21,13 +21,14 @@
     /*  Noun serialization. All noun arguments RETAINED.
     */
 
-      /* u3s_jam_fib(): jam without atom allocation.
+      /* u3s_jam(): jam into a slab.
       **
-      **   returns atom-suitable words, and *bit_w will have
-      **   the length (in bits). return should be freed with u3a_wfree().
+      **   returns the length in bits; [sab_u] holds the bytes, with zeros
+      **   to the end of its last word. finish with u3i_slab_mint(), or
+      **   dispose of it with u3i_slab_free().
       */
-        c3_w
-        u3s_jam_fib(u3i_slab* sab_u, u3_noun a);
+        c3_d
+        u3s_jam(u3i_slab* sab_u, u3_noun a);
 
       /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation: +jam's
       **                 bytes. it takes no references, and leaves

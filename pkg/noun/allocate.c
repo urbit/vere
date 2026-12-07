@@ -481,15 +481,31 @@ u3a_wfree(void* tox_v)
   }
 }
 
-/* u3a_wtrim(): trim storage.
+/* u3a_wtrim(): trim storage. produces the allocation, which may
+                have moved.
 
+   an allocation of whole pages is cut as u3a_wealloc() would cut it:
+   it gives back the pages past [len_w], or moves into a chunk if one
+   holds [len_w]. a smaller one keeps what it has.
+
+   tox_v - the allocation
    old_w - old length
    len_w - new length
 */
-void
+void*
 u3a_wtrim(void* tox_v, c3_w old_w, c3_w len_w)
 {
-  // XX realloc?
+  (void)old_w;
+
+  //  sand is not freed, and is never whole pages
+  //
+  if (  c3_unlikely(u3R->how.fag_w & u3a_flag_zone)
+     && !_ca_counted(u3a_outa(tox_v)) )
+  {
+    return tox_v;
+  }
+
+  return u3a_into(_itrim(u3a_outa(tox_v), len_w));
 }
 
 /* u3a_calloc(): allocate and zero-initialize array
