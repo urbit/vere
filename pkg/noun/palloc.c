@@ -1,6 +1,7 @@
 
 #include "c3/c3.h"
 #include "allocate.h"
+#include "clob.h"
 #include "events.h"
 #include "options.h"
 #include "vortex.h"
@@ -692,6 +693,23 @@ _imalloc(c3_w len_w)
   return _alloc_words(c3_max(len_w, u3a_minimum));
 }
 
+/* _page_tail(): [dir_p] continues the page allocation before it: the
+**               rest of a plain one, or the body of a clob.
+*/
+static inline c3_t
+_page_tail(u3_post dir_p)
+{
+  return (u3a_rest_pg == dir_p) || (u3a_body_pg == dir_p);
+}
+
+/* _page_head(): [dir_p] starts a page allocation, plain or clob.
+*/
+static inline c3_t
+_page_head(u3_post dir_p)
+{
+  return (u3a_head_pg == dir_p) || (u3a_clob_pg == dir_p);
+}
+
 static inline c3_w
 _pages_size(c3_w pag_w)
 {
@@ -701,12 +719,112 @@ _pages_size(c3_w pag_w)
   //  head-page 0 in a south road can only have a size of 1
   //
   if ( pag_w || !HEAP.off_ws ) {
-    while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
+    while( _page_tail(dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)]) ) {
       siz_w++;
     }
   }
 
   return siz_w;
+}
+
+/* clobs: page allocations whose body is a file (see clob.h).
+**
+**   a clob of n body pages is n+1 pages of the home heap. the head page
+**   (u3a_clob_pg) is ordinary memory: a u3a_clob at its base, and the
+**   atom's header in its last words, so that the atom's buffer starts on
+**   the page boundary. the body pages (u3a_body_pg) are a read-only
+**   mapping of the file, placed by u3e_veil() and never saved.
+**
+**   the atom is the one pointer into the allocation, and it isn't
+**   page-aligned: _free_pages(), _mark_post(), _count_post() and the
+**   pack relocations take a post anywhere in the head page.
+*/
+#define _clob_words  (((c3_w)1) << u3a_page)
+
+/* _clob_page(): page of the loom (not of the heap) for heap page [pag_w].
+*/
+static inline c3_w
+_clob_page(c3_w pag_w)
+{
+  return page_to_post(pag_w) >> u3a_page;
+}
+
+/* _clob_alloc(): allocate a clob of [bod_w] body pages, bare.
+*/
+static u3_post
+_clob_alloc(c3_w bod_w)
+{
+  u3_post        pag_p = _alloc_pages(bod_w + 1);
+  u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_w           pag_w = post_to_page(pag_p);
+
+  u3_assert( 1 == HEAP.dir_ws );
+
+  dir_u[pag_w] = u3a_clob_pg;
+
+  for ( c3_w i_w = 1; i_w <= bod_w; i_w++ ) {
+    dir_u[pag_w + i_w] = u3a_body_pg;
+  }
+
+  return pag_p;
+}
+
+/* _clob_plain(): make the clob at heap page [pag_w] a plain page
+**                allocation: bare its body, and relabel it.
+*/
+static void
+_clob_plain(c3_w pag_w)
+{
+  u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_w           bod_w = _pages_size(pag_w) - 1;
+
+  u3_assert( 1 == HEAP.dir_ws );
+  u3_assert( u3a_clob_pg == dir_u[pag_w] );
+
+  u3e_bare(_clob_page(pag_w) + 1, bod_w);
+
+  dir_u[pag_w] = u3a_head_pg;
+
+  for ( c3_w i_w = 1; i_w <= bod_w; i_w++ ) {
+    dir_u[pag_w + i_w] = u3a_rest_pg;
+  }
+}
+
+/* _clob_move(): in |pack, move the clob of [bod_w] body pages at heap
+**               page [old_w] down to [new_w]. the ranges may overlap.
+*/
+static void
+_clob_move(c3_w old_w, c3_w new_w, c3_w bod_w)
+{
+  //  NB: static, a page is too much for the stack of a signal handler's
+  //  neighbor; |pack is not reentrant.
+  //
+  static c3_w hed_w[_clob_words];
+  u3a_clob*   cob_u = u3to(u3a_clob, page_to_post(old_w));
+  c3_d        len_d = cob_u->len_d;
+  c3_i        fid_i = u3a_clob_open(cob_u);
+
+  u3_assert( new_w < old_w );
+
+  if ( fid_i < 0 ) {
+    fprintf(stderr, "palloc: pack: clob %" PRIu64 " is gone\r\n", cob_u->ide_d);
+    u3_assert(!"loom: corrupt");
+  }
+
+  //  the new body may cover the old head
+  //
+  memcpy(hed_w, cob_u, sizeof(hed_w));
+
+  u3e_bare(_clob_page(old_w) + 1, bod_w);
+
+  if ( c3n == u3e_veil(_clob_page(new_w) + 1, bod_w, fid_i, len_d) ) {
+    u3_assert(!"loom: corrupt");
+  }
+
+  close(fid_i);
+
+  ASAN_UNPOISON_MEMORY_REGION(u3a_into(page_to_post(new_w)), sizeof(hed_w));
+  memcpy(u3a_into(page_to_post(new_w)), hed_w, sizeof(hed_w));
 }
 
 static c3_w
@@ -722,6 +840,16 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
                     "\033[0m",
                     som_p, pag_w);
     u3_assert(!"loom: corrupt"); return 0;
+  }
+
+  //  a clob: let go of its file, and free it as the plain pages it becomes
+  //
+  if ( u3a_clob_pg == dir_p ) {
+    u3a_clob_fall(u3to(u3a_clob, page_to_post(pag_w)));
+    _clob_plain(pag_w);
+
+    som_p = page_to_post(pag_w);
+    dir_p = u3a_head_pg;
   }
 
   if ( u3a_head_pg != dir_p ) {
@@ -748,7 +876,7 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
     //  head-page 0 in a south road can only have a size of 1
     //
     if ( pag_w || !HEAP.off_ws ) {
-      while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
+      while( u3a_rest_pg == dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] ) {
         dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
         siz_w++;
       }
@@ -988,7 +1116,7 @@ _jump_page(c3_g bit_g, c3_w pag_w)
 
   dir_p = (u3to(u3p(u3a_crag), HEAP.pag_p))[pag_w];
 
-  if ( dir_p <= u3a_rest_pg ) {
+  if ( dir_p <= u3a_last_pg ) {
     return 0;
   }
 
@@ -1202,7 +1330,7 @@ _ifree(u3_post som_p)
 
   u3_post dir_p = dir_u[pag_w];
 
-  if ( dir_p <= u3a_rest_pg ) {
+  if ( dir_p <= u3a_last_pg ) {
     (void)_free_pages(som_p, pag_w, dir_p);
   }
   else {
@@ -1255,7 +1383,7 @@ _irealloc(u3_post som_p, c3_w len_w)
       //  XX also grow in place if sufficient adjacent pages are free?
     }
   }
-  else if ( u3a_rest_pg >= dir_p ) {
+  else if ( u3a_last_pg >= dir_p ) {
     fprintf(stderr, "\033[31m"
                     "palloc: realloc wrong page som_p=0x%"PRIxc3_w"\r\n"
                     "\033[0m",
@@ -1318,8 +1446,10 @@ _post_status(u3_post som_p)
 
   u3_post dir_p = dir_u[pag_w];
 
-  if ( dir_p <= u3a_rest_pg ) {
-    if ( som_p & ((((c3_w)1) << u3a_page) - 1) ) {
+  if ( dir_p <= u3a_last_pg ) {
+    if (  (u3a_clob_pg != dir_p)
+       && (som_p & ((((c3_w)1) << u3a_page) - 1)) )
+    {
       fprintf(stderr, "palloc: page not aligned som_p=0x%"PRIxc3_w" (0x%"PRIxc3_w")\r\n",
                       som_p, som_p & ~(((((c3_w)1) << u3a_page) - 1)));
     }
@@ -1328,7 +1458,7 @@ _post_status(u3_post som_p)
       fprintf(stderr, "palloc: free page som_p=0x%"PRIxc3_w" pag_w=%"PRIc3_w"\r\n",
                       som_p, pag_w);
     }
-    else if ( u3a_head_pg != dir_p ) {
+    else if ( !_page_head(dir_p) ) {
       fprintf(stderr, "palloc: rest page som_p=0x%"PRIxc3_w" dir_p=0x%"PRIxc3_w"\r\n",
                       som_p, dir_p);
     }
@@ -1565,7 +1695,7 @@ _mark_test(u3_post som_p)
   }
   //  page allocation, marked
   //
-  else if ( dir_p <= u3a_rest_pg ) {
+  else if ( dir_p <= u3a_last_pg ) {
     return 1;
   }
   //  chunk allocation: marking clears its bit
@@ -1592,7 +1722,13 @@ _mark_post(u3_post som_p)
 
   //  som_p is a one-or-more page allocation
   //
-  if ( dir_p <= u3a_rest_pg ) {
+  if ( dir_p <= u3a_last_pg ) {
+    //  a clob is held by its atom, in the last words of its head page
+    //
+    if ( u3a_clob_pg == dir_p ) {
+      som_p &= ~((((c3_w)1) << u3a_page) - 1);
+    }
+
     if ( som_p & ((((c3_w)1) << u3a_page) - 1) ) {
       fprintf(stderr, "palloc: mark: page not aligned som_p=0x%"PRIxc3_w" (0x%"PRIxc3_w")\r\n",
                       som_p, som_p & ~(((((c3_w)1) << u3a_page) - 1)));
@@ -1604,7 +1740,7 @@ _mark_post(u3_post som_p)
                       som_p, pag_w);
       return 0;
     }
-    else if ( u3a_head_pg != dir_p ) {
+    else if ( !_page_head(dir_p) ) {
       fprintf(stderr, "palloc: mark: rest page som_p=0x%"PRIxc3_w" dir_p=0x%"PRIxc3_w"\r\n",
                       som_p, dir_p);
       return 0;
@@ -1761,7 +1897,7 @@ _sweep_directory(void)
     bit_w = pag_w & (u3a_word_bits-1);
     dir_p = dir_u[pag_w];
 
-    if ( u3a_head_pg == dir_p ) {
+    if ( _page_head(dir_p) ) {
       if ( !(u3a_Mark.bit_w[blk_w] & (((c3_w)1) << bit_w)) ) {
         siz_w = _free_pages(page_to_post(pag_w), pag_w, dir_p);
         if ( u3C.wag_h & u3o_verbose ) {
@@ -1781,7 +1917,7 @@ _sweep_directory(void)
         tot_w += siz_w << u3a_page;
       }
     }
-    else if ( u3a_rest_pg < dir_p ) {
+    else if ( u3a_last_pg < dir_p ) {
       //  entire chunk page is unmarked
       //
       if ( !(u3a_Mark.bit_w[blk_w] & (((c3_w)1) << bit_w)) ) {
@@ -1876,7 +2012,13 @@ _count_post(u3_post som_p, c3_y rat_y)
 
   //  som_p is a one-or-more page allocation
   //
-  if ( dir_p <= u3a_rest_pg ) {
+  if ( dir_p <= u3a_last_pg ) {
+    //  a clob is held by its atom, in the last words of its head page
+    //
+    if ( u3a_clob_pg == dir_p ) {
+      som_p &= ~((((c3_w)1) << u3a_page) - 1);
+    }
+
     if ( som_p & ((((c3_w)1) << u3a_page) - 1) ) {
       fprintf(stderr, "palloc: mark: page not aligned som_p=0x%"PRIxc3_w" (0x%"PRIxc3_w")\r\n",
                       som_p, som_p & ~(((((c3_w)1) << u3a_page) - 1)));
@@ -1888,7 +2030,7 @@ _count_post(u3_post som_p, c3_y rat_y)
                       som_p, pag_w);
       return 0;
     }
-    else if ( u3a_head_pg != dir_p ) {
+    else if ( !_page_head(dir_p) ) {
       fprintf(stderr, "palloc: mark: rest page som_p=0x%"PRIxc3_w" dir_p=0x%"PRIxc3_w"\r\n",
                       som_p, dir_p);
       return 0;
@@ -2057,7 +2199,7 @@ _sweep_counts(void)
     bit_w = pag_w & (u3a_word_bits-1);
     dir_p = dir_u[pag_w];
 
-    if ( u3a_head_pg == dir_p ) {
+    if ( _page_head(dir_p) ) {
       som_p = page_to_post(pag_w);
 
       if ( !(u3a_Mark.bit_w[blk_w] & (((c3_w)1) << bit_w)) ) {
@@ -2078,7 +2220,11 @@ _sweep_counts(void)
         siz_w = _pages_size(pag_w);
 
         if ( (c3_ws)u3a_Mark.buf_w[pag_w] > 0 ) {
-          use_w = u3to(c3_w, som_p);
+          //  the count of a clob is its atom's, at the end of the page
+          //
+          use_w = ( u3a_clob_pg == dir_p )
+                ? u3to(c3_w, som_p + _clob_words - c3_wiseof(u3a_atom))
+                : u3to(c3_w, som_p);
 
           if ( *use_w != u3a_Mark.buf_w[pag_w] ) {
             if ( u3C.wag_h & u3o_verbose ) {
@@ -2102,7 +2248,7 @@ _sweep_counts(void)
         }
       }
     }
-    else if ( u3a_rest_pg < dir_p ) {
+    else if ( u3a_last_pg < dir_p ) {
       //  entire chunk page is unmarked
       //
       if ( !(u3a_Mark.bit_w[blk_w] & (((c3_w)1) << bit_w)) ) {
@@ -2517,7 +2663,7 @@ _pack_seek(void)
     bit_w = pag_w & (u3a_word_bits-1);
     u3a_Gack.pap_w[blk_w] |= ((c3_w)1) << bit_w;
 
-    if ( u3a_rest_pg >= dir_p ) {
+    if ( u3a_last_pg >= dir_p ) {
       u3a_Gack.buf_w[pag_w] = dir_p;
     }
     //  chunk page, not processed above (ie, full)
@@ -2620,8 +2766,9 @@ _pack_relocate_mark(u3_post som_p, c3_t *fir_t)
   u3_assert(som_p);
 
   //  som_p is a one-or-more page allocation
+  //  (at its page's base, or a clob's atom at its page's end)
   //
-  if ( u3a_rest_pg >= dir_w ) {
+  if ( u3a_last_pg >= dir_w ) {
     //  XX sanity
     blk_w = pag_w >> u3a_word_bits_log;
     bit_w = pag_w & (u3a_word_bits-1);
@@ -2631,7 +2778,8 @@ _pack_relocate_mark(u3_post som_p, c3_t *fir_t)
       out_t = 1;
     }
 
-    out_p = page_to_post(_pack_relocate_page(pag_w));
+    out_p  = page_to_post(_pack_relocate_page(pag_w));
+    out_p += som_p & ((((c3_w)1) << u3a_page) - 1);
   }
   //  som_p is a chunk in a full page (map old pag_w to new)
   //
@@ -2697,10 +2845,12 @@ _pack_relocate(u3_post som_p)
   u3_assert(som_p);
 
   //  som_p is a one-or-more page allocation
+  //  (at its page's base, or a clob's atom at its page's end)
   //
-  if ( u3a_rest_pg >= dir_w ) {
+  if ( u3a_last_pg >= dir_w ) {
     //  XX sanity
     out_p  = page_to_post(_pack_relocate_page(pag_w));
+    out_p += som_p & ((((c3_w)1) << u3a_page) - 1);
   }
   //  som_p is a chunk in a full page (map old pag_w to new)
   //
@@ -2779,7 +2929,7 @@ _pack_relocate_heap(void)
   for ( c3_w pag_w = 0; pag_w < HEAP.len_w; pag_w++ ) {
     c3_w *wor_w, dir_w = u3a_Gack.buf_w[pag_w];
 
-    if ( u3a_rest_pg < dir_w ) {
+    if ( u3a_last_pg < dir_w ) {
       dir_w &= (((c3_w)1) << (u3a_word_bits-1)) - 1;
       wor_w  = u3a_Gack.buf_w + dir_w;  //  (fag_u | rag_u)->dir_p
       if ( *wor_w ) {
@@ -2922,7 +3072,7 @@ _pack_move(void)
   //  compacting partial chunk-pages in-place
   //
   while ( (pag_w < HEAP.len_w) && (dir_w = u3a_Gack.buf_w[pag_w]) ) {
-    if ( u3a_rest_pg < dir_w ) {
+    if ( u3a_last_pg < dir_w ) {
       if ( !(dir_w >> (u3a_word_bits-1)) ) {
         u3a_Gack.buf_w[pag_w] = u3a_Gack.buf_w[dir_w]; // NB: fag_u->dir_p
       }
@@ -2947,18 +3097,42 @@ _pack_move(void)
     dir_w = u3a_Gack.buf_w[pag_w];
 
     if ( u3a_free_pg != dir_w ) {
-      if ( (u3a_rest_pg >= dir_w) || !(dir_w >> (u3a_word_bits-1)) ) {
+      //  a clob moves whole: its head is copied, its body mapped again
+      //
+      if ( u3a_clob_pg == dir_w ) {
+        c3_w bod_w = 0;
+
+        while (  ((pag_w + bod_w + 1) < HEAP.len_w)
+              && (u3a_body_pg == u3a_Gack.buf_w[pag_w + bod_w + 1]) )
+        {
+          bod_w++;
+        }
+
+        _clob_move(pag_w, new_w, bod_w);
+
+        u3a_Gack.buf_w[new_w] = u3a_clob_pg;
+
+        for ( c3_w i_w = 1; i_w <= bod_w; i_w++ ) {
+          u3a_Gack.buf_w[new_w + i_w] = u3a_body_pg;
+        }
+
+        new_w += bod_w + 1;
+        dst_w += off_ws * (c3_ws)(bod_w + 1);
+        pag_w += bod_w;
+        src_w += off_ws * (c3_ws)bod_w;
+      }
+      else if ( (u3a_last_pg >= dir_w) || !(dir_w >> (u3a_word_bits-1)) ) {
         ASAN_UNPOISON_MEMORY_REGION(dst_w, len_i);
 
         if ( u3a_head_pg == dir_w ) {
           _pack_check_move(dst_w, src_w);
         }
-        else if ( u3a_rest_pg < dir_w ) {
+        else if ( u3a_last_pg < dir_w ) {
           _pack_check_full(dst_w, src_w, (void*)&(u3a_Gack.buf_w[dir_w]));
         }
 
         memcpy(dst_w, src_w, len_i);
-        u3a_Gack.buf_w[new_w] = (u3a_rest_pg >= dir_w)
+        u3a_Gack.buf_w[new_w] = (u3a_last_pg >= dir_w)
                               ? dir_w
                               : u3a_Gack.buf_w[dir_w]; // NB: fag_u->dir_p
         new_w++;

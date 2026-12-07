@@ -169,82 +169,180 @@ _http_vec_to_atom(h2o_iovec_t vec_u)
 }
 
 /* _http_vec_to_octs(): convert h2o_iovec_t to (unit octs)
+**
+**   a large body is written to a file once and is a clob from there
+**   (noun/clob.h): it's never an atom in memory, here or in the worker.
 */
 static u3_noun
 _http_vec_to_octs(h2o_iovec_t vec_u)
 {
+  u3_weak dat = u3_none;
+
   if ( 0 == vec_u.len ) {
     return u3_nul;
   }
 
+  if (  (vec_u.len >= u3a_clob_min)
+     && (c3y == u3a_clob_live()) )
+  {
+    dat = u3a_clob_bytes((const c3_y*)vec_u.base, (c3_d)vec_u.len);
+  }
+
+  if ( u3_none == dat ) {
+    dat = _http_vec_to_atom(vec_u);
+  }
+
   // XX correct size_t -> atom?
-  return u3nt(u3_nul, u3i_chubs(1, (const c3_d*)&vec_u.len),
-                      _http_vec_to_atom(vec_u));
+  return u3nt(u3_nul, u3i_chubs(1, (const c3_d*)&vec_u.len), dat);
 }
 
-/* _cttp_bods_free(): free body structure.
+/* u3_hpar: a part of a response body.
+**
+**   a small part owns a copy of its bytes. a large one lends them from
+**   the atom they came in, which is held until h2o has sent them, and
+**   goes out a window at a time: a body is neither copied nor queued
+**   whole, whether its atom is a clob or not.
+*/
+typedef struct _u3_hpar {
+  struct _u3_hpar* nex_u;
+  u3_weak          dat;               //  atom lent from, or u3_none
+  const c3_y*      byt_y;             //  next byte to send
+  c3_d             len_d;             //  bytes left at [byt_y]
+  c3_d             pad_d;             //  zeros left after them
+  c3_y             buf_y[0];          //  the bytes, if not lent
+} u3_hpar;
+
+/* _http_lend_min: the least body, in bytes, that's lent.
+** _http_lend_win: the most of one sent at a time.
+*/
+#define _http_lend_min  ((c3_d)1 << 18)
+#define _http_lend_win  ((c3_d)1 << 20)
+
+/* _http_zero_y: what's past the end of an atom.
+*/
+static const c3_y _http_zero_y[1 << 16];
+
+/* _http_pars_free(): free body parts.
 */
 static void
-_cttp_bods_free(u3_hbod* bod_u)
+_http_pars_free(u3_hpar* par_u)
 {
-  while ( bod_u ) {
-    u3_hbod* nex_u = bod_u->nex_u;
+  while ( par_u ) {
+    u3_hpar* nex_u = par_u->nex_u;
 
-    c3_free(bod_u);
-    bod_u = nex_u;
+    if ( u3_none != par_u->dat ) {
+      u3z(par_u->dat);
+    }
+    c3_free(par_u);
+    par_u = nex_u;
   }
 }
 
-/* _cttp_bod_from_octs(): translate octet-stream noun into body.
+/* _http_par_from_octs(): translate octet-stream noun into a body part.
 */
-static u3_hbod*
-_cttp_bod_from_octs(u3_noun oct)
+static u3_hpar*
+_http_par_from_octs(u3_noun oct)
 {
-  c3_w len_w;
+  u3_hpar* par_u;
+  u3_noun    dat;
+  c3_d     len_d;
 
-  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max
+  if (  (c3n == u3du(oct))
+     || (c3n == u3a_is_cat(u3h(oct)))
+     || (c3n == u3ud(u3t(oct))) )
+  {
     u3m_bail(c3__fail); return 0;
   }
-  len_w = u3h(oct);
 
-  {
-    u3_hbod* bod_u = c3_malloc(1 + len_w + sizeof(*bod_u));
-    bod_u->hun_y[len_w] = 0;
-    bod_u->len_w = len_w;
-    u3r_bytes(0, len_w, bod_u->hun_y, u3t(oct));
+  len_d = u3h(oct);
+  dat   = u3t(oct);
 
-    bod_u->nex_u = 0;
+  if ( (len_d >= _http_lend_min) && (c3y == u3a_is_pug(dat)) ) {
+    u3a_atom* vat_u = u3a_to_ptr(dat);
+    c3_d      met_d = u3r_met(3, dat);
 
-    u3z(oct);
-    return bod_u;
+    par_u = c3_malloc(sizeof(*par_u));
+    par_u->dat   = u3k(dat);
+    //  XX: assumes little-endian
+    //
+    par_u->byt_y = (const c3_y*)vat_u->buf_w;
+    par_u->len_d = c3_min(len_d, met_d);
+    par_u->pad_d = len_d - par_u->len_d;
   }
+  else {
+    par_u = c3_malloc(1 + len_d + sizeof(*par_u));
+    par_u->buf_y[len_d] = 0;
+    u3r_bytes(0, len_d, par_u->buf_y, dat);
+
+    par_u->dat   = u3_none;
+    par_u->byt_y = par_u->buf_y;
+    par_u->len_d = len_d;
+    par_u->pad_d = 0;
+  }
+
+  par_u->nex_u = 0;
+
+  u3z(oct);
+  return par_u;
 }
 
-/* _cttp_bods_to_vec(): translate body buffers to array of h2o_iovec_t
+/* _http_pars_to_vec(): the next of the body at [*par_u] to send, as an
+**                      array of h2o_iovec_t, [*tot_w] long. the parts
+**                      sent whole are moved to [*nud_u]; what remains
+**                      is left at [*par_u].
 */
 static h2o_iovec_t*
-_cttp_bods_to_vec(u3_hbod* bod_u, c3_w* tot_w)
+_http_pars_to_vec(u3_hpar** par_u, u3_hpar** nud_u, c3_w* tot_w)
 {
   h2o_iovec_t* vec_u;
-  c3_w len_w;
+  c3_w         len_w = 0;
 
   {
-    u3_hbod* bid_u = bod_u;
-    len_w = 0;
+    u3_hpar* pir_u = *par_u;
 
-    while( bid_u ) {
+    while ( pir_u ) {
       len_w++;
-      bid_u = bid_u->nex_u;
+      pir_u = pir_u->nex_u;
     }
   }
 
-  vec_u = c3_malloc(sizeof(h2o_iovec_t) * len_w);
+  vec_u = c3_malloc(sizeof(h2o_iovec_t) * (len_w + 1));
   len_w = 0;
 
-  while( bod_u ) {
-    vec_u[len_w] = h2o_iovec_init(bod_u->hun_y, bod_u->len_w);
-    len_w++;
-    bod_u = bod_u->nex_u;
+  while ( *par_u ) {
+    u3_hpar* pir_u = *par_u;
+    c3_t     len_t = ( u3_none != pir_u->dat );
+
+    if ( !len_t ) {
+      vec_u[len_w++] = h2o_iovec_init(pir_u->byt_y, pir_u->len_d);
+    }
+    else if ( pir_u->len_d ) {
+      c3_d win_d = c3_min(pir_u->len_d, _http_lend_win);
+
+      vec_u[len_w++] = h2o_iovec_init(pir_u->byt_y, win_d);
+      pir_u->byt_y += win_d;
+      pir_u->len_d -= win_d;
+    }
+    else if ( pir_u->pad_d ) {
+      c3_d win_d = c3_min(pir_u->pad_d, (c3_d)sizeof(_http_zero_y));
+
+      vec_u[len_w++] = h2o_iovec_init(_http_zero_y, win_d);
+      pir_u->pad_d -= win_d;
+    }
+
+    //  a part sent whole waits in [nud_u] for h2o to be done with it
+    //
+    if ( !len_t || !(pir_u->len_d || pir_u->pad_d) ) {
+      *par_u       = pir_u->nex_u;
+      pir_u->nex_u = *nud_u;
+      *nud_u       = pir_u;
+    }
+
+    //  one window at a time
+    //
+    if ( len_t ) {
+      break;
+    }
   }
 
   *tot_w = len_w;
@@ -564,8 +662,8 @@ typedef struct _u3_hgen {
     u3_hgen_done = 1,                //  complete
     u3_hgen_fail = 2                 //  failed
   } sat_e;
-  u3_hbod*        bod_u;             // pending body
-  u3_hbod*        nud_u;             // pending free
+  u3_hpar*        bod_u;             // pending body
+  u3_hpar*        nud_u;             // pending free
   u3_hhed*        hed_u;             // pending free
   u3_hreq*        req_u;             // originating request
 } u3_hgen;
@@ -1268,9 +1366,9 @@ _http_hgen_dispose(void* ptr_v)
   u3_hgen* gen_u = (u3_hgen*)ptr_v;
   _http_heds_free(gen_u->hed_u);
   gen_u->hed_u = 0;
-  _cttp_bods_free(gen_u->nud_u);
+  _http_pars_free(gen_u->nud_u);
   gen_u->nud_u = 0;
-  _cttp_bods_free(gen_u->bod_u);
+  _http_pars_free(gen_u->bod_u);
   gen_u->bod_u = 0;
 }
 
@@ -1282,26 +1380,41 @@ _http_hgen_send(u3_hgen* gen_u)
   u3_hreq*     req_u = gen_u->req_u;
   h2o_req_t*   rec_u = req_u->rec_u;
   c3_w         len_w;
-  h2o_iovec_t* vec_u = _cttp_bods_to_vec(gen_u->bod_u, &len_w);
+  h2o_iovec_t* vec_u;
 
   //  not ready again until _proceed
   //
   u3_assert( c3y == gen_u->red );
   gen_u->red = c3n;
 
-  //  stash [bod_u] to free later
+  //  h2o is done with what was sent last. what's sent now is stashed
+  //  in [nud_u], to free later
   //
-  _cttp_bods_free(gen_u->nud_u);
-  gen_u->nud_u = gen_u->bod_u;
-  gen_u->bod_u = 0;
+  _http_pars_free(gen_u->nud_u);
+  gen_u->nud_u = 0;
+
+  vec_u = _http_pars_to_vec(&gen_u->bod_u, &gen_u->nud_u, &len_w);
 
   switch ( gen_u->sat_e ) {
     case u3_hgen_wait: {
       h2o_send(rec_u, vec_u, len_w, H2O_SEND_STATE_IN_PROGRESS);
-      uv_timer_start(req_u->tim_u, _http_req_timer_cb, 45 * 1000, 0);
+
+      //  the timer is for %eyre, who owes us nothing while we have
+      //  more to send
+      //
+      if ( !gen_u->bod_u ) {
+        uv_timer_start(req_u->tim_u, _http_req_timer_cb, 45 * 1000, 0);
+      }
     } break;
 
     case u3_hgen_done: {
+      //  more of the body remains: _proceed will send it
+      //
+      if ( gen_u->bod_u ) {
+        h2o_send(rec_u, vec_u, len_w, H2O_SEND_STATE_IN_PROGRESS);
+        break;
+      }
+
       //  close connection if shutdown pending
       //
       u3_h2o_serv* h2o_u = req_u->hon_u->htp_u->h2o_u;
@@ -1422,7 +1535,7 @@ _http_start_respond(u3_hreq* req_u,
 
   gen_u->bod_u = ( u3_nul == data ) ? 0
                : ( emp_t )          ? 0
-               : _cttp_bod_from_octs(u3k(u3t(data)));
+               : _http_par_from_octs(u3k(u3t(data)));
 
   gen_u->nud_u = 0;
   gen_u->hed_u = deh_u;
@@ -1433,7 +1546,7 @@ _http_start_respond(u3_hreq* req_u,
   //
   if ( 1 == has_len_i ) {
     rec_u->res.content_length = ( 0 == gen_u->bod_u ) ?
-                                0 : gen_u->bod_u->len_w;
+                                0 : (gen_u->bod_u->len_d + gen_u->bod_u->pad_d);
   }
 
   req_u->gen_u = gen_u;
@@ -1470,13 +1583,13 @@ _http_continue_respond(u3_hreq* req_u,
   gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
 
   if ( u3_nul != data ) {
-    u3_hbod* bod_u = _cttp_bod_from_octs(u3k(u3t(data)));
+    u3_hpar* bod_u = _http_par_from_octs(u3k(u3t(data)));
 
     if ( 0 == gen_u->bod_u ) {
       gen_u->bod_u = bod_u;
     }
     else {
-      u3_hbod* pre_u = gen_u->bod_u;
+      u3_hpar* pre_u = gen_u->bod_u;
 
       while ( 0 != pre_u->nex_u ) {
         pre_u = pre_u->nex_u;

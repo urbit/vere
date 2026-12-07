@@ -303,6 +303,119 @@ _test_jam_roundtrip(void)
   return ret_i;
 }
 
+/* _jam_shax_same(): the jet's hash of [a] is +shax of its jam.
+*/
+static c3_i
+_jam_shax_same(const c3_c* cap_c, u3_noun a)
+{
+  u3_atom jam = u3qe_jam(a);
+  u3_atom ref = u3qe_shax(jam);
+  u3_atom got = u3qe_jam_shax(a);
+  c3_i  ret_i = ( c3y == u3r_sing(ref, got) );
+
+  if ( !ret_i ) {
+    fprintf(stderr, "jam-shax: %s: differs from (shax (jam ...))\r\n", cap_c);
+  }
+
+  u3z(jam); u3z(ref); u3z(got); u3z(a);
+  return ret_i;
+}
+
+/* _jam_shax_atom(): an atom of exactly [bit_d] bits.
+*/
+static u3_atom
+_jam_shax_atom(c3_d bit_d, c3_y sed_y)
+{
+  c3_d  len_d = (bit_d + 7) >> 3;
+  c3_y* byt_y = c3_malloc(len_d);
+  u3_atom pro;
+
+  for ( c3_d i_d = 0; i_d < len_d; i_d++ ) {
+    byt_y[i_d] = (c3_y)((i_d * 131) + (i_d >> 7) + sed_y);
+  }
+
+  //  set the top bit, clear those above it
+  //
+  {
+    c3_y top_y = (c3_y)((bit_d - 1) & 7);
+
+    byt_y[len_d - 1] &= (c3_y)((1 << (top_y + 1)) - 1);
+    byt_y[len_d - 1] |= (c3_y)(1 << top_y);
+  }
+
+  pro = u3i_bytes(len_d, byt_y);
+  c3_free(byt_y);
+  return pro;
+}
+
+/* _test_jam_shax(): the streamed jam is the jam.
+*/
+static c3_i
+_test_jam_shax(void)
+{
+  c3_i ret_i = 1;
+
+  ret_i &= _jam_shax_same("0", 0);
+  ret_i &= _jam_shax_same("1", 1);
+  ret_i &= _jam_shax_same("[0 0]", u3nc(0, 0));
+  ret_i &= _jam_shax_same("[1 2 3]", u3nt(1, 2, 3));
+  ret_i &= _jam_shax_same("text", u3i_string("a jam ends in a set bit"));
+
+  //  every width around the word and buffer boundaries, at every
+  //  bit offset the cells before it can give
+  //
+  {
+    c3_d bit_d[] = { 1, 2, 7, 8, 9, 31, 32, 33, 62, 63, 64, 65, 127, 128, 129,
+                     1000, 4096, 131071, 131072, 131073, 262144 + 3,
+                     (1 << 20) + 1, (3 << 20) + 5 };
+
+    for ( c3_w i_w = 0; i_w < (sizeof(bit_d) / sizeof(bit_d[0])); i_w++ ) {
+      for ( c3_w pre_w = 0; pre_w < 9; pre_w++ ) {
+        u3_noun a = _jam_shax_atom(bit_d[i_w], (c3_y)(i_w + pre_w));
+        c3_c  cap_c[64];
+
+        //  [pre_w] cells in front shift the atom two bits each
+        //
+        for ( c3_w j_w = 0; j_w < pre_w; j_w++ ) {
+          a = u3nc(a, 0);
+        }
+
+        snprintf(cap_c, sizeof(cap_c), "%" PRIu64 " bits behind %" PRIc3_w " cells",
+                        bit_d[i_w], pre_w);
+        ret_i &= _jam_shax_same(cap_c, a);
+      }
+    }
+  }
+
+  //  repeats: backreferences to atoms and to cells, and atoms too
+  //  small to be worth one
+  //
+  {
+    u3_atom big = _jam_shax_atom((1 << 18) + 7, 9);
+    u3_noun cel = u3nc(u3k(big), u3i_string("repeated"));
+
+    ret_i &= _jam_shax_same("repeats",
+      u3nq(u3k(big), u3k(cel), u3nc(1, 1), u3nt(u3k(cel), u3k(big), cel)));
+
+    u3z(big);
+  }
+
+  //  enough small nouns to fill the buffer many times at odd offsets
+  //
+  {
+    u3_noun lis = u3_nul;
+
+    for ( c3_w i_w = 0; i_w < 50000; i_w++ ) {
+      lis = u3nc(u3nc(i_w, u3i_chub((i_w * 2654435761ULL) & 0xffffffffffULL)),
+                 lis);
+    }
+
+    ret_i &= _jam_shax_same("long list", lis);
+  }
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -319,6 +432,11 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_roundtrip() ) {
     fprintf(stderr, "test jam: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_shax() ) {
+    fprintf(stderr, "test jam-shax: failed\r\n");
     exit(1);
   }
 

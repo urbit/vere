@@ -156,7 +156,17 @@ _cttp_bods_to_octs(u3_hbod* bod_u)
       bod_u = bod_u->nex_u;
     }
   }
-  cos = u3i_bytes(len_w, buf_y);
+  //  a large body goes to a file once, and is a clob from there
+  //
+  cos = (  (len_w >= u3a_clob_min)
+        && (c3y == u3a_clob_live()) )
+      ? u3a_clob_bytes(buf_y, len_w)
+      : u3_none;
+
+  if ( u3_none == cos ) {
+    cos = u3i_bytes(len_w, buf_y);
+  }
+
   c3_free(buf_y);
   return u3nc(len_w, cos);
 }

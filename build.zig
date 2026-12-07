@@ -845,6 +845,12 @@ fn buildBinary(
                 .file = "pkg/noun/serial_tests.c",
                 .deps = noun_test_deps,
             },
+            .{
+                .name = "clob-test",
+                .file = "pkg/noun/clob_tests.c",
+                .deps = noun_test_deps,
+                .nix = true,
+            },
             // pkg_vere
             .{
                 .name = "ames-test",

@@ -161,6 +161,7 @@ pub fn build(b: *std.Build) !void {
 
     pkg_noun.linkLibrary(murmur3.artifact("murmur3"));
     pkg_noun.linkLibrary(openssl.artifact("ssl"));
+    pkg_noun.linkLibrary(openssl.artifact("crypto"));
     pkg_noun.linkLibrary(pdjson.artifact("pdjson"));
     if (t.os.tag != .windows) {
         pkg_noun.linkLibrary(sigsegv.artifact("sigsegv"));
@@ -234,6 +235,7 @@ pub fn build(b: *std.Build) !void {
 
 const c_source_files = [_][]const u8{
     "allocate.c",
+    "clob.c",
     "crib.c",
     "events.c",
     "hashtable.c",
@@ -370,6 +372,8 @@ const c_source_files = [_][]const u8{
     "jets/e/fynd_ob.c",
     "jets/e/hmac.c",
     "jets/e/jam.c",
+    "jets/e/jam_shax.c",
+    "jets/e/lss.c",
     "jets/e/json_de.c",
     "jets/e/json_en.c",
     "jets/e/keccak.c",
@@ -449,6 +453,7 @@ const c_source_files = [_][]const u8{
 const install_headers = [_][]const u8{
     "allocate.h",
     "canon.h",
+    "clob.h",
     "copy_migrate.h",
     "crib.h",
     "error.h",

@@ -1,6 +1,8 @@
 /// @file
 
 #include "manage.h"
+
+#include "clob.h"
 #include "crib.h"
 
 #include <ctype.h>
@@ -2994,10 +2996,20 @@ u3m_save(void)
   //
   u3m_sole_hint();
 
+  //  a snapshot may name any clob: each must have a file that lasts
+  //
+  u3a_clob_hold();
+
   {
     c3_y pha_y = u3e_Phase;
     u3e_Phase = u3e_pha_save;
-    u3e_save(low_p, hig_p);
+
+    //  the image mapped over the loom again covers the clobs' files
+    //
+    if ( c3y == u3e_save(low_p, hig_p) ) {
+      u3a_clob_cover();
+    }
+
     u3a_dash();
     u3e_Phase = pha_y;
   }
@@ -3278,6 +3290,16 @@ u3m_boot(c3_c* dir_c, size_t len_i)
   /* Construct or activate the allocator.
   */
   u3m_pave(nuu_o);
+
+  /* Map the files of the image's clobs under them.
+  */
+  if ( c3n == nuu_o ) {
+    c3_w num_w = u3a_clob_cover();
+
+    if ( num_w ) {
+      u3l_log("boot: covered %"PRIc3_w" clobs", num_w);
+    }
+  }
 
   /* GC immediately if requested
   */

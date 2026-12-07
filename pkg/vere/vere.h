@@ -413,6 +413,10 @@
           c3_d             eve_d;
           size_t           len_i;
           c3_y*            hun_y;
+          size_t           coz_i;               //  bytes of [cob_y]
+          c3_y*            cob_y;               //  holes of its clobs, or null
+          c3_w             fid_w;               //  length of [fid_i]
+          c3_i*            fid_i;               //  to sync and close first
           struct _u3_feat* nex_u;
         } u3_feat;
 
@@ -566,6 +570,10 @@
             c3_d           len_d;               //  number of events XX len_d
             c3_y*          byt_y[100];          //  array of bytes
             size_t         siz_i[100];          //  array of lengths
+            c3_y*          cob_y[100];          //  array of clob rows
+            size_t         coz_i[100];          //  array of lengths
+            c3_w           fid_w;               //  length of [fid_i]
+            c3_i*          fid_i;               //  to sync and close first
           } sav_u;
         } u3_disk;
 
@@ -865,15 +873,17 @@
         u3_disk*
         u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e);
 
-      /* u3_disk_etch(): serialize an event for persistence. RETAIN [eve]
+      /* u3_disk_clob_home(): the clobs a snapshot of the pier at [pax_c]
+      **                      names are in its latest epoch: tell the
+      **                      clob store, without loading the pier. for
+      **                      whoever calls u3m_boot() on its own, and
+      **                      only reads.
       */
-        size_t
-        u3_disk_etch(u3_disk* log_u,
-                     u3_noun    eve,
-                     c3_h     mug_h,
-                     c3_y**   out_y);
+        void
+        u3_disk_clob_home(const c3_c* pax_c);
 
-      /* u3_disk_sift(): parse a persisted event buffer.
+      /* u3_disk_sift(): parse a persisted event buffer that names
+      **                 no clobs.
       */
         c3_o
         u3_disk_sift(u3_disk* log_u,

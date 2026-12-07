@@ -261,7 +261,9 @@ _lord_plea_ripe(u3_lord* god_u, u3_noun dat)
       return _lord_plea_foul(god_u, c3__ripe, dat);
     }
 
-    if ( 2 != pro_y ) {
+    //  NB: 3 is 2 with every message in u3s_jam_wire() form
+    //
+    if ( 3 != pro_y ) {
       fprintf(stderr, "pier: unsupported ipc protocol version %u\r\n", pro_y);
       _lord_bail(god_u);
       return;
@@ -517,7 +519,7 @@ _lord_on_plea(void* ptr_v, c3_d len_d, c3_y* byt_y)
   u3t_event_trace("king ipc cue", 'B');
 #endif
 
-  jar = u3s_cue_xeno_with(god_u->sil_u, len_d, byt_y);
+  jar = u3s_cue_wire(god_u->sil_u, len_d, byt_y);
 
 #ifdef LORD_TRACE_CUE
   u3t_event_trace("king ipc cue", 'E');
@@ -662,7 +664,7 @@ _lord_writ_send(u3_lord* god_u, u3_writ* wit_u)
     u3t_event_trace("king ipc jam", 'B');
 #endif
 
-    u3s_jam_xeno(jar, &len_d, &byt_y);
+    u3s_jam_wire(jar, &len_d, &byt_y);
 
 #ifdef LORD_TRACE_JAM
     u3t_event_trace("king ipc jam", 'E');
@@ -685,7 +687,7 @@ _lord_send(u3_lord* god_u, u3_noun jar)
   u3t_event_trace("king ipc jam", 'B');
 #endif
 
-  u3s_jam_xeno(jar, &len_d, &byt_y);
+  u3s_jam_wire(jar, &len_d, &byt_y);
 
 #ifdef LORD_TRACE_JAM
   u3t_event_trace("king ipc jam", 'E');
@@ -1105,6 +1107,11 @@ u3_lord_init(c3_c* pax_c, c3_h wag_h, c3_d key_d[4], u3_lord_cb cb_u)
     god_u->sil_u = u3s_cue_xeno_init();
   }
 
+  //  start the clob store: large atoms pass between us and the serf as
+  //  files. we keep no snapshot, so our clobs are never pinned.
+  //
+  u3a_clob_init(god_u->pax_c, c3n);
+
   //  start reading from proc
   //
   {
@@ -1201,7 +1208,7 @@ _lord_on_plea_boot(void* ptr_v, c3_d len_d, c3_y* byt_y)
 {
   _lord_boot* bot_u = ptr_v;
 
-  u3_weak jar = u3s_cue_xeno_with(bot_u->sil_u, len_d, byt_y);
+  u3_weak jar = u3s_cue_wire(bot_u->sil_u, len_d, byt_y);
   u3_noun tag, dat;
 
   if ( u3_none == jar ) {
@@ -1378,7 +1385,7 @@ u3_lord_boot(c3_c* pax_c,
   {
     c3_d  len_d;
     c3_y* byt_y;
-    u3s_jam_xeno(msg, &len_d, &byt_y);
+    u3s_jam_wire(msg, &len_d, &byt_y);
     u3_newt_send(&bot_u->inn_u, len_d, byt_y);
     u3z(msg);
   }

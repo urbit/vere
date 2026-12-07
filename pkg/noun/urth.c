@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "allocate.h"
+#include "clob.h"
 #include "hashtable.h"
 #include "imprison.h"
 #include "jets.h"
@@ -404,7 +405,9 @@ _cu_realloc(FILE* fil_u, ur_root_t** tor_u, ur_nvec_t* doc_u)
   //  reinitialize loom
   //
   //    NB: hot jet state is not yet re-established
+  //    NB: every clob is gone with it; its pages must be ordinary first
   //
+  u3a_clob_raze();
   u3m_pave(c3y);
 
   //  reallocate all nouns on the loom
@@ -989,7 +992,9 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
   //  reinitialize loom
   //
   //    NB: hot jet state is not yet re-established
+  //    NB: every clob is gone with it; its pages must be ordinary first
   //
+  u3a_clob_raze();
   u3m_pave(c3y);
 
   //  cue rock, restore persistent state
