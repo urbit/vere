@@ -613,8 +613,11 @@ _r_bytes(_ctx* c)
 
   if ( !_fits_w(c) ) return _skip(c, "length exceeds c3_w");
 
+  //  resident before the clock starts (zeros would be folded into a
+  //  calloc, and the pages counted against the operation)
+  //
   byt_y = c3_malloc(c->siz_d);
-  memset(byt_y, 0, c->siz_d);
+  memset(byt_y, 0xa5, c->siz_d);
 
   _tic(c);
   u3r_bytes(0, (c3_w)c->siz_d, byt_y, c->a);
@@ -1727,7 +1730,8 @@ _size_name(c3_d siz_d, c3_c buf_c[32])
   return buf_c;
 }
 
-/* _memcpy_ns(): nanoseconds per byte of a warm 64 MiB memcpy.
+/* _memcpy_ns(): nanoseconds per byte of a warm 64 MiB memcpy, the
+**               fastest of 24.
 */
 static double
 _memcpy_ns(void)
@@ -1745,7 +1749,7 @@ _memcpy_ns(void)
   _fill(src_y, len_i, 9);
   memset(dst_y, 1, len_i);
 
-  for ( i_w = 0; i_w < 5; i_w++ ) {
+  for ( i_w = 0; i_w < 24; i_w++ ) {
     c3_d beg_d = _now();
     cop_f(dst_y, src_y, len_i);
     bes_d = c3_min(bes_d, _now() - beg_d);
@@ -1903,6 +1907,11 @@ main(int argc, char* argv[])
         pid_i = fork();
 
         if ( 0 == pid_i ) {
+          //  a crash is an outcome, not a core file the size of the loom
+          //
+          struct rlimit lim_u = { 0, 0 };
+          setrlimit(RLIMIT_CORE, &lim_u);
+
           close(fid_i[0]);
           if ( !ver_t ) {
             c3_i nul_i = open("/dev/null", O_WRONLY);
