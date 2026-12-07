@@ -1,0 +1,22 @@
+name: wip
+
+#  CI for work-in-progress branches with no pull request: a push to
+#  wip/** runs what a pull request runs (the fake-ship and windows jobs
+#  included), and uploads nothing. this file lives only on the wip
+#  branch, as its last commit, and is not for merging.
+#
+on:
+  push:
+    branches:
+      - 'wip/**'
+
+concurrency:
+  group: wip-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  urbit:
+    uses: ./.github/workflows/shared.yml
+    with:
+      pace: 'edge'
+      upload: false
