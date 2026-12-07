@@ -1046,6 +1046,54 @@ _cw_king_fail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
   exit(1);
 }
 
+/* _cw_io_over(): stand-in for output too large to send.
+**
+**   a slog says so in one line; a flog is cut short, with a marker.
+**   none for anything else: the stream then bails.
+*/
+static u3_weak
+_cw_io_over(u3_noun pel, c3_d len_d)
+{
+  u3_noun tag, dat, pri, tan;
+
+  if ( c3n == u3r_cell(pel, &tag, &dat) ) {
+    return u3_none;
+  }
+
+  if ( (c3__slog == tag) && (c3y == u3r_cell(dat, &pri, &tan)) ) {
+    u3_noun gof = u3_newt_goof("slog", len_d);
+    u3_noun tac = u3k(u3h(u3t(gof)));
+
+    u3z(gof);
+    return u3nt(c3__slog, u3k(pri), tac);
+  }
+
+  if ( (c3__flog == tag) && (c3y == u3ud(dat)) ) {
+    c3_c  mar_c[96];
+    c3_d  max_d = u3_newt_max();
+    c3_w  mar_w = snprintf(mar_c, sizeof(mar_c),
+                           " [cut: %" PRIc3_d " bytes, past the cap]",
+                           len_d);
+    //  room for the marker and the jam's own length prefix
+    //
+    c3_d  cut_d = ( max_d > (mar_w + 64) ) ? (max_d - mar_w - 64) : 0;
+    c3_d  met_d = u3r_met(3, dat);
+    c3_y* buf_y;
+    u3_noun cut;
+
+    cut_d = c3_min(cut_d, met_d);
+    buf_y = c3_malloc(cut_d + mar_w);
+    u3r_bytes(0, cut_d, buf_y, dat);
+    memcpy(buf_y + cut_d, mar_c, mar_w);
+    cut = u3i_bytes(cut_d + mar_w, buf_y);
+    c3_free(buf_y);
+
+    return u3nc(c3__flog, cut);
+  }
+
+  return u3_none;
+}
+
 /* _cw_io_send(): send plea back to daemon.
 */
 static void
@@ -1055,6 +1103,17 @@ _cw_io_send(u3_noun pel)
   c3_y* byt_y;
 
   u3s_ram_xeno(pel, &len_d, &byt_y);
+
+  if ( c3n == u3_newt_fits(len_d) ) {
+    u3_weak ovr = _cw_io_over(pel, len_d);
+
+    if ( u3_none != ovr ) {
+      c3_free(byt_y);
+      u3s_ram_xeno(ovr, &len_d, &byt_y);
+      u3z(ovr);
+    }
+  }
+
   u3_newt_send(&out_u, len_d, byt_y);
   u3z(pel);
 }

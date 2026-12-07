@@ -550,6 +550,162 @@ _test_newt_size_edge(void)
   }
 }
 
+/* the cap: messages a frame can't carry
+*/
+typedef struct _cap_test {
+  c3_w    bal_w;                        //  bails
+  ssize_t err_i;                        //  last bail's code
+} _cap_test;
+
+static void
+_cap_test_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
+{
+  _cap_test* tes_u = ptr_v;
+  tes_u->bal_w++;
+  tes_u->err_i = err_i;
+}
+
+/* _cap_read(): read exactly [len_w] bytes from [fid_i].
+*/
+static void
+_cap_read(uv_file fid_i, c3_y* buf_y, c3_w len_w)
+{
+  c3_w has_w = 0;
+
+  while ( has_w < len_w ) {
+    uv_fs_t  req_u;
+    uv_buf_t buf_u = uv_buf_init((c3_c*)buf_y + has_w, len_w - has_w);
+    ssize_t  red_i = uv_fs_read(0, &req_u, fid_i, &buf_u, 1, -1, 0);
+
+    uv_fs_req_cleanup(&req_u);
+
+    if ( 0 >= red_i ) {
+      fprintf(stderr, "newt cap: read failed (%ld)\n", (long)red_i);
+      exit(1);
+    }
+    has_w += red_i;
+  }
+}
+
+static void
+_test_newt_cap(void)
+{
+  //  the cap is the frame's: four bytes of length
+  //
+  u3_newt_max_set(0);
+
+  if (  (c3y != u3_newt_fits(0xffffffffULL))
+     || (c3n != u3_newt_fits(0x100000000ULL))
+     || (0xffffffffULL != u3_newt_max()) )
+  {
+    fprintf(stderr, "newt cap: default cap wrong\n");
+    exit(1);
+  }
+
+  u3_newt_max_set(100);
+
+  if (  (c3y != u3_newt_fits(100))
+     || (c3n != u3_newt_fits(101)) )
+  {
+    fprintf(stderr, "newt cap: lowered cap wrong\n");
+    exit(1);
+  }
+
+  //  a goof: [%exit ~[leaf]]
+  //
+  {
+    u3_noun gof = u3_newt_goof("test", 101);
+    u3_noun mot, tan, tac;
+
+    if (  (c3n == u3r_cell(gof, &mot, &tan))
+       || (c3__exit != mot)
+       || (c3n == u3r_cell(tan, &tac, 0))
+       || (u3_nul != u3t(tan))
+       || (c3__leaf != u3h(tac)) )
+    {
+      fprintf(stderr, "newt cap: goof malformed\n");
+      exit(1);
+    }
+
+    u3z(gof);
+  }
+
+  //  a message past the cap is refused and the stream bails, without
+  //  writing anything: the next frame is read whole
+  //
+  {
+    uv_loop_t  lup_u;
+    uv_file    fid_i[2];
+    u3_mojo    moj_u;
+    _cap_test  tes_u = {0};
+    c3_y       red_y[105];
+    c3_y*      byt_y;
+
+    uv_loop_init(&lup_u);
+
+    if ( uv_pipe(fid_i, 0, 0) ) {
+      fprintf(stderr, "newt cap: pipe failed\n");
+      exit(1);
+    }
+
+    memset(&moj_u, 0, sizeof(moj_u));
+    uv_pipe_init(&lup_u, &moj_u.pyp_u, 0);
+    uv_pipe_open(&moj_u.pyp_u, fid_i[1]);
+    moj_u.ptr_v = &tes_u;
+    moj_u.bal_f = _cap_test_bail;
+
+    if (  (c3n != u3_newt_send(&moj_u, 101, c3_calloc(101)))
+       || (1 != tes_u.bal_w)
+       || (UV_E2BIG != tes_u.err_i) )
+    {
+      fprintf(stderr, "newt cap: lowered cap not enforced\n");
+      exit(1);
+    }
+
+    //  past four bytes of length: the buffer is never read
+    //
+    u3_newt_max_set(0);
+
+    if (  (c3n != u3_newt_send(&moj_u, 0x100000000ULL, c3_calloc(1)))
+       || (2 != tes_u.bal_w)
+       || (UV_E2BIG != tes_u.err_i) )
+    {
+      fprintf(stderr, "newt cap: frame cap not enforced\n");
+      exit(1);
+    }
+
+    byt_y = c3_malloc(100);
+    memset(byt_y, 0xab, 100);
+
+    if ( c3y != u3_newt_send(&moj_u, 100, byt_y) ) {
+      fprintf(stderr, "newt cap: send failed\n");
+      exit(1);
+    }
+
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    _cap_read(fid_i[0], red_y, sizeof(red_y));
+
+    if (  (0 != red_y[0]) || (100 != red_y[1]) || (0 != red_y[2])
+       || (0 != red_y[3]) || (0 != red_y[4])
+       || (0xab != red_y[5]) || (0xab != red_y[104])
+       || (2 != tes_u.bal_w) )
+    {
+      fprintf(stderr, "newt cap: stream wrong after a refusal\n");
+      exit(1);
+    }
+
+    uv_close((uv_handle_t*)&moj_u.pyp_u, 0);
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    uv_loop_close(&lup_u);
+
+    {
+      uv_fs_t req_u;
+      uv_fs_close(0, &req_u, fid_i[0], 0);
+      uv_fs_req_cleanup(&req_u);
+    }
+  }
+}
+
 /* main(): run all test cases.
 */
 int
@@ -564,6 +720,7 @@ main(int argc, char* argv[])
   _test_newt_sick_vers();
   _test_newt_vast_size();
   _test_newt_size_edge();
+  _test_newt_cap();
 
   //  GC, failing on a leak
   //

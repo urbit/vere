@@ -581,12 +581,11 @@ _lord_on_plea(void* ptr_v, c3_d len_d, c3_y* byt_y)
   return c3y;
 }
 
-/* _lord_writ_new(): allocate a new writ.
+/* _lord_writ_link(): enqueue a writ.
 */
-static u3_writ*
-_lord_writ_new(u3_lord* god_u)
+static void
+_lord_writ_link(u3_lord* god_u, u3_writ* wit_u)
 {
-  u3_writ* wit_u = c3_calloc(sizeof(*wit_u));
   if ( !god_u->ent_u ) {
     u3_assert( !god_u->ext_u );
     u3_assert( !god_u->dep_h );
@@ -598,7 +597,15 @@ _lord_writ_new(u3_lord* god_u)
     god_u->ent_u->nex_u = wit_u;
     god_u->ent_u = wit_u;
   }
+}
 
+/* _lord_writ_new(): allocate and enqueue a writ.
+*/
+static u3_writ*
+_lord_writ_new(u3_lord* god_u)
+{
+  u3_writ* wit_u = c3_calloc(sizeof(*wit_u));
+  _lord_writ_link(god_u, wit_u);
   return wit_u;
 }
 
@@ -673,6 +680,24 @@ _lord_writ_send(u3_lord* god_u, u3_writ* wit_u)
   }
 }
 
+/* _lord_jam(): encode writ.
+*/
+static void
+_lord_jam(u3_noun jar, c3_d* len_d, c3_y** byt_y)
+{
+#ifdef LORD_TRACE_JAM
+  u3t_event_trace("king ipc jam", 'B');
+#endif
+
+  u3s_ram_xeno(jar, len_d, byt_y);
+
+#ifdef LORD_TRACE_JAM
+  u3t_event_trace("king ipc jam", 'E');
+#endif
+
+  u3z(jar);
+}
+
 /* _lord_send(): send writ to serf.
 */
 static void
@@ -681,18 +706,8 @@ _lord_send(u3_lord* god_u, u3_noun jar)
   c3_d  len_d;
   c3_y* byt_y;
 
-#ifdef LORD_TRACE_JAM
-  u3t_event_trace("king ipc jam", 'B');
-#endif
-
-  u3s_ram_xeno(jar, &len_d, &byt_y);
-
-#ifdef LORD_TRACE_JAM
-  u3t_event_trace("king ipc jam", 'E');
-#endif
-
+  _lord_jam(jar, &len_d, &byt_y);
   u3_newt_send(&god_u->inn_u, len_d, byt_y);
-  u3z(jar);
 }
 
 /* u3_lord_peek(): read namespace, injecting what's missing.
@@ -700,7 +715,10 @@ _lord_send(u3_lord* god_u, u3_noun jar)
 void
 u3_lord_peek(u3_lord* god_u, u3_pico* pic_u)
 {
-  u3_writ* wit_u = _lord_writ_new(god_u);
+  u3_writ* wit_u = c3_calloc(sizeof(*wit_u));
+  c3_d     len_d;
+  c3_y*    byt_y;
+
   wit_u->typ_e = u3_writ_peek;
   wit_u->pek_u = c3_calloc(sizeof(*wit_u->pek_u));
   wit_u->pek_u->ptr_v = pic_u->ptr_v;
@@ -731,18 +749,51 @@ u3_lord_peek(u3_lord* god_u, u3_pico* pic_u)
 
   //  XX cache check, unless last
   //
-  _lord_send(god_u, _lord_writ_make(god_u, wit_u));
+  _lord_jam(_lord_writ_make(god_u, wit_u), &len_d, &byt_y);
+
+  //  a request too large to send fails, as if the serf had failed it
+  //
+  if ( c3n == u3_newt_fits(len_d) ) {
+    u3_peek* pek_u = wit_u->pek_u;
+
+    c3_free(byt_y);
+    c3_free(wit_u);
+    _lord_plea_peek_bail(god_u, pek_u, u3_newt_goof("peek request", len_d));
+    return;
+  }
+
+  _lord_writ_link(god_u, wit_u);
+  u3_newt_send(&god_u->inn_u, len_d, byt_y);
 }
 
-/* u3_lord_work(): attempt work.
+/* u3_lord_work(): attempt work; no if the event is too large to send.
+**
+**   on no, [job] is freed and nothing is queued; [egg_u] is the
+**   caller's to fail.
 */
-void
+c3_o
 u3_lord_work(u3_lord* god_u, u3_ovum* egg_u, u3_noun job)
 {
-  u3_writ* wit_u = _lord_writ_new(god_u);
+  u3_writ* wit_u = c3_calloc(sizeof(*wit_u));
+  c3_d     len_d;
+  c3_y*    byt_y;
+
   wit_u->typ_e = u3_writ_poke;
   wit_u->wok_u.egg_u = egg_u;
   wit_u->wok_u.job = job;
+
+  _lord_jam(_lord_writ_make(god_u, wit_u), &len_d, &byt_y);
+
+  if ( c3n == u3_newt_fits(len_d) ) {
+    u3l_log("lord: event too large to send: %" PRIc3_d " bytes,"
+            " past the cap of %" PRIc3_d "\r\n", len_d, u3_newt_max());
+    c3_free(byt_y);
+    c3_free(wit_u);
+    u3z(job);
+    return c3n;
+  }
+
+  _lord_writ_link(god_u, wit_u);
 
   //  if not spinning, start
   //
@@ -753,7 +804,8 @@ u3_lord_work(u3_lord* god_u, u3_ovum* egg_u, u3_noun job)
     god_u->pin_o = c3y;
   }
 
-  _lord_send(god_u, _lord_writ_make(god_u, wit_u));
+  u3_newt_send(&god_u->inn_u, len_d, byt_y);
+  return c3y;
 }
 
 /* u3_lord_save(): save a snapshot.
@@ -1260,7 +1312,25 @@ u3_lord_boot(c3_c* pax_c,
              void* ptr_v,
              void (*done_f)(void*, c3_o))
 {
-  _lord_boot* bot_u = c3_calloc(sizeof(*bot_u));
+  _lord_boot* bot_u;
+  c3_d        len_d;
+  c3_y*       byt_y;
+
+  //  encode the boot sequence before the serf is spawned: one too
+  //  large to send fails the boot
+  //
+  u3s_ram_xeno(msg, &len_d, &byt_y);
+  u3z(msg);
+
+  if ( c3n == u3_newt_fits(len_d) ) {
+    u3l_log("boot: boot sequence too large to send: %" PRIc3_d " bytes,"
+            " past the cap of %" PRIc3_d "\r\n", len_d, u3_newt_max());
+    c3_free(byt_y);
+    done_f(ptr_v, c3n);
+    return;
+  }
+
+  bot_u = c3_calloc(sizeof(*bot_u));
   bot_u->wag_h = wag_h;
   bot_u->bin_c = u3_Host.wrk_c; //  XX strcopy
   bot_u->pax_c = pax_c;  //  XX strcopy
@@ -1349,7 +1419,7 @@ u3_lord_boot(c3_c* pax_c,
       fprintf(stderr, "spawn: %s: %s\r\n", arg_c[0], uv_strerror(err_i));
       //  XX return error code, or defer and invoke cb
       //
-      u3z(msg);
+      c3_free(byt_y);
       return;
     }
   }
@@ -1375,11 +1445,5 @@ u3_lord_boot(c3_c* pax_c,
     u3_newt_read(&bot_u->out_u);
   }
 
-  {
-    c3_d  len_d;
-    c3_y* byt_y;
-    u3s_ram_xeno(msg, &len_d, &byt_y);
-    u3_newt_send(&bot_u->inn_u, len_d, byt_y);
-    u3z(msg);
-  }
+  u3_newt_send(&bot_u->inn_u, len_d, byt_y);
 }
