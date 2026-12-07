@@ -32,6 +32,8 @@ c3_w u3a_to_pug(c3_w off);
 c3_w u3a_to_pom(c3_w off);
 
 void
+u3a_tell(u3_post cap_p);
+void
 u3a_drop(const u3a_pile* pil_u);
 void*
 u3a_peek(const u3a_pile* pil_u);
@@ -93,21 +95,6 @@ u3a_init_once(void)
 void
 u3a_init_heap(void)
 {
-  //  a road with a sand zone gets its page directory and its cell cache
-  //  when it first needs them (_ca_heap())
-  //
-  if ( u3R->how.fag_w & u3a_flag_sand ) {
-    if ( c3y == u3a_is_north(u3R) ) {
-      u3R->hep.dir_ws = 1;
-      u3R->hep.off_ws = 0;
-    }
-    else {
-      u3R->hep.dir_ws = -1;
-      u3R->hep.off_ws = -1;
-    }
-    return;
-  }
-
   _init_heap();
 }
 
@@ -248,7 +235,9 @@ _ca_reclaim_half(void)
 **   blocks of u3a_sand_big words or more are not sand: large atoms are
 **   worth editing and resizing in place, and worth freeing.  they go to
 **   the counted heap, past the zone, which gets its page directory and
-**   its cell cache when the first of them is allocated.  a counted
+**   its cell cache when the first of them is allocated, as on any inner
+**   road (_extend_heap()).  the cache is empty while the zone has room
+**   (_init_cells()), so cells go on coming from the zone.  a counted
 **   block that a cell of the zone refers to is not freed before the
 **   road ends, since the cell never lets go of it, so the words of such
 **   blocks allocated while the zone has room are added up (big_w), and
@@ -343,26 +332,22 @@ u3a_sand_open(void)
 
     rod_u->bas_p = rod_u->san_p = rod_u->rut_p;
 
+    //  the zone is read by the heap's direction, which is set here: the
+    //  rest of the heap (its page directory, the cell cache) is made by
+    //  the road's first counted allocation (_extend_heap())
+    //
     if ( c3y == u3a_is_north(rod_u) ) {
       rod_u->rut_p += san_w;
+      rod_u->hep.dir_ws = 1;
+      rod_u->hep.off_ws = 0;
     }
     else {
       rod_u->rut_p -= san_w;
+      rod_u->hep.dir_ws = -1;
+      rod_u->hep.off_ws = -1;
     }
     rod_u->hat_p = rod_u->rut_p;
     rod_u->how.fag_w |= u3a_flag_sand;
-  }
-}
-
-/* _ca_heap(): the counted heap of u3R, a road with a sand zone, made
-**             on first need.
-*/
-static inline void
-_ca_heap(void)
-{
-  if ( c3_unlikely(!u3R->hep.pag_p) ) {
-    _init_heap();
-    u3R->cel.cel_p = _imalloc(((c3_w)1) << u3a_page);
   }
 }
 
@@ -429,7 +414,6 @@ u3a_walloc(c3_w len_w)
         }
       }
     }
-    _ca_heap();
   }
   return u3a_into(_imalloc(len_w));
 }
@@ -570,6 +554,32 @@ u3a_free(void* tox_v)
   u3a_wfree((c3_w*)tox_v);
 }
 
+/* u3a_cell_spare(): see allocate.h. each slot is cleared as its cell
+**   is handed over, so a second call (a bail's rebail) finds nothing.
+**   a cache with no room left for one has cells enough already.
+*/
+void
+u3a_cell_spare(void)
+{
+  u3_post* cel_p;
+  u3_post* mer_p;
+  c3_w     i_w;
+
+  if ( !u3R->cel.cel_p ) {
+    return;
+  }
+
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+  mer_p = cel_p + u3a_cell_cap;
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    if ( mer_p[i_w] && (u3R->cel.hav_w < u3a_cell_cap) ) {
+      cel_p[u3R->cel.hav_w++] = mer_p[i_w];
+    }
+    mer_p[i_w] = 0;
+  }
+}
+
 /* u3a_celloc_cold(): allocate a cell, out of line.
 */
 c3_w*
@@ -584,14 +594,13 @@ u3a_celloc_cold(void)
     {
       return (c3_w*)cel_u;
     }
-    _ca_heap();
   }
 
   if ( u3R->cel.cel_p ) {
     cel_p = u3to(u3_post, u3R->cel.cel_p);
 
     if ( !u3R->cel.hav_w ) {
-      _rake_chunks(c3_wiseof(*cel_u), (((c3_w)1) << u3a_page),
+      _rake_chunks(c3_wiseof(*cel_u), u3a_cell_cap,
                    (u3R->cel.bat_w++ & 1), &u3R->cel.hav_w, cel_p);
     }
 
@@ -617,7 +626,7 @@ u3a_cfree(c3_w* cel_w)
   u3_post *cel_p;
 
   if ( u3R->cel.cel_p ) {
-    if ( u3R->cel.hav_w < (((c3_w)1) << u3a_page) ) {
+    if ( u3R->cel.hav_w < u3a_cell_cap ) {
       cel_p = u3to(u3_post, u3R->cel.cel_p);
       cel_p[u3R->cel.hav_w++] = u3a_outa(cel_w);
       return;
@@ -635,7 +644,7 @@ _ca_cfree(u3a_road* rod_u, u3a_cell* cel_u)
 {
   c3_w hav_w = rod_u->cel.hav_w;
 
-  if ( c3_likely(rod_u->cel.cel_p && (hav_w < (((c3_w)1) << u3a_page))) ) {
+  if ( c3_likely(rod_u->cel.cel_p && (hav_w < u3a_cell_cap)) ) {
     u3to(u3_post, rod_u->cel.cel_p)[hav_w] = u3a_outa(cel_u);
     rod_u->cel.hav_w = hav_w + 1;
   }
@@ -2398,6 +2407,13 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
   u3a_noun* box_u = u3a_to_ptr(kep);
   u3_noun   old   = *sot;
 
+  //  [kep] is in home memory: it has a count to gain, and the slot
+  //  gets no junior pointer. a noun in an inner road's sand zone reads
+  //  as home's to u3a_wed(), but is never kept over a home noun (see
+  //  _ca_wed_keep(): it's no member, and lies past the home heap)
+  //
+  c3_dessert( _ca_slot_on(&(u3H->rod_u), (u3_noun*)u3a_to_ptr(kep)) );
+
   if ( !lis_u && u3a_dbg_ram() ) {
     u3e_Meter.wsk_d++;
     return;
@@ -2430,10 +2446,15 @@ _ca_wed_home(u3_noun* sot, u3_noun kep)
 /* _ca_wed_stow(): store [kep] to [sot], which holds [old] of [rod_u];
 **   [kep] is more senior or preferred (also on [rod_u] if [sam_t]).
 **   [rod_u] is home only if [u3R] is. [sot] is in some road's heap, or
-**   is u3R's (see u3r_sing_wed()).
+**   is u3R's (see u3r_sing_wed()). [met_t]: measurement counts the
+**   merge, if on a senior road.
 */
 static void
-_ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
+_ca_wed_stow(u3_noun*    sot,
+             u3_noun     kep,
+             u3a_road* rod_u,
+             c3_t      sam_t,
+             c3_t      met_t)
 {
   u3_noun old = *sot;
   c3_t  our_t = (u3R == rod_u);
@@ -2462,7 +2483,7 @@ _ca_wed_stow(u3_noun* sot, u3_noun kep, u3a_road* rod_u, c3_t sam_t)
     *sot = kep;
   }
 
-  if ( !our_t ) {
+  if ( !our_t && met_t ) {
     u3e_Meter.wvm_d++;
   }
 }
@@ -2490,6 +2511,7 @@ u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
 {
   //  XX assume( *a != *b )
   u3a_road *rod_u = u3R;
+  u3a_road *kid_u = 0;
   c3_t      our_t = 1;
 
   if ( rod_u->kid_p ) {
@@ -2518,25 +2540,37 @@ u3a_wed(u3_noun *restrict a, u3_noun *restrict b)
       u3_noun* sot = kep_t ?  b :  a;
       u3_noun  kep = kep_t ? *a : *b;
 
+      //  measurement: a noun in the sand of [kid_u], the road walked
+      //  before [rod_u], reads as on [rod_u]. a merge with one is a
+      //  merge on [kid_u]: not counted if that's u3R, and a merge on
+      //  a senior inner road if not, even when [rod_u] is home
+      //
+      c3_t san_t = !our_t
+                && (  u3a_in_sand(kid_u, *a)
+                   || u3a_in_sand(kid_u, *b) );
+      c3_t met_t = !san_t || (u3R != kid_u);
+
       //  [*a] and [*b] are both at home and we are not
       //
       if ( !our_t && (&(u3H->rod_u) == rod_u) ) {
-        u3e_Meter.wsg_d++;
+        if      ( !san_t ) u3e_Meter.wsg_d++;
+        else if (  met_t ) u3e_Meter.wvm_d++;
 
         if ( _ca_slot_on(rod_u, sot) ) {  //  [sot] owns [*sot], defer
           _ca_wed_home(sot, kep);
         }
         else {                            //  [sot] borrows
           *sot = kep;
-          u3e_Meter.wsw_d[0]++;
+          if ( !san_t ) u3e_Meter.wsw_d[0]++;
         }
         return;
       }
 
-      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t);
+      _ca_wed_stow(sot, kep, rod_u, kep_t ? aon_t : bon_t, met_t);
       return;
     }
 
+    kid_u = rod_u;
     our_t = 0;
   }
   while ( (rod_u = u3tn(u3a_road, rod_u->par_p)) );
@@ -3192,7 +3226,9 @@ u3a_mark_road()
 
   qua_u[8] = c3_calloc(sizeof(*qua_u[8]));
   qua_u[8]->nam_c = strdup("page directory");
-  qua_u[8]->siz_w = u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w);
+  qua_u[8]->siz_w = ( u3R->hep.pag_p )
+                  ? u3a_mark_ptr(u3a_into(u3R->hep.pag_p)) * sizeof(c3_w)
+                  : 0;
 
   qua_u[9] = c3_calloc(sizeof(*qua_u[9]));
   qua_u[9]->nam_c = strdup("cell pool");
@@ -3207,6 +3243,14 @@ u3a_mark_road()
 
       for ( c3_w i_w = 0; i_w < u3R->cel.hav_w; i_w++ ) {
         cel_w += u3a_mark_ptr(u3a_into(cel_p[i_w]));
+      }
+
+      //  and the cells set aside for a bail (u3a_cell_spare())
+      //
+      for ( c3_w i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+        if ( cel_p[u3a_cell_cap + i_w] ) {
+          cel_w += u3a_mark_ptr(u3a_into(cel_p[u3a_cell_cap + i_w]));
+        }
       }
     }
 

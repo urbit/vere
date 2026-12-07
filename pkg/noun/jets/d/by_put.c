@@ -17,23 +17,24 @@ u3qdb_put(u3_noun a,
                 u3_nul);
   }
   else {
-    u3_noun n_a, l_a, r_a;
+    u3_noun n_a, lr_a, l_a, r_a;
     u3_noun pn_a, qn_a;
-    u3x_trel(a, &n_a, &l_a, &r_a);
+    u3x_cell(a, &n_a, &lr_a);
     u3x_cell(n_a, &pn_a, &qn_a);
 
+    //  the hoon reads the children only below a key that differs
+    //
     if ( c3y == u3r_sing(pn_a, b) ) {
       if ( c3y == u3r_sing(qn_a, c) ) {
         return u3k(a);
       }
       else {
-        return u3nt(u3nc(u3k(b), u3k(c)),
-                    u3k(l_a),
-                    u3k(r_a));
+        return u3nc(u3nc(u3k(b), u3k(c)), u3k(lr_a));
       }
     }
     else {
       u3_noun d, n_d, l_d, r_d;
+      u3x_cell(lr_a, &l_a, &r_a);
 
       if ( c3y == u3qc_gor(b, pn_a) ) {
         d = u3qdb_put(l_a, b, c);
@@ -44,7 +45,7 @@ u3qdb_put(u3_noun a,
                       u3k(r_a));
         }
         else {
-          u3r_trel(d, &n_d, &l_d, &r_d);
+          u3x_trel(d, &n_d, &l_d, &r_d);
 
           u3_noun e = u3nt(u3k(n_d),
                            u3k(l_d),
@@ -65,7 +66,7 @@ u3qdb_put(u3_noun a,
                       d);
         }
         else {
-          u3r_trel(d, &n_d, &l_d, &r_d);
+          u3x_trel(d, &n_d, &l_d, &r_d);
 
           u3_noun e = u3nt(u3k(n_d),
                            u3nt(u3k(n_a),

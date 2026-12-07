@@ -12,14 +12,16 @@ _by_apt(u3_noun a, u3_weak l, u3_weak r)
     return c3y;
   }
   else {
-    u3_noun p_n_a, l_a, r_a;
-    {
-      u3_noun n_a;
-      u3x_trel(a, &n_a, &l_a, &r_a);
-      p_n_a = u3h(n_a);
-    }
+    //  the hoon reads the key only to compare it, and the children
+    //  only after the bounds hold: a node without a key, or without
+    //  children, is no crash unless it is reached
+    //
+    u3_noun n_a, lr_a, p_n_a, l_a, r_a;
+    u3x_cell(a, &n_a, &lr_a);
 
     if ( u3_none != l ) {
+      p_n_a = u3h(n_a);
+
       if (  (c3n == u3qc_gor(p_n_a, l))
          || (c3y == u3r_sing(p_n_a, l)) )
       {
@@ -28,6 +30,8 @@ _by_apt(u3_noun a, u3_weak l, u3_weak r)
     }
 
     if ( u3_none != r ) {
+      p_n_a = u3h(n_a);
+
       if (  (c3n == u3qc_gor(r, p_n_a))
          || (c3y == u3r_sing(r, p_n_a)) )
       {
@@ -35,7 +39,10 @@ _by_apt(u3_noun a, u3_weak l, u3_weak r)
       }
     }
 
+    u3x_cell(lr_a, &l_a, &r_a);
+
     if ( u3_nul != l_a ) {
+      p_n_a = u3h(n_a);
       u3_noun p_n_l_a = u3h(u3h(l_a));
 
       if (  (c3n == u3qc_mor(p_n_a, p_n_l_a))
@@ -50,6 +57,7 @@ _by_apt(u3_noun a, u3_weak l, u3_weak r)
     }
 
     if ( u3_nul != r_a ) {
+      p_n_a = u3h(n_a);
       u3_noun p_n_r_a = u3h(u3h(r_a));
 
       if (  (c3n == u3qc_mor(p_n_a, p_n_r_a))
