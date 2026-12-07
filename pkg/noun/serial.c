@@ -721,15 +721,15 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
   ur_root_t* rot_u = 0;
 
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
     ur_cue_res_e res_e;
 
-    if ( ur_cue_good != (res_e = ur_bsr_tag(red_u, &tag_e)) ) {
+    if ( ur_cue_good != (res_e = ur_bsr_next(red_u, &tok_u)) ) {
       return res_e;
     }
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -741,18 +741,14 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_back: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
         //  XX: not 63?
-        else if ( 62 < len_d ) {
+        if ( 62 < tok_u.len ) {
           return ur_cue_meme;
         }
         else {
-          c3_d bak_d = ur_bsr64_any(red_u, len_d);
           c3_w bak_w;
 
-          if ( !ur_dictn_get(rot_u, dic_u, bak_d, &bak_w) ) {
+          if ( !ur_dictn_get(rot_u, dic_u, tok_u.val, &bak_w) ) {
             return ur_cue_back;
           }
 
@@ -762,23 +758,34 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_atom: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
-
-        if ( (u3a_word_bits-1) >= len_d ) {
-          *out = (u3_noun)ur_bsrn_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          *out = ( (u3a_word_bits-1) >= tok_u.len )
+               ? (u3_noun)tok_u.val
+               : u3i_chub(tok_u.val);
         }
         else {
+          c3_d     len_d = tok_u.len;
           c3_d     byt_d = (len_d + 0x7) >> 3;
           u3i_slab sab_u;
 
           if ( c3_w_max < byt_d) {
             return ur_cue_meme;
           }
+          //  read no more than the stream has: the rest is zeros,
+          //  which the atom would lose anyway
+          //
           else {
-            u3i_slab_init(&sab_u, 3, byt_d);
-            ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+            c3_d red_d = c3_min(len_d, ur_bsr_left(red_u));
+
+            u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
+            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+            if ( red_d != len_d ) {
+              ur_bsr_skip_any(red_u, len_d - red_d);
+            }
+
             *out = u3i_slab_mint_bytes(&sab_u);
           }
         }
@@ -794,14 +801,12 @@ struct _u3_cue_xeno {
   ur_dictn_t dic_u;
 };
 
-/* _cs_cue_xeno(): cue on-loom, with off-loom dictionary in handle.
+/* _cs_cue_xeno(): cue on-loom from an open reader,
+**                 with off-loom dictionary in handle.
 */
 static u3_weak
-_cs_cue_xeno(u3_cue_xeno* sil_u,
-             c3_d         len_d,
-             const c3_y*  byt_y)
+_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 {
-  ur_bsr_t      red_u = {0};
   ur_dictn_t*  dic_u = &sil_u->dic_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
@@ -812,21 +817,9 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
   //
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
-  //  init bitstream-reader
-  //
-  if ( ur_cue_good != (res_e = ur_bsr_init(&red_u, len_d, byt_y)) ) {
-    return c3n;
-  }
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //
-  //  XX: not 63?
-  else if ( 0x7ffffffffffffffULL < len_d ) {
-    return c3n;
-  }
-
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
 
   //  process cell results
   //
@@ -840,7 +833,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -862,17 +855,45 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
   }
   //  on failure, unwind the stack and dispose of intermediate nouns
   //
-  else if ( c3n == u3a_pile_done(&pil_u) ) {
-    do {
-      if ( u3_none != fam_u->ref ) {
-        u3z(fam_u->ref);
-      }
-      fam_u = u3a_pop(&pil_u);
+  //    NB: the first read can fail with frames pushed,
+  //    so the top is looked up here
+  //
+  while ( c3n == u3a_pile_done(&pil_u) ) {
+    fam_u = u3a_peek(&pil_u);
+
+    if ( u3_none != fam_u->ref ) {
+      u3z(fam_u->ref);
     }
-    while ( c3n == u3a_pile_done(&pil_u) );
+
+    u3a_drop(&pil_u);
   }
 
   return u3_none;
+}
+
+/* _cs_cue_xeno_bytes(): cue on-loom from bytes,
+**                       with off-loom dictionary in handle.
+*/
+static u3_weak
+_cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
+                   c3_d         len_d,
+                   const c3_y*  byt_y)
+{
+  ur_bsr_t red_u;
+
+  //  init bitstream-reader
+  //
+  if ( ur_cue_good != ur_bsr_init(&red_u, len_d, byt_y) ) {
+    return u3_none;
+  }
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
+  //
+  //  XX: not 63?
+  else if ( 0x7ffffffffffffffULL < len_d ) {
+    return u3_none;
+  }
+
+  return _cs_cue_xeno(sil_u, &red_u);
 }
 
 /* u3s_cue_xeno_init_with(): initialize a cue_xeno handle as specified.
@@ -907,8 +928,42 @@ u3s_cue_xeno_with(u3_cue_xeno* sil_u,
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  som = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   ur_dictn_wipe(&sil_u->dic_u);
+  return som;
+}
+
+/* u3s_cue_xeno_font(): cue on-loom from a font,
+**                      with off-loom dictionary in handle.
+*/
+u3_weak
+u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
+{
+  ur_bsr_t red_u;
+  u3_weak    som;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  ur_bsr_open(&red_u, fon_u);
+
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms,
+  //  which can be said in advance only of a font that knows its length
+  //
+  if ( fon_u->done && ((0x7ffffffffffffffULL << 3) < ur_bsr_left(&red_u)) ) {
+    return u3_none;
+  }
+
+  som = _cs_cue_xeno(sil_u, &red_u);
+  ur_dictn_wipe(&sil_u->dic_u);
+
+  //  a font that failed has served zeros for what it could not read,
+  //  and the unchecked reads (an atom's bytes) took them
+  //
+  if ( fon_u->error && (u3_none != som) ) {
+    u3z(som);
+    som = u3_none;
+  }
+
   return som;
 }
 
@@ -933,7 +988,7 @@ u3s_cue_xeno(c3_d        len_d,
   u3_assert( &(u3H->rod_u) == u3R );
 
   sil_u = u3s_cue_xeno_init();
-  som   = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som   = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   u3s_cue_xeno_done(sil_u);
   return som;
 }
@@ -982,12 +1037,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
                    ur_bsr_t*     red_u)
 {
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
 
-    _cs_cue_need(ur_bsr_tag(red_u, &tag_e));
+    _cs_cue_need(ur_bsr_next(red_u, &tok_u));
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -999,15 +1054,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       }
 
       case ur_jam_back: {
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
         //  XX: not 63?
-        if ( 62 < len_d ) {
+        if ( 62 < tok_u.len ) {
           return u3m_bail(c3__meme);
         }
         else {
-          c3_d  bak_d = ur_bsr64_any(red_u, len_d);
-          u3_weak bak = _cs_cue_get(har_p, bak_d);
+          u3_weak bak = _cs_cue_get(har_p, tok_u.val);
           return u3x_good(bak);
         }
       }
@@ -1015,16 +1067,28 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       case ur_jam_atom: {
         u3_atom vat;
 
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
-        if ( (u3a_word_bits-1) >= len_d ) {
-          vat = (u3_noun)ur_bsrn_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          vat = ( (u3a_word_bits-1) >= tok_u.len )
+              ? (u3_noun)tok_u.val
+              : u3i_chub(tok_u.val);
         }
+        //  read no more than the stream has: the rest is zeros,
+        //  which the atom would lose anyway
+        //
         else {
+          c3_d     len_d = tok_u.len;
+          c3_d     red_d = c3_min(len_d, ur_bsr_left(red_u));
           u3i_slab sab_u;
-          u3i_slab_init(&sab_u, 0, len_d);
 
-          ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+          u3i_slab_init(&sab_u, 0, red_d);
+          ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+          if ( red_d != len_d ) {
+            ur_bsr_skip_any(red_u, len_d - red_d);
+          }
+
           vat = u3i_slab_mint_bytes(&sab_u);
         }
 
@@ -1039,7 +1103,7 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
 u3_noun
 u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 {
-  ur_bsr_t      red_u = {0};
+  ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   u3p(u3h_root) har_p;

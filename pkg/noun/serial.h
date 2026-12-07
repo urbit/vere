@@ -74,6 +74,23 @@
                           c3_d         len_d,
                           const c3_y*  byt_y);
 
+      /* u3s_cue_xeno_font(): cue on-loom from a font (see ur/stream.h),
+      **                      with off-loom dictionary in handle.
+      **
+      **   reads from the font's cursor, and may read past the noun.
+      **   fails if the font has an [error] when the cue is done, even
+      **   if a noun was read: check [error] to tell a failed read from
+      **   a bad jam.
+      **
+      **   NB: use a font that knows its length where the input is not
+      **   trusted. an atom that says it is longer than the rest of the
+      **   stream is sized by what is left only if that is known.
+      */
+        struct ur_font_s;
+
+        u3_weak
+        u3s_cue_xeno_font(u3_cue_xeno* sil_u, struct ur_font_s* fon_u);
+
       /* u3s_cue_xeno_init(): dispose cue_xeno handle.
       */
         void
