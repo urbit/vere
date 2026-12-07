@@ -888,6 +888,12 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "atom-bench",
+                .file = "pkg/noun/atoms_bench.c",
+                .deps = noun_test_deps,
+                .nix = true,
+            },
+            .{
                 .name = "soft-test",
                 .file = "pkg/vere/soft_tests.c",
                 .deps = vere_test_deps,
