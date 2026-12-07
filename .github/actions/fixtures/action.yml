@@ -14,7 +14,7 @@ runs:
       shell: bash
       run: echo "hash=$(sha256sum "$RUNNER_TEMP/lfs-ids" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       with:
         path: .git/lfs
         key: lfs-${{ steps.ids.outputs.hash }}
