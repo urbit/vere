@@ -1,6 +1,7 @@
 /// @file
 
 #include "noun.h"
+#include "events.h"
 
 /* _setup(): prepare for tests.
 */
@@ -142,6 +143,114 @@ _test_ward(void)
   return ret_i;
 }
 
+/* _step_run(): u3m_soft() test fn: moves the hat past the guard page
+**              in one allocation that nothing writes, then pushes the
+**              stack down to a word written in that allocation, past
+**              the guard. (with no guard page: half the free space.)
+**
+**   produces [%ward ~] if the guard wasn't between the watermarks to
+**   begin with, and [%step ?] if the push got there: whether the word
+**   it went to had been overwritten.
+*/
+static u3_noun
+_step_run(u3_noun arg)
+{
+  const c3_w   pag_w = (c3_w)1 << u3a_page;
+  const c3_w   sen_w = 0x5a5a5a5a;
+  const c3_t   nor_t = (c3y == u3a_is_north(u3R));
+  u3_post      sen_p;
+  c3_w         len_w, num_w, i_w;
+  u3a_pile     pil_u;
+
+#ifdef U3_GUARD_PAGE
+  const c3_w   gar_w = u3P.gar_w;
+  u3_post      low_p, hig_p;
+
+  u3m_water(&low_p, &hig_p);
+
+  if (  ((low_p >> u3a_page) >= gar_w)
+     || ((hig_p >> u3a_page) <= gar_w) )
+  {
+    return u3nc(c3_s4('w','a','r','d'), u3_nul);
+  }
+
+  //  as many words as reach from the hat across the guard page, and
+  //  two pages more
+  //
+  len_w  = ( nor_t )
+         ? ((gar_w + 1) << u3a_page) - u3R->hat_p
+         : u3R->hat_p - (gar_w << u3a_page);
+  len_w += 2 * pag_w;
+#else
+  len_w  = u3a_open(u3R) / 2;
+#endif
+
+  u3a_walloc(len_w);
+
+  //  a word in the allocation's outermost page, beyond the guard
+  //
+  sen_p = ( nor_t )
+        ? u3R->hat_p - (pag_w / 2)
+        : u3R->hat_p + (pag_w / 2);
+  *u3to(c3_w, sen_p) = sen_w;
+
+  //  push words from the cap until the last one is written there
+  //
+  num_w = ( nor_t )
+        ? u3R->cap_p - sen_p
+        : (sen_p - u3R->cap_p) + 1;
+
+  u3a_pile_prep(&pil_u, sizeof(c3_w), sizeof(c3_w));
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    *(c3_w*)u3a_push(&pil_u) = i_w;
+  }
+
+  return u3nc(c3__step, __(sen_w != *u3to(c3_w, sen_p)));
+}
+
+/* _step_deep(): u3m_soft() test fn: _step_run(), a road down.
+*/
+static u3_noun
+_step_down(u3_noun aga, u3_noun agb)
+{
+  return _step_run(aga);
+}
+
+static u3_noun
+_step_deep(u3_noun arg)
+{
+  return u3m_soft_run(u3_nul, _step_down, arg, u3_nul);
+}
+
+/* _test_step(): a stack that runs into a heap grown past the guard page.
+**
+**   the heap grows by whole pages, which it doesn't write: one
+**   allocation can carry the hat past the guard page without touching
+**   it. a stack that then grows past the hat must still hit a guard and
+**   bail, not write into the heap. on both road directions. (a build
+**   with no guard page checks each push against the hat instead.)
+*/
+static c3_i
+_test_step(void)
+{
+  c3_i ret_i = 1;
+  c3_w kin_w;
+
+  for ( kin_w = 0; kin_w < 2; kin_w++ ) {
+    u3_noun gon = u3m_soft(0, kin_w ? _step_deep : _step_run, u3_nul);
+
+    if ( c3n == u3r_p(gon, c3__meme, 0) ) {
+      fprintf(stderr, "step (%s road): ", kin_w ? "inner" : "event");
+      u3m_p("unexpected", gon);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_meme(void)
 {
@@ -154,6 +263,11 @@ _test_meme(void)
 
   if ( !_test_ward() ) {
     fprintf(stderr, "test ward: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_step() ) {
+    fprintf(stderr, "test step: failed\r\n");
     ret_i = 0;
   }
 
