@@ -28,6 +28,9 @@
 
 #define page_to_post(pag_w)  (BASE + (HEAP.dir_ws * (c3_ws)((c3_w)(pag_w - HEAP.off_ws) << u3a_page)))
 #define post_to_page(som_p)  (_abs_dif(som_p, (c3_ws)BASE + HEAP.off_ws) >> u3a_page)
+//  the loom page (as the snapshot system counts them) of heap page [pag_w]
+//
+#define page_to_loom(pag_w)  (page_to_post(pag_w) >> u3a_page)
 
 #ifndef HEAP
   #define HEAP u3R->hep
@@ -218,6 +221,55 @@ _extend_directory(c3_w siz_w)  // num pages
 #endif
 }
 
+static u3_post _alloc_pages(c3_w);
+static void    _rake_chunks(c3_w, c3_w, c3_t, c3_w*, u3_post*);
+
+/* _init_cells(): give an inner road its cell cache: a page of posts,
+**   filled with the cells of one fresh page, of which the last
+**   u3a_cell_spare_no go in the page's last slots, out of the
+**   allocator's reach until u3a_cell_spare() (a bail) hands them over.
+**
+**   a road whose sand zone has room gets those spare cells and an
+**   empty cache: its cells come from the zone, and a cell in the cache
+**   would be taken first (u3a_celloc_try()) and counted. the cache
+**   stays empty while the zone has room, since no counted cell is made
+**   to be freed into it; when the zone is full, u3a_celloc_cold() fills
+**   it as it does any empty cache.
+*/
+static void
+_init_cells(void)
+{
+  u3_post* cel_p;
+  c3_w     hav_w = 0;
+  c3_w     i_w;
+
+  u3R->cel.cel_p = _alloc_pages(1);
+  cel_p = u3to(u3_post, u3R->cel.cel_p);
+
+  //  the page isn't zeroed, and u3a_cell_spare() reads these slots
+  //  whenever there's a cache
+  //
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    cel_p[u3a_cell_cap + i_w] = 0;
+  }
+
+  if ( u3R->how.fag_w & u3a_flag_sand ) {
+    for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+      cel_p[u3a_cell_cap + i_w] = _imalloc(c3_wiseof(u3a_cell));
+    }
+    u3R->cel.hav_w = 0;
+    return;
+  }
+
+  _rake_chunks(c3_wiseof(u3a_cell), u3a_cell_cap, 0, &hav_w, cel_p);
+  u3_assert( hav_w >= u3a_cell_spare_no );
+
+  for ( i_w = 0; i_w < u3a_cell_spare_no; i_w++ ) {
+    cel_p[u3a_cell_cap + i_w] = cel_p[--hav_w];
+  }
+  u3R->cel.hav_w = hav_w;
+}
+
 static u3_post
 _extend_heap(c3_w siz_w)  // num pages
 {
@@ -228,17 +280,46 @@ _extend_heap(c3_w siz_w)  // num pages
   assert( HEAP.siz_w >= HEAP.len_w );
 #endif
 
+  //  an inner road gets its heap at its first allocation: with the
+  //  heap's struct zeroed, every allocation comes here (no free
+  //  pages, no chunks). its cell cache comes with it: a road that
+  //  allocates at all is likely to make cells
+  //
+  //
+  //  whole or not at all: _init_heap() writes its directory before it
+  //  asks for room, and the stack of a road with no heap can be right
+  //  at the hat. so the room is asked for first, and a road that
+  //  hasn't got it keeps no heap (u3m_bail() relies on that)
+  //
+  if ( c3_unlikely(!HEAP.siz_w) ) {
+    if ( (u3a_open(u3R) >> u3a_page) < ((c3_d)u3a_heap_init_no + siz_w) ) {
+      return u3m_bail(c3__meme);
+    }
+    _init_heap();
+    _init_cells();
+    u3_assert( (u3a_heap(u3R) >> u3a_page) <= u3a_heap_init_no );
+  }
+
   if ( (HEAP.siz_w - HEAP.len_w) < siz_w ) {
     _extend_directory(siz_w);
   }
 
+  //  the hat moves only if the pages fit: a road that bails here keeps
+  //  the room it had, for the bail and for the exit that reads the hat
+  //
+  //  XX depend on the guard page for the cap?
+  //
   if ( 1 == HEAP.dir_ws ) {
-    if ( (u3R->hat_p + wor_w) < u3R->hat_p ) {  //  overflow
+    if (  ((u3R->hat_p + wor_w) < u3R->hat_p)  //  overflow
+       || ((u3R->hat_p + wor_w) >= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
   else {
-    if ( wor_w >= u3R->hat_p ) {  //  underflow (zero reserved)
+    if (  (wor_w >= u3R->hat_p)                //  underflow (zero reserved)
+       || ((u3R->hat_p - wor_w) <= u3R->cap_p) )
+    {
       return u3m_bail(c3__meme);
     }
   }
@@ -246,19 +327,6 @@ _extend_heap(c3_w siz_w)  // num pages
   pag_p += HEAP.off_ws * (c3_ws)(siz_w << u3a_page);
 
   u3R->hat_p += HEAP.dir_ws * (c3_ws)(siz_w << u3a_page);
-
-  //  XX depend on the guard page for these?
-  //
-  if ( 1 == HEAP.dir_ws ) {
-    if ( u3R->hat_p >= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
-  else {
-    if ( u3R->hat_p <= u3R->cap_p ) {
-      return u3m_bail(c3__meme);
-    }
-  }
 
   HEAP.len_w += siz_w;
 
@@ -553,7 +621,7 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
     pag_u = u3to(u3a_crag, _make_chunks(bit_g));
 
     if ( u3e_Measuring && (&(u3H->rod_u) == u3R) ) {
-      u3e_measure_alloc(pag_u->pag_w, 0);
+      u3e_measure_alloc(page_to_loom(pag_u->pag_w), 0);
     }
   }
   else {
@@ -566,13 +634,13 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
     if ( u3e_Measuring && (&(u3H->rod_u) == u3R) ) {
       c3_t alt_t = 0;
 
-      if ( !u3e_measure_dirty(pag_u->pag_w) ) {
+      if ( !u3e_measure_dirty(page_to_loom(pag_u->pag_w)) ) {
         u3_post nex_p = pag_u->nex_p;
         c3_w    i_w;
 
         for ( i_w = 0; nex_p && (i_w < 64); i_w++ ) {
           u3a_crag* nex_u = u3to(u3a_crag, nex_p);
-          if ( u3e_measure_dirty(nex_u->pag_w) ) {
+          if ( u3e_measure_dirty(page_to_loom(nex_u->pag_w)) ) {
             alt_t = 1;
             break;
           }
@@ -580,7 +648,7 @@ _alloc_words(c3_w len_w)  //  u3a_minimum .. (1 << (u3a_page - 1)), inclusive
         }
       }
 
-      u3e_measure_alloc(pag_u->pag_w, alt_t);
+      u3e_measure_alloc(page_to_loom(pag_u->pag_w), alt_t);
     }
 
     if ( 1 == pag_u->fre_s ) {
