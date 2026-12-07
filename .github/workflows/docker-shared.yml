@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       #
       # THE BINARY
@@ -30,7 +30,7 @@ jobs:
       #  this one need it.
       #
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: bin-linux-32
           path: dist
@@ -50,7 +50,7 @@ jobs:
       # UPLOAD TO DOCKER
       #
 
-      - uses: docker/docker-login-action@v1.8.0
+      - uses: docker/login-action@v4
         if: ${{ inputs.push }}
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -69,7 +69,7 @@ jobs:
 
       - name: Build and push
         if: ${{ inputs.pace != 'live' }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           push: ${{ inputs.push }}
           load: ${{ !inputs.push }}
@@ -78,7 +78,7 @@ jobs:
 
       - name: Build and push live
         if: ${{ inputs.pace == 'live' }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           push: ${{ inputs.push }}
           load: ${{ !inputs.push }}

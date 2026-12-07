@@ -1006,26 +1006,42 @@ _king_loop_init()
 static void
 _king_boot_ivory(void)
 {
-  c3_d  len_d;
-  c3_y* byt_y;
-
-  if ( u3_Host.ops_u.lit_c ) {
-    if ( c3n == u3u_mmap_read("lite", u3_Host.ops_u.lit_c, &len_d, &byt_y) ) {
-      u3l_log("lite: unable to load ivory pill at %s",
-              u3_Host.ops_u.lit_c);
-      exit(1);
-    }
-  }
-  else {
-    len_d = u3_Ivory_pill_len;
-    byt_y = u3_Ivory_pill;
-  }
-
   {
     u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
     u3_weak        pil;
 
-    if ( u3_none == (pil = u3s_cue_xeno_with(sil_u, len_d, byt_y)) ) {
+    //  read a pill file as it is cued
+    //
+    if ( u3_Host.ops_u.lit_c ) {
+      c3_w      buf_w = 1 << 20;
+      c3_y*     buf_y = c3_malloc(buf_w);
+      ur_font_t fon_u;
+      c3_d      len_d;
+      c3_i      fid_i;
+
+      if ( -1 == (fid_i = u3u_open_read("lite", u3_Host.ops_u.lit_c, &len_d)) ) {
+        u3l_log("lite: unable to load ivory pill at %s",
+                u3_Host.ops_u.lit_c);
+        exit(1);
+      }
+
+      ur_font_fd_len(&fon_u, fid_i, buf_y, buf_w, len_d);
+      pil = u3s_cue_xeno_font(sil_u, &fon_u);
+
+      c3_free(buf_y);
+      close(fid_i);
+
+      if ( (u3_none == pil) && fon_u.error ) {
+        u3l_log("lite: unable to read ivory pill at %s: %s",
+                u3_Host.ops_u.lit_c, strerror(fon_u.error));
+        exit(1);
+      }
+    }
+    else {
+      pil = u3s_cue_xeno_with(sil_u, u3_Ivory_pill_len, u3_Ivory_pill);
+    }
+
+    if ( u3_none == pil ) {
       u3l_log("lite: unable to cue ivory pill");
       exit(1);
     }
@@ -1034,14 +1050,6 @@ _king_boot_ivory(void)
 
     if ( c3n == u3v_boot_lite(pil)) {
       u3l_log("lite: boot failed");
-      exit(1);
-    }
-  }
-
-  if ( u3_Host.ops_u.lit_c ) {
-    if ( c3n == u3u_munmap(len_d, byt_y) ) {
-      u3l_log("lite: unable to unmap ivory pill at %s",
-              u3_Host.ops_u.lit_c);
       exit(1);
     }
   }

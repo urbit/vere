@@ -689,80 +689,131 @@ _cu_rock_path_make(c3_c* dir_c, c3_d eve_d, c3_c** out_c)
   return c3y;
 }
 
+/* _cu_rock_save(): jam [roc] into the rock file.
+**
+**    the jam is written as it is made, under a temporary name:
+**    the rock has its name only once it is whole, and on disk.
+*/
 static c3_o
-_cu_rock_save(c3_c* dir_c, c3_d eve_d, c3_d len_d, c3_y* byt_y)
+_cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
 {
-  c3_i fid_i;
+  c3_c* nam_c;
+  c3_c* tmp_c;
+  c3_i  fid_i;
 
-  //  open rock file, creating the containing directory if necessary
+  //  open the temporary file, creating the containing directory if necessary
   //
   {
-    c3_c* nam_c;
+    c3_w len_w;
 
     if ( c3n == _cu_rock_path_make(dir_c, eve_d, &nam_c) ) {
       return c3n;
     }
 
-    if ( -1 == (fid_i = c3_open(nam_c, O_RDWR | O_CREAT | O_TRUNC, 0644)) ) {
+    len_w = strlen(nam_c);
+    tmp_c = c3_malloc(len_w + 5);
+    memcpy(tmp_c, nam_c, len_w);
+    memcpy(tmp_c + len_w, ".tmp", 5);
+
+    if ( -1 == (fid_i = c3_open(tmp_c, O_RDWR | O_CREAT | O_TRUNC, 0644)) ) {
       fprintf(stderr, "rock: c3_open failed (%s, %" PRIu64 "): %s\r\n",
                       dir_c, eve_d, strerror(errno));
+      c3_free(tmp_c);
       c3_free(nam_c);
       return c3n;
     }
-
-    c3_free(nam_c);
   }
 
-  //  write jam-buffer into [fid_i]
+  //  jam into [fid_i], and sync it
   //
-  //    XX deduplicate with _write() wrapper in term.c
+  //    NB: a failed sink discards the rest of the jam;
+  //    its error is the first one
   //
   {
-    ssize_t ret_i;
+    c3_w       len_w = 1 << 20;
+    c3_y*      buf_y = c3_malloc(len_w);
+    c3_c*      wat_c = "write";
+    ur_sink_t sin_u;
+    c3_i      err_i;
 
-    while ( len_d > 0 ) {
-      c3_w lop_w = 0;
-      //  retry interrupt/async errors
-      //
-      do {
-        //  abort pathological retry loop
-        //
-        if ( 100 == ++lop_w ) {
-          fprintf(stderr, "rock: write loop: %s\r\n", strerror(errno));
-          close(fid_i);
-          //  XX unlink file?
-          //
-          return c3n;
-        }
+    ur_sink_fd(&sin_u, fid_i, buf_y, len_w);
+    ur_jam_sink(rot_u, roc, &sin_u);
+    err_i = ur_sink_sync(&sin_u);
 
-        ret_i = write(fid_i, byt_y, len_d);
-      }
-      while (  (ret_i < 0)
-            && (  (errno == EINTR)
-               || (errno == EAGAIN)
-               || (errno == EWOULDBLOCK) ));
+    c3_free(buf_y);
 
-      //  assert on true errors
-      //
-      //    NB: can't call u3l_log here or we would re-enter _write()
-      //
-      if ( ret_i < 0 ) {
-        fprintf(stderr, "rock: write failed %s\r\n", strerror(errno));
-        close(fid_i);
-        //  XX unlink file?
-        //
-        return c3n;
-      }
-      //  continue partial writes
-      //
-      else {
-        len_d -= ret_i;
-        byt_y += ret_i;
-      }
+    if ( !err_i && (-1 == c3_sync(fid_i)) ) {
+      err_i = errno;
+      wat_c = "sync";
+    }
+
+    if ( (-1 == close(fid_i)) && !err_i ) {
+      err_i = errno;
+      wat_c = "close";
+    }
+
+    if ( err_i ) {
+      fprintf(stderr, "rock: %s failed (%s, %" PRIu64 "): %s\r\n",
+                      wat_c, dir_c, eve_d, strerror(err_i));
+      c3_unlink(tmp_c);
+      c3_free(tmp_c);
+      c3_free(nam_c);
+      return c3n;
     }
   }
 
-  close(fid_i);
+  //  give the rock its name
+  //
+  //    NB: where a rename won't replace a file, remove the old rock first
+  //
+  if (  c3_rename(tmp_c, nam_c)
+     && (  (EEXIST != errno)
+        || c3_unlink(nam_c)
+        || c3_rename(tmp_c, nam_c) ) )
+  {
+    fprintf(stderr, "rock: rename failed (%s, %" PRIu64 "): %s\r\n",
+                    dir_c, eve_d, strerror(errno));
+    c3_unlink(tmp_c);
+    c3_free(tmp_c);
+    c3_free(nam_c);
+    return c3n;
+  }
+
+  c3_free(tmp_c);
+
+  //  sync the directory, for the name
+  //
+  //    NB: if this fails the rock is whole and has its name,
+  //    but the name may not outlast a crash; the rock is left
+  //
+#ifndef U3_OS_windows
+  {
+    c3_c* sep_c = strrchr(nam_c, '/');
+    c3_i  roc_i;
+    c3_i  err_i = 0;
+
+    *sep_c = 0;
+
+    if ( -1 == (roc_i = c3_open(nam_c, O_RDONLY)) ) {
+      err_i = errno;
+    }
+    else {
+      if ( -1 == c3_sync(roc_i) ) {
+        err_i = errno;
+      }
+      close(roc_i);
+    }
+
+    if ( err_i ) {
+      fprintf(stderr, "rock: directory sync failed (%s, %" PRIu64 "): %s\r\n",
+                      dir_c, eve_d, strerror(err_i));
+      c3_free(nam_c);
+      return c3n;
+    }
+  }
+#endif
+
+  c3_free(nam_c);
 
   return c3y;
 }
@@ -780,9 +831,7 @@ u3u_cram(c3_c* dir_c, c3_d eve_d)
 c3_o
 u3u_cram(c3_c* dir_c, c3_d eve_d)
 {
-  c3_o  ret_o = c3y;
-  c3_d  len_d;
-  c3_y* byt_y;
+  c3_o ret_o;
 
   u3_assert( &(u3H->rod_u) == u3R );
 
@@ -811,7 +860,9 @@ u3u_cram(c3_c* dir_c, c3_d eve_d)
       roc = ur_cons(rot_u, ur_coin64(rot_u, c3__arvo),
                            ur_cons(rot_u, ken, roc));
 
-      ur_jam(rot_u, roc, &len_d, &byt_y);
+      //  jam into the pier
+      //
+      ret_o = _cu_rock_save(dir_c, eve_d, rot_u, roc);
     }
 
     //  dispose off-loom structures
@@ -820,32 +871,25 @@ u3u_cram(c3_c* dir_c, c3_d eve_d)
     ur_root_free(rot_u);
   }
 
-  //  write jam-buffer into pier
-  //
-  if ( c3n == _cu_rock_save(dir_c, eve_d, len_d, byt_y) ) {
-    ret_o = c3n;
-  }
-
-  c3_free(byt_y);
-
   return ret_o;
 }
 #endif
 
-/* u3u_mmap_read(): open and mmap the file at [pat_c] for reading.
+/* u3u_open_read(): open the file at [pat_c] for reading, and measure it.
+**
+**    produces the descriptor, or -1.
 */
-c3_o
-u3u_mmap_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d, c3_y** out_y)
+c3_i
+u3u_open_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d)
 {
   c3_i fid_i;
-  c3_d len_d;
 
   //  open file
   //
   if ( -1 == (fid_i = c3_open(pat_c, O_RDONLY, 0644)) ) {
     fprintf(stderr, "%s: c3_open failed (%s): %s\r\n",
                     cap_c, pat_c, strerror(errno));
-    return c3n;
+    return -1;
   }
 
   //  measure file
@@ -857,106 +901,13 @@ u3u_mmap_read(c3_c* cap_c, c3_c* pat_c, c3_d* out_d, c3_y** out_y)
       fprintf(stderr, "%s: stat failed (%s): %s\r\n",
                       cap_c, pat_c, strerror(errno));
       close(fid_i);
-      return c3n;
+      return -1;
     }
 
-    len_d = buf_b.st_size;
+    *out_d = buf_b.st_size;
   }
 
-  //  mmap file
-  //
-  {
-    void* ptr_v;
-
-    if ( MAP_FAILED == (ptr_v = mmap(0, len_d, PROT_READ, MAP_SHARED, fid_i, 0)) ) {
-      fprintf(stderr, "%s: mmap failed (%s): %s\r\n",
-                      cap_c, pat_c, strerror(errno));
-      close(fid_i);
-      return c3n;
-    }
-
-    *out_d = len_d;
-    *out_y = (c3_y*)ptr_v;
-  }
-
-  //  close file
-  //
-  close(fid_i);
-
-  return c3y;
-}
-
-/* u3u_mmap(): open/create file-backed mmap at [pat_c] for read/write.
-*/
-c3_o
-u3u_mmap(c3_c* cap_c, c3_c* pat_c, c3_d len_d, c3_y** out_y)
-{
-  c3_i fid_i;
-
-  //  open file
-  //
-  if ( -1 == (fid_i = c3_open(pat_c, O_RDWR | O_CREAT | O_TRUNC, 0644)) ) {
-    fprintf(stderr, "%s: c3_open failed (%s): %s\r\n",
-                    cap_c, pat_c, strerror(errno));
-    return c3n;
-  }
-
-  //  grow [fid_i] to [len_w]
-  //
-  //    XX build with _FILE_OFFSET_BITS == 64 ?
-  //
-  if ( 0 != ftruncate(fid_i, len_d) ) {
-    fprintf(stderr, "%s: ftruncate grow %s: %s\r\n",
-                    cap_c, pat_c, strerror(errno));
-    close(fid_i);
-    return c3n;
-  }
-
-  //  mmap file
-  //
-  {
-    void* ptr_v;
-
-    if ( MAP_FAILED == (ptr_v = mmap(0, len_d, PROT_READ|PROT_WRITE, MAP_SHARED, fid_i, 0)) ) {
-      fprintf(stderr, "%s: mmap failed (%s): %s\r\n",
-                      cap_c, pat_c, strerror(errno));
-      close(fid_i);
-      return c3n;
-    }
-
-    *out_y = (c3_y*)ptr_v;
-  }
-
-  //  close file
-  //
-  close(fid_i);
-
-  return c3y;
-}
-
-/* u3u_mmap_save(): sync file-backed mmap.
-*/
-c3_o
-u3u_mmap_save(c3_c* cap_c, c3_c* pat_c, c3_d len_d, c3_y* byt_y)
-{
-  if ( 0 != msync(byt_y, len_d, MS_SYNC) ) {
-    fprintf(stderr, "%s: msync %s: %s\r\n", cap_c, pat_c, strerror(errno));
-    return c3n;
-  }
-
-  return c3y;
-}
-
-/* u3u_munmap(): unmap the region at [byt_y].
-*/
-c3_o
-u3u_munmap(c3_d len_d, c3_y* byt_y)
-{
-  if ( 0 != munmap(byt_y, len_d) ) {
-    return c3n;
-  }
-
-  return c3y;
+  return fid_i;
 }
 
 /* u3u_uncram(): restore persistent state from a rock.
@@ -966,16 +917,16 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
 {
   c3_c* nam_c;
   c3_d  len_d;
-  c3_y* byt_y;
+  c3_i  fid_i;
 
-  //  load rock file into buffer
+  //  open rock file
   //
   if ( c3n == _cu_rock_path(dir_c, eve_d, &nam_c) ) {
     fprintf(stderr, "uncram: failed to make rock path (%s, %" PRIu64 ")\r\n",
                     dir_c, eve_d);
     return c3n;
   }
-  else if ( c3n == u3u_mmap_read("rock", nam_c, &len_d, &byt_y) ) {
+  else if ( -1 == (fid_i = u3u_open_read("rock", nam_c, &len_d)) ) {
     c3_free(nam_c);
     return c3n;
   }
@@ -1001,13 +952,29 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
     //  XX tune the initial dictionary size for less reallocation
     //
     u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib33, ur_fib34);
-    u3_weak        ref = u3s_cue_xeno_with(sil_u, len_d, byt_y);
+    c3_w         buf_w = 1 << 20;
+    c3_y*        buf_y = c3_malloc(buf_w);
+    ur_font_t    fon_u;
+    u3_weak        ref;
     u3_noun   roc, doc, tag, cod;
 
+    //  read the rock as it is cued, through [buf_y]
+    //
+    ur_font_fd_len(&fon_u, fid_i, buf_y, buf_w, len_d);
+    ref = u3s_cue_xeno_font(sil_u, &fon_u);
+
     u3s_cue_xeno_done(sil_u);
+    c3_free(buf_y);
+    close(fid_i);
 
     if ( u3_none == ref ) {
-      fprintf(stderr, "uncram: failed to cue rock\r\n");
+      if ( fon_u.error ) {
+        fprintf(stderr, "uncram: failed to read rock: %s\r\n",
+                        strerror(fon_u.error));
+      }
+      else {
+        fprintf(stderr, "uncram: failed to cue rock\r\n");
+      }
       c3_free(nam_c);
       return c3n;
     }
@@ -1031,8 +998,6 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
 
     u3z(ref);
   }
-
-  u3u_munmap(len_d, byt_y);
 
   //  allocate new hot jet state; re-establish warm
   //

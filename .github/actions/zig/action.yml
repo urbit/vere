@@ -65,7 +65,7 @@ runs:
       run: echo "key=zig-0.15.2-${{ inputs.cache }}-${{ hashFiles('ext/**', 'build.zig.zon', 'pkg/*/build.zig.zon') }}" >> "$GITHUB_OUTPUT"
 
     - id: restore
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: .zig-cache
         key: ${{ steps.key.outputs.key }}

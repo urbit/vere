@@ -107,6 +107,10 @@ def parse(lines):
             v = ints(p[1:])
             if v is not None and len(v) >= 4:
                 cur["c"] = v
+        elif t == "l":
+            v = ints(p[1:])
+            if v is not None and len(v) >= 13:
+                cur["l"] = v
         elif t == "v" and len(p) >= 5:
             v = ints(p[2:5])
             if v is not None:
@@ -259,6 +263,12 @@ def sums(ivs):
             c = i["c"]
             s["HL_n"] += c[0]; s["HL_us"] += c[1]; s["HL_rel"] += c[3]
             s["HL_eus"] += i["J"][1]
+        if "l" in i and "J" in i:
+            l = i["l"]
+            s["LC_n"] += l[0]; s["LC_eve"] += l[1]; s["LC_byt"] += l[2]
+            s["LC_us"] += l[3]; s["LC_eus"] += i["J"][1]
+            s["LC_secs"] += i.get("secs", 0)
+            s["LC_big"] += sum(l[9:13])
         for k, x in i.get("v", {}).items():
             s["V_us"] += x[1]; s["V_us_" + k] += x[1]
         for k, x in i.get("x", {}).items():
@@ -404,6 +414,20 @@ METRICS = [
      lambda s, v: ratio(s["HL_us"], s["HL_eus"])),
     ("c: events per release", "log before compute",
      lambda s, v: ratio(s["HL_n"], s["HL_rel"])),
+    ("l: commits per second", "log before compute",
+     lambda s, v: ratio(s["LC_n"], s["LC_secs"])),
+    ("l: commit write, ms (mean)", "log before compute",
+     lambda s, v: (lambda m: None if m is None else m / 1e3)(ratio(s["LC_us"], s["LC_n"]))),
+    ("l: commit write, ms (max)", "log before compute",
+     lambda s, v: (lambda m: None if m is None else m / 1e3)(max(values(v, "l", 4), default=None))),
+    ("l: time writing / time computed", "log before compute",
+     lambda s, v: ratio(s["LC_us"], s["LC_eus"])),
+    ("l: events per commit", "log before compute",
+     lambda s, v: ratio(s["LC_eve"], s["LC_n"])),
+    ("l: bytes per commit", "log before compute",
+     lambda s, v: ratio(s["LC_byt"], s["LC_n"])),
+    ("l: commits of 9 events or more", "log before compute",
+     lambda s, v: ratio(s["LC_big"], s["LC_n"])),
     ("x: first failures / 1000 events", "log before compute",
      lambda s, v: ratio(1000 * s["X_all"], s["W_eves"])),
     ("x: of those, not deterministic", "log before compute",

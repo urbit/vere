@@ -19,12 +19,18 @@ _rebalance(u3_noun a)
     return u3k(l_a);
   }
   else {
-    u3_noun n_l_a, l_l_a, r_l_a;
-    u3_noun n_r_a, l_r_a, r_r_a;
-    u3x_trel(l_a, &n_l_a, &l_l_a, &r_l_a);
-    u3x_trel(r_a, &n_r_a, &l_r_a, &r_r_a);
+    //  the hoon reads the children of the side it rotates up, and
+    //  no more than the root of the other
+    //
+    u3_noun n_l_a, lr_l_a;
+    u3_noun n_r_a, lr_r_a;
+    u3x_cell(l_a, &n_l_a, &lr_l_a);
+    u3x_cell(r_a, &n_r_a, &lr_r_a);
 
     if ( c3y == u3qc_mor(n_l_a, n_r_a) ) {
+      u3_noun l_l_a, r_l_a;
+      u3x_cell(lr_l_a, &l_l_a, &r_l_a);
+
       u3_noun new_right = u3nt(u3k(n_a),
                                u3k(r_l_a),
                                u3k(r_a));
@@ -37,6 +43,9 @@ _rebalance(u3_noun a)
       return ret;
     }
     else {
+      u3_noun l_r_a, r_r_a;
+      u3x_cell(lr_r_a, &l_r_a, &r_r_a);
+
       u3_noun new_left = u3nt(u3k(n_a),
                               u3k(l_a),
                               u3k(l_r_a));

@@ -13,8 +13,8 @@ _in_apt_140(u3_noun a, u3_weak l, u3_weak r)
     return c3y;
   }
   else {
-    u3_noun n_a, l_a, r_a;
-    u3x_trel(a, &n_a, &l_a, &r_a);
+    u3_noun n_a, lr_a, l_a, r_a;
+    u3x_cell(a, &n_a, &lr_a);
 
     if ( (u3_none != l) && (c3n == u3qc_gor(n_a, l)) ) {
       return c3n;
@@ -23,6 +23,10 @@ _in_apt_140(u3_noun a, u3_weak l, u3_weak r)
     if ( (u3_none != r) && (c3n == u3qc_gor(r, n_a)) ) {
       return c3n;
     }
+
+    //  the hoon reads the children only after the bounds hold
+    //
+    u3x_cell(lr_a, &l_a, &r_a);
 
     if ( u3_nul != l_a ) {
       if ( c3n == u3qc_mor(n_a, u3h(l_a)) ) {
@@ -74,8 +78,8 @@ _in_apt(u3_noun a, u3_weak l, u3_weak r)
     return c3y;
   }
   else {
-    u3_noun n_a, l_a, r_a;
-    u3x_trel(a, &n_a, &l_a, &r_a);
+    u3_noun n_a, lr_a, l_a, r_a;
+    u3x_cell(a, &n_a, &lr_a);
 
     if ( (u3_none != l) &&
          ( (c3y == u3r_sing(n_a, l)) || (c3n == u3qc_gor(n_a, l)) )) {
@@ -86,6 +90,10 @@ _in_apt(u3_noun a, u3_weak l, u3_weak r)
          ( (c3y == u3r_sing(r, n_a)) || (c3n == u3qc_gor(r, n_a)) )) {
       return c3n;
     }
+
+    //  the hoon reads the children only after the bounds hold
+    //
+    u3x_cell(lr_a, &l_a, &r_a);
 
     if ( u3_nul != l_a ) {
       if ( c3y == u3r_sing(n_a, u3h(l_a)) ) {

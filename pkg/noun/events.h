@@ -400,6 +400,13 @@
       void
       u3e_measure_hold(c3_d use_d, c3_o fir_o);
 
+    /* u3e_measure_commit(): a batch of [len_d] events, [byt_d] bytes
+    **                       in all, was committed to the event log;
+    **                       the write took [use_d] microseconds.
+    */
+      void
+      u3e_measure_commit(c3_d len_d, c3_d byt_d, c3_d use_d);
+
     /* u3e_dirty(): pages written since the last save, free pages
     **              included. call on the home road.
     */
