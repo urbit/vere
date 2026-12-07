@@ -802,6 +802,18 @@ _s_cue(_ctx* c)
   return pas_t;
 }
 
+static c3_d  _xen_d;
+static c3_y* _xen_y;
+
+/* _jam_xeno_soft(): jam [a] off the loom, under u3m_soft().
+*/
+static u3_noun
+_jam_xeno_soft(u3_noun arg)
+{
+  u3s_jam_xeno(_c.a, &_xen_d, &_xen_y);
+  return 0;
+}
+
 static c3_t
 _s_cue_xeno(_ctx* c)
 {
@@ -810,7 +822,18 @@ _s_cue_xeno(_ctx* c)
   u3_weak pro;
   c3_t    pas_t;
 
-  u3s_jam_xeno(c->a, &len_d, &byt_y);
+  //  this scenario runs on the home road, where the jam's bail would
+  //  abort: an atom that cannot be jammed is no input for a cue
+  //
+  {
+    u3_noun jam = u3m_soft(0, _jam_xeno_soft, 0);
+    c3_t    bal_t = (0 != u3h(jam));
+
+    u3z(jam);
+    if ( bal_t ) return _skip(c, "building the inputs: the jam bailed");
+  }
+  len_d = _xen_d;
+  byt_y = _xen_y;
 
   _tic(c);
   pro = u3s_cue_xeno(len_d, byt_y);
@@ -1634,8 +1657,17 @@ _child(const _scen* sen_u, c3_d siz_d, size_t lom_i, c3_i fid_i)
     c3_c mot_c[5] = { mot_m & 0xff, (mot_m >> 8) & 0xff,
                       (mot_m >> 16) & 0xff, (mot_m >> 24) & 0xff, 0 };
 
-    snprintf(how_c, sizeof(how_c), "bail:%s", mot_c[0] ? mot_c : "?");
-    _c.ned_d = _now() - beg_d;
+    //  a bail before the clock started was the scenario's own setup
+    //  (the jam that s/cue reads, say), not the operation
+    //
+    if ( !_c.beg_d ) {
+      snprintf(how_c, sizeof(how_c), "skip");
+      _note(&_c, "building the inputs: bail:%s", mot_c[0] ? mot_c : "?");
+    }
+    else {
+      snprintf(how_c, sizeof(how_c), "bail:%s", mot_c[0] ? mot_c : "?");
+      _c.ned_d = _now() - beg_d;
+    }
   }
   else if ( _c.ski_t ) {
     snprintf(how_c, sizeof(how_c), "skip");
