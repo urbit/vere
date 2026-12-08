@@ -323,4 +323,10 @@ c3_align_p(void const * p, size_t al, align_dir hilo) {
 
 #define c3_array_len(arr)  ( sizeof(arr) / sizeof(arr[0]) )
 
+    /* c3_memcmp(): memcmp(), a word at a time. on musl targets, it is
+    **   memcmp() (memcmp.c).
+    */
+      c3_i
+      c3_memcmp(const void* lef_v, const void* rit_v, size_t len_i);
+
 #endif /* ifndef C3_DEFS_H */

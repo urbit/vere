@@ -2067,6 +2067,71 @@ _test_rift(void)
   return ret_i;
 }
 
+/* _test_sing_c(): u3r_sing_c(), an atom against a C string.
+*/
+static c3_i
+_test_sing_c(void)
+{
+  c3_i ret_i = 1;
+  c3_c* str_c[] = { "", "a", "abc", "abcd", "abcde", "abcdefgh",
+                    "abcdefghi", "abcdefghijklmnopqrstuvwxyz" };
+  c3_w  i_w;
+
+#define _SING_C(str, b, wan)                                            \
+  if ( (wan) != u3r_sing_c(str, b) ) {                                  \
+    fprintf(stderr, "sing_c: \"%s\": wrong at %s:%d\r\n",               \
+                    str, __FILE__, __LINE__);                           \
+    ret_i = 0;                                                          \
+  }
+
+  for ( i_w = 0; i_w < c3_array_len(str_c); i_w++ ) {
+    c3_c*   s_c = str_c[i_w];
+    size_t  len_i = strlen(s_c);
+    u3_atom a = u3i_bytes(len_i, (c3_y*)s_c);
+
+    _SING_C(s_c, a, c3y);
+
+    if ( len_i ) {
+      c3_c    buf_c[32];
+      u3_atom b;
+
+      //  the last byte changed
+      //
+      memcpy(buf_c, s_c, len_i);
+      buf_c[len_i - 1] ^= 1;
+      b = u3i_bytes(len_i, (c3_y*)buf_c);
+      _SING_C(s_c, b, c3n);
+      u3z(b);
+
+      //  one byte short, and one byte long
+      //
+      b = u3i_bytes(len_i - 1, (c3_y*)s_c);
+      _SING_C(s_c, b, c3n);
+      u3z(b);
+
+      buf_c[len_i - 1] = s_c[len_i - 1];
+      buf_c[len_i] = 'z';
+      b = u3i_bytes(len_i + 1, (c3_y*)buf_c);
+      _SING_C(s_c, b, c3n);
+      u3z(b);
+    }
+
+    u3z(a);
+  }
+
+  //  a cell is never a string
+  //
+  {
+    u3_noun a = u3nc('a', 0);
+    _SING_C("a", a, c3n);
+    u3z(a);
+  }
+
+#undef _SING_C
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -2099,6 +2164,10 @@ main(int argc, char* argv[])
   }
   if ( !_test_rift() ) {
     fprintf(stderr, "test_rift: failed\r\n");
+    exit(1);
+  }
+  if ( !_test_sing_c() ) {
+    fprintf(stderr, "test_sing_c: failed\r\n");
     exit(1);
   }
 

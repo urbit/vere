@@ -2449,6 +2449,68 @@ _test_soletab_mug(void)
 # undef _TS_TWO
 }
 
+/* _memcmp_sign(): -1, 0 or 1.
+*/
+static c3_i
+_memcmp_sign(c3_i x_i)
+{
+  return ( x_i < 0 ) ? -1 : ( x_i > 0 ) ? 1 : 0;
+}
+
+/* _test_memcmp(): c3_memcmp(), by sign: every length to 80 at every
+**   alignment, equal and with one difference at each position, both ways
+**   round, and bytes on either side of 0x80 (a signed compare would get
+**   those wrong). the expected sign is the differing bytes', not the C
+**   library's memcmp(), which on musl is c3_memcmp().
+*/
+static c3_i
+_test_memcmp(void)
+{
+  c3_y lef_y[96], rit_y[96];
+  c3_h len_h, off_h, pos_h, i_h;
+  c3_i ret_i = 1;
+
+  for ( len_h = 0; len_h <= 80; len_h++ ) {
+    for ( off_h = 0; off_h < 8; off_h++ ) {
+      c3_y* l_y = lef_y + off_h;
+      c3_y* r_y = rit_y + (7 - off_h);
+
+      for ( i_h = 0; i_h < len_h; i_h++ ) {
+        l_y[i_h] = r_y[i_h] = (c3_y)(0x7b + 37 * i_h);
+      }
+
+      if ( 0 != c3_memcmp(l_y, r_y, len_h) ) {
+        fprintf(stderr, "memcmp: equal, len %u off %u: unequal\r\n",
+                        len_h, off_h);
+        ret_i = 0;
+      }
+
+      for ( pos_h = 0; pos_h < len_h; pos_h++ ) {
+        c3_y old_y = r_y[pos_h];
+        c3_y alt_y[2] = { (c3_y)(l_y[pos_h] ^ 0x80), (c3_y)(l_y[pos_h] + 1) };
+
+        for ( i_h = 0; i_h < 2; i_h++ ) {
+          r_y[pos_h] = alt_y[i_h];
+
+          c3_i wan_i = _memcmp_sign((c3_i)l_y[pos_h] - (c3_i)r_y[pos_h]);
+
+          if (  (wan_i != _memcmp_sign(c3_memcmp(l_y, r_y, len_h)))
+             || (-wan_i != _memcmp_sign(c3_memcmp(r_y, l_y, len_h))) )
+          {
+            fprintf(stderr, "memcmp: len %u off %u pos %u: wrong sign\r\n",
+                            len_h, off_h, pos_h);
+            ret_i = 0;
+          }
+        }
+
+        r_y[pos_h] = old_y;
+      }
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_equality(void)
 {
@@ -2570,6 +2632,11 @@ _test_equality(void)
   }
   if ( !_test_lose_full() ) {
     fprintf(stderr, "test: equality: lose full: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_memcmp() ) {
+    fprintf(stderr, "test: equality: memcmp: failed\r\n");
     ret_i = 0;
   }
 
