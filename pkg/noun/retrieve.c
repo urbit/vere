@@ -291,16 +291,12 @@ _cr_sing_atom(u3_atom a, u3_noun b)
       if ( a_w != b_w ) {
         return c3n;
       }
-      else {
-        c3_w i_w;
-
-        //  XX memcmp
-        //
-        for ( i_w = 0; i_w < a_w; i_w++ ) {
-          if ( a_u->buf_w[i_w] != b_u->buf_w[i_w] ) {
-            return c3n;
-          }
-        }
+      //  the byte count in size_t, so it can't wrap at 32 bits
+      //
+      else if ( 0 != memcmp(a_u->buf_w, b_u->buf_w,
+                            (size_t)a_w * sizeof(*a_u->buf_w)) )
+      {
+        return c3n;
       }
     }
   }
