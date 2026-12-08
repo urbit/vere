@@ -63,6 +63,10 @@ struct _u3_ufil;
     struct _u3_udir*  par_u;            //  parent
     struct _u3_unod*  nex_u;            //  internal list
     c3_m              gum_w;            //  mug of last %ergo
+    c3_o              sat_o;            //  c3y if the stat below is valid
+    c3_d              siz_d;            //  size when last read as .gum_w
+    c3_d              mod_d;            //  mtime when last read as .gum_w
+    c3_d              ino_d;            //  inode when last read as .gum_w
   } u3_ufil;
 
 /* u3_ufil: synchronized directory.
@@ -531,6 +535,10 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
 
   old_w = u3r_mug_bytes(old_y, len_ws);
 
+  //  .gum_w is about to change: what we knew of the file on disk is stale
+  //
+  fil_u->sat_o = c3n;
+
   if ( old_w != fil_u->gum_w ) {
     fil_u->gum_w = u3r_mug(u3t(u3t(mim))); // XXX this might fail with
     c3_free(old_y);                           //     trailing zeros
@@ -541,6 +549,7 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
   c3_free(old_y);
 
 _unix_write_file_soft_go:
+  fil_u->sat_o = c3n;
   fil_u->gum_w = _unix_write_file_hard(fil_u->pax_c, mim);
 }
 
@@ -840,6 +849,7 @@ _unix_watch_file(u3_unix* unx_u, u3_ufil* fil_u, u3_udir* par_u, c3_c* pax_c)
   fil_u->par_u = par_u;
   fil_u->nex_u = NULL;
   fil_u->gum_w = 0;
+  fil_u->sat_o = c3n;
 
   if ( par_u ) {
     fil_u->nex_u = par_u->kid_u;
@@ -930,6 +940,18 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
     }
   }
 
+  //  a file whose size, mtime and inode are those we last read, and found
+  //  to have the mug in .gum_w, has not changed: don't read it again
+  //
+  if (  (c3y == fil_u->sat_o)
+     && (fil_u->siz_d == (c3_d)buf_u.st_size)
+     && (fil_u->mod_d == (c3_d)buf_u.st_mtime)
+     && (fil_u->ino_d == (c3_d)buf_u.st_ino) )
+  {
+    close(fid_i);
+    return u3_nul;
+  }
+
   len_ws = buf_u.st_size;
   dat_y = c3_malloc(len_ws);
 
@@ -955,10 +977,24 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
   else {
     c3_h mug_h = u3r_mug_bytes(dat_y, len_ws);
     if ( mug_h == fil_u->gum_w ) {
+      //  remember the file as unchanged, unless it was modified so
+      //  recently that another write could land on the same mtime
+      //
+      time_t now_t = time(0);
+
+      if ( (buf_u.st_mtime < now_t) && ((now_t - buf_u.st_mtime) >= 2) ) {
+        fil_u->siz_d = (c3_d)buf_u.st_size;
+        fil_u->mod_d = (c3_d)buf_u.st_mtime;
+        fil_u->ino_d = (c3_d)buf_u.st_ino;
+        fil_u->sat_o = c3y;
+      }
+
       c3_free(dat_y);
       return u3_nul;
     }
     else {
+      fil_u->sat_o = c3n;
+
       u3_noun pax = _unix_string_to_path(unx_u, fil_u->pax_c);
       u3_noun mim = u3nt(c3__text, u3i_string("plain"), u3_nul);
       u3_noun dat = u3nt(mim, len_ws, u3i_bytes(len_ws, dat_y));
