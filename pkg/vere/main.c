@@ -216,7 +216,7 @@ _main_init(void)
   u3_Host.ops_u.kno_h = DefaultKernel;
 
   u3_Host.ops_u.sap_h = 120;    /* aka 2 minutes of event computation */
-  u3_Host.ops_u.sad_h = 256;    /* MB dirty */
+  u3_Host.ops_u.sad_h = 512;    /* MB dirty */
   u3_Host.ops_u.sat_h = 16384;  /* tasks between checks of dirty memory */
 #ifdef VERE64
   u3_Host.ops_u.lut_y = 34;     /* aka 16G */
