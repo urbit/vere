@@ -36,7 +36,9 @@ u3qe_crc32(u3_noun input_octs)
   c3_w led_w = hed_w - tel_w;
   c3_w crc_w = 0;
 
-  crc_w = crc32(crc_w, input, tel_w);
+  //  crc32() takes a 32-bit length; crc32_z() takes a size_t
+  //
+  crc_w = crc32_z(crc_w, input, (size_t)tel_w);
 
   while ( led_w > 0 ) {
     c3_y byt_y = 0;
