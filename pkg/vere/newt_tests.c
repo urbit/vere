@@ -696,13 +696,32 @@ _test_newt_cap(void)
 
     uv_close((uv_handle_t*)&moj_u.pyp_u, 0);
     uv_run(&lup_u, UV_RUN_DEFAULT);
-    uv_loop_close(&lup_u);
 
+    //  a write refused at once (the read end isn't writable) fails and
+    //  bails the stream, the buffer freed once
+    //
     {
-      uv_fs_t req_u;
-      uv_fs_close(0, &req_u, fid_i[0], 0);
-      uv_fs_req_cleanup(&req_u);
+      u3_mojo   rid_u;
+      _cap_test sat_u = {0};
+
+      memset(&rid_u, 0, sizeof(rid_u));
+      uv_pipe_init(&lup_u, &rid_u.pyp_u, 0);
+      uv_pipe_open(&rid_u.pyp_u, fid_i[0]);
+      rid_u.ptr_v = &sat_u;
+      rid_u.bal_f = _cap_test_bail;
+
+      if (  (c3n != u3_newt_send(&rid_u, 100, c3_calloc(100)))
+         || (1 != sat_u.bal_w) )
+      {
+        fprintf(stderr, "newt cap: refused write not reported\n");
+        exit(1);
+      }
+
+      uv_close((uv_handle_t*)&rid_u.pyp_u, 0);
+      uv_run(&lup_u, UV_RUN_DEFAULT);
     }
+
+    uv_loop_close(&lup_u);
   }
 }
 

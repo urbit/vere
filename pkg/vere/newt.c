@@ -497,6 +497,7 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
                                 buf_u, 2,
                                 _newt_write_cb)) )
     {
+      c3_free(req_u->buf_y);
       c3_free(req_u);
       fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
       moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
