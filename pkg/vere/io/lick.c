@@ -192,25 +192,13 @@ _lick_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   return c3y;
 }
 
-/* _lick_close_chan(): close given channel, freeing.
+/* _lick_unlink_chan(): remove channel from server's connection list.
 */
 static void
-_lick_close_chan(u3_chan* can_u)
+_lick_unlink_chan(u3_shan* san_u, u3_chan* can_u)
 {
-  u3_shan* san_u = can_u->san_u;
-  u3_lick* lic_u = san_u->gen_u->lic_u;
-  u3_port* gen_u = san_u->gen_u;
-  u3_chan*  inn_u;
+  u3_chan* inn_u;
 
-  //  already closing; freed from the close callback. teardown is idempotent.
-  //
-  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
-    return;
-  }
-
-  gen_u->con_o = c3n;
-  //  remove chan from server's connection list.
-  //
   if ( san_u->can_u == can_u ) {
     san_u->can_u = (u3_chan*)can_u->mor_u.nex_u;
   }
@@ -223,6 +211,25 @@ _lick_close_chan(u3_chan* can_u)
     }
   }
   can_u->mor_u.nex_u = NULL;
+}
+
+/* _lick_close_chan(): close given channel, freeing.
+*/
+static void
+_lick_close_chan(u3_chan* can_u)
+{
+  u3_shan* san_u = can_u->san_u;
+  u3_lick* lic_u = san_u->gen_u->lic_u;
+  u3_port* gen_u = san_u->gen_u;
+
+  //  already closing; freed from the close callback. teardown is idempotent.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
+  gen_u->con_o = c3n;
+  _lick_unlink_chan(san_u, can_u);
 
   if ( NULL == san_u->can_u && c3y == gen_u->liv_o ) {
     //  send a close event to arvo and stop reading.
@@ -323,9 +330,18 @@ static void
 _lick_close_sock(u3_shan* san_u)
 {
   u3_lick*  lic_u = san_u->gen_u->lic_u;
+  u3_chan*  can_u;
 
-  if ( NULL != san_u->can_u ) {
-    _lick_close_chan(san_u->can_u);
+  //  close every connection: each points at the server, freed below.
+  //
+  while ( NULL != (can_u = san_u->can_u) ) {
+    _lick_close_chan(can_u);
+
+    //  a closing chan is never on the list; don't loop on one if it were.
+    //
+    if ( can_u == san_u->can_u ) {
+      _lick_unlink_chan(san_u, can_u);
+    }
   }
 
   c3_h len_h = strlen(lic_u->fod_c) + strlen(san_u->gen_u->nam_c) + 2;
