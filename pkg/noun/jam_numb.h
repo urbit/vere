@@ -31,12 +31,18 @@
 **        takes nothing from a yard that another user is growing in,
 **        and puts the end back when it's done. more numbers than the
 **        yard has room for is a %meme.
-**      - the two hash tables of the first pass are on the road's heap,
-**        in whole pages. a table is rebuilt at every doubling, so it
-**        needs the old and the new at once wherever it is.
+**      - the two hash tables of the first pass are rebuilt at every
+**        doubling, so a table needs the old and the new at once, and
+**        a place that takes the old one back: not a yard. on an inner
+**        road that is the road's heap, in whole pages, which an unwind
+**        gives back with the road. on the home road it is off the
+**        loom (c3_calloc): nothing unwinds from there, and the heap
+**        there is the image, where a table would be pages for a save
+**        to write.
 **
 **    a bail leaves the tables to the road, and the yard's end to the
-**    reset that an excursion's end or a signal brings.
+**    reset that an excursion's end or a signal brings. (a bail on the
+**    home road ends the process.)
 */
 
 #ifndef U3_JAM_NUMB_H
@@ -46,6 +52,7 @@
 #include "allocate.h"
 #include "retrieve.h"
 #include "ur/ur.h"
+#include "vortex.h"
 
 static inline void
 _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a);
@@ -90,6 +97,7 @@ typedef struct {
   c3_w            soc_w;       //  slots for them, a power of two
   c3_d            bit_d;       //  bit position
   c3_t            def_t;       //  a deferral window is open
+  c3_t            ext_t;       //  the hash tables are off the loom
   c3_t            yar_t;       //  the numbers are in the yard
   c3_d            smb_d[4];    //  the atoms under 256 that have a number
   c3_h            sma_h[256];  //  their numbers
@@ -134,12 +142,29 @@ _cs_numb_deep(u3_atom a)
   return _cs_numb_mix(h_d) | 0x80000000;
 }
 
+/* _cs_numb_slab(): a hash table of [len_w] slots of [wid_z] bytes,
+**   zeroed: on the road's heap, or off the loom ([ext_t]).
+*/
+static inline void*
+_cs_numb_slab(const _cs_numbs* nus_u, c3_w len_w, c3_z wid_z)
+{
+  return nus_u->ext_t
+         ? c3_calloc((c3_z)len_w * wid_z)
+         : u3a_calloc(len_w, wid_z);
+}
+
 /* _cs_numb_drop(): free a table, unless it is the one in the struct.
 */
 static inline void
-_cs_numb_drop(void* tab_v, void* loc_v)
+_cs_numb_drop(const _cs_numbs* nus_u, void* tab_v, void* loc_v)
 {
-  if ( tab_v != loc_v ) {
+  if ( tab_v == loc_v ) {
+    return;
+  }
+  else if ( nus_u->ext_t ) {
+    c3_free(tab_v);
+  }
+  else {
     u3a_free(tab_v);
   }
 }
@@ -219,8 +244,8 @@ _cs_numb_more(_cs_numbs* nus_u)
   }
 
   if ( !new_u ) {
-    _cs_numb_drop(nus_u->sen_u, nus_u->los_u);
-    _cs_numb_drop(nus_u->sot_u, nus_u->lot_u);
+    _cs_numb_drop(nus_u, nus_u->sen_u, nus_u->los_u);
+    _cs_numb_drop(nus_u, nus_u->sot_u, nus_u->lot_u);
     _cs_numb_done(nus_u);
     u3m_bail(c3__meme);
     return;
@@ -258,7 +283,7 @@ _cs_numb_note(_cs_numbs* nus_u, u3_noun som, c3_h num_h)
 
     nus_u->sec_w = _cs_numb_wide(old_w, sizeof(*old_u),
                                  old_u == nus_u->los_u);
-    nus_u->sen_u = u3a_calloc(nus_u->sec_w, sizeof(*old_u));
+    nus_u->sen_u = _cs_numb_slab(nus_u, nus_u->sec_w, sizeof(*old_u));
 
     for ( i_w = 0; i_w < old_w; i_w++ ) {
       if ( old_u[i_w].num_h ) {
@@ -266,7 +291,7 @@ _cs_numb_note(_cs_numbs* nus_u, u3_noun som, c3_h num_h)
       }
     }
 
-    _cs_numb_drop(old_u, nus_u->los_u);
+    _cs_numb_drop(nus_u, old_u, nus_u->los_u);
   }
 
   *_cs_numb_seek(nus_u, som) = (_cs_numb_seen){ som, num_h };
@@ -322,7 +347,7 @@ _cs_numb_grow(_cs_numbs* nus_u)
 {
   c3_w            new_w = _cs_numb_wide(nus_u->soc_w, sizeof(*nus_u->sot_u),
                                         nus_u->sot_u == nus_u->lot_u);
-  _cs_numb_slot*  new_u = u3a_calloc(new_w, sizeof(*new_u));
+  _cs_numb_slot*  new_u = _cs_numb_slab(nus_u, new_w, sizeof(*new_u));
   c3_w        i_w, j_w;
 
   for ( i_w = 0; i_w < nus_u->soc_w; i_w++ ) {
@@ -338,7 +363,7 @@ _cs_numb_grow(_cs_numbs* nus_u)
     }
   }
 
-  _cs_numb_drop(nus_u->sot_u, nus_u->lot_u);
+  _cs_numb_drop(nus_u, nus_u->sot_u, nus_u->lot_u);
   nus_u->sot_u = new_u;
   nus_u->soc_w = new_w;
 }
@@ -586,6 +611,7 @@ _cs_numb_open(_cs_numbs* nus_u, u3_noun som)
   memset(nus_u->lot_u, 0, sizeof(nus_u->lot_u));
 
   nus_u->def_t = u3a_defer_active();
+  nus_u->ext_t = ( &(u3H->rod_u) == u3R );
   nus_u->num_u = nus_u->loc_u;
   nus_u->sen_u = nus_u->los_u;
   nus_u->sot_u = nus_u->lot_u;
@@ -597,8 +623,8 @@ _cs_numb_open(_cs_numbs* nus_u, u3_noun som)
 
   //  the second pass reads the numbers alone
   //
-  _cs_numb_drop(nus_u->sen_u, nus_u->los_u);
-  _cs_numb_drop(nus_u->sot_u, nus_u->lot_u);
+  _cs_numb_drop(nus_u, nus_u->sen_u, nus_u->los_u);
+  _cs_numb_drop(nus_u, nus_u->sot_u, nus_u->lot_u);
   nus_u->sen_u = nus_u->los_u;
   nus_u->sot_u = nus_u->lot_u;
 
