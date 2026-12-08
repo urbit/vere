@@ -57,6 +57,13 @@ Log lines (one snapshot interval ends at each S line):
                                             whose effects were released, the microseconds
                                             from computing each to releasing its effects,
                                             the longest, and the times any were released
+  l <commits> <events> <bytes> <write-us> <longest-write-us> <n1> <n2> <n3-4> <n5-8>
+    <n9-16> <n17-32> <n33-64> <n65+>
+                                            commits to the event log: how many, their
+                                            events and entry bytes, the microseconds in
+                                            the write (the transaction and its syncs, on
+                                            the disk thread) and the longest; then the
+                                            commits by events in the batch
   v <vane> <events> <event-us> <longest-us> <longest-tag>
                                             events computed, by the vane their wire
                                             names (a to z; - for none, as on a %crud):
@@ -231,6 +238,7 @@ def new_interval():
         "w": None,
         "x": {},
         "c": None,
+        "l": None,
         "v": {},
         "Q": [],
         "Q0": None,
@@ -336,6 +344,11 @@ def parse(path):
             elif t == "c" and cur is not None:
                 try:
                     cur["c"] = tuple(int(x) for x in line.split()[1:])
+                except ValueError:
+                    continue
+            elif t == "l" and cur is not None:
+                try:
+                    cur["l"] = tuple(int(x) for x in line.split()[1:])
                 except ValueError:
                     continue
             elif t == "v" and cur is not None:
@@ -719,6 +732,25 @@ def main():
                   f"{max(i['c'][2] for i in cws) / 1e3:.1f}")
             print(f"  held against computed: {c[1] / 1e6:.1f} s against {eus / 1e6:.1f} s "
                   f"({c[1] / eus if eus else 0:.2f} to 1)")
+        lws = [i for i in wis if i["l"] and len(i["l"]) >= 13 and i["l"][0]]
+        if lws:
+            l = [sum(i["l"][j] for i in lws) for j in range(13)]
+            secs = sum(i["secs"] for i in lws)
+            eus = sum(i["J"][1] for i in lws if i["J"])
+            lon = [i["l"][4] / 1e3 for i in lws]
+            print("\n== commits to the event log ==")
+            print("  (the write on the disk thread: the transaction and its syncs)")
+            print(f"  commits: {l[0]}, {l[1] / l[0]:.2f} events and "
+                  f"{l[2] / l[0]:.0f} bytes each"
+                  + (f", {l[0] / secs:.2f} a second" if secs else ""))
+            print(f"  write, ms: mean {l[3] / 1e3 / l[0]:.2f}; longest in an interval: "
+                  f"median {q(lon, .5):.1f}, p90 {q(lon, .9):.1f}, max {max(lon):.1f}")
+            print(f"  writing against computing: {l[3] / 1e6:.1f} s against "
+                  f"{eus / 1e6:.1f} s ({l[3] / eus if eus else 0:.2f} to 1)")
+            print("  commits by events in the batch: " + ", ".join(
+                f"{n}: {l[5 + j]}" for j, n in enumerate(
+                    ("1", "2", "3-4", "5-8", "9-16", "17-32", "33-64", "65+"))
+                if l[5 + j]))
         if wws and any(i["v"] for i in wws):
             vs = defaultdict(lambda: [0, 0, 0, "-"])
             for i in wws:
