@@ -40,6 +40,13 @@ _bit_rep(u3_atom bits, u3_noun blox)
     return u3m_bail(c3__fail);
   }
   c3_w bit_widt_w = (c3_w)bit_widt_d;
+
+  //  no blocks: nothing below would write the slab's one word
+  //
+  if ( !bit_widt_w ) {
+    return 0;
+  }
+
   c3_w wor_widt_w = DIVCEIL(bit_widt_w, u3a_word_bits);
   u3i_slab  sab_u;
   u3i_slab_bare(&sab_u, u3a_word_bits_log, wor_widt_w);
@@ -194,7 +201,15 @@ u3qc_rep(u3_atom a,
     return u3m_bail(c3__fail);
   }
 
-  c3_w sep_w = b * len_w;
+  //  the product's length in blocks must not wrap: the slab is sized by
+  //  it, and each chop below is placed by an offset within it
+  //
+  c3_w sep_w;
+
+  if ( __builtin_mul_overflow((c3_w)b, len_w, &sep_w) ) {
+    return u3m_bail(c3__fail);
+  }
+
   u3i_slab sab_u;
   u3i_slab_init(&sab_u, a, sep_w);
   c3_w    i_w = 0;
