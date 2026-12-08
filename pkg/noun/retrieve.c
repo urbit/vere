@@ -848,7 +848,7 @@ u3r_met(c3_y  a_y,
          >> a_y);
   }
   c3_y gow_y = (a_y - u3a_word_bits_log);
-  return ((gal_w + 1) + ((1 << gow_y) - 1)) >> gow_y;
+  return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
 }
 
 /* u3r_bit():

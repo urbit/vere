@@ -32,9 +32,14 @@ u3qc_rig(u3_atom foq,
     return u3k(sep);
   }
 
+  //  u3qc_rig_s() shifts in 64 bits: a step to smaller blocks must
+  //  fit there (as any does where a direct atom is 31 bits)
+  //
   if (  (c3y == u3a_is_cat(foq)) && (foq < u3a_word_bits)
      && (c3y == u3a_is_cat(toq)) && (toq < u3a_word_bits)
-     && (c3y == u3a_is_cat(sep)) )
+     && (c3y == u3a_is_cat(sep))
+     && (  (foq <= toq)
+        || ((c3_bits_word(sep) + (foq - toq)) <= 64) ) )
   {
     c3_d sep_d = u3qc_rig_s((c3_g)foq, (c3_w)sep, (c3_g)toq);
     return u3i_chub(sep_d);
