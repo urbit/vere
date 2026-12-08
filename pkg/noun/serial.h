@@ -53,6 +53,33 @@
         c3_d
         u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
 
+      /* u3s_jam_xeno_sink(): u3s_jam_xeno() into a sink (see
+      **                      ur/stream.h), at its cursor: nothing of
+      **                      the output is held but the sink's window,
+      **                      and what the sink held before the jam is
+      **                      no part of it. returns the length in bits.
+      **
+      **   the sink is not synced: finish with ur_sink_sync() or the
+      **   sink's own, and check its [error]. a sink that fails does
+      **   not stop the jam, which writes on to be discarded.
+      **
+      **   NB: the sink's [pour] runs on the jam's own road. it must
+      **   take nothing from the loom, and a bail from it leaks the
+      **   jam's table.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
+
+      /* u3s_ram_xeno_sink(): u3s_ram_xeno() into a sink, as
+      **                      u3s_jam_xeno_sink(). its [pour] runs on
+      **                      the caller's road; a bail from it leaks
+      **                      the table.
+      */
+        c3_d
+        u3s_ram_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
+
       /* u3s_cue(): cue [a]
       */
         u3_noun
