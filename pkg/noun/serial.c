@@ -143,8 +143,14 @@ _cs_jam_xeno_cell(u3_noun a, void* ptr_v)
 **    depend on the noun's layout. nothing on the loom is read but the
 **    noun, or written.
 **
-**    a bail or a signal that unwinds either one leaks the table, as it
-**    does the output; the trap that catches it gives the tails back.
+**    both write into a sink (u3s_jam_xeno_sink(), u3s_ram_xeno_sink()).
+**    a position is counted in bits from where the jam starts in it, not
+**    from the sink's start: what the sink held before is not part of
+**    the jam.
+**
+**    a bail or a signal that unwinds either one leaks the table (and
+**    the output, if the jam made its own sink); the trap that catches
+**    it gives the tails back.
 */
 typedef struct {
   u3_noun key;      //  noun
@@ -363,10 +369,10 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
   }
 }
 
-/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
+/* u3s_jam_xeno_sink(): jam into a sink, at its cursor.
 */
 c3_d
-u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+u3s_jam_xeno_sink(u3_noun a, ur_sink_t* sik_u)
 {
   _cs_jam_back jam_u = {0};
 
@@ -379,14 +385,47 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   jam_u.val_t = 1;
   jam_u.cap_w = _CS_JAM_SLOTS;
   jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
-  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+  ur_bsw_open(&jam_u.rit_u, sik_u);
 
   _cs_jam_walk(&jam_u, a);
 
   c3_free(jam_u.tab_u);
   u3m_love(u3_nul);
 
-  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+  return ur_bsw_shut(&jam_u.rit_u);
+}
+
+/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
+*/
+c3_d
+u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  ur_sink_t sik_u;
+  c3_d      bit_d;
+
+  ur_sink_mem(&sik_u, ur_fib12);
+  bit_d = u3s_jam_xeno_sink(a, &sik_u);
+  ur_sink_mem_done(&sik_u, len_d, byt_y);
+
+  return bit_d;
+}
+
+/* u3s_ram_xeno_sink(): jam by pointer into a sink, at its cursor.
+*/
+c3_d
+u3s_ram_xeno_sink(u3_noun a, ur_sink_t* sik_u)
+{
+  _cs_jam_back jam_u = {0};
+
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  ur_bsw_open(&jam_u.rit_u, sik_u);
+
+  _cs_jam_walk(&jam_u, a);
+
+  c3_free(jam_u.tab_u);
+
+  return ur_bsw_shut(&jam_u.rit_u);
 }
 
 /* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
@@ -394,17 +433,14 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 c3_d
 u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 {
-  _cs_jam_back jam_u = {0};
+  ur_sink_t sik_u;
+  c3_d      bit_d;
 
-  jam_u.cap_w = _CS_JAM_SLOTS;
-  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
-  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+  ur_sink_mem(&sik_u, ur_fib12);
+  bit_d = u3s_ram_xeno_sink(a, &sik_u);
+  ur_sink_mem_done(&sik_u, len_d, byt_y);
 
-  _cs_jam_walk(&jam_u, a);
-
-  c3_free(jam_u.tab_u);
-
-  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+  return bit_d;
 }
 
 /* _cs_jam_slab_pour(): make room in the slab under a sink.
