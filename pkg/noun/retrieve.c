@@ -971,7 +971,7 @@ u3r_bytes_fit(c3_w len_w, c3_y *buf_y, u3_atom a)
     return 0;
   }
   else {
-    return len_w - met_w;
+    return met_w - len_w;
   }
 }
 
