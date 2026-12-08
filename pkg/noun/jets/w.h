@@ -22,8 +22,6 @@
 
   /** Tier 2.
   **/
-    u3_noun u3wb_bind(u3_noun);
-    u3_noun u3wb_clap(u3_noun);
     u3_noun u3wb_find(u3_noun);
     u3_noun u3wb_flop(u3_noun);
     u3_noun u3wb_lent(u3_noun);
@@ -350,13 +348,11 @@
     u3_noun u3wf_cons(u3_noun);
     u3_noun u3wf_core(u3_noun);
     u3_noun u3wf_face(u3_noun);
-    u3_noun u3wf_fine(u3_noun);
     u3_noun u3wf_fitz(u3_noun);
     u3_noun u3wf_flan_139(u3_noun);
     u3_noun u3wf_flip_139(u3_noun);
     u3_noun u3wf_flor_139(u3_noun);
     u3_noun u3wf_fork(u3_noun);
-    u3_noun u3wf_hint(u3_noun);
     u3_noun u3wf_look(u3_noun);
     u3_noun u3wf_loot(u3_noun);
 
