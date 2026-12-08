@@ -687,6 +687,34 @@ _conn_read_peel(u3_conn* con_u, u3_noun dat)
   u3z(dat); return res;
 }
 
+/* _conn_ovum_good(): yes if the king can carry an injected event: an
+**                    atom target, a wire that is a nonempty path of
+**                    atoms, and a card with an atom tag. the spinner,
+**                    and the report of a failed event, take them apart.
+*/
+static c3_o
+_conn_ovum_good(u3_noun tar, u3_noun wir, u3_noun cad)
+{
+  u3_noun i_wir, t_wir;
+
+  if (  (c3n == u3ud(tar))
+     || (c3n == u3du(wir))
+     || (c3n == u3du(cad))
+     || (c3n == u3ud(u3h(cad))) )
+  {
+    return c3n;
+  }
+
+  while ( c3y == u3r_cell(wir, &i_wir, &t_wir) ) {
+    if ( c3n == u3ud(i_wir) ) {
+      return c3n;
+    }
+    wir = t_wir;
+  }
+
+  return __(u3_nul == wir);
+}
+
 /* _conn_moor_poke(): called on message read from u3_moor.
 */
 static c3_o
@@ -752,7 +780,9 @@ _conn_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
     } break;
 
     case c3__ovum: {
-      if ( (c3n == u3r_trel(dat, &tar, &wir, &cad)) ) {
+      if (  (c3n == u3r_trel(dat, &tar, &wir, &cad))
+         || (c3n == _conn_ovum_good(tar, wir, cad)) )
+      {
         err_i = -6; err_c = "ovum-bad";
         goto _moor_poke_out;
       }
