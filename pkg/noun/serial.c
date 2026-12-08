@@ -123,8 +123,9 @@ _cs_jam_xeno_cell(u3_noun a, void* ptr_v)
 /*  backreferences, for u3s_jam_xeno() and u3s_ram_xeno().
 **
 **    a table maps each noun met to its position in the output:
-**    open-addressed with linear probing, at most half full, in an array
-**    off the loom (c3_calloc) made for each call. it takes no
+**    open-addressed with linear probing, at most half full. a small
+**    noun's is in the frame; past that, it doubles off the loom
+**    (c3_calloc), made for the call. it takes no
 **    references: what it holds, and the walk's stack of tails, are held
 **    only by the noun being jammed. the tails are in the scratch yard
 **    (crib.h).
@@ -148,9 +149,9 @@ _cs_jam_xeno_cell(u3_noun a, void* ptr_v)
 **    from the sink's start: what the sink held before is not part of
 **    the jam.
 **
-**    a bail or a signal that unwinds either one leaks the table (and
-**    the output, if the jam made its own sink); the trap that catches
-**    it gives the tails back.
+**    a bail or a signal that unwinds either one leaks the table, if it
+**    grew past the frame's (and the output, if the jam made its own
+**    sink); the trap that catches it gives the tails back.
 */
 typedef struct {
   u3_noun key;      //  noun
@@ -158,15 +159,38 @@ typedef struct {
   c3_d    bit_d;    //  its position plus one; 0 if the slot is empty
 } _cs_jam_slot;
 
+#define _CS_JAM_SLOTS  64
+
 typedef struct {
-  _cs_jam_slot* tab_u;  //  table
-  c3_w          cap_w;  //  slots, a power of two
-  c3_w          len_w;  //  slots filled
-  c3_t          val_t;  //  keyed by value
-  ur_bsw_t      rit_u;  //  output
+  _cs_jam_slot* tab_u;                 //  table
+  c3_w          cap_w;                 //  slots, a power of two
+  c3_w          len_w;                 //  slots filled
+  c3_t          val_t;                 //  keyed by value
+  ur_bsw_t      rit_u;                 //  output
+  _cs_jam_slot  loc_u[_CS_JAM_SLOTS];  //  a small noun's table
 } _cs_jam_back;
 
-#define _CS_JAM_SLOTS  (1 << 10)
+/* _cs_jam_back_init(): an empty table, the one in [jam_u].
+*/
+static inline void
+_cs_jam_back_init(_cs_jam_back* jam_u, c3_t val_t)
+{
+  memset(jam_u->loc_u, 0, sizeof(jam_u->loc_u));
+  jam_u->tab_u = jam_u->loc_u;
+  jam_u->cap_w = _CS_JAM_SLOTS;
+  jam_u->len_w = 0;
+  jam_u->val_t = val_t;
+}
+
+/* _cs_jam_back_free(): free the table, unless it is the one in [jam_u].
+*/
+static inline void
+_cs_jam_back_free(_cs_jam_back* jam_u)
+{
+  if ( jam_u->tab_u != jam_u->loc_u ) {
+    c3_free(jam_u->tab_u);
+  }
+}
 
 /* _cs_ram_hash(): hash a noun's address.
 */
@@ -249,7 +273,7 @@ _cs_jam_grow(_cs_jam_back* jam_u)
 
   new_u = c3_calloc((size_t)cap_w * sizeof(_cs_jam_slot));
   _cs_jam_fill(new_u, cap_w, jam_u->tab_u, old_w);
-  c3_free(jam_u->tab_u);
+  _cs_jam_back_free(jam_u);
 
   jam_u->tab_u = new_u;
   jam_u->cap_w = cap_w;
@@ -374,7 +398,7 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
 c3_d
 u3s_jam_xeno_sink(u3_noun a, ur_sink_t* sik_u)
 {
-  _cs_jam_back jam_u = {0};
+  _cs_jam_back jam_u;
 
   //  a road of its own, for what its comparisons unify (see above), and
   //  nothing else: the jam takes no memory from it. no trap: a bail
@@ -382,14 +406,12 @@ u3s_jam_xeno_sink(u3_noun a, ur_sink_t* sik_u)
   //
   u3m_hate(0);
 
-  jam_u.val_t = 1;
-  jam_u.cap_w = _CS_JAM_SLOTS;
-  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  _cs_jam_back_init(&jam_u, 1);
   ur_bsw_open(&jam_u.rit_u, sik_u);
 
   _cs_jam_walk(&jam_u, a);
 
-  c3_free(jam_u.tab_u);
+  _cs_jam_back_free(&jam_u);
   u3m_love(u3_nul);
 
   return ur_bsw_shut(&jam_u.rit_u);
@@ -415,15 +437,14 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 c3_d
 u3s_ram_xeno_sink(u3_noun a, ur_sink_t* sik_u)
 {
-  _cs_jam_back jam_u = {0};
+  _cs_jam_back jam_u;
 
-  jam_u.cap_w = _CS_JAM_SLOTS;
-  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  _cs_jam_back_init(&jam_u, 0);
   ur_bsw_open(&jam_u.rit_u, sik_u);
 
   _cs_jam_walk(&jam_u, a);
 
-  c3_free(jam_u.tab_u);
+  _cs_jam_back_free(&jam_u);
 
   return ur_bsw_shut(&jam_u.rit_u);
 }
