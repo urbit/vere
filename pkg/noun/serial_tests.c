@@ -1939,6 +1939,47 @@ _test_cue_yard(void)
   }
   u3z(pro);
 
+  //  the slots are in the scratch yard: a list of 30,000 distinct
+  //  pairs of small atoms, four tokens each and no backreferences
+  //  (120,000 slots), cued with a result yard that has room for its
+  //  pages twice over and not for its slots
+  //
+  {
+    u3_noun pas = u3_nul;
+    u3_noun paj;
+    c3_w    bit_w;
+    c3_z    pag_z;
+
+    for ( i_w = 0; i_w < 30000; i_w++ ) {
+      pas = u3nc(u3nc(i_w & 0xff, i_w >> 8), pas);
+    }
+    u3m_yard_size(0, 0);
+    paj   = u3qe_jam(pas);
+    bit_w = u3r_met(0, paj);
+    pag_z = (c3_z)96 * 2 * ((bit_w / 512) + 2);
+
+    if ( pag_z >= ((c3_z)120000 * sizeof(u3_noun)) ) {
+      fprintf(stderr, "\033[31mcue yard: no room between\033[0m\r\n");
+      ret_i = 0;
+    }
+
+    u3m_yard_size(0, pag_z);
+
+    pro = u3m_soft(0, _test_cue_soft, u3k(paj));
+
+    if ( (u3_blip != u3h(pro)) || (c3n == u3r_sing(u3t(pro), pas)) ) {
+      fprintf(stderr, "\033[31mcue yard: slots not in scratch\033[0m\r\n");
+      ret_i = 0;
+    }
+    if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+      fprintf(stderr, "\033[31mcue yard: yards in use\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+    u3z(paj);
+    u3z(pas);
+  }
+
   u3m_yard_size(0, 0);
 
   //  within the yards, on an inner road

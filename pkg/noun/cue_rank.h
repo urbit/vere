@@ -27,12 +27,17 @@
 **
 **    a small input's tables are the ones in the struct. past that:
 **
-**      - a cue onto the road ([yar_t]) keeps its slots in the result
-**        yard and its pages in the scratch yard (see crib.h), where
+**      - a cue onto the road ([yar_t]) keeps its slots in the scratch
+**        yard and its pages in the result yard (see crib.h), where
 **        each grows in place: both are made in order and only grow at
-**        the end. the cue is a scope of each yard, on any road. past a
-**        yard's ceiling, a cue on an inner road is a %meme; at home,
-**        where nothing unwinds, the table moves off the loom.
+**        the end. the larger table goes in the larger yard: where the
+**        input is dense with tokens the slots are, a noun for each
+**        token (up to 16 bytes for each byte of input at 32 bits, 32
+**        at 64), against at most 1.5 bytes of pages (96 bytes for
+**        each 512 bits that a token begins in). the cue is a scope of
+**        each yard, on any road. past a yard's ceiling, a cue on an
+**        inner road is a %meme; at home, where nothing unwinds, the
+**        table moves off the loom.
 **      - the tiers, small and made only past a gap, double: on the
 **        road's heap on an inner road, where a bail leaves them to the
 **        road; off the loom at home ([ext_t]), where the heap is the
@@ -123,7 +128,7 @@ _cs_rank_init(_cs_rank* ran_u, c3_t ext_t)
 static inline u3a_yard*
 _cs_rank_yard(c3_w tab_w)
 {
-  return tab_w ? &u3a_Yard_wok : &u3a_Yard_res;
+  return tab_w ? &u3a_Yard_res : &u3a_Yard_wok;
 }
 
 /* _cs_rank_wipe(): no nouns, in the tables there are.
