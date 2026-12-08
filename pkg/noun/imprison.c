@@ -48,15 +48,20 @@ static c3_w
 _ci_slab_size(c3_g met_g, c3_d len_d)
 {
   c3_d bit_d = len_d << met_g;
-  c3_d wor_d = (bit_d + (u3a_word_bits - 1)) >> u3a_word_bits_log;
-  c3_w wor_w = (c3_w)wor_d;
+  //  round up without adding to .bit_d, which can be within a word of 2^64
+  //
+  c3_d wor_d = (bit_d >> u3a_word_bits_log)
+             + !!(bit_d & (u3a_word_bits - 1));
 
-  if (  (wor_w != wor_d)
+  //  leave room for the atom header: _ci_slab_init() and u3i_slab_grow()
+  //  add it to the word count, and must not wrap to a small allocation
+  //
+  if (  (wor_d > (c3_d)(c3_w_max - c3_wiseof(u3a_atom)))
      || (len_d != (bit_d >> met_g)) )
   {
     return (c3_w)u3m_bail(c3__fail);
   }
-  return wor_w;
+  return (c3_w)wor_d;
 }
 
 /* _ci_slab_init(): initialize slab with heap allocation.
