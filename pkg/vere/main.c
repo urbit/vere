@@ -4,7 +4,6 @@
 #define C3_GLOBAL
 #include "noun.h"
 #include "events.h" // XX remove, see full replay in _cw_play()
-#include "ivory.h"
 #include "ur/ur.h"
 #include "rsignal.h"
 #include "ship.h"
@@ -1304,11 +1303,12 @@ _cw_eval(c3_i argc, c3_c* argv[])
     { "cue",  no_argument,        NULL, 'c'},
     { "jam",  no_argument,        NULL, 'j' },
     { "newt", no_argument,        NULL, 'n' },
+    { "ivory-pill", required_argument, NULL, 'J' },
     //
     { NULL, 0, NULL, 0 }
   };
 
-  while ( -1 != (ch_i=getopt_long(argc, argv, "cjkn", lop_u, &lid_i)) ) {
+  while ( -1 != (ch_i=getopt_long(argc, argv, "cjknJ:", lop_u, &lid_i)) ) {
     switch ( ch_i ) {
       case c3__loom: {
         if (_main_read_loom("loom", optarg, &u3_Host.ops_u.lom_y)) {
@@ -1330,6 +1330,10 @@ _cw_eval(c3_i argc, c3_c* argv[])
 
       case 'n': {
         new_o = c3y;
+      } break;
+
+      case 'J': {
+        u3_Host.ops_u.lit_c = _main_repath(optarg);
       } break;
 
       case '?': {
@@ -1373,11 +1377,6 @@ _cw_eval(c3_i argc, c3_c* argv[])
   //  initialize the Loom and load the Ivory Pill
   //
   {
-    c3_d         len_d = u3_Ivory_pill_len;
-    c3_y*        byt_y = u3_Ivory_pill;
-    u3_cue_xeno* sil_u;
-    u3_weak      pil;
-
     u3C.wag_h |= u3o_hashless;
 
     //  claim the loom and stale loom addresses before the ivory pill, the
@@ -1387,13 +1386,7 @@ _cw_eval(c3_i argc, c3_c* argv[])
     u3_disk_stake((size_t)1 << u3_Host.ops_u.lom_y);
 
     u3m_boot_lite((size_t)1 << u3_Host.ops_u.lom_y);
-    sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
-    if ( u3_none == (pil = u3s_cue_xeno_with(sil_u, len_d, byt_y)) ) {
-      fprintf(stderr, "lite: unable to cue ivory pill\r\n");
-      exit(1);
-    }
-    u3s_cue_xeno_done(sil_u);
-    if ( c3n == u3v_boot_lite(pil) ) {
+    if ( c3n == u3v_boot_lite(u3_king_ivory(u3_Host.ops_u.lit_c)) ) {
       u3l_log("lite: boot failed");
       exit(1);
     }
