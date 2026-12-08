@@ -319,6 +319,74 @@ _unix_mkdirp(c3_c* pax_c)
   }
 }
 
+/* _unix_read_all(): read [len_z] bytes, however many read()s that takes.
+**
+**  a single read() stops short of 2GB on linux and fails above it on
+**  macos. returns the count read, or -1.
+*/
+static c3_zs
+_unix_read_all(c3_i fid_i, c3_y* buf_y, size_t len_z)
+{
+  size_t red_z = 0;
+
+  while ( red_z < len_z ) {
+    c3_zs ret_zs = read(fid_i, buf_y + red_z, c3_min(len_z - red_z, 1U << 30));
+
+    if ( ret_zs < 0 ) {
+      if ( EINTR == errno ) continue;
+      return -1;
+    }
+    else if ( 0 == ret_zs ) {
+      break;
+    }
+    red_z += ret_zs;
+  }
+
+  return red_z;
+}
+
+/* _unix_write_all(): write [len_z] bytes, however many write()s that takes.
+**   returns the count written, or -1.
+*/
+static c3_zs
+_unix_write_all(c3_i fid_i, const c3_y* buf_y, size_t len_z)
+{
+  size_t rit_z = 0;
+
+  while ( rit_z < len_z ) {
+    c3_zs ret_zs = write(fid_i, buf_y + rit_z, c3_min(len_z - rit_z, 1U << 30));
+
+    if ( ret_zs < 0 ) {
+      if ( EINTR == errno ) continue;
+      return -1;
+    }
+    rit_z += ret_zs;
+  }
+
+  return rit_z;
+}
+
+/* _unix_slurp(): read the [len_ds] bytes of an open file into a new buffer.
+**
+**  returns the count read, or -1 with errno set. the buffer is 0 if the
+**  file can't become an atom in this build.
+*/
+static c3_ds
+_unix_slurp(c3_i fid_i, c3_ds len_ds, c3_y** dat_y)
+{
+  *dat_y = 0;
+
+  //  u3i_bytes() takes a word-sized length
+  //
+  if ( (len_ds < 0) || ((c3_d)len_ds > (c3_d)c3_w_max) ) {
+    errno = EFBIG;
+    return -1;
+  }
+
+  *dat_y = c3_malloc((len_ds ? len_ds : 1));
+  return _unix_read_all(fid_i, *dat_y, len_ds);
+}
+
 /* u3_unix_save(): save file under .../.urb/put or bail.
 **
 **  XX this is quite bad, and doesn't share much in common with
@@ -332,6 +400,7 @@ u3_unix_save(c3_c* pax_c, u3_atom pad)
 {
   c3_i  fid_i;
   c3_w  lod_w, len_w, fln_w, rit_w;
+  c3_zs wit_zs;
   c3_y* pad_y;
   c3_c* ful_c;
 
@@ -357,14 +426,14 @@ u3_unix_save(c3_c* pax_c, u3_atom pad)
   }
 
   fln_w = u3r_met(3, pad);
-  pad_y = c3_malloc(fln_w);
+  pad_y = c3_malloc((fln_w ? fln_w : 1));
   u3r_bytes(0, fln_w, pad_y, pad);
   u3z(pad);
-  rit_w = write(fid_i, pad_y, fln_w);
+  wit_zs = _unix_write_all(fid_i, pad_y, fln_w);
   close(fid_i);
   c3_free(pad_y);
 
-  if ( rit_w != fln_w ) {
+  if ( (wit_zs < 0) || ((c3_w)wit_zs != fln_w) ) {
     u3l_log("%s: %s", ful_c, strerror(errno));
     c3_free(ful_c);
     u3m_bail(c3__fail);
@@ -445,7 +514,8 @@ static c3_m
 _unix_write_file_hard(c3_c* pax_c, u3_noun mim)
 {
   c3_i  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  c3_w len_w, rit_w, siz_w;
+  c3_w  len_w, siz_w;
+  c3_zs rit_zs;
   c3_h  mug_h = 0;
   c3_y* dat_y;
 
@@ -458,16 +528,26 @@ _unix_write_file_hard(c3_c* pax_c, u3_noun mim)
     return 0;
   }
 
-  siz_w = u3r_cat(u3h(u3t(mim)));
-  len_w = u3r_met(3, dat);
-  dat_y = c3_calloc(siz_w);
+  //  the declared size need not be a direct atom, but must fit a word
+  //
+  if ( c3n == u3r_safe_word(u3h(u3t(mim)), &siz_w) ) {
+    u3l_log("error writing %s: size too large", pax_c);
+    close(fid_i);
+    u3z(mim);
+    return 0;
+  }
+
+  //  never copy more than the declared size into a buffer of that size
+  //
+  len_w = c3_min(u3r_met(3, dat), siz_w);
+  dat_y = c3_calloc((siz_w ? siz_w : 1));
 
   u3r_bytes(0, len_w, dat_y, dat);
   u3z(mim);
 
-  rit_w = write(fid_i, dat_y, siz_w);
+  rit_zs = _unix_write_all(fid_i, dat_y, siz_w);
 
-  if ( rit_w != siz_w ) {
+  if ( (rit_zs < 0) || ((c3_w)rit_zs != siz_w) ) {
     u3l_log("error writing %s: %s",
             pax_c, strerror(errno));
     mug_h = 0;
@@ -489,7 +569,7 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
 {
   struct stat buf_u;
   c3_i  fid_i = c3_open(fil_u->pax_c, O_RDONLY, 0644);
-  c3_ws len_ws, red_ws;
+  c3_ds len_ds, red_ds;
   c3_m  old_w;
   c3_y* old_y;
 
@@ -505,31 +585,29 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
     }
   }
 
-  len_ws = buf_u.st_size;
-  old_y = c3_malloc(len_ws);
-
-  red_ws = read(fid_i, old_y, len_ws);
+  len_ds = buf_u.st_size;
+  red_ds = _unix_slurp(fid_i, len_ds, &old_y);
 
   if ( close(fid_i) < 0 ) {
     u3l_log("error closing file (soft) %s: %s",
             fil_u->pax_c, strerror(errno));
   }
 
-  if ( len_ws != red_ws ) {
-    if ( red_ws < 0 ) {
+  if ( len_ds != red_ds ) {
+    if ( red_ds < 0 ) {
       u3l_log("error reading file (soft) %s: %s",
               fil_u->pax_c, strerror(errno));
     }
     else {
-      u3l_log("wrong # of bytes read in file %s: %" PRIc3_ws " %" PRIc3_ws,
-              fil_u->pax_c, len_ws, red_ws);
+      u3l_log("wrong # of bytes read in file %s: %" PRIc3_ds " %" PRIc3_ds,
+              fil_u->pax_c, len_ds, red_ds);
     }
     c3_free(old_y);
     u3z(mim);
     return;
   }
 
-  old_w = u3r_mug_bytes(old_y, len_ws);
+  old_w = u3r_mug_bytes(old_y, len_ds);
 
   if ( old_w != fil_u->gum_w ) {
     fil_u->gum_w = u3r_mug(u3t(u3t(mim))); // XXX this might fail with
@@ -916,7 +994,7 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
 
   struct stat buf_u;
   c3_i  fid_i = c3_open(fil_u->pax_c, O_RDONLY, 0644);
-  c3_ws len_ws, red_ws;
+  c3_ds len_ds, red_ds;
   c3_y* dat_y;
 
   if ( fid_i < 0 || fstat(fid_i, &buf_u) < 0 ) {
@@ -930,30 +1008,28 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
     }
   }
 
-  len_ws = buf_u.st_size;
-  dat_y = c3_malloc(len_ws);
-
-  red_ws = read(fid_i, dat_y, len_ws);
+  len_ds = buf_u.st_size;
+  red_ds = _unix_slurp(fid_i, len_ds, &dat_y);
 
   if ( close(fid_i) < 0 ) {
     u3l_log("error closing file %s: %s",
             fil_u->pax_c, strerror(errno));
   }
 
-  if ( len_ws != red_ws ) {
-    if ( red_ws < 0 ) {
+  if ( len_ds != red_ds ) {
+    if ( red_ds < 0 ) {
       u3l_log("error reading file %s: %s",
               fil_u->pax_c, strerror(errno));
     }
     else {
-      u3l_log("wrong # of bytes read in file %s: %" PRIc3_ws " %" PRIc3_ws,
-              fil_u->pax_c, len_ws, red_ws);
+      u3l_log("wrong # of bytes read in file %s: %" PRIc3_ds " %" PRIc3_ds,
+              fil_u->pax_c, len_ds, red_ds);
     }
     c3_free(dat_y);
     return u3_nul;
   }
   else {
-    c3_h mug_h = u3r_mug_bytes(dat_y, len_ws);
+    c3_h mug_h = u3r_mug_bytes(dat_y, len_ds);
     if ( mug_h == fil_u->gum_w ) {
       c3_free(dat_y);
       return u3_nul;
@@ -961,7 +1037,7 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
     else {
       u3_noun pax = _unix_string_to_path(unx_u, fil_u->pax_c);
       u3_noun mim = u3nt(c3__text, u3i_string("plain"), u3_nul);
-      u3_noun dat = u3nt(mim, len_ws, u3i_bytes(len_ws, dat_y));
+      u3_noun dat = u3nt(mim, u3i_chub((c3_d)len_ds), u3i_bytes(len_ds, dat_y));
 
       c3_free(dat_y);
       return u3nc(u3nt(pax, u3_nul, dat), u3_nul);
@@ -1182,7 +1258,7 @@ _unix_initial_update_file(c3_c* pax_c, c3_c* bas_c)
 {
   struct stat buf_u;
   c3_i  fid_i = c3_open(pax_c, O_RDONLY, 0644);
-  c3_ws len_ws, red_ws;
+  c3_ds len_ds, red_ds;
   c3_y* dat_y;
 
   if ( fid_i < 0 || fstat(fid_i, &buf_u) < 0 ) {
@@ -1196,24 +1272,22 @@ _unix_initial_update_file(c3_c* pax_c, c3_c* bas_c)
     }
   }
 
-  len_ws = buf_u.st_size;
-  dat_y = c3_malloc(len_ws);
-
-  red_ws = read(fid_i, dat_y, len_ws);
+  len_ds = buf_u.st_size;
+  red_ds = _unix_slurp(fid_i, len_ds, &dat_y);
 
   if ( close(fid_i) < 0 ) {
     u3l_log("error closing initial file %s: %s",
             pax_c, strerror(errno));
   }
 
-  if ( len_ws != red_ws ) {
-    if ( red_ws < 0 ) {
+  if ( len_ds != red_ds ) {
+    if ( red_ds < 0 ) {
       u3l_log("error reading initial file %s: %s",
               pax_c, strerror(errno));
     }
     else {
-      u3l_log("wrong # of bytes read in initial file %s: %" PRIc3_ws " %" PRIc3_ws,
-              pax_c, len_ws, red_ws);
+      u3l_log("wrong # of bytes read in initial file %s: %" PRIc3_ds " %" PRIc3_ds,
+              pax_c, len_ds, red_ds);
     }
     c3_free(dat_y);
     return u3_nul;
@@ -1223,7 +1297,7 @@ _unix_initial_update_file(c3_c* pax_c, c3_c* bas_c)
                    + strlen(bas_c)
                    + 1); /* XX slightly less VERY BAD than before*/
     u3_noun mim = u3nt(c3__text, u3i_string("plain"), u3_nul);
-    u3_noun dat = u3nt(mim, len_ws, u3i_bytes(len_ws, dat_y));
+    u3_noun dat = u3nt(mim, u3i_chub((c3_d)len_ds), u3i_bytes(len_ds, dat_y));
 
     c3_free(dat_y);
     return u3nc(u3nt(pax, u3_nul, dat), u3_nul);
