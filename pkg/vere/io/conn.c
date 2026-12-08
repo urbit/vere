@@ -796,9 +796,11 @@ _moor_poke_out:
   //
   _conn_chan_done(can_u, 1);
 
-  //  regardless of failure, we never block newt
+  //  a channel closed meanwhile (a send that failed at once, or the
+  //  shutdown above) has freed this message with newt's queue: newt
+  //  must not touch it. otherwise we never block newt.
   //
-  return c3y;
+  return ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) ? c3n : c3y;
 }
 
 /* _conn_sock_cb(): socket connection callback.
