@@ -25,12 +25,14 @@
 **    a small noun's tables are in the caller's frame. past that:
 **
 **      - the numbers, which only grow at the end and are read by both
-**        passes, are in the result yard (see crib.h): they grow in
+**        passes, are in the scratch yard (see crib.h): they grow in
 **        place, where the road's heap would copy them at every
 **        doubling. the jam is a scope of the yard, on any road: it
 **        takes nothing from a yard that another user is growing in,
 **        and puts the end back when it's done. more numbers than the
-**        yard has room for is a %meme.
+**        yard has room for is a %meme. they are the jam's own, not a
+**        result, and the scratch yard is the larger: the result yard
+**        is left to what a caller keeps.
 **      - the two hash tables of the first pass are rebuilt at every
 **        doubling, so a table needs the old and the new at once, and
 **        a place that takes the old one back: not a yard. on an inner
@@ -88,7 +90,7 @@ typedef struct {
   _cs_numb*       num_u;       //  numbers, in postorder
   _cs_numb_seen*  sen_u;       //  cells seen, by address
   _cs_numb_slot*  sot_u;       //  numbers, by hash
-  c3_z            res_z;       //  the result yard's end under the numbers
+  c3_z            wok_z;       //  the scratch yard's end under the numbers
   c3_h            len_h;       //  numbers
   c3_h            cap_h;       //  room for numbers
   c3_w            sel_w;       //  cells seen
@@ -175,7 +177,7 @@ static void
 _cs_numb_done(_cs_numbs* nus_u)
 {
   if ( nus_u->yar_t ) {
-    u3a_yard_back(&u3a_Yard_res, nus_u->res_z);
+    u3a_yard_back(&u3a_Yard_wok, nus_u->wok_z);
     nus_u->yar_t = 0;
   }
 }
@@ -206,7 +208,7 @@ _cs_numb_wide(c3_w len_w, c3_z wid_z, c3_t loc_t)
 static void
 _cs_numb_more(_cs_numbs* nus_u)
 {
-  u3a_yard*  yar_u = &u3a_Yard_res;
+  u3a_yard*  yar_u = &u3a_Yard_wok;
   c3_h       add_h = c3_min(nus_u->cap_h, c3_h_max - nus_u->cap_h);
   c3_z       lef_z = u3a_yard_room(yar_u, alignof(_cs_numb))
                    / sizeof(_cs_numb);
@@ -225,7 +227,7 @@ _cs_numb_more(_cs_numbs* nus_u)
     //  a number is 32 bits, and the yard has a ceiling
   }
   else if ( !nus_u->yar_t ) {
-    nus_u->res_z = u3a_yard_here(yar_u);
+    nus_u->wok_z = u3a_yard_here(yar_u);
     new_u = u3a_yard_take(yar_u, ((c3_z)nus_u->cap_h + add_h) * sizeof(*new_u),
                                  alignof(_cs_numb));
     if ( new_u ) {

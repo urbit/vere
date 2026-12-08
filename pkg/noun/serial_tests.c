@@ -1391,7 +1391,7 @@ _test_jam_long(void)
 }
 
 /* _test_jam_wide(): 100.000 atoms, none twice: the numbers grow in the
-**   result yard, and their slots through whole pages.
+**   scratch yard, and their slots through whole pages.
 */
 static c3_i
 _test_jam_wide(void)
@@ -1408,7 +1408,7 @@ _test_jam_wide(void)
 
   ret_i = _test_jam_same("wide", 0, som);
 
-  if ( u3a_Yard_res.use_i ) {
+  if ( u3a_Yard_wok.use_i ) {
     fprintf(stderr, "\033[31mjam wide: yard not put back\033[0m\r\n");
     ret_i = 0;
   }
@@ -1646,7 +1646,7 @@ _test_jam_fill(u3_noun arg)
   return u3i_chub(bit_d);
 }
 
-/* _test_jam_ceiling(): more numbers than the result yard has room
+/* _test_jam_ceiling(): more numbers than the scratch yard has room
 **   for: a %meme, with the yard's end put back; and the same noun
 **   jams once there's room. the numbers use the yard to its end.
 */
@@ -1664,7 +1664,7 @@ _test_jam_ceiling(void)
 
   //  room for a few thousand numbers
   //
-  u3m_yard_size(0, 4096 * 3 * sizeof(c3_d));
+  u3m_yard_size(4096 * 3 * sizeof(c3_d), 0);
 
   pro = u3m_soft(0, _test_jam_fill, u3k(som));
 
@@ -1672,7 +1672,7 @@ _test_jam_ceiling(void)
     fprintf(stderr, "\033[31mjam ceiling: no %%meme\033[0m\r\n");
     ret_i = 0;
   }
-  if ( u3a_Yard_res.use_i ) {
+  if ( u3a_Yard_wok.use_i ) {
     fprintf(stderr, "\033[31mjam ceiling: yard not put back\033[0m\r\n");
     ret_i = 0;
   }
@@ -1700,7 +1700,7 @@ _test_jam_ceiling(void)
       sam = u3nc(1000 + i_w, sam);
     }
 
-    u3m_yard_size(0, 5120 * 3 * sizeof(c3_d));
+    u3m_yard_size(5120 * 3 * sizeof(c3_d), 0);
 
     pro = u3m_soft(0, _test_jam_senior, u3k(sam));
 
@@ -1710,7 +1710,7 @@ _test_jam_ceiling(void)
     }
     u3z(pro);
 
-    if ( u3a_Yard_res.use_i ) {
+    if ( u3a_Yard_wok.use_i ) {
       fprintf(stderr, "\033[31mjam ceiling: yard in use\033[0m\r\n");
       ret_i = 0;
     }
