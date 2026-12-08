@@ -75,6 +75,7 @@
     u3_noun u3wc_mor(u3_noun);
     u3_noun u3wc_mug(u3_noun);
     u3_noun u3wc_muk(u3_noun);
+    u3_noun u3wc_muk_137(u3_noun);
     u3_noun u3wc_peg(u3_noun);
     u3_noun u3wc_pow(u3_noun);
     u3_noun u3wc_rap(u3_noun);
