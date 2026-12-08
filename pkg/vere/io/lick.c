@@ -28,7 +28,6 @@ typedef struct _u3_shan {
 */
 typedef struct _u3_port {
   c3_c*              nam_c;           //  name of port
-  c3_o               con_o;
   c3_o               liv_o;
   struct _u3_shan*   san_u;           //  server reference
   struct _u3_lick*   lic_u;           //  device backpointer
@@ -228,7 +227,6 @@ _lick_close_chan(u3_chan* can_u)
     return;
   }
 
-  gen_u->con_o = c3n;
   _lick_unlink_chan(san_u, can_u);
 
   if ( NULL == san_u->can_u && c3y == gen_u->liv_o ) {
@@ -307,7 +305,6 @@ _lick_sock_cb(uv_stream_t* sem_u, c3_i tas_i)
   u3_newt_read((u3_moat*)&can_u->mor_u);
   can_u->mor_u.nex_u = (u3_moor*)san_u->can_u;
   san_u->can_u = can_u;
-  gen_u->con_o = c3y;
 
   // only send on first connection
   if ( NULL == can_u->mor_u.nex_u ) {
@@ -505,7 +502,6 @@ _lick_ef_spin(u3_lick* lic_u, u3_noun nam)
   gen_u->lic_u        = lic_u;
   gen_u->san_u->gen_u = gen_u;
   gen_u->nam_c        = nam_c;
-  gen_u->con_o        = c3n;
   gen_u->liv_o        = c3y;
 
   _lick_init_sock(gen_u->san_u);
@@ -534,7 +530,9 @@ _lick_ef_spit(u3_lick* lic_u, u3_noun nam, u3_noun dat)
     return;
   }
 
-  if( c3y == gen_u->con_o ) {
+  //  to the newest connection.
+  //
+  if ( NULL != gen_u->san_u->can_u ) {
     _lick_send_noun(gen_u->san_u->can_u, dat);
   }
   else {
