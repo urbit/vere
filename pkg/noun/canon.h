@@ -1,0 +1,53 @@
+/// @file
+///
+/// Comparisons for hash-consing tables off the loom: melt's, and the
+/// home-road set's (soletab.h).
+///
+/// Members are canonical nouns, and the children of a member cell are
+/// members, so cells compare by mug and child pointers alone: a cell is
+/// looked up only once its children are canonical. Atoms compare by
+/// value. The tables hold no references.
+
+#ifndef U3_CANON_H
+#define U3_CANON_H
+
+#include "c3/c3.h"
+#include "allocate.h"
+#include "retrieve.h"
+
+/* _canon_cmp_atoms(): compare indirect atoms by value.
+*/
+static inline c3_i
+_canon_cmp_atoms(u3_atom a, u3_atom b)
+{
+  if ( a == b ) return 1;
+
+  //  XX assume(c3y == u3a_is_pug(a) && c3y == u3a_is_pug(b))
+  u3a_atom *a_u = u3a_to_ptr(a);
+  u3a_atom *b_u = u3a_to_ptr(b);
+
+  //  XX assume( a_u->mug_w && b_u->mug_w )
+  if ( a_u->mug_w != b_u->mug_w ) return 0;
+
+  if ( a_u->len_w != b_u->len_w ) return 0;
+
+  return 0 == memcmp(a_u->buf_w, b_u->buf_w, a_u->len_w << (u3a_word_bits_log-3));
+}
+
+/* _canon_cmp_cells(): compare cells with canonical children.
+*/
+static inline c3_i
+_canon_cmp_cells(u3_cell a, u3_cell b)
+{
+  if ( a == b ) return 1;
+
+  u3a_cell *a_u = u3a_to_ptr(a);
+  u3a_cell *b_u = u3a_to_ptr(b);
+
+  //  XX assume( a_u->mug_w && b_u->mug_w )
+  if ( a_u->mug_w != b_u->mug_w ) return 0;
+
+  return a_u->hed == b_u->hed && a_u->tel == b_u->tel;
+}
+
+#endif /* ifndef U3_CANON_H */

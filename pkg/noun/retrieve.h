@@ -142,7 +142,7 @@
       */
         c3_h
         u3r_mug_bytes(const c3_y *buf_y,
-                      c3_h        len_h);
+                      c3_d        len_d);
 
       /* u3r_mug_c(): Compute the mug of `a`, LSB first.
       */
@@ -180,10 +180,35 @@
         c3_l
         u3r_mug_word(c3_w key_w);
 
-      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      /* u3r_mug_cold(): mug a noun, whatever its mug slot holds.
       */
         c3_h
-        u3r_mug(u3_noun veb);
+        u3r_mug_cold(u3_noun veb);
+
+      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      **
+      **   the mug a noun already has is read here; a noun without one,
+      **   or one that has left for a copy elsewhere (its slot holds the
+      **   copy's address, above 31 bits), goes to u3r_mug_cold().
+      */
+        inline c3_h
+        u3r_mug(u3_noun veb)
+        {
+          if ( c3y == u3a_is_cat(veb) ) {
+            return u3r_mug_word(veb);
+          }
+          else {
+            c3_w mug_w;
+
+            u3_assert( u3_none != veb );
+
+            mug_w = ((u3a_noun*)u3a_to_ptr(veb))->mug_w;
+
+            return ( c3_likely(mug_w && !(mug_w >> 31)) )
+                   ? (c3_h)mug_w
+                   : u3r_mug_cold(veb);
+          }
+        }
 
       /* u3r_fing():
       **
@@ -232,6 +257,28 @@
                       u3_noun r,
                       u3_noun s,
                       u3_noun b);
+
+      /* u3r_sing_wed(): equality of the nouns in slots [a] and [b],
+      **                 unifying the slots when equal: either may be
+      **                 rewritten to hold the other's value. each slot
+      **                 must be in a road's heap, or be u3R's (off the
+      **                 loom, or on u3R's stack); it must own its
+      **                 reference if the noun is on u3R (references to
+      **                 senior nouns are never counted), and still owns
+      **                 what it holds afterward. to compare a borrowed
+      **                 noun, gain it first and lose the slot's value
+      **                 after.
+      */
+        c3_o
+        u3r_sing_wed_imp(u3_noun* a, u3_noun* b);
+
+        //  pointer equality inline, as u3r_sing()
+        //
+#       define u3r_sing_wed(a, b) ({                                          \
+          u3_noun* __sa = (a);                                                \
+          u3_noun* __sb = (b);                                                \
+          ( *__sa == *__sb ) ? c3y : u3r_sing_wed_imp(__sa, __sb);            \
+        })
 
       /* u3r_sing(): noun value equality.
       **

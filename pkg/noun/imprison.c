@@ -48,15 +48,20 @@ static c3_w
 _ci_slab_size(c3_g met_g, c3_d len_d)
 {
   c3_d bit_d = len_d << met_g;
-  c3_d wor_d = (bit_d + (u3a_word_bits - 1)) >> u3a_word_bits_log;
-  c3_w wor_w = (c3_w)wor_d;
+  //  round up without adding to .bit_d, which can be within a word of 2^64
+  //
+  c3_d wor_d = (bit_d >> u3a_word_bits_log)
+             + !!(bit_d & (u3a_word_bits - 1));
 
-  if (  (wor_w != wor_d)
+  //  leave room for the atom header: _ci_slab_init() and u3i_slab_grow()
+  //  add it to the word count, and must not wrap to a small allocation
+  //
+  if (  (wor_d > (c3_d)(c3_w_max - c3_wiseof(u3a_atom)))
      || (len_d != (bit_d >> met_g)) )
   {
     return (c3_w)u3m_bail(c3__fail);
   }
-  return wor_w;
+  return (c3_w)wor_d;
 }
 
 /* _ci_slab_init(): initialize slab with heap allocation.
@@ -87,7 +92,8 @@ static void
 _ci_slab_grow(u3i_slab* sab_u, c3_w len_w)
 {
   c3_w*     old_w = (void*)sab_u->_._vat_u;
-  c3_w*     nov_w = u3a_wealloc(old_w, sab_u->len_w + c3_wiseof(u3a_atom),
+  c3_w      pre_w = sab_u->_._vat_u->len_w;
+  c3_w*     nov_w = u3a_wealloc(old_w, pre_w + c3_wiseof(u3a_atom),
                                        len_w + c3_wiseof(u3a_atom));
   u3a_atom* vat_u = (void *)nov_w;
 
@@ -96,6 +102,41 @@ _ci_slab_grow(u3i_slab* sab_u, c3_w len_w)
   sab_u->_._vat_u = vat_u;
   sab_u->buf_w    = vat_u->buf_w;
   sab_u->len_w    = len_w;
+}
+
+/* _ci_slab_fit(): set the slab's length to [len_w] words, with storage
+**                for them. keeps the words it had, up to [len_w].
+**
+**   a slab is on its static word if it has no allocation, whatever
+**   its length: one that was allocated stays so when it shrinks,
+**   and its allocation (the atom's [len_w]) is its room to grow in.
+*/
+static void
+_ci_slab_fit(u3i_slab* sab_u, c3_w len_w)
+{
+  u3a_atom* vat_u = sab_u->_._vat_u;
+
+  if ( !vat_u ) {
+    //  upgrade from static storage
+    //
+    if ( 1 < len_w ) {
+      c3_w dat_w = sab_u->_._sat_w;
+
+      _ci_slab_init(sab_u, len_w);
+      sab_u->buf_w[0] = dat_w;
+      return;
+    }
+  }
+  //  reallocate
+  //
+  else if ( len_w > vat_u->len_w ) {
+    _ci_slab_grow(sab_u, len_w);
+    return;
+  }
+
+  //  XX actually shrink?
+  //
+  sab_u->len_w = len_w;
 }
 
 /* _ci_atom_mint(): finalize a heap-allocated atom at specified length.
@@ -125,7 +166,8 @@ _ci_atom_mint(u3a_atom* vat_u, c3_w len_w)
 
     if ( old_w > len_w ) {
       c3_y wiz_y = c3_wiseof(u3a_atom);
-      u3a_wtrim(nov_w, old_w + wiz_y, len_w + wiz_y);
+      nov_w = u3a_wtrim(nov_w, old_w + wiz_y, len_w + wiz_y);
+      vat_u = (void*)nov_w;
     }
   }
 
@@ -209,33 +251,24 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
   {
     c3_w wor_w = _ci_slab_size(met_g, len_d);
 
-    //  XX actually shrink?
-    //
-    if ( wor_w <= old_w ) {
-      sab_u->len_w = wor_w;
-    }
-    else {
-      //  upgrade from static storage
-      //
-      if ( 1 == old_w ) {
-        c3_w dat_w = *sab_u->buf_w;
+    _ci_slab_fit(sab_u, wor_w);
 
-        _ci_slab_init(sab_u, wor_w);
-        sab_u->buf_w[0] = dat_w;
-      }
-      //  reallocate
-      //
-      else {
-        _ci_slab_grow(sab_u, wor_w);
-      }
-
-      {
-        c3_y*  buf_y = (void*)(sab_u->buf_w + old_w);
-        size_t dif_i = wor_w - old_w;
-        memset(buf_y, 0, dif_i * u3a_word_bytes);
-      }
+    if ( wor_w > old_w ) {
+      c3_y*  buf_y = (void*)(sab_u->buf_w + old_w);
+      c3_z   dif_z = wor_w - old_w;
+      memset(buf_y, 0, dif_z * u3a_word_bytes);
     }
   }
+  u3t_off(mal_o);
+}
+
+/* u3i_slab_grow_bare(): resize slab, new space uninitialized.
+*/
+void
+u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
+{
+  u3t_on(mal_o);
+  _ci_slab_fit(sab_u, _ci_slab_size(met_g, len_d));
   u3t_off(mal_o);
 }
 
@@ -249,8 +282,8 @@ u3i_slab_free(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w ) {
-    u3_assert( !vat_u );
+  if ( !vat_u ) {
+    u3_assert( 1 >= len_w );
   }
   else {
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
@@ -272,17 +305,16 @@ u3i_slab_mint(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w ) {
-    c3_w dat_w = *sab_u->buf_w;
+  if ( !vat_u ) {
+    c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
-    u3_assert( !vat_u );
+    u3_assert( 1 >= len_w );
 
     u3t_off(mal_o);
     pro = u3i_word(dat_w);
     u3t_on(mal_o);
   }
   else {
-    u3a_atom* vat_u = sab_u->_._vat_u;
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
     u3_assert( tav_w == (c3_w*)vat_u );
 
@@ -306,21 +338,21 @@ u3_atom
 u3i_slab_moot(u3i_slab* sab_u)
 {
   c3_w      len_w = sab_u->len_w;
+  u3a_atom* vat_u = sab_u->_._vat_u;
   u3_atom     pro;
 
   u3t_on(mal_o);
 
-  if ( 1 == len_w) {
-    c3_w dat_w = *sab_u->buf_w;
+  if ( !vat_u ) {
+    c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
-    u3_assert( !sab_u->_._vat_u );
+    u3_assert( 1 >= len_w );
 
     u3t_off(mal_o);
     pro = u3i_word(dat_w);
     u3t_on(mal_o);
   }
   else {
-    u3a_atom* vat_u = sab_u->_._vat_u;
     c3_w* tav_w = (sab_u->buf_w - c3_wiseof(u3a_atom));
     u3_assert( tav_w == (c3_w*)vat_u );
 
@@ -597,6 +629,43 @@ u3i_vint(u3_noun a)
   }
 }
 
+/* _ci_defcons_cold(), _ci_cell_cold(): out of line, for when the cell
+**   cache of the road has no cell to give (u3a_celloc_try()).
+*/
+static __attribute__((noinline)) u3_cell
+_ci_defcons_cold(u3_noun** hed, u3_noun** tel)
+{
+  c3_w*     nov_w = u3a_celloc_cold();
+  u3a_cell* nov_u = (void *)nov_w;
+
+  nov_u->use_w = 1;
+  nov_u->mug_w = 0;
+
+#ifdef U3_MEMORY_DEBUG
+  nov_u->hed = u3_none;
+  nov_u->tel = u3_none;
+#endif
+
+  *hed = &nov_u->hed;
+  *tel = &nov_u->tel;
+
+  return u3a_to_pom(u3a_outa(nov_w));
+}
+
+static __attribute__((noinline)) u3_noun
+_ci_cell_cold(u3_noun a, u3_noun b)
+{
+  c3_w*     nov_w = u3a_celloc_cold();
+  u3a_cell* nov_u = (void *)nov_w;
+
+  nov_u->use_w = 1;
+  nov_u->mug_w = 0;
+  nov_u->hed = a;
+  nov_u->tel = b;
+
+  return u3a_to_pom(u3a_outa(nov_w));
+}
+
 /* u3i_defcons(): allocate cell for deferred construction.
 **            NB: [hed] and [tel] pointers MUST be filled.
 */
@@ -607,28 +676,33 @@ u3i_defcons(u3_noun** hed, u3_noun** tel)
 
   u3t_on(mal_o);
   {
-    c3_w*     nov_w = u3a_celloc();
-    u3a_cell* nov_u = (void *)nov_w;
+    u3a_cell* nov_u = (void *)u3a_celloc_try();
 
-    nov_u->use_w = 1;
-    nov_u->mug_w = 0;
+    if ( c3_unlikely(!nov_u) ) {
+      pro = _ci_defcons_cold(hed, tel);
+    }
+    else {
+      nov_u->use_w = 1;
+      nov_u->mug_w = 0;
 
 #ifdef U3_MEMORY_DEBUG
-    nov_u->hed = u3_none;
-    nov_u->tel = u3_none;
+      nov_u->hed = u3_none;
+      nov_u->tel = u3_none;
 #endif
 
-    *hed = &nov_u->hed;
-    *tel = &nov_u->tel;
+      *hed = &nov_u->hed;
+      *tel = &nov_u->tel;
 
-    pro = u3a_to_pom(u3a_outa(nov_w));
+      pro = u3a_to_pom(u3a_outa(nov_u));
+    }
   }
   u3t_off(mal_o);
 
   return pro;
 }
 
-/* u3i_cell(): Produce the cell `[a b]`.
+/* u3i_cell(): Produce the cell `[a b]`.  No frame when the cell cache
+**             of the road has a cell.
 */
 u3_noun
 u3i_cell(u3_noun a, u3_noun b)
@@ -637,15 +711,19 @@ u3i_cell(u3_noun a, u3_noun b)
 
   u3t_on(mal_o);
   {
-    c3_w*     nov_w = u3a_celloc();
-    u3a_cell* nov_u = (void *)nov_w;
+    u3a_cell* nov_u = (void *)u3a_celloc_try();
 
-    nov_u->use_w = 1;
-    nov_u->mug_w = 0;
-    nov_u->hed = a;
-    nov_u->tel = b;
+    if ( c3_unlikely(!nov_u) ) {
+      pro = _ci_cell_cold(a, b);
+    }
+    else {
+      nov_u->use_w = 1;
+      nov_u->mug_w = 0;
+      nov_u->hed = a;
+      nov_u->tel = b;
 
-    pro = u3a_to_pom(u3a_outa(nov_w));
+      pro = u3a_to_pom(u3a_outa(nov_u));
+    }
   }
   u3t_off(mal_o);
 

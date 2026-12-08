@@ -9,28 +9,229 @@
 
 #include "defs.h"
 
+//  the reader and the writer move bits through 64-bit words
+//  loaded from and stored to the stream as they are in memory
+//
+#if !defined(__BYTE_ORDER__) || (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#  error "ur: the bitstream needs a little-endian host"
+#endif
+
+/*
+**  the low [len] bits; [len] < 64
+*/
+#define _mask(len)    ( (1ULL << (len)) - 1 )
+
+/*
+**  the low [len] bits; [len] <= 64
+*/
+#define _mask64(len)  ( (64 <= (len)) ? ~0ULL : _mask(len) )
+
+/*
+**  a 64-bit word at any address (the host is little-endian, as
+**  everywhere in this file)
+*/
+typedef uint64_t __attribute__((aligned(1), may_alias)) _word_t;
+
+/*
+**  copy [len] bytes from [src] to [dst], [off] (1 to 7) bits further
+**  along: the low [off] bits of the first byte out are those of [acc]
+**  (which has no others set). returns the bits left over, the high
+**  [off] of the last byte in.
+**
+**    each word out is made of two words in and nothing else: the
+**    loop carries nothing from one word to the next, and compilers
+**    vectorize it. [dst] and [src] must not overlap.
+*/
+static inline uint64_t
+_shift_bytes(uint8_t       *dst,
+             const uint8_t *src,
+             uint64_t       len,
+             uint8_t        off,
+             uint64_t       acc)
+{
+  uint64_t i = 0, n = len >> 3;
+
+  if ( n ) {
+    const _word_t *wor = (const _word_t*)src;
+    _word_t       *out = (_word_t*)dst;
+    uint8_t       rest = 64 - off;
+
+    out[0] = acc | (wor[0] << off);
+
+    for ( i = 1; i < n; i++ ) {
+      out[i] = (wor[i] << off) | (wor[i - 1] >> rest);
+    }
+
+    acc = wor[n - 1] >> rest;
+    i   = n << 3;
+  }
+
+  for ( ; i < len; i++ ) {
+    acc   |= (uint64_t)src[i] << off;
+    dst[i] = (uint8_t)acc;
+    acc  >>= 8;
+  }
+
+  return acc;
+}
+
+/*
+**  the reader looks ahead in a 64-bit word: [buf] holds the next
+**  [cnt] bits of the stream, least-significant first. bits of [buf]
+**  above [cnt] are either zero or the bits that follow in the stream
+**  (they are loaded again), so [buf] can be scanned as it is.
+**
+**  the bits in [buf] come from the bytes before [cursor]. those are
+**  bytes of the input unless the font has already said where the
+**  input ends ([lim] is set), so any [cnt] bits can be tested
+**  against [lim] without drawing first.
+*/
+
+static inline ur_font_t*
+_bsr_font(ur_bsr_t *bsr)
+{
+  return bsr->font ? bsr->font : &bsr->mem;
+}
+
+/*
+**  move the font's window along, from its end: at least a byte at [cursor].
+*/
+static __attribute__((noinline)) void
+_bsr_draw(ur_bsr_t *bsr)
+{
+  ur_font_t *font = _bsr_font(bsr);
+
+  font->cursor = bsr->cursor;
+  font->draw(font);
+  bsr->cursor  = font->cursor;
+  bsr->end     = font->end;
+
+  if ( font->done ) {
+    bsr->lim = ( font->size > bsr->from )
+             ? (font->size - bsr->from) << 3
+             : 0;
+  }
+}
+
+/*
+**  look ahead, where the window holds fewer than 8 bytes: a byte at
+**  a time, across as many windows as it takes.
+*/
+static __attribute__((noinline)) void
+_bsr_fill_slow(ur_bsr_t *bsr)
+{
+  while ( bsr->cnt < 56 ) {
+    if ( bsr->cursor == bsr->end ) {
+      _bsr_draw(bsr);
+    }
+
+    bsr->buf |= (uint64_t)*bsr->cursor++ << bsr->cnt;
+    bsr->cnt += 8;
+  }
+}
+
+/*
+**  look ahead: [cnt] is at least 56 afterwards.
+*/
+static inline void
+_bsr_fill(ur_bsr_t *bsr)
+{
+  uint64_t x;
+
+  if ( (bsr->end - bsr->cursor) < 8 ) {
+    _bsr_fill_slow(bsr);
+    return;
+  }
+
+  memcpy(&x, bsr->cursor, 8);
+
+  bsr->buf    |= x << bsr->cnt;
+  bsr->cursor += (63 - bsr->cnt) >> 3;
+  bsr->cnt    |= 56;
+}
+
+/*
+**  look ahead at least [len] (up to 56) bits.
+*/
+static inline void
+_bsr_need(ur_bsr_t *bsr, uint8_t len)
+{
+  if ( bsr->cnt < len ) {
+    _bsr_fill(bsr);
+  }
+}
+
+/*
+**  consume [len] (up to [cnt]) bits.
+*/
+static inline void
+_bsr_drop(ur_bsr_t *bsr, uint8_t len)
+{
+  bsr->buf  >>= len;
+  bsr->cnt   -= len;
+  bsr->bits  += len;
+}
+
+/*
+**  read [len] (up to 56, and [cnt]) bits.
+*/
+static inline uint64_t
+_bsr_take(ur_bsr_t *bsr, uint8_t len)
+{
+  uint64_t val = bsr->buf & _mask(len);
+  _bsr_drop(bsr, len);
+  return val;
+}
+
 ur_cue_res_e
 ur_bsr_init(ur_bsr_t *bsr, uint64_t len, const uint8_t *bytes)
 {
   //  check for overflow
   //
-  if ( (len << 3) < len ) {
+  if ( len > (UINT64_MAX >> 3) ) {
     return ur_cue_meme;
   }
 
-  bsr->left  = len;
-  bsr->bytes = bytes;
+  ur_font_mem(&bsr->mem, len, bytes);
+
+  bsr->bits   = 0;
+  bsr->lim    = len << 3;
+  bsr->buf    = 0;
+  bsr->cnt    = 0;
+  bsr->cursor = bytes;
+  bsr->end    = bytes + len;
+  bsr->from   = 0;
+  bsr->font   = 0;
 
   return ur_cue_good;
+}
+
+void
+ur_bsr_open(ur_bsr_t *bsr, ur_font_t *font)
+{
+  memset(bsr, 0, sizeof(*bsr));
+
+  bsr->font   = font;
+  bsr->cursor = font->cursor;
+  bsr->end    = font->end;
+  bsr->from   = ur_font_tell(font);
+  bsr->lim    = !font->done            ? UINT64_MAX
+              : (font->size > bsr->from) ? (font->size - bsr->from) << 3
+              : 0;
 }
 
 ur_bool_t
 ur_bsr_sane(ur_bsr_t *bsr)
 {
-  ur_bool_t ret = 8 > bsr->off;
+  ur_font_t *font = _bsr_font(bsr);
+  ur_bool_t   ret = (64 > bsr->cnt) && (bsr->cursor <= bsr->end);
 
-  if ( !bsr->left ) {
-    ret = ret && (!bsr->off && !bsr->bytes);
+  //  within the input, the lookahead ends where [cursor] is
+  //
+  if ( (bsr->bits + bsr->cnt) <= bsr->lim ) {
+    uint64_t pos = font->base + (uint64_t)(bsr->cursor - font->start);
+
+    ret = ret && ( (bsr->bits + bsr->cnt) == ((pos - bsr->from) << 3) );
   }
 
   return ret;
@@ -39,621 +240,280 @@ ur_bsr_sane(ur_bsr_t *bsr)
 ur_cue_res_e
 ur_bsr_bit(ur_bsr_t *bsr, uint8_t *out)
 {
-  uint64_t left = bsr->left;
+  _bsr_need(bsr, 1);
 
-  if ( !left ) {
+  if ( bsr->bits >= bsr->lim ) {
     return ur_cue_gone;
   }
-  else {
-    const uint8_t *b = bsr->bytes;
-    uint8_t      off = bsr->off;
-    uint8_t      bit = (b[0] >> off) & 1;
 
-    if ( 7 == off ) {
-      bsr->bytes = ( --left ) ? (b + 1) : 0;
-      bsr->left  = left;
-      bsr->off   = 0;
-    }
-    else {
-      bsr->off   = 1 + off;
-    }
-
-    bsr->bits++;
-
-    *out = bit;
-    return ur_cue_good;
-  }
+  *out = (uint8_t)_bsr_take(bsr, 1);
+  return ur_cue_good;
 }
 
 uint8_t
 ur_bsr_bit_any(ur_bsr_t *bsr)
 {
-  uint64_t left = bsr->left;
-
-  bsr->bits++;
-
-  if ( !left ) {
-    return 0;
-  }
-  else {
-    const uint8_t *b = bsr->bytes;
-    uint8_t      off = bsr->off;
-    uint8_t      bit = (b[0] >> off) & 1;
-
-    if ( 7 == off ) {
-      bsr->bytes = ( --left ) ? (b + 1) : 0;
-      bsr->left  = left;
-      bsr->off   = 0;
-    }
-    else {
-      bsr->off   = 1 + off;
-    }
-
-    return bit;
-  }
+  _bsr_need(bsr, 1);
+  return (uint8_t)_bsr_take(bsr, 1);
 }
 
 uint8_t
 ur_bsr8_any(ur_bsr_t *bsr, uint8_t len)
 {
-  uint64_t left = bsr->left;
-
   len = ur_min(8, len);
 
-  bsr->bits += len;
-
-  if ( !left ) {
-    return 0;
-  }
-  else {
-    uint8_t      off = bsr->off;
-    uint8_t     rest = 8 - off;
-    const uint8_t *b = bsr->bytes;
-    uint8_t        m = b[0] >> off;
-
-    if ( len < rest ) {
-      bsr->off = off + len;
-      return m & ((1 << len) - 1);
-    }
-    else if ( 1 == left ) {
-      bsr->off   = 0;
-      bsr->left  = 0;
-      bsr->bytes = 0;
-      return m;
-    }
-    else {
-      off = len - rest;
-
-      bsr->off = off;
-      bsr->left--;
-      bsr->bytes++;
-
-      {
-        uint8_t l = b[1] & ((1 << off) - 1);
-        return m ^ (l << rest);
-      }
-    }
-  }
+  _bsr_need(bsr, len);
+  return (uint8_t)_bsr_take(bsr, len);
 }
 
 uint32_t
 ur_bsr32_any(ur_bsr_t *bsr, uint8_t len)
 {
-  uint64_t left = bsr->left;
-
   len = ur_min(32, len);
 
-  bsr->bits += len;
+  _bsr_need(bsr, len);
+  return (uint32_t)_bsr_take(bsr, len);
+}
 
-  if ( !left ) {
-    return 0;
+static inline uint64_t
+_bsr64_any(ur_bsr_t *bsr, uint8_t len)
+{
+  if ( 56 >= len ) {
+    _bsr_need(bsr, len);
+    return _bsr_take(bsr, len);
   }
   else {
-    uint8_t  off = bsr->off;
-    uint8_t rest = 8 - off;
-    uint32_t   m = bsr->bytes[0] >> off;
+    uint64_t low;
 
-    if ( len < rest ) {
-      bsr->off = off + len;
-      return m & ((1 << len) - 1);
-    }
-    else {
-      const uint8_t *b;
-      uint8_t     mask, len_byt;
-      uint32_t       l;
+    _bsr_need(bsr, 32);
+    low = _bsr_take(bsr, 32);
 
-      len -= rest;
-      left--;
-      b = ++bsr->bytes;
-
-      len_byt = len >> 3;
-
-      if ( len_byt >= left ) {
-        len_byt    = left;
-        bsr->off   = off = 0;
-        bsr->left  = 0;
-        bsr->bytes = 0;
-      }
-      else {
-        bsr->off    = off = ur_mask_3(len);
-        bsr->left   = left - len_byt;
-        bsr->bytes += len_byt;
-      }
-
-      mask = (1 << off) - 1;
-
-      switch ( len_byt ) {
-        default: assert(0); [[fallthrough]];
-
-        case 4: {
-          l = (uint32_t)b[0]
-            ^ (uint32_t)b[1] << 8
-            ^ (uint32_t)b[2] << 16
-            ^ (uint32_t)b[3] << 24;
-        } break;
-
-        case 3: {
-          l = (uint32_t)b[0]
-            ^ (uint32_t)b[1] << 8
-            ^ (uint32_t)b[2] << 16;
-
-          if ( mask ) {
-            l ^= (uint32_t)(b[3] & mask) << 24;
-          }
-        } break;
-
-        case 2: {
-          l = (uint32_t)b[0]
-            ^ (uint32_t)b[1] << 8;
-
-          if ( mask ) {
-            l ^= (uint32_t)(b[2] & mask) << 16;
-          }
-        } break;
-
-        case 1: {
-          l = (uint32_t)b[0];
-
-          if ( mask ) {
-            l ^= (uint32_t)(b[1] & mask) << 8;
-          }
-        } break;
-
-        case 0: {
-          l = ( mask ) ? (uint32_t)(b[0] & mask) : 0;
-        } break;
-      }
-
-      return m ^ (l << rest);
-    }
+    _bsr_fill(bsr);
+    return low | (_bsr_take(bsr, len - 32) << 32);
   }
 }
 
 uint64_t
 ur_bsr64_any(ur_bsr_t *bsr, uint8_t len)
 {
-  uint64_t left = bsr->left;
-
   len = ur_min(64, len);
 
-  bsr->bits += len;
-
-  if ( !left ) {
-    return 0;
-  }
-  else {
-    uint8_t  off = bsr->off;
-    uint8_t rest = 8 - off;
-    uint64_t   m = bsr->bytes[0] >> off;
-
-    if ( len < rest ) {
-      bsr->off = off + len;
-      return m & ((1 << len) - 1);
-    }
-    else {
-      const uint8_t *b;
-      uint8_t     mask, len_byt;
-      uint64_t       l;
-
-      len -= rest;
-      left--;
-      b = ++bsr->bytes;
-
-      len_byt = len >> 3;
-
-      if ( len_byt >= left ) {
-        len_byt    = left;
-        bsr->off   = off = 0;
-        bsr->left  = 0;
-        bsr->bytes = 0;
-      }
-      else {
-        bsr->off    = off = ur_mask_3(len);
-        bsr->left   = left - len_byt;
-        bsr->bytes += len_byt;
-      }
-
-      mask = (1 << off) - 1;
-
-      switch ( len_byt ) {
-        case 8: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16
-            ^ (uint64_t)b[3] << 24
-            ^ (uint64_t)b[4] << 32
-            ^ (uint64_t)b[5] << 40
-            ^ (uint64_t)b[6] << 48
-            ^ (uint64_t)b[7] << 56;
-        } break;
-
-        case 7: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16
-            ^ (uint64_t)b[3] << 24
-            ^ (uint64_t)b[4] << 32
-            ^ (uint64_t)b[5] << 40
-            ^ (uint64_t)b[6] << 48;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[7] & mask) << 56;
-          }
-        } break;
-
-        case 6: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16
-            ^ (uint64_t)b[3] << 24
-            ^ (uint64_t)b[4] << 32
-            ^ (uint64_t)b[5] << 40;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[6] & mask) << 48;
-          }
-        } break;
-
-        case 5: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16
-            ^ (uint64_t)b[3] << 24
-            ^ (uint64_t)b[4] << 32;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[5] & mask) << 40;
-          }
-        } break;
-
-        case 4: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16
-            ^ (uint64_t)b[3] << 24;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[4] & mask) << 32;
-          }
-        } break;
-
-        case 3: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8
-            ^ (uint64_t)b[2] << 16;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[3] & mask) << 24;
-          }
-        } break;
-
-        case 2: {
-          l = (uint64_t)b[0]
-            ^ (uint64_t)b[1] << 8;
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[2] & mask) << 16;
-          }
-        } break;
-
-        case 1: {
-          l = (uint64_t)b[0];
-
-          if ( mask ) {
-            l ^= (uint64_t)(b[1] & mask) << 8;
-          }
-        } break;
-
-        case 0: {
-          l = ( mask ) ? (uint64_t)(b[0] & mask) : 0;
-        } break;
-      }
-
-      return m ^ (l << rest);
-    }
-  }
+  return _bsr64_any(bsr, len);
 }
 
 void
 ur_bsr_bytes_any(ur_bsr_t *bsr, uint64_t len, uint8_t *out)
 {
-  uint64_t left = bsr->left;
+  //  a word or less: read it as one
+  //
+  if ( 64 >= len ) {
+    uint64_t val = _bsr64_any(bsr, (uint8_t)len);
 
-  bsr->bits += len;
-
-  if ( !left ) {
+    memcpy(out, &val, ur_bloq_up3(len));
     return;
   }
-  else {
-    const uint8_t *b = bsr->bytes;
-    uint8_t      off = bsr->off;
-    uint64_t len_byt = len >> 3;
-    uint8_t  len_bit = ur_mask_3(len);
-    uint64_t    need = len_byt + !!len_bit;
 
-    if ( !off ) {
-      if ( need > left ) {
-        memcpy(out, b, left);
-        left = 0;
-        bsr->bytes = 0;
+  //  whole bytes from the lookahead: store all of it, and keep
+  //  the whole bytes. what follows overwrites the others
+  //
+  if ( 8 <= bsr->cnt ) {
+    uint64_t val = bsr->buf & _mask(bsr->cnt);
+    uint8_t  byt = bsr->cnt >> 3;
+
+    memcpy(out, &val, 8);
+    _bsr_drop(bsr, byt << 3);
+
+    out += byt;
+    len -= byt << 3;
+  }
+
+  //  whole bytes from the font's window: [cnt] (less than 8) bits
+  //  are carried in front of them
+  //
+  if ( 8 <= len ) {
+    uint8_t  cnt = bsr->cnt;
+    uint64_t buf = bsr->buf & _mask(cnt);
+    uint64_t byt = len >> 3;
+
+    len = ur_mask_3(len);
+
+    while ( byt ) {
+      uint64_t max = (uint64_t)(bsr->end - bsr->cursor);
+
+      if ( !max ) {
+        _bsr_draw(bsr);
+
+        //  nothing but zeros from here on: [out] has them already
+        //
+        if ( bsr->bits >= bsr->lim ) {
+          bsr->bits += byt << 3;
+          break;
+        }
+        continue;
+      }
+
+      max = ur_min(max, byt);
+
+      if ( !cnt ) {
+        memcpy(out, bsr->cursor, max);
       }
       else {
-        memcpy(out, b, len_byt);
-        off = len_bit;
-
-        if ( off ) {
-          out[len_byt] = b[len_byt] & ((1 << off) - 1);
-        }
-
-        left -= len_byt;
-        bsr->bytes = ( left ) ? b + len_byt : 0;
-      }
-    }
-    //  the most-significant bits from a byte in the stream
-    //  become the least-significant bits of an output byte, and vice-versa
-    //
-    else {
-      uint8_t  rest = 8 - off;
-      uint64_t last = left - 1;
-      uint64_t  max = ur_min(last, len_byt);
-      uint8_t  m, l;
-
-      //  loop over all the bytes we need (or all that remain)
-      //
-      {
-        uint64_t i;
-
-        for ( i = 0; i < max; i++ ) {
-          out[i] = (b[i] >> off) ^ (b[i + 1] << rest);
-        }
-
-        b += max;
-        m = *b >> off;
+        buf = _shift_bytes(out, bsr->cursor, max, cnt, buf);
       }
 
-      //  we're reading into or beyond the last byte [bsr]
-      //
-      //    [m] holds all the remaining bits in [bsr],
-      //    but we might not need all of it
-      //
-      if ( need >= left ) {
-        uint8_t bits = len - (last << 3);
-
-        if ( bits < rest ) {
-          out[max] = m & ((1 << len_bit) - 1);
-          bsr->bytes = b;
-          left = 1;
-          off += len_bit;
-        }
-        else {
-          out[max] = m;
-          bsr->bytes = 0;
-          left = 0;
-          off  = 0;
-        }
-      }
-      //  we need less than a byte, but it might span multiple bytes
-      //
-      else {
-        uint8_t bits = off + len_bit;
-        uint8_t step = !!(bits >> 3);
-
-        bsr->bytes = b + step;
-        left -= len_byt + step;
-        off   = ur_mask_3(bits);
-
-        if ( len_bit ) {
-          if ( len_bit <= rest ) {
-            out[max] = m & ((1 << len_bit) - 1);
-          }
-          else {
-            l = *++b & ((1 << off) - 1);
-            out[max] = (m ^ (l << rest)) & ((1 << len_bit) - 1);
-          }
-        }
-      }
+      bsr->cursor += max;
+      bsr->bits   += max << 3;
+      out         += max;
+      byt         -= max;
     }
 
-    bsr->off  = off;
-    bsr->left = left;
+    bsr->buf = buf;
+  }
+
+  if ( len ) {
+    _bsr_need(bsr, (uint8_t)len);
+    *out = (uint8_t)_bsr_take(bsr, (uint8_t)len);
   }
 }
 
 void
 ur_bsr_skip_any(ur_bsr_t *bsr, uint64_t len)
 {
-  uint64_t left = bsr->left;
-
-  bsr->bits += len;
-
-  if ( !left ) {
-    return;
+  if ( len <= bsr->cnt ) {
+    _bsr_drop(bsr, (uint8_t)len);
   }
   else {
-    const uint8_t *b = bsr->bytes;
-    uint8_t      off = bsr->off;
-    uint64_t len_byt = len >> 3;
-    uint8_t  len_bit = ur_mask_3(len);
-    uint64_t    need = len_byt + !!len_bit;
-    uint8_t     rest = 8 - off;
-    uint64_t    last = left - 1;
+    uint64_t byt;
 
-    b += ur_min(last, len_byt) + 1;
+    len       -= bsr->cnt;
+    bsr->bits += bsr->cnt;
+    bsr->buf   = 0;
+    bsr->cnt   = 0;
 
-    if ( need >= left ) {
-      uint8_t bits = len - (last << 3);
+    byt = len >> 3;
+    len = ur_mask_3(len);
 
-      if ( bits < rest ) {
-        bsr->bytes = b - 1;
-        left = 1;
-        off += len_bit;
+    while ( byt ) {
+      uint64_t max = (uint64_t)(bsr->end - bsr->cursor);
+
+      if ( !max ) {
+        _bsr_draw(bsr);
+
+        if ( bsr->bits >= bsr->lim ) {
+          bsr->bits += byt << 3;
+          break;
+        }
+        continue;
       }
-      else {
-        bsr->bytes = 0;
-        left = 0;
-        off  = 0;
-      }
-    }
-    else {
-      uint8_t bits = off + len_bit;
-      uint8_t step = !!(bits >> 3);
 
-      bsr->bytes = b - (1 - step);
-      left -= len_byt + step;
-      off   = ur_mask_3(bits);
+      max = ur_min(max, byt);
+
+      bsr->cursor += max;
+      bsr->bits   += max << 3;
+      byt         -= max;
     }
 
-    bsr->off  = off;
-    bsr->left = left;
+    if ( len ) {
+      _bsr_fill(bsr);
+      _bsr_drop(bsr, (uint8_t)len);
+    }
   }
-}
-
-static inline ur_cue_res_e
-_bsr_set_gone(ur_bsr_t *bsr, uint8_t bits)
-{
-  bsr->bits += bits;
-  bsr->bytes = 0;
-  bsr->left  = 0;
-  bsr->off   = 0;
-  return ur_cue_gone;
 }
 
 ur_cue_res_e
 ur_bsr_tag(ur_bsr_t *bsr, ur_cue_tag_e *out)
 {
-  uint64_t left = bsr->left;
+  _bsr_need(bsr, 2);
 
-  if ( !left ) {
+  if ( bsr->bits >= bsr->lim ) {
+    return ur_cue_gone;
+  }
+  else if ( !(bsr->buf & 1) ) {
+    _bsr_drop(bsr, 1);
+    *out = ur_jam_atom;
+  }
+  //  the stream ends inside the tag
+  //
+  else if ( (bsr->lim - bsr->bits) < 2 ) {
+    _bsr_drop(bsr, 1);
     return ur_cue_gone;
   }
   else {
-    const uint8_t *b = bsr->bytes;
-    uint8_t      off = bsr->off;
-    uint8_t      bit = (b[0] >> off) & 1;
-    uint8_t      len = 1;
-
-    if ( 0 == bit ) {
-      *out = ur_jam_atom;
-    }
-    else {
-      if ( 7 == off ) {
-        if ( 1 == left ) {
-          return _bsr_set_gone(bsr, 1);
-        }
-
-        bit = b[1] & 1;
-      }
-      else {
-        bit = (b[0] >> (off + 1)) & 1;
-      }
-
-      len++;
-      *out = ( 0 == bit ) ? ur_jam_cell : ur_jam_back;
-    }
-
-    {
-      uint8_t  bits = off + len;
-      uint8_t bytes = bits >> 3;
-
-      left -= bytes;
-
-      if ( !left ) {
-        bsr->bytes = 0;
-        bsr->left  = 0;
-        bsr->off   = 0;
-      }
-      else {
-        bsr->bytes += bytes;
-        bsr->left   = left;
-        bsr->off    = ur_mask_3(bits);
-      }
-
-      bsr->bits += len;
-
-      return ur_cue_good;
-    }
+    *out = ( bsr->buf & 2 ) ? ur_jam_back : ur_jam_cell;
+    _bsr_drop(bsr, 2);
   }
+
+  return ur_cue_good;
 }
 
-static inline ur_cue_res_e
-_bsr_log_meme(ur_bsr_t *bsr)
-{
-  bsr->bits += 256;
-  bsr->bytes += 32;
-  bsr->left  -= 32;
-  return ur_cue_meme;
-}
-
+/*
+**  NB: the results at the limits are those of the byte-wise reader
+**  this one replaced, which counted zeros up to 32 bytes on from
+**  the byte it started in:
+**
+**    - a 1 after at most 255 zeros: good.
+**    - the stream ends first: gone, at the end of the stream.
+**    - otherwise: meme, 256 bits on. except that a byte-aligned run
+**      of exactly 256 zeros that ends the stream is gone, not meme.
+*/
 ur_cue_res_e
 ur_bsr_log(ur_bsr_t *bsr, uint8_t *out)
 {
-  uint64_t left = bsr->left;
+  uint8_t    off = ur_mask_3(bsr->bits);
+  uint32_t zeros = 0;
 
-  if ( !left ) {
-    return ur_cue_gone;
-  }
-  else {
-    uint8_t      off = bsr->off;
-    const uint8_t *b = bsr->bytes;
-    uint8_t      byt = b[0] >> off;
-    uint8_t     skip = 0;
+  //  the usual case: a 1 in the lookahead. it is in the input,
+  //  since there are only zeros past the end
+  //
+  {
+    uint64_t low;
 
-    while ( !byt ) {
-      if ( 32 == skip ) {
-        return _bsr_log_meme(bsr);
-      }
+    _bsr_need(bsr, 56);
+    low = bsr->buf & _mask(bsr->cnt);
 
-      //  check the bound before dereferencing to avoid a one-byte over-read
-      //
-      if ( ++skip == left ) {
-        return _bsr_set_gone(bsr, (skip << 3) - off);
-      }
+    if ( low ) {
+      uint8_t len = (uint8_t)ur_tz64(low);
 
-      byt = b[skip];
-    }
-
-    {
-      uint32_t zeros = ur_tz8(byt) + (skip ? ((skip << 3) - off) : 0);
-
-      if ( 255 < zeros ) {
-        return _bsr_log_meme(bsr);
-      }
-      else {
-        uint32_t bits = off + 1 + zeros;
-        uint8_t bytes = bits >> 3;
-
-        left -= bytes;
-
-        bsr->bytes = left ? (b + bytes) : 0;
-        bsr->bits += 1 + zeros;
-        bsr->left  = left;
-        bsr->off   = ur_mask_3(bits);
-
-        *out = zeros;
-        return ur_cue_good;
-      }
+      _bsr_drop(bsr, len + 1);
+      *out = len;
+      return ur_cue_good;
     }
   }
+
+  while ( 256 > zeros ) {
+    uint64_t max, low;
+    uint8_t  len;
+
+    _bsr_need(bsr, 56);
+
+    if ( bsr->bits >= bsr->lim ) {
+      return ur_cue_gone;
+    }
+
+    max = ur_min(bsr->lim - bsr->bits, 256 - zeros);
+    max = ur_min(max, bsr->cnt);
+    low = bsr->buf & _mask(bsr->cnt);
+    len = low ? (uint8_t)ur_tz64(low) : 64;
+
+    if ( len < max ) {
+      _bsr_drop(bsr, len + 1);
+      *out = (uint8_t)(zeros + len);
+      return ur_cue_good;
+    }
+
+    _bsr_drop(bsr, (uint8_t)max);
+    zeros += (uint32_t)max;
+  }
+
+  if ( !off ) {
+    _bsr_need(bsr, 1);
+
+    if ( bsr->bits >= bsr->lim ) {
+      return ur_cue_gone;
+    }
+  }
+
+  return ur_cue_meme;
 }
 
 ur_cue_res_e
@@ -680,143 +540,223 @@ ur_bsr_rub_len(ur_bsr_t *bsr, uint64_t *out)
 
     default: {
       len--;
-      *out = ur_bsr64_any(bsr, len) ^ (1ULL << len);
+      *out = _bsr64_any(bsr, len) ^ (1ULL << len);
     } break;
   }
 
   return ur_cue_good;
 }
 
+ur_cue_res_e
+ur_bsr_next_cold(ur_bsr_t *bsr, ur_cue_tok_t *tok)
+{
+  ur_cue_res_e res;
+
+  _bsr_need(bsr, 56);
+
+  //  the token is in the lookahead after all, and two bits of it
+  //  are input: nothing here can be gone or meme
+  //
+  if ( 2 <= ur_bsr_left(bsr) ) {
+    uint8_t use;
+
+    switch ( ur_bsr_look(bsr->buf, bsr->cnt, tok, &use) ) {
+      case 1: {
+        _bsr_drop(bsr, use);
+        return ur_cue_good;
+      }
+
+      case 2: {
+        _bsr_drop(bsr, use);
+        tok->val = _bsr64_any(bsr, (uint8_t)tok->len);
+        return ur_cue_good;
+      }
+
+      default: break;
+    }
+  }
+
+  //  the rest: step by step
+  //
+  if ( ur_cue_good != (res = ur_bsr_tag(bsr, &tok->tag)) ) {
+    return res;
+  }
+  else if ( ur_jam_cell == tok->tag ) {
+    return ur_cue_good;
+  }
+  else if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &tok->len)) ) {
+    return res;
+  }
+
+  tok->val = ( 62 >= tok->len ) ? _bsr64_any(bsr, (uint8_t)tok->len) : 0;
+
+  return ur_cue_good;
+}
+
 /*
+**  the writer accumulates bits in a 64-bit word: the low [off]
+**  (less than 8) bits of [acc] are pending. a write ORs its bits
+**  in above them, stores all 8 bytes of the word at [cursor], and
+**  advances by the whole bytes among them; the store after it
+**  overwrites the rest. so nothing depends on the buffer's contents.
+**
 **  bitstream-writer operations follow a pattern of an unsafe (inline)
-**  implementation, unsafe wrt to buffer size and reallocation,
-**  wrapped in a public function with buffer size checks.
+**  implementation, unsafe wrt to room in the sink's window, wrapped
+**  in a public function that makes room.
 **
-**  higher-level operations made up of multiple discrete writes check
-**  the buffer size once for all involved writes.
-**
-**  this pattern should be easily adaptable to an alternate bitstream-writer
-**  implementation that flushes accumulated output periodically instead
-**  of reallocating the output buffer.
+**  higher-level operations made up of multiple discrete writes make
+**  room once for all involved writes: [_bsw_room] bytes cover any of
+**  them, the trailing bytes of the last store included. writes of
+**  byte arrays make room as they go.
 */
+#define _bsw_room  48
+
+static inline ur_sink_t*
+_bsw_sink(ur_bsw_t *bsw)
+{
+  return bsw->sink ? bsw->sink : &bsw->mem;
+}
+
+/*
+**  move the sink's window along: room for at least ur_sink_min bytes,
+**  and for [want] if the sink can.
+*/
+static __attribute__((noinline)) void
+_bsw_pour(ur_bsw_t *bsw, uint64_t want)
+{
+  ur_sink_t *sink = _bsw_sink(bsw);
+
+  sink->cursor = bsw->cursor;
+  sink->pour(sink, want);
+  bsw->cursor  = sink->cursor;
+  bsw->end     = sink->end;
+}
+
+static inline void
+_bsw_need(ur_bsw_t *bsw)
+{
+  if ( (bsw->end - bsw->cursor) < _bsw_room ) {
+    _bsw_pour(bsw, _bsw_room);
+  }
+}
+
+/*
+**  write [len] (up to 56) bits; [val] has no others set.
+*/
+static inline void
+_bsw_put(ur_bsw_t *bsw, uint8_t len, uint64_t val)
+{
+  uint64_t acc = bsw->acc | (val << bsw->off);
+  uint8_t  off = bsw->off + len;
+  uint8_t  byt = off >> 3;
+
+  memcpy(bsw->cursor, &acc, 8);
+
+  bsw->cursor += byt;
+  bsw->acc     = acc >> (byt << 3);
+  bsw->off     = ur_mask_3(off);
+  bsw->bits   += len;
+}
+
+/*
+**  write [len] (up to 64) bits; [val] has no others set.
+*/
+static inline void
+_bsw_put64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
+{
+  if ( 56 >= len ) {
+    _bsw_put(bsw, len, val);
+  }
+  else {
+    _bsw_put(bsw, 32, val & 0xffffffffULL);
+    _bsw_put(bsw, len - 32, val >> 32);
+  }
+}
 
 void
 ur_bsw_init(ur_bsw_t *bsw, uint64_t prev, uint64_t size)
 {
-  bsw->prev  = prev;
-  bsw->size  = size;
-  bsw->bytes = calloc(size, 1);
+  (void)prev;
 
-  if ( !bsw->bytes ) {
-    fprintf(stderr,
-            "ur: bitstream-init allocation failed, out of memory\r\n");
-    abort();
-  }
+  memset(bsw, 0, offsetof(ur_bsw_t, mem));
+  ur_sink_mem(&bsw->mem, size);
+
+  bsw->cursor = bsw->mem.cursor;
+  bsw->end    = bsw->mem.end;
+}
+
+void
+ur_bsw_open(ur_bsw_t *bsw, ur_sink_t *sink)
+{
+  memset(bsw, 0, sizeof(*bsw));
+
+  bsw->sink   = sink;
+  bsw->cursor = sink->cursor;
+  bsw->end    = sink->end;
+  bsw->from   = ur_sink_tell(sink);
 }
 
 void
 ur_bsw_grow(ur_bsw_t *bsw, uint64_t step)
 {
-  uint64_t size = bsw->size;
-  uint64_t next = size + step;
-
-  bsw->bytes = realloc(bsw->bytes, next);
-
-  if ( !bsw->bytes ) {
-    fprintf(stderr,
-            "ur: bitstream-write allocation failed, out of memory\r\n");
-    abort();
+  if ( (uint64_t)(bsw->end - bsw->cursor) < step ) {
+    _bsw_pour(bsw, step);
   }
-
-  memset(bsw->bytes + size, 0, step);
-
-  bsw->prev  = size;
-  bsw->size  = next;
 }
 
 ur_bool_t
 ur_bsw_sane(ur_bsw_t *bsw)
 {
-  return (  (8 > bsw->off)
-         && ((bsw->fill << 3) + bsw->off == bsw->bits) );
+  ur_sink_t *sink = _bsw_sink(bsw);
+  ur_bool_t   ret = (8 > bsw->off)
+                 && !(bsw->acc >> bsw->off)
+                 && (bsw->cursor <= bsw->end);
+
+  if ( !sink->error ) {
+    uint64_t pos = sink->base + (uint64_t)(bsw->cursor - sink->start);
+
+    ret = ret && ( bsw->bits == (((pos - bsw->from) << 3) + bsw->off) );
+  }
+
+  return ret;
+}
+
+uint64_t
+ur_bsw_shut(ur_bsw_t *bsw)
+{
+  ur_sink_t *sink = _bsw_sink(bsw);
+  uint64_t   bits = bsw->bits;
+
+  if ( bsw->off ) {
+    _bsw_need(bsw);
+    *bsw->cursor++ = (uint8_t)bsw->acc;
+  }
+
+  sink->cursor = bsw->cursor;
+
+  memset(bsw, 0, offsetof(ur_bsw_t, mem));
+
+  return bits;
 }
 
 uint64_t
 ur_bsw_done(ur_bsw_t *bsw, uint64_t *len, uint8_t **byt)
 {
-  uint64_t bits = bsw->bits;
+  uint64_t bits;
 
-  *len = bsw->fill + !!bsw->off;
-  *byt = bsw->bytes;
+  assert( !bsw->sink );
 
-  memset(bsw, 0, sizeof(*bsw));
+  bits = ur_bsw_shut(bsw);
+  ur_sink_mem_done(&bsw->mem, len, byt);
 
   return bits;
-}
-
-static inline void
-_bsw_bit_unsafe(ur_bsw_t *bsw, uint8_t bit)
-{
-  uint64_t fill = bsw->fill;
-  uint8_t   off = bsw->off;
-
-  bsw->bytes[fill] ^= (bit & 1) << off;
-
-  if ( 7 == off ) {
-    bsw->fill = 1 + fill;
-    bsw->off  = 0;
-  }
-  else {
-    bsw->off  = 1 + off;
-  }
-
-  bsw->bits++;
 }
 
 void
 ur_bsw_bit(ur_bsw_t *bsw, uint8_t bit)
 {
-  if (  (7 == bsw->off)
-     && ((1 + bsw->fill) == bsw->size) )
-  {
-    ur_bsw_grow(bsw, bsw->prev);
-  }
-
-  _bsw_bit_unsafe(bsw, bit);
-}
-
-static inline void
-_bsw8_unsafe(ur_bsw_t *bsw, uint8_t len, uint8_t byt)
-{
-  uint64_t fill = bsw->fill;
-  uint8_t   off = bsw->off;
-  uint8_t rest = 8 - off;
-  uint8_t l, m;
-
-  //  the least-significant bits of the input become the
-  //  most-significant bits of a byte in the output stream
-  //
-  if ( len < rest ) {
-    l = byt & ((1 << len) - 1);
-
-    bsw->bytes[fill] ^= l << off;
-    bsw->off = off + len;
-  }
-  //  and vice-versa
-  //
-  else {
-    l = byt & ((1 << rest) - 1);
-    m = byt >> rest;
-
-    bsw->bytes[fill++] ^= l << off;
-    off = len - rest;
-    bsw->bytes[fill]    = m & ((1 << off) - 1);
-
-    bsw->fill = fill;
-    bsw->off  = off;
-  }
-
-  bsw->bits += len;
+  _bsw_need(bsw);
+  _bsw_put(bsw, 1, bit & 1);
 }
 
 void
@@ -824,462 +764,239 @@ ur_bsw8(ur_bsw_t *bsw, uint8_t len, uint8_t byt)
 {
   len = ur_min(8, len);
 
-  if ( bsw->fill + !!((bsw->off + len) >> 3) >= bsw->size ) {
-    ur_bsw_grow(bsw, bsw->prev);
-  }
-
-  _bsw8_unsafe(bsw, len, byt);
-}
-
-static inline void
-_bsw32_unsafe(ur_bsw_t *bsw, uint8_t len, uint32_t val)
-{
-  uint64_t  fill = bsw->fill;
-  uint8_t    off = bsw->off;
-  uint8_t *bytes = bsw->bytes;
-
-  bsw->bits += len;
-
-  if ( off ) {
-    uint8_t rest = 8 - off;
-
-    if ( len < rest ) {
-      bytes[fill] ^= (val & ((1 << len) - 1)) << off;
-      bsw->off = off + len;
-      return;
-    }
-
-    bytes[fill++] ^= (val & ((1 << rest) - 1)) << off;
-    val >>= rest;
-    len  -= rest;
-  }
-
-  switch ( len >> 3 ) {
-    case 4: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-
-      //  no offset is possible here
-      //
-      bsw->fill = fill;
-      bsw->off  = 0;
-      return;
-    }
-
-    case 3: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      val >>= 24;
-    } break;
-
-    case 2: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      val >>= 16;
-    } break;
-
-    case 1: {
-      bytes[fill++] = ur_mask_8(val);
-      val >>= 8;
-    } break;
-  }
-
-  off = ur_mask_3(len);
-
-  if ( off ) {
-    bytes[fill] = (uint8_t)(val & ((1 << off) - 1));
-  }
-
-  bsw->fill = fill;
-  bsw->off  = off;
+  _bsw_need(bsw);
+  _bsw_put(bsw, len, byt & _mask(len));
 }
 
 void
 ur_bsw32(ur_bsw_t *bsw, uint8_t len, uint32_t val)
 {
-  uint8_t need;
+  len = ur_min(32, len);
 
-  len  = ur_min(32, len);
-  need = ur_bloq_up3( bsw->off + len );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw32_unsafe(bsw, len, val);
-}
-
-static inline void
-_bsw64_unsafe(ur_bsw_t *bsw, uint8_t len, uint64_t val)
-{
-  uint64_t  fill = bsw->fill;
-  uint8_t    off = bsw->off;
-  uint8_t *bytes = bsw->bytes;
-
-  bsw->bits += len;
-
-  if ( off ) {
-    uint8_t rest = 8 - off;
-
-    if ( len < rest ) {
-      bytes[fill] ^= (val & ((1 << len) - 1)) << off;
-      bsw->off = off + len;
-      return;
-    }
-
-    bytes[fill++] ^= (val & ((1 << rest) - 1)) << off;
-    val >>= rest;
-    len  -= rest;
-  }
-
-  switch ( len >> 3 ) {
-    case 8: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-      bytes[fill++] = ur_mask_8(val >> 32);
-      bytes[fill++] = ur_mask_8(val >> 40);
-      bytes[fill++] = ur_mask_8(val >> 48);
-      bytes[fill++] = ur_mask_8(val >> 56);
-
-      //  no offset is possible here
-      //
-      bsw->fill = fill;
-      bsw->off  = 0;
-      return;
-    }
-
-    case 7: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-      bytes[fill++] = ur_mask_8(val >> 32);
-      bytes[fill++] = ur_mask_8(val >> 40);
-      bytes[fill++] = ur_mask_8(val >> 48);
-      val >>= 56;
-    } break;
-
-    case 6: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-      bytes[fill++] = ur_mask_8(val >> 32);
-      bytes[fill++] = ur_mask_8(val >> 40);
-      val >>= 48;
-    } break;
-
-    case 5: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-      bytes[fill++] = ur_mask_8(val >> 32);
-      val >>= 40;
-    } break;
-
-    case 4: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      bytes[fill++] = ur_mask_8(val >> 24);
-      val >>= 32;
-    } break;
-
-    case 3: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      bytes[fill++] = ur_mask_8(val >> 16);
-      val >>= 24;
-    } break;
-
-    case 2: {
-      bytes[fill++] = ur_mask_8(val);
-      bytes[fill++] = ur_mask_8(val >>  8);
-      val >>= 16;
-    } break;
-
-    case 1: {
-      bytes[fill++] = ur_mask_8(val);
-      val >>= 8;
-    } break;
-  }
-
-  off = ur_mask_3(len);
-
-  if ( off ) {
-    bytes[fill] = (uint8_t)(val & ((1 << off) - 1));
-  }
-
-  bsw->fill = fill;
-  bsw->off  = off;
+  _bsw_need(bsw);
+  _bsw_put(bsw, len, val & _mask(len));
 }
 
 void
 ur_bsw64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
 {
-  uint8_t need;
+  len = ur_min(64, len);
 
-  len  = ur_min(64, len);
-  need = ur_bloq_up3( bsw->off + len );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw64_unsafe(bsw, len, val);
+  _bsw_need(bsw);
+  _bsw_put64(bsw, len, val & _mask64(len));
 }
 
+/*
+**  write [len] bits of a byte array, making room as needed.
+*/
 static inline void
-_bsw_bytes_unsafe(ur_bsw_t *bsw, const uint64_t len, const uint8_t* src)
+_bsw_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *src)
 {
-  uint64_t fill = bsw->fill;
-  uint8_t   off = bsw->off;
-  uint8_t  *dst = bsw->bytes + fill;
+  uint64_t byt = len >> 3;
+  uint8_t  bit = ur_mask_3(len);
+  uint8_t  off = bsw->off;
 
-  if ( !off ) {
-    const uint64_t len_byt = len >> 3;
-    const uint8_t  len_bit = ur_mask_3(len);
+  while ( byt ) {
+    uint64_t max = (uint64_t)(bsw->end - bsw->cursor);
 
-    memcpy(dst, src, len_byt);
-    bsw->fill = fill + len_byt;
-
-    if ( len_bit ) {
-      dst[len_byt] = src[len_byt] & ((1 << len_bit) - 1);
-      bsw->off = len_bit;
+    if ( max < _bsw_room ) {
+      _bsw_pour(bsw, byt + _bsw_room);
+      continue;
     }
-  }
-  else  {
-    const uint8_t rest = 8 - off;
 
-    if ( rest >= len ) {
-      uint16_t ful = off + len;
+    max = ur_min(max - 8, byt);
 
-      *dst ^= (*src & ((1 << len) - 1)) << off;
-
-      if ( ful >> 3 ) {
-        bsw->fill = fill + 1;
-      }
-
-      bsw->off = ur_mask_3(ful);
+    if ( !off ) {
+      memcpy(bsw->cursor, src, max);
     }
     else {
-      const uint64_t     nel = len - rest;
-      const uint64_t len_byt = nel >> 3;
-      const uint8_t  len_bit = ur_mask_3(nel);
-
-      *dst++ ^= *src << off;
-
-      for ( uint64_t i = 0; i < len_byt; i++ ) {
-        dst[i] = (src[i] >> rest) ^ (src[i + 1] << off);
-      }
-
-      {
-        uint8_t  tal = (src[len_byt] >> rest)
-                     ^ (( off >= len_bit ) ? 0 : (src[len_byt + 1] << off));
-        dst[len_byt] = tal & ((1 << len_bit) - 1);
-      }
-
-      bsw->fill = fill + len_byt + 1;
-      bsw->off  = len_bit;
+      bsw->acc = _shift_bytes(bsw->cursor, src, max, off, bsw->acc);
     }
+
+    bsw->cursor += max;
+    bsw->bits   += max << 3;
+    src         += max;
+    byt         -= max;
   }
 
-  bsw->bits += len;
+  if ( bit ) {
+    _bsw_need(bsw);
+    _bsw_put(bsw, bit, *src & _mask(bit));
+  }
 }
 
 void
-ur_bsw_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt)
+ur_bsw_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt)
 {
-  uint64_t need = ur_bloq_up3(len + bsw->off);
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw_bytes_unsafe(bsw, len, byt);
+  _bsw_bytes(bsw, len, byt);
 }
 
+/*
+**  write [n] (up to 255) zeros and a 1.
+*/
 static inline void
 _bsw_bex_unsafe(ur_bsw_t *bsw, uint8_t n)
 {
-  uint64_t fill = bsw->fill;
-  uint8_t   off = bsw->off;
-  uint32_t bits = n + off;
-
-  fill += bits >> 3;
-  off   = ur_mask_3(bits);
-
-  bsw->bytes[fill] ^= 1 << off;
-
-  if ( 7 == off ) {
-    bsw->off  = 0;
-    bsw->fill = 1 + fill;
-  }
-  else {
-    bsw->off  = 1 + off;
-    bsw->fill = fill;
+  while ( 56 <= n ) {
+    _bsw_put(bsw, 56, 0);
+    n -= 56;
   }
 
-  bsw->bits += 1 + n;
+  _bsw_put(bsw, n + 1, 1ULL << n);
 }
 
 void
 ur_bsw_bex(ur_bsw_t *bsw, uint8_t n)
 {
-  uint64_t need = ur_bloq_up3(1 + n + bsw->off);
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
+  _bsw_need(bsw);
   _bsw_bex_unsafe(bsw, n);
 }
 
+/*
+**  write the [tag_len] (up to 2) bits of [tag], then [len] (up to 64)
+**  run-length prefixed bits (a la +mat); [val] has no others set.
+*/
 static inline void
-_bsw_mat64_unsafe(ur_bsw_t *bsw, uint8_t len, uint64_t val)
+_bsw_mat64_unsafe(ur_bsw_t *bsw,
+                  uint8_t  tag_len,
+                  uint64_t     tag,
+                  uint8_t      len,
+                  uint64_t     val)
 {
   if ( 0 == len ) {
-    _bsw_bit_unsafe(bsw, 1);
+    _bsw_put(bsw, tag_len + 1, tag | (1ULL << tag_len));
   }
   else {
-    {
-      uint8_t nel = ur_met0_64(len);
-      _bsw_bex_unsafe(bsw, nel);
-      _bsw64_unsafe(bsw, nel - 1, len);
-    }
+    //  the prefix: [nel] zeros and a 1, then [len] without its high bit
+    //
+    uint8_t      nel = ur_met0_64((uint64_t)len);
+    uint64_t     pre = (1ULL << nel)
+                     | ((uint64_t)(len & _mask(nel - 1)) << (nel + 1));
+    uint8_t  pre_len = tag_len + (2 * nel);
 
-    _bsw64_unsafe(bsw, len, val);
+    pre = tag | (pre << tag_len);
+
+    if ( 56 >= (pre_len + len) ) {
+      _bsw_put(bsw, pre_len + len, pre | (val << pre_len));
+    }
+    else {
+      _bsw_put(bsw, pre_len, pre);
+      _bsw_put64(bsw, len, val);
+    }
   }
 }
-
-/*
-*  the length of a "mat" run-length encoded atom of [len] bits
-*/
-#define MAT_LEN(len)  ( ( 0 == len ) ? 1 : len + (2 * ur_met0_64((uint64_t)len)) )
 
 void
 ur_bsw_mat64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
 {
-  uint8_t need;
+  len = ur_min(64, len);
 
-  len  = ur_min(64, len);
-  need = ur_bloq_up3( bsw->off + MAT_LEN(len) );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw_mat64_unsafe(bsw, len, val);
+  _bsw_need(bsw);
+  _bsw_mat64_unsafe(bsw, 0, 0, len, val & _mask64(len));
 }
 
+/*
+**  write the [tag_len] (up to 2) bits of [tag], then [len]
+**  run-length prefixed bits of a byte array (a la +mat).
+*/
 static inline void
-_bsw_mat_bytes_unsafe(ur_bsw_t *bsw, uint64_t len, uint8_t *byt)
+_bsw_mat_bytes(ur_bsw_t  *bsw,
+               uint8_t tag_len,
+               uint64_t    tag,
+               uint64_t    len,
+               const uint8_t *byt)
 {
+  _bsw_need(bsw);
+
   if ( 0 == len ) {
-    _bsw_bit_unsafe(bsw, 1);
+    _bsw_put(bsw, tag_len + 1, tag | (1ULL << tag_len));
   }
   else {
-    //  write run-length
+    uint8_t     nel = ur_met0_64(len);
+    uint8_t pre_len = tag_len + (2 * nel);
+
+    //  the tag and the prefix in one write, if they fit
     //
-    {
-      uint8_t nel = ur_met0_64(len);
+    if ( 56 >= pre_len ) {
+      uint64_t pre = (1ULL << nel) | ((len & _mask(nel - 1)) << (nel + 1));
+
+      _bsw_put(bsw, pre_len, tag | (pre << tag_len));
+    }
+    else {
+      _bsw_put(bsw, tag_len, tag);
       _bsw_bex_unsafe(bsw, nel);
-      _bsw64_unsafe(bsw, nel - 1, len);
+      _bsw_put64(bsw, nel - 1, len & _mask(nel - 1));
     }
 
-    _bsw_bytes_unsafe(bsw, len, byt);
+    _bsw_bytes(bsw, len, byt);
   }
 }
 
 void
-ur_bsw_mat_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt)
+ur_bsw_mat_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt)
 {
-  uint64_t need = ur_bloq_up3( bsw->off + MAT_LEN(len) );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw_mat_bytes_unsafe(bsw, len, byt);
-}
-
-static inline void
-_bsw_back64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
-{
-  _bsw8_unsafe(bsw, 2, 3);
-  _bsw_mat64_unsafe(bsw, len, val);
+  _bsw_mat_bytes(bsw, 0, 0, len, byt);
 }
 
 void
 ur_bsw_back64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
 {
-  uint8_t need;
+  len = ur_min(64, len);
 
-  len  = ur_min(64, len);
-  need = ur_bloq_up3( 2 + bsw->off + MAT_LEN(len) );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw_back64(bsw, len, val);
+  _bsw_need(bsw);
+  _bsw_mat64_unsafe(bsw, 2, 3, len, val & _mask64(len));
 }
 
-static inline void
-_bsw_atom64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
+void
+ur_bsw_back32(ur_bsw_t *bsw, uint8_t len, uint32_t val)
 {
-  _bsw_bit_unsafe(bsw, 0);
-  _bsw_mat64_unsafe(bsw, len, val);
+  len = ur_min(32, len);
+
+  _bsw_need(bsw);
+  _bsw_mat64_unsafe(bsw, 2, 3, len, val & _mask(len));
 }
 
 void
 ur_bsw_atom64(ur_bsw_t *bsw, uint8_t len, uint64_t val)
 {
-  uint8_t need;
+  len = ur_min(64, len);
 
-  len  = ur_min(64, len);
-  need = ur_bloq_up3( 1 + bsw->off + MAT_LEN(len) );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw_atom64(bsw, len, val);
-}
-
-static inline void
-_bsw_atom_bytes_unsafe(ur_bsw_t *bsw, uint64_t len, uint8_t *byt)
-{
-  _bsw_bit_unsafe(bsw, 0);
-  _bsw_mat_bytes_unsafe(bsw, len, byt);
+  _bsw_need(bsw);
+  _bsw_mat64_unsafe(bsw, 1, 0, len, val & _mask64(len));
 }
 
 void
-ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, uint8_t *byt)
+ur_bsw_atom32(ur_bsw_t *bsw, uint8_t len, uint32_t val)
 {
-  uint64_t need = ur_bloq_up3( 1 + bsw->off + MAT_LEN(len) );
+  len = ur_min(32, len);
 
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
+  _bsw_need(bsw);
+  _bsw_mat64_unsafe(bsw, 1, 0, len, val & _mask(len));
+}
 
-  _bsw_atom_bytes_unsafe(bsw, len, byt);
+void
+ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt)
+{
+  _bsw_mat_bytes(bsw, 1, 0, len, byt);
+}
+
+//  NB: words in memory are bytes in order on a little-endian host
+//
+void
+ur_bsw_atom_words32(ur_bsw_t *bsw, uint64_t len, const uint32_t *wor)
+{
+  _bsw_mat_bytes(bsw, 1, 0, len, (const uint8_t*)wor);
+}
+
+void
+ur_bsw_atom_words64(ur_bsw_t *bsw, uint64_t len, const uint64_t *wor)
+{
+  _bsw_mat_bytes(bsw, 1, 0, len, (const uint8_t*)wor);
 }
 
 void
 ur_bsw_cell(ur_bsw_t *bsw)
 {
-  uint8_t need = ur_bloq_up3( 2 + bsw->off );
-
-  if ( bsw->fill + need >= bsw->size ) {
-    ur_bsw_grow(bsw, ur_max(need, bsw->prev));
-  }
-
-  _bsw8_unsafe(bsw, 2, 1);
+  _bsw_need(bsw);
+  _bsw_put(bsw, 2, 1);
 }

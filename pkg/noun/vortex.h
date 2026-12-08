@@ -28,6 +28,14 @@
       U3_DEFINE_PAIR(u3v_arvo, U3V_ARVO_BODY);
       U3_DEFINE_PAIR(u3v_home, U3V_HOME_BODY);
 
+    /* u3v_blew: terminal window size.
+    */
+      typedef struct {
+        c3_h  col_h;                        //  columns
+        c3_h  row_h;                        //  rows
+      } u3v_blew;
+
+
   /**  Globals.
   **/
       /// Arvo internal state.
@@ -57,6 +65,10 @@
     */
       u3_weak
       u3v_boot(u3_noun eve);
+
+    /* u3v_Ivory_canon_t: canonicalize the ivory pill before a lite boot.
+    */
+      extern c3_t u3v_Ivory_canon_t;
 
     /* u3v_boot_lite(): light bootstrap sequence, just making a kernel.
     */
@@ -103,6 +115,9 @@
       u3v_poke(u3_noun sam);
 
     /* u3v_poke_sure(): inject an event, saving new state if successful.
+    **
+    **   on success, home-road gains are still deferred: free what you
+    **   won't keep of [*pro], then call u3a_defer_close().
     */
       c3_o
       u3v_poke_sure(c3_w mil_w, u3_noun eve, u3_noun* pro);
@@ -110,17 +125,17 @@
     /* u3v_tank(): dump single tank.
     */
       void
-      u3v_tank(u3_noun blu, c3_l tab_l, u3_noun tac);
+      u3v_tank(u3v_blew blu_u, c3_l tab_l, u3_noun tac);
 
     /* u3v_punt(): dump tank list.
     */
       void
-      u3v_punt(u3_noun blu, c3_l tab_l, u3_noun tac);
+      u3v_punt(u3v_blew blu_u, c3_l tab_l, u3_noun tac);
 
     /* u3v_sway(): print trace.
     */
       void
-      u3v_sway(u3_noun blu, c3_l tab_l, u3_noun tax);
+      u3v_sway(u3v_blew blu_u, c3_l tab_l, u3_noun tax);
 
     /* u3v_plan(): queue ovum (external).
     */

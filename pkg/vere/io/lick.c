@@ -134,7 +134,7 @@ _lick_send_noun(u3_chan* can_u, u3_noun nun)
   c3_y* byt_y;
   c3_d  len_d;
 
-  u3s_jam_xeno(nun, &len_d, &byt_y);
+  u3s_ram_xeno(nun, &len_d, &byt_y);
   u3z(nun);
   u3_newt_send((u3_mojo*)&can_u->mor_u, len_d, byt_y);
 }
@@ -200,8 +200,15 @@ _lick_close_chan(u3_chan* can_u)
   u3_shan* san_u = can_u->san_u;
   u3_lick* lic_u = san_u->gen_u->lic_u;
   u3_port* gen_u = san_u->gen_u;
-  gen_u->con_o = c3n;
   u3_chan*  inn_u;
+
+  //  already closing; freed from the close callback. teardown is idempotent.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
+  gen_u->con_o = c3n;
   //  remove chan from server's connection list.
   //
   if ( san_u->can_u == can_u ) {
@@ -245,12 +252,24 @@ _lick_moor_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
 {
   u3_chan*  can_u = (u3_chan*)ptr_v;
 
+  //  already closing; freed from the close callback.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
   if ( err_i != UV_EOF ) {
     u3l_log("lick: moor bail %zd %s", err_i, err_c);
+
+    //  notify the client, unless it's already gone: writing to a dead
+    //  pipe fails again and re-enters here before liv_o is cleared.
+    //
     if ( _(can_u->liv_o) ) {
-      _lick_send_noun(can_u, u3nq(0, c3__bail, u3i_word(err_i),
-                      u3i_string(err_c)));
       can_u->liv_o = c3n;
+      if ( (UV_EPIPE != err_i) && (UV_ECONNRESET != err_i) ) {
+        _lick_send_noun(can_u, u3nq(0, c3__bail, u3i_word(err_i),
+                        u3i_string(err_c)));
+      }
     }
   }
   _lick_close_chan(can_u);

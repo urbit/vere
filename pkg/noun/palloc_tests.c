@@ -169,6 +169,244 @@ _test_palloc(void)
   _ifree(sop_p);
 }
 
+/* _test_realloc(): a reallocation is where a new allocation of its
+**                  length would be: a page allocation that still fills
+**                  more than half a page stays, and gives back the whole
+**                  pages past it; one that a chunk would hold moves into
+**                  a chunk, and gives back every page.
+*/
+static void
+_test_realloc(void)
+{
+  c3_w    pag_w = (c3_w)1 << u3a_page;
+  u3_post pos_p, new_p, nex_p;
+  c3_w*   wor_w;
+  c3_w    i_w;
+  //  from 8 pages: [words asked for, pages kept; 0: a chunk]
+  //
+  c3_w    cas_w[9][2] = {
+    { (8 * pag_w),     8 },   //  the same
+    { (8 * pag_w) - 1, 8 },   //  shorter, in the last page
+    { (7 * pag_w) + 1, 8 },
+    { (7 * pag_w),     7 },   //  a page shorter
+    { (2 * pag_w) + 5, 3 },
+    { (pag_w / 2) + 1, 1 },   //  the least that is a page
+    { (pag_w / 2),     0 },   //  the most that is a chunk
+    { 5,               0 },
+    { 0,               0 }
+  };
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+
+  for ( i_w = 0; i_w < 9; i_w++ ) {
+    c3_w len_w = cas_w[i_w][0];
+    c3_w kep_w = cas_w[i_w][1];
+
+    pos_p = _imalloc(8 * pag_w);
+    wor_w = u3a_into(pos_p);
+    wor_w[0] = 0xcafe;
+    wor_w[3] = 0xbeef;
+
+    new_p = _irealloc(pos_p, len_w);
+    wor_w = u3a_into(new_p);
+
+    if ( len_w && ((0xcafe != wor_w[0]) || (0xbeef != wor_w[3])) ) {
+      fprintf(stderr, "palloc: realloc %"PRIc3_w": words\r\n", len_w);
+      exit(1);
+    }
+
+    if ( kep_w ) {
+      if ( new_p != pos_p ) {
+        fprintf(stderr, "palloc: realloc %"PRIc3_w": moved\r\n", len_w);
+        exit(1);
+      }
+
+      if ( kep_w != _pages_size(post_to_page(new_p)) ) {
+        fprintf(stderr, "palloc: realloc %"PRIc3_w": %"PRIc3_w" pages\r\n",
+                        len_w, _pages_size(post_to_page(new_p)));
+        exit(1);
+      }
+
+      //  grown again inside its pages: where it is
+      //
+      nex_p = _irealloc(new_p, kep_w * pag_w);
+
+      if ( nex_p != new_p ) {
+        fprintf(stderr, "palloc: realloc %"PRIc3_w": moved to grow\r\n", len_w);
+        exit(1);
+      }
+
+      _ifree(nex_p);
+    }
+    else {
+      u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+
+      if (  (new_p == pos_p)
+         || (u3a_rest_pg >= dir_u[post_to_page(new_p)]) )
+      {
+        fprintf(stderr, "palloc: realloc %"PRIc3_w": not in a chunk\r\n", len_w);
+        exit(1);
+      }
+
+      //  all 8 pages came back: the next 8 are the same ones
+      //
+      nex_p = _imalloc(8 * pag_w);
+
+      if ( nex_p != pos_p ) {
+        fprintf(stderr, "palloc: realloc %"PRIc3_w": pages kept\r\n", len_w);
+        exit(1);
+      }
+
+      _ifree(nex_p);
+      _ifree(new_p);
+    }
+  }
+
+  //  one page, likewise
+  //
+  {
+    pos_p = _imalloc(pag_w);
+    new_p = _irealloc(pos_p, (pag_w / 2) + 1);
+
+    if ( new_p != pos_p ) {
+      fprintf(stderr, "palloc: realloc: one page moved\r\n");
+      exit(1);
+    }
+
+    new_p = _irealloc(pos_p, 5);
+
+    if ( new_p == pos_p ) {
+      fprintf(stderr, "palloc: realloc: one page to a chunk\r\n");
+      exit(1);
+    }
+
+    _ifree(new_p);
+  }
+}
+
+/* _test_jump_check(): class [bit_g]'s list holds exactly its chunk pages
+**                     with a free chunk; returns out-of-order links.
+*/
+static c3_w
+_test_jump_check(c3_g bit_g)
+{
+  u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_y*  see_y = c3_calloc(HEAP.len_w);
+  c3_w   lis_w = 0, liv_w = 0, inv_w = 0, pag_w;
+  u3_post bit_p = HEAP.wee_p[bit_g];
+  u3a_crag* pre_u = 0;
+
+  while ( bit_p ) {
+    u3a_crag* bit_u = u3to(u3a_crag, bit_p);
+
+    if (  (bit_u->pag_w >= HEAP.len_w)
+       || (dir_u[bit_u->pag_w] != bit_p)
+       || ((bit_g + u3a_min_log) != bit_u->log_s)
+       || !bit_u->fre_s
+       || see_y[bit_u->pag_w] )
+    {
+      fprintf(stderr, "palloc: jump: bad list entry, page %"PRIc3_w"\r\n",
+                      bit_u->pag_w);
+      exit(1);
+    }
+
+    see_y[bit_u->pag_w] = 1;
+    lis_w++;
+    if ( pre_u && (pre_u->pag_w > bit_u->pag_w) ) inv_w++;
+    pre_u = bit_u;
+    bit_p = bit_u->nex_p;
+  }
+
+  for ( pag_w = 0; pag_w < HEAP.len_w; pag_w++ ) {
+    u3_post dir_p = dir_u[pag_w];
+
+    if ( dir_p > u3a_rest_pg ) {
+      u3a_crag* pag_u = u3to(u3a_crag, dir_p);
+
+      if ( ((bit_g + u3a_min_log) == pag_u->log_s) && pag_u->fre_s ) {
+        liv_w++;
+      }
+    }
+  }
+
+  if ( lis_w != liv_w ) {
+    fprintf(stderr, "palloc: jump: %"PRIc3_w" listed, %"PRIc3_w" with room\r\n",
+                    lis_w, liv_w);
+    exit(1);
+  }
+
+  c3_free(see_y);
+  return inv_w;
+}
+
+/* _test_jump(): random allocations and frees on the home road keep the
+**               chunk-page lists exact, with stale hints dropped.
+*/
+static void
+_test_jump(void)
+{
+  const c3_w num_w = 1U << 17;
+  u3_post*   pos_p = c3_calloc(sizeof(u3_post) * num_w);
+  c3_d       ran_d = 0x9e3779b97f4a7c15ULL;
+  c3_w       rnd_w, i_w, j_w, inv_w = 0;
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+  _jump_reset();
+
+#define _RAND() ( ran_d ^= ran_d << 13, ran_d ^= ran_d >> 7, \
+                  ran_d ^= ran_d << 17, (c3_w)ran_d )
+
+  for ( rnd_w = 0; rnd_w < 8; rnd_w++ ) {
+    //  fill empty slots: mostly the smallest classes, some larger,
+    //  some multi-page, so emptied pages get reused differently
+    //
+    for ( i_w = 0; i_w < num_w; i_w++ ) {
+      if ( !pos_p[i_w] ) {
+        c3_w r_w   = _RAND() & 255;
+        c3_w len_w = ( r_w < 200 ) ? u3a_minimum
+                   : ( r_w < 250 ) ? (c3_w)1 << (u3a_min_log + 1 + (r_w & 3))
+                   : ((c3_w)1 << u3a_page) + (r_w & 7);
+        pos_p[i_w] = _imalloc(len_w);
+      }
+    }
+
+    //  free a random half, so pages go non-full and empty in random order
+    //
+    for ( j_w = 0; j_w < (num_w >> 1); j_w++ ) {
+      i_w = _RAND() & (num_w - 1);
+      if ( pos_p[i_w] ) {
+        _ifree(pos_p[i_w]);
+        pos_p[i_w] = 0;
+      }
+    }
+
+    for ( c3_g bit_g = 0; bit_g < u3a_crag_no; bit_g++ ) {
+      inv_w += _test_jump_check(bit_g);
+    }
+  }
+
+#undef _RAND
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    if ( pos_p[i_w] ) _ifree(pos_p[i_w]);
+  }
+
+  //  NB: free page runs' records are chunks, so lists needn't be empty
+  //
+  for ( c3_g bit_g = 0; bit_g < u3a_crag_no; bit_g++ ) {
+    (void)_test_jump_check(bit_g);
+  }
+
+  fprintf(stderr, "palloc: jump: %"PRIc3_w" out-of-order links\r\n", inv_w);
+  c3_free(pos_p);
+}
+
 #ifdef VERE64
 static void
 _test_palloc_d(void)
@@ -272,8 +510,14 @@ main(int argc, char* argv[])
   _test_print_pages(10);
   fprintf(stderr, "\n");
 
+  _test_jump();
+  fprintf(stderr, "palloc jump okeedokee\n\n");
+
   _test_palloc();
   fprintf(stderr, "palloc okeedokee\n\n");
+
+  _test_realloc();
+  fprintf(stderr, "palloc realloc okeedokee\n\n");
 
 #ifdef VERE64
   _test_palloc_d();

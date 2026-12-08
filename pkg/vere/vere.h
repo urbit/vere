@@ -153,10 +153,7 @@
     /* u3_utat: unix terminal state.
     */
       typedef struct {
-        struct {
-          c3_h  col_h;                      //  columns
-          c3_h  row_h;                      //  rows
-        } siz;
+        u3v_blew siz;                       //  window size
 
         struct {
           u3_noun lin;                      //  bottom line (stub)
@@ -299,6 +296,7 @@
         c3_y    lom_y;                      //      loom bex
         c3_y    lut_y;                      //      urth-loom bex
         c3_w    per_w;                      //  -M, cap persistent memo cache
+        c3_w    san_w;                      //      sand zone of a road, in MB
         c3_c*   til_c;                      //  -n, play till eve_d
         c3_o    pro;                        //  -P, profile
         c3_s    per_s;                      //      http port
@@ -550,7 +548,7 @@
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed
           c3_d             epo_d;               //  current epoch number
-          c3_h            hit_h[100];          //  batch histogram
+          c3_h            hit_h[101];          //  batch histogram, by length
           struct {                              //  new write queue
             u3_feat*       ent_u;               //  queue entry (highest)
             u3_feat*       ext_u;               //  queue exit (lowest)
@@ -566,6 +564,7 @@
             c3_o           ret_o;               //  result
             c3_d           eve_d;               //  first event
             c3_d           len_d;               //  number of events XX len_d
+            c3_d           tim_d;               //  nanoseconds in the write
             c3_y*          byt_y[100];          //  array of bytes
             size_t         siz_i[100];          //  array of lengths
           } sav_u;
@@ -1084,9 +1083,9 @@
         void
         u3_term_stop_spinner(void);
 
-      /* u3_term_get_blew(): return window size [columns rows].
+      /* u3_term_get_blew(): return window size {columns, rows}.
       */
-        u3_noun
+        u3v_blew
         u3_term_get_blew(c3_h tid_h);
 
       /* u3_term_ef_winc(): window change.
@@ -1482,14 +1481,45 @@
         c3_h
         u3_readdir_r(DIR *dirp, struct dirent *entry, struct dirent **result);
 
-      /* u3_melt_all(): canonicalize persistent state
+      /* u3_melt_opt: melt and meld options, as a bitmap.
       */
-        c3_w
-        u3_melt_all(FILE*);
+        enum {
+          u3_melt_memo = 1 << 0,  //  drop the persistent memo cache
+          u3_melt_ford = 1 << 1,  //  drop the ford memo cache
+          u3_melt_cold = 1 << 2,  //  prune cold state of unreachable batteries
+          u3_melt_mass = 1 << 3,  //  walk the arvo state by |mass label
+          u3_melt_tell = 1 << 4,  //  report each root's duplicates
+        };
 
-      /* u3_meld_all(): canonicalize persistent nouns and compact state.
+      /* u3_melt_all(): canonicalize persistent state, per options [opt_w].
       */
         c3_w
-        u3_meld_all(FILE*, c3_o, c3_o);
+        u3_melt_all(FILE*, c3_w opt_w);
+
+      /* u3_melt_pick(): limit the next u3_melt_all() to the roots at or
+      **                 under the [len_w] label paths [pax_c], which must
+      **                 outlive it (u3_melt_mass). none: everything.
+      **                 not with u3_melt_cold, which needs the whole
+      **                 state canonical.
+      */
+        void
+        u3_melt_pick(c3_c* const* pax_c, c3_w len_w);
+
+      /* u3_melt_hits(): the roots that the paths picked for the last
+      **                 u3_melt_all() matched.
+      */
+        c3_w
+        u3_melt_hits(void);
+
+      /* u3_melt_told(): the last u3_melt_all()'s report (u3_melt_tell).
+      */
+        const c3_c*
+        u3_melt_told(void);
+
+      /* u3_meld_all(): canonicalize persistent nouns and compact state,
+      **                per options [opt_w].
+      */
+        c3_w
+        u3_meld_all(FILE*, c3_w opt_w);
 
 #endif /* ifndef U3_VERE_H */

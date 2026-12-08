@@ -949,6 +949,297 @@ _test_slaw_nul(void)
   return ret_i;
 }
 
+/* _test_json_de_array(): a parse error inside an array returns ~, and the
+** happy path still parses. The fix guards the error-path free of the
+** array frame's borrowed tail pointer (#1142); this is a smoke test of
+** the error path (the loom corruption it guards against is
+** layout-dependent and only reliably bails on a large, populated loom).
+*/
+static c3_i
+_test_json_de_array(void)
+{
+  c3_i ret_i = 1;
+
+  {
+    u3_noun inp = u3i_string("[1,2");
+    u3_noun pro = u3qe_json_de(inp);
+
+    if ( u3_nul != pro ) {
+      fprintf(stderr, "json_de: unterminated array should be ~\r\n");
+      ret_i = 0;
+    }
+    u3z(inp); u3z(pro);
+  }
+
+  {
+    u3_noun inp = u3i_string("[1,2]");
+    u3_noun pro = u3qe_json_de(inp);
+
+    if ( (c3n == u3du(pro)) || (u3_nul != u3h(pro)) ) {
+      fprintf(stderr, "json_de: happy path should parse to [~ json]\r\n");
+      ret_i = 0;
+    }
+    u3z(inp); u3z(pro);
+  }
+
+  return ret_i;
+}
+
+static c3_i
+_cut_check(c3_g a_g, u3_atom b, u3_atom c, u3_atom d,
+           u3_atom exp, const c3_c* cas_c)
+{
+  u3_atom pro = u3qc_cut(a_g, b, c, d);
+  c3_i  ret_i = 1;
+
+  if ( c3n == u3r_sing(exp, pro) ) {
+    fprintf(stderr, "test cut fail: %s\r\n", cas_c);
+    u3m_p("expected", exp);
+    u3m_p("got", pro);
+    ret_i = 0;
+  }
+
+  u3z(b); u3z(c); u3z(exp); u3z(pro);
+  return ret_i;
+}
+
+static c3_i
+_test_cut(void)
+{
+  c3_i    ret_i = 1;
+  u3_atom d     = u3qc_bex(100);   //  101 bits
+
+  ret_i &= _cut_check(0, 0, 0, d, 0, "zero width");
+  ret_i &= _cut_check(0, 100, 1, d, 1, "top bit");
+  ret_i &= _cut_check(0, 101, 1, d, 0, "past the end");
+  ret_i &= _cut_check(0, 0, 101, d, u3k(d), "whole atom");
+  ret_i &= _cut_check(0, 64, 1000, d, u3qc_bex(36), "clamped width");
+
+  //  an offset or width wider than a word used to bail %fail;
+  //  hoon's +cut gives 0 or the rest of the atom
+  //
+  ret_i &= _cut_check(0, 0, u3qc_bex(40), d, u3k(d), "huge width");
+  ret_i &= _cut_check(0, 64, u3qc_bex(40), d, u3qc_bex(36),
+                      "huge width at offset");
+  ret_i &= _cut_check(0, u3qc_bex(40), 1, d, 0, "huge offset");
+  ret_i &= _cut_check(0, u3qc_bex(40), u3qc_bex(40), d, 0,
+                      "huge offset and width");
+
+  //  .b + .c used to wrap around a word and skip the clamp
+  //
+  ret_i &= _cut_check(0, 64, u3i_word((c3_w)0 - 16), d, u3qc_bex(36),
+                      "width that wraps");
+
+  u3z(d);
+  return ret_i;
+}
+
+static c3_i
+_test_rub(void)
+{
+  c3_i ret_i = 1;
+
+  //  40 leading zeros claim a 2^39-bit value: the jet used to bail
+  //  %fail, which +mole can't catch.  hoon gives [(add 80 (bex 39)) 0]
+  //
+  {
+    u3_atom b   = u3qc_bex(40);
+    u3_atom e   = u3qc_bex(39);
+    u3_noun pro = u3qe_rub(0, b);
+    u3_noun exp = u3nc(u3qa_add(80, e), 0);
+
+    if ( c3n == u3r_sing(exp, pro) ) {
+      fprintf(stderr, "test rub fail: (rub 0 (bex 40))\r\n");
+      u3m_p("got", pro);
+      ret_i = 0;
+    }
+
+    u3z(b); u3z(e); u3z(pro); u3z(exp);
+  }
+
+  //  a well-formed +mat still decodes
+  //
+  {
+    u3_noun mat = u3qe_mat(c3__ames);
+    u3_noun pro = u3qe_rub(0, u3t(mat));
+    u3_noun exp = u3nc(u3k(u3h(mat)), c3__ames);
+
+    if ( c3n == u3r_sing(exp, pro) ) {
+      fprintf(stderr, "test rub fail: (rub 0 q:(mat %%ames))\r\n");
+      u3m_p("got", pro);
+      ret_i = 0;
+    }
+
+    u3z(mat); u3z(pro); u3z(exp);
+  }
+
+  return ret_i;
+}
+
+/* _lug_check(): run +lug on [e a] with f32 options, compare to [exp].
+**   p=24, v=-149, w=253, so emx is --104 and lfn is [--104 0xff.ffff].
+**   @s atoms: --n is 2n, -n is 2n-1.
+*/
+static c3_i
+_lug_check(c3_m t_m, c3_w e_w, c3_w a_w, u3_noun exp, const c3_c* cas_c)
+{
+  u3_noun a   = u3nc(e_w, a_w);
+  u3_noun b   = u3nt(u3nt(24, 297, 253), c3__z, c3__d);
+  u3_noun pro = u3qef_lug(a, b, t_m, c3y);
+  c3_i  ret_i = 1;
+
+  if ( c3n == u3r_sing(exp, pro) ) {
+    fprintf(stderr, "test lug fail: %s\r\n", cas_c);
+    u3m_p("expected", exp);
+    u3m_p("got", pro);
+    ret_i = 0;
+  }
+
+  u3z(a); u3z(b); u3z(exp); u3z(pro);
+  return ret_i;
+}
+
+static c3_i
+_test_lug(void)
+{
+  c3_i ret_i = 1;
+
+  //  2 * MAX (exponent --105) overflows: toward zero saturates,
+  //  every other direction gives infinity (urbit/urbit#7426)
+  //
+  ret_i &= _lug_check(c3__fl, 210, 0xffffff,
+                      u3nq(c3__f, c3y, 208, 0xffffff), "%fl overflow");
+  ret_i &= _lug_check(c3__sm, 210, 0xffffff,
+                      u3nq(c3__f, c3y, 208, 0xffffff), "%sm overflow");
+  ret_i &= _lug_check(c3__ce, 210, 0xffffff, u3nc(c3__i, c3y), "%ce overflow");
+  ret_i &= _lug_check(c3__lg, 210, 0xffffff, u3nc(c3__i, c3y), "%lg overflow");
+  ret_i &= _lug_check(c3__ne, 210, 0xffffff, u3nc(c3__i, c3y), "%ne overflow");
+
+  //  MAX itself is in range in every direction
+  //
+  ret_i &= _lug_check(c3__fl, 208, 0xffffff,
+                      u3nq(c3__f, c3y, 208, 0xffffff), "%fl max");
+  ret_i &= _lug_check(c3__ce, 208, 0xffffff,
+                      u3nq(c3__f, c3y, 208, 0xffffff), "%ce max");
+
+  return ret_i;
+}
+
+/* _test_tree(): +by and +in jets on nouns that aren't maps or sets.
+**
+**   a jet returns what its formula returns and crashes where it
+**   crashes, whatever the sample. these are cases where the formula
+**   returns: it doesn't read the part of the noun that is missing,
+**   or (+int:in) the treap is out of order.
+*/
+static c3_i
+_tree_is(const c3_c* cap_c, u3_noun pro, u3_noun exp)
+{
+  c3_i ret_i = ( c3y == u3r_sing(pro, exp) );
+
+  if ( !ret_i ) {
+    fprintf(stderr, "test jets: tree: %s: failed\r\n", cap_c);
+  }
+
+  u3z(pro); u3z(exp);
+  return ret_i;
+}
+
+static c3_i
+_test_tree(void)
+{
+  c3_i ret_i = 1;
+
+  //  +int:in swaps when the root of [a] doesn't come first in +mor
+  //
+  {
+    u3_noun a = u3nt(4, u3nt(2, 0, 0), 0);
+    u3_noun b = u3nt(3, 0, u3nt(2, 0, 0));
+
+    ret_i &= _tree_is("int:in", u3qdi_int(a, b), u3nt(2, 0, 0));
+    u3z(a); u3z(b);
+  }
+
+  //  a node without children, found by its key
+  //
+  {
+    u3_noun a = u3nc(5, 7);
+    u3_noun b = u3nc(u3nc(1, 2), 7);
+
+    ret_i &= _tree_is("bif:in", u3qdi_bif(a, 5), 7);
+    ret_i &= _tree_is("put:in", u3qdi_put(a, 5), u3k(a));
+    ret_i &= _tree_is("bif:by", u3qdb_bif(b, 1), 7);
+    ret_i &= _tree_is("put:by same", u3qdb_put(b, 1, 2), u3k(b));
+    ret_i &= _tree_is("put:by new", u3qdb_put(b, 1, 3),
+                                     u3nc(u3nc(1, 3), 7));
+    u3z(a); u3z(b);
+  }
+
+  //  +apt:by reads a key only to compare it
+  //
+  {
+    u3_noun a = u3nt(7, 0, 0);
+
+    ret_i &= _tree_is("apt:by", u3qdb_apt(a), c3y);
+    u3z(a);
+  }
+
+  //  +apt:in is false at a bound before it reads the children
+  //
+  {
+    c3_w x_w = 1, y_w = 2;
+
+    while (  (c3n == u3qc_mor(x_w, y_w))
+          || (c3y == u3qc_gor(y_w, x_w)) )
+    {
+      if ( ++y_w == 64 ) { x_w++; y_w = 1; }
+    }
+
+    u3_noun a = u3nt(x_w, u3nc(y_w, 9), 0);
+
+    ret_i &= _tree_is("apt:in", u3qdi_apt(a), c3n);
+    u3z(a);
+  }
+
+  //  +del reads the children of the side it rotates up only
+  //
+  {
+    c3_w x_w = 1, y_w = 2;   //  +mor of [x y], the first of them roots
+
+    if ( c3n == u3qc_mor(x_w, y_w) ) { x_w = 2; y_w = 1; }
+
+    {
+      u3_noun l = u3nt(x_w, 0, 0);
+      u3_noun r = u3nc(y_w, 9);
+      u3_noun a = u3nt(3, u3k(l), u3k(r));
+
+      ret_i &= _tree_is("del:in left", u3qdi_del(a, 3),
+                                       u3nt(x_w, 0, u3k(r)));
+      u3z(a);
+      a = u3nt(3, u3k(r), u3k(l));
+      ret_i &= _tree_is("del:in right", u3qdi_del(a, 3),
+                                        u3nt(x_w, u3k(r), 0));
+      u3z(a); u3z(l); u3z(r);
+    }
+
+    {
+      u3_noun l = u3nt(u3nc(x_w, 0), 0, 0);
+      u3_noun r = u3nc(u3nc(y_w, 0), 9);
+      u3_noun a = u3nt(u3nc(3, 0), u3k(l), u3k(r));
+
+      ret_i &= _tree_is("del:by left", u3qdb_del(a, 3),
+                                       u3nt(u3nc(x_w, 0), 0, u3k(r)));
+      u3z(a);
+      a = u3nt(u3nc(3, 0), u3k(r), u3k(l));
+      ret_i &= _tree_is("del:by right", u3qdb_del(a, 3),
+                                        u3nt(u3nc(x_w, 0), u3k(r), 0));
+      u3z(a); u3z(l); u3z(r);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -956,6 +1247,20 @@ _test_jets(void)
 
   if ( !_test_slaw_nul() ) {
     fprintf(stderr, "test jets: slaw_nul: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_json_de_array() ) {
+    fprintf(stderr, "test jets: json_de_array: failed\r\n");
+  }
+  
+  if ( !_test_cut() ) {
+    fprintf(stderr, "test jets: cut: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_rub() ) {
+    fprintf(stderr, "test jets: rub: failed\r\n");
     ret_i = 0;
   }
 
@@ -999,6 +1304,16 @@ _test_jets(void)
     ret_i = 0;
   }
 
+  if ( !_test_lug() ) {
+    fprintf(stderr, "test jets: lug: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_tree() ) {
+    fprintf(stderr, "test jets: tree: failed\r\n");
+    ret_i = 0;
+  }
+
   return ret_i;
 }
 
@@ -1014,8 +1329,9 @@ main(int argc, char* argv[])
     exit(1);
   }
 
-  //  GC
+  //  GC, failing on a leak
   //
+  u3C.wag_h |= u3o_leak_crash;
   u3m_grab();
 
   fprintf(stderr, "test jets: ok\r\n");
