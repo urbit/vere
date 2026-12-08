@@ -207,7 +207,6 @@ _test_cue_font(const c3_c* cap_c,
 {
   c3_i         ret_i = 1;
   FILE*        fil_u = tmpfile();
-  u3_cue_xeno* sil_u = u3s_cue_xeno_init();
   c3_y         buf_y[64];
   ur_font_t    fon_u;
   u3_weak        out;
@@ -215,7 +214,6 @@ _test_cue_font(const c3_c* cap_c,
 
   if ( !fil_u ) {
     fprintf(stderr, "cue %s: tmpfile failed; skipping\r\n", cap_c);
-    u3s_cue_xeno_done(sil_u);
     return 1;
   }
 
@@ -228,7 +226,7 @@ _test_cue_font(const c3_c* cap_c,
 
   ur_font_fd_len(&fon_u, fid_i, buf_y, sizeof(buf_y), len_w);
 
-  if ( u3_none == (out = u3s_cue_xeno_font(sil_u, &fon_u)) ) {
+  if ( u3_none == (out = u3s_cue_xeno_font(&fon_u)) ) {
     fprintf(stderr, "\033[31mcue %s fail 6\033[0m\r\n", cap_c);
     ret_i = 0;
   }
@@ -244,7 +242,7 @@ _test_cue_font(const c3_c* cap_c,
   }
 
   //  a file that ends before the font was told it would:
-  //  the cue fails, and the font says why. the handle is used again
+  //  the cue fails, and the font says why
   //
   if ( len_w > 1 ) {
     if (  (0 != lseek(fid_i, 0, SEEK_SET))
@@ -256,7 +254,7 @@ _test_cue_font(const c3_c* cap_c,
 
     ur_font_fd_len(&fon_u, fid_i, buf_y, sizeof(buf_y), len_w);
 
-    if (  (u3_none != (out = u3s_cue_xeno_font(sil_u, &fon_u)))
+    if (  (u3_none != (out = u3s_cue_xeno_font(&fon_u)))
        || (EIO != fon_u.error) )
     {
       fprintf(stderr, "\033[31mcue %s fail 8\033[0m\r\n", cap_c);
@@ -268,7 +266,6 @@ _test_cue_font(const c3_c* cap_c,
     }
   }
 
-  u3s_cue_xeno_done(sil_u);
   fclose(fil_u);
 
   return ret_i;
@@ -369,9 +366,8 @@ _test_cue_xeno_fail(void)
     { 1, { 0x1d } },
     { 1, { 0x79 } },
   };
-  u3_cue_xeno* sil_u = u3s_cue_xeno_init();
-  c3_i         ret_i = 1;
-  c3_w           i_w;
+  c3_i ret_i = 1;
+  c3_w   i_w;
 
   for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
     u3_weak out;
@@ -381,17 +377,7 @@ _test_cue_xeno_fail(void)
       u3z(out);
       ret_i = 0;
     }
-
-    if ( u3_none != (out = u3s_cue_xeno_with(sil_u, cas_u[i_w].len_w,
-                                                    cas_u[i_w].byt_y)) )
-    {
-      fprintf(stderr, "cue xeno fail %u: a noun (handle)\r\n", (unsigned)i_w);
-      u3z(out);
-      ret_i = 0;
-    }
   }
-
-  u3s_cue_xeno_done(sil_u);
 
   return ret_i;
 }
@@ -494,11 +480,10 @@ _test_cue_rank(void)
   ret_i &= _test_cue_spec("rank many", man, man_w, man_y);
   ret_i &= _test_cue_spec("rank dense", den, den_w, den_y);
 
-  //  one handle: its tables are as good after a cue with gaps,
-  //  and after one that failed
+  //  in turn: the yards are put back after a cue with gaps, and
+  //  after one that failed
   //
   {
-    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
     const struct { const c3_c* cap_c; u3_noun ref; c3_w len_w; c3_y* byt_y; }
       cas_u[] = {
         { "wide",  wid, wid_w, wid_y }, { "dense", den, den_w, den_y },
@@ -508,11 +493,11 @@ _test_cue_rank(void)
       };
 
     for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
-      u3_weak out = u3s_cue_xeno_with(sil_u, cas_u[i_w].len_w, cas_u[i_w].byt_y);
+      u3_weak out = u3s_cue_xeno(cas_u[i_w].len_w, cas_u[i_w].byt_y);
 
       if ( u3_none == cas_u[i_w].ref ) {
         if ( u3_none != out ) {
-          fprintf(stderr, "cue rank handle %u (%s): a noun\r\n",
+          fprintf(stderr, "cue rank in turn %u (%s): a noun\r\n",
                           (unsigned)i_w, cas_u[i_w].cap_c);
           ret_i = 0;
         }
@@ -520,7 +505,13 @@ _test_cue_rank(void)
       else if (  (u3_none == out)
               || (c3n == u3r_sing(cas_u[i_w].ref, out)) )
       {
-        fprintf(stderr, "cue rank handle %u (%s): not the noun\r\n",
+        fprintf(stderr, "cue rank in turn %u (%s): not the noun\r\n",
+                        (unsigned)i_w, cas_u[i_w].cap_c);
+        ret_i = 0;
+      }
+
+      if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+        fprintf(stderr, "cue rank in turn %u (%s): yards in use\r\n",
                         (unsigned)i_w, cas_u[i_w].cap_c);
         ret_i = 0;
       }
@@ -529,8 +520,6 @@ _test_cue_rank(void)
         u3z(out);
       }
     }
-
-    u3s_cue_xeno_done(sil_u);
   }
 
   c3_free(wid_y); c3_free(man_y); c3_free(den_y);

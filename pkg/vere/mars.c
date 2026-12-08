@@ -1037,7 +1037,6 @@ top:
     else if ( u3_mars_exit_e == mar_u->sat_e ) {
       u3m_save();
       u3_disk_exit(mar_u->log_u);
-      u3s_cue_xeno_done(mar_u->sil_u);
       u3t_trace_close();
       _mars_damp_file();
 
@@ -1121,7 +1120,7 @@ u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y)
 
     u3e_measure_seen();
     u3e_Phase     = u3e_pha_cue;
-    u3_weak jar   = u3s_cue_xeno_with(mar_u->sil_u, len_d, hun_y);
+    u3_weak jar   = u3s_cue_xeno(len_d, hun_y);
 
     //  parse errors are fatal
     //
@@ -1357,17 +1356,14 @@ _mars_do_boot(u3_disk* log_u, c3_d eve_d, u3_noun cax)
   {
     c3_d  len_d = u3_Ivory_pill_len;
     c3_y* byt_y = u3_Ivory_pill;
-    u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
     u3_weak pil;
 
-    if ( u3_none == (pil = u3s_cue_xeno_with(sil_u, len_d, byt_y)) ) {
+    if ( u3_none == (pil = u3s_cue_xeno(len_d, byt_y)) ) {
       u3l_log("lite: unable to cue ivory pill");
       exit(1);
     }
 
     pil = u3m_sole_home(pil);
-
-    u3s_cue_xeno_done(sil_u);
 
     if ( c3n == u3v_boot_lite(pil)) {
       u3l_log("lite: boot failed");
@@ -1750,8 +1746,6 @@ u3_mars_load(u3_mars* mar_u, u3_disk_load_e lod_e)
 void
 u3_mars_work(u3_mars* mar_u)
 {
-  mar_u->sil_u = u3s_cue_xeno_init();
-
   _mars_measure_init(mar_u, 0);
 
   //  start signal handlers

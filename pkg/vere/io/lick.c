@@ -40,7 +40,6 @@ typedef struct _u3_port {
 typedef struct _u3_lick {
   u3_auto            car_u;           //  driver
   c3_c*              fod_c;           //  IPC folder location
-  u3_cue_xeno*       sil_u;           //  cue handle
   struct _u3_port*   gen_u;           //  port list
 } u3_lick;
 
@@ -180,7 +179,7 @@ _lick_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   gen_u = can_u->san_u->gen_u;
   lic_u = gen_u->lic_u;
 
-  put = u3s_cue_xeno_with(lic_u->sil_u, len_d, byt_y);
+  put = u3s_cue_xeno(len_d, byt_y);
   if ( u3_none == put ) {
     can_u->mor_u.bal_f(can_u, -1, "cue-none");
     return c3y;
@@ -716,7 +715,6 @@ _lick_io_exit(u3_auto* car_u)
     cur_u = nex_u;
   }
 
-  u3s_cue_xeno_done(lic_u->sil_u);
   c3_free(lic_u->fod_c);
   c3_free(lic_u);
 }
@@ -742,7 +740,6 @@ u3_lick_io_init(u3_pier* pir_u)
     }
   }
 
-  lic_u->sil_u = u3s_cue_xeno_init();
   lic_u->fod_c = strdup(pax_c);
 
   u3_auto* car_u = &lic_u->car_u;
