@@ -996,10 +996,12 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   //
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
-  //  initialize the table for dereferencing backrefs: on this road,
-  //  so that a bail leaves it to the road
+  //  initialize the table for dereferencing backrefs: slots and pages
+  //  in the yards; the tiers on an inner road's heap, so that a bail
+  //  leaves them to the road, or off the loom at home
   //
-  _cs_rank_init(&ran_u, 0);
+  _cs_rank_init(&ran_u, ( &(u3H->rod_u) == u3R ));
+  ran_u.yar_t = 1;
 
   //  init bitstream-reader
   //

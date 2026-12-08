@@ -1868,6 +1868,94 @@ _test_jam_ceiling(void)
   return ret_i;
 }
 
+/* _test_cue_soft(): cue [arg], a jam, on this road.
+*/
+static u3_noun
+_test_cue_soft(u3_noun arg)
+{
+  return u3s_cue_atom(arg);
+}
+
+/* _test_cue_yard(): a cue's slots and pages past the yards: a %meme
+**   on an inner road with both yards' ends put back, and off the loom
+**   at home; and within them, on an inner road.
+*/
+static c3_i
+_test_cue_yard(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun som = u3_nul;
+  u3_atom jam;
+  u3_noun pro;
+  c3_w    i_w;
+
+  //  10,000 cells, each followed by a reference to one half as far
+  //  in, so the lookups reach every part of the slots and pages:
+  //  50,000 slots, and a page every few cells
+  //
+  {
+    u3_noun* cel = c3_malloc(10000 * sizeof(u3_noun));
+
+    for ( i_w = 0; i_w < 10000; i_w++ ) {
+      cel[i_w] = u3nc(1000 + i_w, 7);
+    }
+    for ( i_w = 10000; i_w--; ) {
+      som = u3nc(u3k(cel[i_w]), u3nc(u3k(cel[i_w / 2]), som));
+    }
+    for ( i_w = 0; i_w < 10000; i_w++ ) {
+      u3z(cel[i_w]);
+    }
+    c3_free(cel);
+  }
+  jam = u3qe_jam(som);
+
+  //  a page of each yard: room for neither table
+  //
+  u3m_yard_size(16384, 16384);
+
+  pro = u3m_soft(0, _test_cue_soft, u3k(jam));
+
+  if ( c3__meme != u3h(pro) ) {
+    fprintf(stderr, "\033[31mcue yard: no %%meme\033[0m\r\n");
+    ret_i = 0;
+  }
+  if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mcue yard: yards not put back\033[0m\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+
+  //  at home: off the loom past the yards
+  //
+  pro = u3s_cue_atom(jam);
+
+  if ( c3n == u3r_sing(pro, som) ) {
+    fprintf(stderr, "\033[31mcue yard: home differs\033[0m\r\n");
+    ret_i = 0;
+  }
+  if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mcue yard: home yards in use\033[0m\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+
+  u3m_yard_size(0, 0);
+
+  //  within the yards, on an inner road
+  //
+  pro = u3m_soft(0, _test_cue_soft, u3k(jam));
+
+  if ( (u3_blip != u3h(pro)) || (c3n == u3r_sing(u3t(pro), som)) ) {
+    fprintf(stderr, "\033[31mcue yard: inner differs\033[0m\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+
+  u3z(jam);
+  u3z(som);
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -1929,6 +2017,11 @@ main(int argc, char* argv[])
 
   if ( !_test_cue_xeno_fail() ) {
     fprintf(stderr, "test cue xeno fail: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_yard() ) {
+    fprintf(stderr, "test cue yard: failed\r\n");
     exit(1);
   }
 

@@ -25,10 +25,20 @@
 **    noun is held by the result, or by a frame of the cue that waits
 **    for its tail.
 **
-**    a small input's tables are the ones in the struct. past that they
-**    double: on the road's heap for a cue onto the road, where a bail
-**    leaves them to the road; off the loom for a handle, which keeps
-**    them from one cue to the next.
+**    a small input's tables are the ones in the struct. past that:
+**
+**      - a cue onto the road ([yar_t]) keeps its slots in the result
+**        yard and its pages in the scratch yard (see crib.h), where
+**        each grows in place: both are made in order and only grow at
+**        the end. the cue is a scope of each yard, on any road. past a
+**        yard's ceiling, a cue on an inner road is a %meme; at home,
+**        where nothing unwinds, the table moves off the loom.
+**      - the tiers, small and made only past a gap, double: on the
+**        road's heap on an inner road, where a bail leaves them to the
+**        road; off the loom at home ([ext_t]), where the heap is the
+**        image.
+**      - a handle's tables are off the loom, and kept from one cue to
+**        the next.
 */
 
 #ifndef U3_CUE_RANK_H
@@ -37,6 +47,7 @@
 #include "c3/c3.h"
 #include "allocate.h"
 #include "manage.h"
+#include "crib.h"
 
 #define _CS_RANK_NONE   c3_w_max
 #define _CS_RANK_TIERS  10
@@ -79,6 +90,9 @@ typedef struct {
   c3_w           hei_w;                   //  tiers; 0 until there is a gap
   c3_w           tie_w;                   //  tiers that have had a table
   c3_t           ext_t;                   //  the tables are off the loom
+  c3_t           yar_t;                   //  slots and pages in the yards
+  c3_t           iny_t[2];                //  slots, pages: in a yard now
+  c3_z           end_z[2];                //  that yard's end under them
   _cs_rank_tier  tir_u[_CS_RANK_TIERS];
   _cs_rank_page  lop_u[2];
   u3_noun        los[32];
@@ -100,6 +114,16 @@ _cs_rank_init(_cs_rank* ran_u, c3_t ext_t)
   ran_u->hei_w = 0;
   ran_u->tie_w = 0;
   ran_u->ext_t = ext_t;
+  ran_u->yar_t = 0;
+  ran_u->iny_t[0] = ran_u->iny_t[1] = 0;
+}
+
+/* _cs_rank_yard(): the yard of table [tab_w]: 0 slots, 1 pages.
+*/
+static inline u3a_yard*
+_cs_rank_yard(c3_w tab_w)
+{
+  return tab_w ? &u3a_Yard_wok : &u3a_Yard_res;
 }
 
 /* _cs_rank_wipe(): no nouns, in the tables there are.
@@ -137,8 +161,62 @@ _cs_rank_done(_cs_rank* ran_u)
   for ( i_w = 0; i_w < ran_u->tie_w; i_w++ ) {
     _cs_rank_free(ran_u, ran_u->tir_u[i_w].nod_u, 0);
   }
-  _cs_rank_free(ran_u, ran_u->pag_u, ran_u->lop_u);
-  _cs_rank_free(ran_u, ran_u->sot, ran_u->los);
+  if ( ran_u->iny_t[1] ) {
+    u3a_yard_back(_cs_rank_yard(1), ran_u->end_z[1]);
+    ran_u->iny_t[1] = 0;
+  }
+  else {
+    _cs_rank_free(ran_u, ran_u->pag_u, ran_u->lop_u);
+  }
+  if ( ran_u->iny_t[0] ) {
+    u3a_yard_back(_cs_rank_yard(0), ran_u->end_z[0]);
+    ran_u->iny_t[0] = 0;
+  }
+  else {
+    _cs_rank_free(ran_u, ran_u->sot, ran_u->los);
+  }
+}
+
+/* _cs_rank_yard_wide(): table [tab_w] in its yard, with room for
+**                       [new_w] entries: in place if it is there, else
+**                       a copy of the [len_w] in [old_v]. 0 if the
+**                       yard has no room.
+*/
+static void*
+_cs_rank_yard_wide(_cs_rank* ran_u,
+                   c3_w      tab_w,
+                   void*     old_v,
+                   c3_w      len_w,
+                   c3_w      cap_w,
+                   c3_w      new_w,
+                   c3_z      wid_z)
+{
+  u3a_yard* yar_u = _cs_rank_yard(tab_w);
+  void*     new_v;
+
+  if ( !ran_u->iny_t[tab_w] ) {
+    c3_z end_z = u3a_yard_here(yar_u);
+
+    new_v = u3a_yard_take(yar_u, (c3_z)new_w * wid_z, alignof(c3_d));
+
+    if ( new_v ) {
+      memcpy(new_v, old_v, (c3_z)len_w * wid_z);
+      ran_u->iny_t[tab_w] = 1;
+      ran_u->end_z[tab_w] = end_z;
+    }
+    return new_v;
+  }
+
+  new_v = u3a_yard_take(yar_u, (c3_z)(new_w - cap_w) * wid_z, alignof(c3_d));
+
+  if ( !new_v ) {
+    return 0;
+  }
+
+  //  nothing else grows in the yard while the cue does
+  //
+  u3_assert( new_v == ((c3_y*)old_v + ((c3_z)cap_w * wid_z)) );
+  return old_v;
 }
 
 /* _cs_rank_wide(): table [old_v], [len_w] entries of [wid_z] bytes,
@@ -147,6 +225,7 @@ _cs_rank_done(_cs_rank* ran_u)
 */
 static void*
 _cs_rank_wide(_cs_rank* ran_u,
+              c3_w      tab_w,
               void*     old_v,
               void*     loc_v,
               c3_w      len_w,
@@ -161,6 +240,33 @@ _cs_rank_wide(_cs_rank* ran_u,
       u3m_bail(c3__meme);
     }
     return 0;
+  }
+
+  //  slots and pages in their yards, until one has no room: then a
+  //  %meme on an inner road, and off the loom at home
+  //
+  if ( ran_u->yar_t && (tab_w < 2) ) {
+    if ( ran_u->iny_t[tab_w] || (old_v == loc_v) ) {
+      new_v = _cs_rank_yard_wide(ran_u, tab_w, old_v, len_w,
+                                 *cap_w, new_w, wid_z);
+      if ( new_v ) {
+        *cap_w = new_w;
+        return new_v;
+      }
+      if ( !ran_u->ext_t ) {
+        u3m_bail(c3__meme);
+        return 0;
+      }
+    }
+
+    if ( ran_u->iny_t[tab_w] ) {
+      new_v = c3_malloc((c3_z)new_w * wid_z);
+      memcpy(new_v, old_v, (c3_z)len_w * wid_z);
+      u3a_yard_back(_cs_rank_yard(tab_w), ran_u->end_z[tab_w]);
+      ran_u->iny_t[tab_w] = 0;
+      *cap_w = new_w;
+      return new_v;
+    }
   }
 
   new_v = ran_u->ext_t
@@ -197,7 +303,7 @@ _cs_rank_node_new(_cs_rank* ran_u, c3_w tir_w, c3_d bit_d, c3_w bas_w)
   _cs_rank_tier* tir_u = &ran_u->tir_u[tir_w];
 
   if ( tir_u->len_w == tir_u->cap_w ) {
-    void* new_v = _cs_rank_wide(ran_u, tir_u->nod_u, 0, tir_u->len_w,
+    void* new_v = _cs_rank_wide(ran_u, 2, tir_u->nod_u, 0, tir_u->len_w,
                                 &tir_u->cap_w, sizeof(*tir_u->nod_u));
     if ( !new_v ) {
       return 0;
@@ -283,7 +389,7 @@ _cs_rank_page_new(_cs_rank* ran_u, c3_d num_d)
   c3_w pag_w;
 
   if ( ran_u->pal_w == ran_u->pac_w ) {
-    void* new_v = _cs_rank_wide(ran_u, ran_u->pag_u, ran_u->lop_u,
+    void* new_v = _cs_rank_wide(ran_u, 1, ran_u->pag_u, ran_u->lop_u,
                                 ran_u->pal_w, &ran_u->pac_w,
                                 sizeof(*ran_u->pag_u));
     if ( !new_v ) {
@@ -309,7 +415,7 @@ _cs_rank_page_new(_cs_rank* ran_u, c3_d num_d)
 static __attribute__((noinline)) c3_t
 _cs_rank_slot_new(_cs_rank* ran_u)
 {
-  void* new_v = _cs_rank_wide(ran_u, ran_u->sot, ran_u->los,
+  void* new_v = _cs_rank_wide(ran_u, 0, ran_u->sot, ran_u->los,
                               ran_u->sol_w, &ran_u->soc_w,
                               sizeof(*ran_u->sot));
   if ( !new_v ) {
