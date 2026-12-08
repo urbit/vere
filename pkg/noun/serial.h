@@ -35,12 +35,12 @@
         c3_d
         u3s_jam(u3i_slab* sab_u, u3_noun a);
 
-      /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation: +jam's
-      **                 bytes. it takes no references, and leaves
-      **                 nothing on the caller's road but the mugs and
-      **                 unified slots its comparisons store: it compares
-      **                 on a road of its own, with its table off the
-      **                 loom and its stack in the scratch yard (crib.h).
+      /* u3s_jam_xeno(): u3s_jam() into an off-loom buffer: +jam's
+      **                 bytes. it takes no references, and writes nothing
+      **                 on the loom but the mugs of indirect atoms. at
+      **                 home its tables are off the loom, with its
+      **                 numbers in the scratch yard (crib.h) until it
+      **                 has no more room.
       */
         c3_d
         u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
@@ -68,9 +68,11 @@
       **   sink's own, and check its [error]. a sink that fails does
       **   not stop the jam, which writes on to be discarded.
       **
-      **   NB: the sink's [pour] runs on the jam's own road. it must
-      **   take nothing from the loom, and a bail from it leaks the
-      **   jam's table.
+      **   the sink is asked once for room for the whole jam, which the
+      **   jam knows before it writes. its [pour] runs on the caller's
+      **   road; a bail from it leaves the jam's numbers to the reset of
+      **   the scratch yard, and at home leaks them if they are off the
+      **   loom.
       */
         struct ur_sink_s;
 

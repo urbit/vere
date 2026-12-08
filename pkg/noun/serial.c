@@ -36,7 +36,7 @@ _cs_coin_chub(c3_d a_d)
   return ( ((c3_d)u3a_direct_max) >= a_d ) ? a_d : u3i_chubs(1, &a_d);
 }
 
-/* _cs_jam_xeno_atom(): encode in/direct atom in bitstream.
+/* _cs_jam_bsw_atom(): encode in/direct atom in bitstream.
 */
 static inline void
 _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
@@ -56,75 +56,62 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
   }
 }
 
-/*  backreferences, for u3s_jam_xeno() and u3s_ram_xeno().
+/*  backreferences by pointer, for u3s_ram_xeno().
 **
 **    a table maps each noun met to its position in the output:
-**    open-addressed with linear probing, at most half full. a small
-**    noun's is in the frame; past that, it doubles off the loom
-**    (c3_calloc), made for the call. it takes no
-**    references: what it holds, and the walk's stack of tails, are held
-**    only by the noun being jammed. the tails are in the scratch yard
-**    (crib.h).
+**    open-addressed with linear probing, at most half full, keyed by
+**    address, so nouns equal in value but apart in memory are each
+**    written out, and the bytes depend on the noun's layout. a small
+**    noun's table is in the frame; past that, it doubles off the loom
+**    (c3_calloc), made for the call. it takes no references: what it
+**    holds, and the walk's stack of tails, are held only by the noun
+**    being jammed. the tails are in the scratch yard (crib.h). nothing
+**    on the loom is read but the noun, or written.
 **
-**    by value, for u3s_jam_xeno(): keyed by mug and compared with
-**    u3r_sing(), as +jam's table is, so the bytes are +jam's. the jam
-**    runs on a road of its own, where every noun it compares is senior:
-**    the equal ones u3r_sing() unifies lose their old values only when
-**    that road exits (u3a_wed()). on the road that called it, a
-**    unification could free a noun the table or the stack still holds.
-**    the jam still stores the mugs it computes, and the slots it
-**    unifies, in the noun.
+**    it writes into a sink (u3s_ram_xeno_sink()). a position is counted
+**    in bits from where the jam starts in it, not from the sink's start:
+**    what the sink held before is not part of the jam.
 **
-**    by pointer, for u3s_ram_xeno(): keyed by address, so nouns equal
-**    in value but apart in memory are each written out, and the bytes
-**    depend on the noun's layout. nothing on the loom is read but the
-**    noun, or written.
+**    a bail or a signal that unwinds it leaks the table, if it grew past
+**    the frame's (and the output, if the jam made its own sink); the
+**    trap that catches it gives the tails back.
 **
-**    both write into a sink (u3s_jam_xeno_sink(), u3s_ram_xeno_sink()).
-**    a position is counted in bits from where the jam starts in it, not
-**    from the sink's start: what the sink held before is not part of
-**    the jam.
-**
-**    a bail or a signal that unwinds either one leaks the table, if it
-**    grew past the frame's (and the output, if the jam made its own
-**    sink); the trap that catches it gives the tails back.
+**    the jam by value, u3s_jam_xeno(), numbers the noun (jam_numb.h).
 */
 typedef struct {
   u3_noun key;      //  noun
-  c3_h    has_h;    //  its mug, or its address's hash
+  c3_h    has_h;    //  its address's hash
   c3_d    bit_d;    //  its position plus one; 0 if the slot is empty
-} _cs_jam_slot;
+} _cs_ram_slot;
 
-#define _CS_JAM_SLOTS  64
+#define _CS_RAM_SLOTS  64
 
 typedef struct {
-  _cs_jam_slot* tab_u;                 //  table
+  _cs_ram_slot* tab_u;                 //  table
   c3_w          cap_w;                 //  slots, a power of two
   c3_w          len_w;                 //  slots filled
-  c3_t          val_t;                 //  keyed by value
   ur_bsw_t      rit_u;                 //  output
-  _cs_jam_slot  loc_u[_CS_JAM_SLOTS];  //  a small noun's table
-} _cs_jam_back;
+  _cs_ram_slot  loc_u[_CS_RAM_SLOTS];  //  a small noun's table
+} _cs_ram_back;
 
-/* _cs_jam_back_init(): an empty table, the one in [jam_u].
+/* _cs_ram_back_init(): an empty table, the one in [ram_u].
 */
 static inline void
-_cs_jam_back_init(_cs_jam_back* jam_u, c3_t val_t)
+_cs_ram_back_init(_cs_ram_back* ram_u)
 {
-  memset(jam_u->loc_u, 0, sizeof(jam_u->loc_u));
-  jam_u->tab_u = jam_u->loc_u;
-  jam_u->cap_w = _CS_JAM_SLOTS;
-  jam_u->len_w = 0;
-  jam_u->val_t = val_t;
+  memset(ram_u->loc_u, 0, sizeof(ram_u->loc_u));
+  ram_u->tab_u = ram_u->loc_u;
+  ram_u->cap_w = _CS_RAM_SLOTS;
+  ram_u->len_w = 0;
 }
 
-/* _cs_jam_back_free(): free the table, unless it is the one in [jam_u].
+/* _cs_ram_back_free(): free the table, unless it is the one in [ram_u].
 */
 static inline void
-_cs_jam_back_free(_cs_jam_back* jam_u)
+_cs_ram_back_free(_cs_ram_back* ram_u)
 {
-  if ( jam_u->tab_u != jam_u->loc_u ) {
-    c3_free(jam_u->tab_u);
+  if ( ram_u->tab_u != ram_u->loc_u ) {
+    c3_free(ram_u->tab_u);
   }
 }
 
@@ -141,34 +128,29 @@ _cs_ram_hash(u3_noun a)
   return (c3_h)x_d;
 }
 
-/* _cs_jam_find(): [a]'s slot, or the empty slot where it would go.
+/* _cs_ram_find(): [a]'s slot, or the empty slot where it would go.
 */
-static inline _cs_jam_slot*
-_cs_jam_find(_cs_jam_back* jam_u, u3_noun a, c3_h has_h)
+static inline _cs_ram_slot*
+_cs_ram_find(_cs_ram_back* ram_u, u3_noun a, c3_h has_h)
 {
-  c3_w msk_w = jam_u->cap_w - 1;
+  c3_w msk_w = ram_u->cap_w - 1;
   c3_w idx_w = has_h & msk_w;
 
   while ( 1 ) {
-    _cs_jam_slot* sot_u = &jam_u->tab_u[idx_w];
+    _cs_ram_slot* sot_u = &ram_u->tab_u[idx_w];
 
-    if (  !sot_u->bit_d
-       || (a == sot_u->key)
-       || (  jam_u->val_t
-          && (has_h == sot_u->has_h)
-          && (c3y == u3r_sing(a, sot_u->key)) ) )
-    {
+    if ( !sot_u->bit_d || (a == sot_u->key) ) {
       return sot_u;
     }
     idx_w = (idx_w + 1) & msk_w;
   }
 }
 
-/* _cs_jam_hole(): the empty slot for hash [has_h] in [tab_u]: for
+/* _cs_ram_hole(): the empty slot for hash [has_h] in [tab_u]: for
 **   rehashing, where every key is new.
 */
-static inline _cs_jam_slot*
-_cs_jam_hole(_cs_jam_slot* tab_u, c3_w cap_w, c3_h has_h)
+static inline _cs_ram_slot*
+_cs_ram_hole(_cs_ram_slot* tab_u, c3_w cap_w, c3_h has_h)
 {
   c3_w msk_w = cap_w - 1;
   c3_w idx_w = has_h & msk_w;
@@ -180,49 +162,49 @@ _cs_jam_hole(_cs_jam_slot* tab_u, c3_w cap_w, c3_h has_h)
   return &tab_u[idx_w];
 }
 
-/* _cs_jam_fill(): rehash [old_w] slots at [tab_u] into an empty table.
+/* _cs_ram_fill(): rehash [old_w] slots at [tab_u] into an empty table.
 */
 static void
-_cs_jam_fill(_cs_jam_slot* new_u, c3_w cap_w, _cs_jam_slot* tab_u, c3_w old_w)
+_cs_ram_fill(_cs_ram_slot* new_u, c3_w cap_w, _cs_ram_slot* tab_u, c3_w old_w)
 {
   c3_w i_w;
 
   for ( i_w = 0; i_w < old_w; i_w++ ) {
     if ( tab_u[i_w].bit_d ) {
-      *_cs_jam_hole(new_u, cap_w, tab_u[i_w].has_h) = tab_u[i_w];
+      *_cs_ram_hole(new_u, cap_w, tab_u[i_w].has_h) = tab_u[i_w];
     }
   }
 }
 
-/* _cs_jam_grow(): double the table.
+/* _cs_ram_grow(): double the table.
 */
 static void
-_cs_jam_grow(_cs_jam_back* jam_u)
+_cs_ram_grow(_cs_ram_back* ram_u)
 {
-  c3_w          old_w = jam_u->cap_w;
+  c3_w          old_w = ram_u->cap_w;
   c3_w          cap_w = old_w << 1;
-  _cs_jam_slot* new_u;
+  _cs_ram_slot* new_u;
 
   //  unreachable: the heap runs out first
   //
   u3_assert( cap_w > old_w );
 
-  new_u = c3_calloc((size_t)cap_w * sizeof(_cs_jam_slot));
-  _cs_jam_fill(new_u, cap_w, jam_u->tab_u, old_w);
-  _cs_jam_back_free(jam_u);
+  new_u = c3_calloc((size_t)cap_w * sizeof(_cs_ram_slot));
+  _cs_ram_fill(new_u, cap_w, ram_u->tab_u, old_w);
+  _cs_ram_back_free(ram_u);
 
-  jam_u->tab_u = new_u;
-  jam_u->cap_w = cap_w;
+  ram_u->tab_u = new_u;
+  ram_u->cap_w = cap_w;
 }
 
-/* _cs_jam_look(): [a]'s position plus one, or 0 after entering it at
+/* _cs_ram_look(): [a]'s position plus one, or 0 after entering it at
 **   the output's end.
 */
 static inline c3_d
-_cs_jam_look(_cs_jam_back* jam_u, u3_noun a)
+_cs_ram_look(_cs_ram_back* ram_u, u3_noun a)
 {
-  c3_h          has_h = jam_u->val_t ? u3r_mug(a) : _cs_ram_hash(a);
-  _cs_jam_slot* sot_u = _cs_jam_find(jam_u, a, has_h);
+  c3_h          has_h = _cs_ram_hash(a);
+  _cs_ram_slot* sot_u = _cs_ram_find(ram_u, a, has_h);
 
   if ( sot_u->bit_d ) {
     return sot_u->bit_d;
@@ -230,23 +212,23 @@ _cs_jam_look(_cs_jam_back* jam_u, u3_noun a)
 
   sot_u->key   = a;
   sot_u->has_h = has_h;
-  sot_u->bit_d = jam_u->rit_u.bits + 1;
+  sot_u->bit_d = ram_u->rit_u.bits + 1;
 
-  if ( ++jam_u->len_w > (jam_u->cap_w >> 1) ) {
-    _cs_jam_grow(jam_u);
+  if ( ++ram_u->len_w > (ram_u->cap_w >> 1) ) {
+    _cs_ram_grow(ram_u);
   }
 
   return 0;
 }
 
-/* _cs_jam_back_atom(): encode atom or backref.
+/* _cs_ram_back_atom(): encode atom or backref.
 */
 static inline void
-_cs_jam_back_atom(_cs_jam_back* jam_u, u3_atom a)
+_cs_ram_back_atom(_cs_ram_back* ram_u, u3_atom a)
 {
-  ur_bsw_t* rit_u = &(jam_u->rit_u);
+  ur_bsw_t* rit_u = &(ram_u->rit_u);
   c3_w      met_w = u3r_met(0, a);
-  c3_d      bak_d = _cs_jam_look(jam_u, a);
+  c3_d      bak_d = _cs_ram_look(ram_u, a);
   c3_w      bak_w;
 
   if ( bak_d ) {
@@ -262,14 +244,14 @@ _cs_jam_back_atom(_cs_jam_back* jam_u, u3_atom a)
   _cs_jam_bsw_atom(rit_u, met_w, a);
 }
 
-/* _cs_jam_back_cell(): encode cell or backref; c3y if its head and tail
+/* _cs_ram_back_cell(): encode cell or backref; c3y if its head and tail
 **   are to follow.
 */
 static inline c3_o
-_cs_jam_back_cell(_cs_jam_back* jam_u, u3_noun a)
+_cs_ram_back_cell(_cs_ram_back* ram_u, u3_noun a)
 {
-  ur_bsw_t* rit_u = &(jam_u->rit_u);
-  c3_d      bak_d = _cs_jam_look(jam_u, a);
+  ur_bsw_t* rit_u = &(ram_u->rit_u);
+  c3_d      bak_d = _cs_ram_look(ram_u, a);
 
   if ( !bak_d ) {
     ur_bsw_cell(rit_u);
@@ -281,13 +263,13 @@ _cs_jam_back_cell(_cs_jam_back* jam_u, u3_noun a)
   return c3n;
 }
 
-/* _cs_jam_walk(): encode [a], preorder, with the stack of tails in the
+/* _cs_ram_walk(): encode [a], preorder, with the stack of tails in the
 **   scratch yard: a word for each cell whose head is under way, so never
 **   more than the yard reserves (a word per cell the loom can hold, see
 **   u3m_yard_size()) unless an enclosing user holds the difference.
 */
 static void
-_cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
+_cs_ram_walk(_cs_ram_back* ram_u, u3_noun a)
 {
   u3a_yard* yar_u = &u3a_Yard_wok;
   size_t    end_i = u3a_yard_here(yar_u);
@@ -303,9 +285,9 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
 
   while ( 1 ) {
     if ( c3y == u3a_is_atom(a) ) {
-      _cs_jam_back_atom(jam_u, a);
+      _cs_ram_back_atom(ram_u, a);
     }
-    else if ( c3y == _cs_jam_back_cell(jam_u, a) ) {
+    else if ( c3y == _cs_ram_back_cell(ram_u, a) ) {
       top = u3a_yard_take(yar_u, sizeof(u3_noun), alignof(u3_noun));
 
       //  the yard is full, or the system has no memory to commit: as
@@ -329,60 +311,21 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
   }
 }
 
-/* u3s_jam_xeno_sink(): jam into a sink, at its cursor.
-*/
-c3_d
-u3s_jam_xeno_sink(u3_noun a, ur_sink_t* sik_u)
-{
-  _cs_jam_back jam_u;
-
-  //  a road of its own, for what its comparisons unify (see above), and
-  //  nothing else: the jam takes no memory from it. no trap: a bail
-  //  goes on to the road that called it (u3m_bail())
-  //
-  u3m_hate(0);
-
-  _cs_jam_back_init(&jam_u, 1);
-  ur_bsw_open(&jam_u.rit_u, sik_u);
-
-  _cs_jam_walk(&jam_u, a);
-
-  _cs_jam_back_free(&jam_u);
-  u3m_love(u3_nul);
-
-  return ur_bsw_shut(&jam_u.rit_u);
-}
-
-/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
-*/
-c3_d
-u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
-{
-  ur_sink_t sik_u;
-  c3_d      bit_d;
-
-  ur_sink_mem(&sik_u, ur_fib12);
-  bit_d = u3s_jam_xeno_sink(a, &sik_u);
-  ur_sink_mem_done(&sik_u, len_d, byt_y);
-
-  return bit_d;
-}
-
 /* u3s_ram_xeno_sink(): jam by pointer into a sink, at its cursor.
 */
 c3_d
 u3s_ram_xeno_sink(u3_noun a, ur_sink_t* sik_u)
 {
-  _cs_jam_back jam_u;
+  _cs_ram_back ram_u;
 
-  _cs_jam_back_init(&jam_u, 0);
-  ur_bsw_open(&jam_u.rit_u, sik_u);
+  _cs_ram_back_init(&ram_u);
+  ur_bsw_open(&ram_u.rit_u, sik_u);
 
-  _cs_jam_walk(&jam_u, a);
+  _cs_ram_walk(&ram_u, a);
 
-  _cs_jam_back_free(&jam_u);
+  _cs_ram_back_free(&ram_u);
 
-  return ur_bsw_shut(&jam_u.rit_u);
+  return ur_bsw_shut(&ram_u.rit_u);
 }
 
 /* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
@@ -470,6 +413,42 @@ u3s_jam(u3i_slab* sab_u, u3_noun a)
            ((c3_z)wor_w * u3a_word_bytes) - (c3_z)fil_d);
     sab_u->len_w = wor_w;
   }
+
+  return bit_d;
+}
+
+/* u3s_jam_xeno_sink(): jam into a sink, at its cursor.
+*/
+c3_d
+u3s_jam_xeno_sink(u3_noun a, ur_sink_t* sik_u)
+{
+  _cs_numbs nus_u;
+  ur_bsw_t  rit_u;
+  c3_h      num_h = _cs_numb_open(&nus_u, a);
+
+  ur_bsw_open(&rit_u, sik_u);
+
+  //  the first pass gave the length: room for all of it at once, and
+  //  what the writer wants past its cursor (see u3s_jam())
+  //
+  ur_bsw_grow(&rit_u, (nus_u.bit_d >> 3) + 1 + ur_sink_min);
+
+  _cs_numb_emit(&nus_u, num_h, &rit_u);
+
+  return ur_bsw_shut(&rit_u);
+}
+
+/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
+*/
+c3_d
+u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  ur_sink_t sik_u;
+  c3_d      bit_d;
+
+  ur_sink_mem(&sik_u, ur_fib12);
+  bit_d = u3s_jam_xeno_sink(a, &sik_u);
+  ur_sink_mem_done(&sik_u, len_d, byt_y);
 
   return bit_d;
 }

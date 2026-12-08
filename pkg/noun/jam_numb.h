@@ -30,9 +30,11 @@
 **        doubling. the jam is a scope of the yard, on any road: it
 **        takes nothing from a yard that another user is growing in,
 **        and puts the end back when it's done. more numbers than the
-**        yard has room for is a %meme. they are the jam's own, not a
-**        result, and the scratch yard is the larger: the result yard
-**        is left to what a caller keeps.
+**        yard has room for is a %meme on an inner road; at home, where
+**        a bail ends the process, they move off the loom (c3_malloc)
+**        and double there. they are the jam's own, not a result, and
+**        the scratch yard is the larger: the result yard is left to
+**        what a caller keeps.
 **      - the two hash tables of the first pass are rebuilt at every
 **        doubling, so a table needs the old and the new at once, and
 **        a place that takes the old one back: not a yard. on an inner
@@ -101,6 +103,7 @@ typedef struct {
   c3_t            def_t;       //  a deferral window is open
   c3_t            ext_t;       //  the hash tables are off the loom
   c3_t            yar_t;       //  the numbers are in the yard
+  c3_t            mal_t;       //  the numbers are off the loom
   c3_d            smb_d[4];    //  the atoms under 256 that have a number
   c3_h            sma_h[256];  //  their numbers
   _cs_numb        loc_u[32];
@@ -180,6 +183,11 @@ _cs_numb_done(_cs_numbs* nus_u)
     u3a_yard_back(&u3a_Yard_wok, nus_u->wok_z);
     nus_u->yar_t = 0;
   }
+  else if ( nus_u->mal_t ) {
+    c3_free(nus_u->num_u);
+    nus_u->num_u = nus_u->loc_u;
+    nus_u->mal_t = 0;
+  }
 }
 
 /* _cs_numb_wide(): the slots after [len_w] of [wid_z] bytes, a table
@@ -202,17 +210,39 @@ _cs_numb_wide(c3_w len_w, c3_z wid_z, c3_t loc_t)
   return len_w * 2;
 }
 
-/* _cs_numb_more(): room for more numbers, in the yard: twice as many,
-**   or as many as the yard has room for.
+/* _cs_numb_spill(): the numbers off the loom, with room for [add_h]
+**   more: at home, where the yard has no more room.
 */
 static void
-_cs_numb_more(_cs_numbs* nus_u)
+_cs_numb_spill(_cs_numbs* nus_u, c3_h add_h)
+{
+  c3_z siz_z = ((c3_z)nus_u->cap_h + add_h) * sizeof(_cs_numb);
+
+  if ( nus_u->mal_t ) {
+    nus_u->num_u = c3_realloc(nus_u->num_u, siz_z);
+  }
+  else {
+    _cs_numb* new_u = c3_malloc(siz_z);
+
+    memcpy(new_u, nus_u->num_u, (c3_z)nus_u->len_h * sizeof(*new_u));
+    _cs_numb_done(nus_u);
+    nus_u->num_u = new_u;
+    nus_u->mal_t = 1;
+  }
+
+  nus_u->cap_h += add_h;
+}
+
+/* _cs_numb_yard(): room for up to [add_h] more numbers in the yard:
+**   as many as it has room for. 0 if it has none.
+*/
+static c3_t
+_cs_numb_yard(_cs_numbs* nus_u, c3_h add_h)
 {
   u3a_yard*  yar_u = &u3a_Yard_wok;
-  c3_h       add_h = c3_min(nus_u->cap_h, c3_h_max - nus_u->cap_h);
   c3_z       lef_z = u3a_yard_room(yar_u, alignof(_cs_numb))
                    / sizeof(_cs_numb);
-  _cs_numb*  new_u = 0;
+  _cs_numb*  new_u;
 
   //  the first take is of the numbers there are, too
   //
@@ -224,36 +254,56 @@ _cs_numb_more(_cs_numbs* nus_u)
   }
 
   if ( !add_h ) {
-    //  a number is 32 bits, and the yard has a ceiling
+    return 0;
   }
   else if ( !nus_u->yar_t ) {
     nus_u->wok_z = u3a_yard_here(yar_u);
     new_u = u3a_yard_take(yar_u, ((c3_z)nus_u->cap_h + add_h) * sizeof(*new_u),
                                  alignof(_cs_numb));
-    if ( new_u ) {
-      memcpy(new_u, nus_u->num_u, (c3_z)nus_u->len_h * sizeof(*new_u));
-      nus_u->num_u = new_u;
-      nus_u->yar_t = 1;
+    if ( !new_u ) {
+      return 0;
     }
+    memcpy(new_u, nus_u->num_u, (c3_z)nus_u->len_h * sizeof(*new_u));
+    nus_u->num_u = new_u;
+    nus_u->yar_t = 1;
   }
   else {
     new_u = u3a_yard_take(yar_u, (c3_z)add_h * sizeof(*new_u),
                                  alignof(_cs_numb));
+    if ( !new_u ) {
+      return 0;
+    }
 
     //  nothing else grows in the yard while the jam does
     //
-    u3_assert( !new_u || (new_u == (nus_u->num_u + nus_u->cap_h)) );
-  }
-
-  if ( !new_u ) {
-    _cs_numb_drop(nus_u, nus_u->sen_u, nus_u->los_u);
-    _cs_numb_drop(nus_u, nus_u->sot_u, nus_u->lot_u);
-    _cs_numb_done(nus_u);
-    u3m_bail(c3__meme);
-    return;
+    u3_assert( new_u == (nus_u->num_u + nus_u->cap_h) );
   }
 
   nus_u->cap_h += add_h;
+  return 1;
+}
+
+/* _cs_numb_more(): room for more numbers: twice as many, in the yard,
+**   or as many as it has room for. past that, off the loom at home,
+**   and a %meme on an inner road. a number is 32 bits.
+*/
+static void
+_cs_numb_more(_cs_numbs* nus_u)
+{
+  c3_h dub_h = c3_min(nus_u->cap_h, c3_h_max - nus_u->cap_h);
+
+  if ( !nus_u->mal_t && _cs_numb_yard(nus_u, dub_h) ) {
+    return;
+  }
+  if ( nus_u->ext_t && dub_h ) {
+    _cs_numb_spill(nus_u, dub_h);
+    return;
+  }
+
+  _cs_numb_drop(nus_u, nus_u->sen_u, nus_u->los_u);
+  _cs_numb_drop(nus_u, nus_u->sot_u, nus_u->lot_u);
+  _cs_numb_done(nus_u);
+  u3m_bail(c3__meme);
 }
 
 /* _cs_numb_seek(): the slot of cell [som], or the empty one it goes in.
