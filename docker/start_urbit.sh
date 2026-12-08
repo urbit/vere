@@ -6,7 +6,7 @@ set -eu
 amesPort="34343"
 httpPort="80"
 loom="31"
-snap="2"
+snap=()
 
 # check args
 for i in "$@"
@@ -24,8 +24,12 @@ case $i in
       loom="${i#*=}"
       shift
       ;;
+  --snap-work=*)
+      snap=(--snap-work "${i#*=}")
+      shift
+      ;;
   --snap-time=*)
-      snap="${i#*=}"
+      echo "--snap-time is ignored; snapshots now follow work done (see --snap-work)"
       shift
       ;;
 esac
@@ -49,7 +53,7 @@ if [ -e *.key ]; then
   mv $keyname /tmp
 
   # Boot urbit with the key, exit when done booting
-  urbit $ttyflag -w $(basename $keyname .key) -k /tmp/$keyname -c $(basename $keyname .key) -p $amesPort -x --http-port $httpPort --loom $loom --snap-time $snap
+  urbit $ttyflag -w $(basename $keyname .key) -k /tmp/$keyname -c $(basename $keyname .key) -p $amesPort -x --http-port $httpPort --loom $loom ${snap[@]+"${snap[@]}"}
 
   # Remove the keyfile for security
   rm /tmp/$keyname
@@ -60,7 +64,7 @@ elif [ -e *.comet ]; then
   cometname=''${comets[0]}
   rm *.comet
 
-  urbit $ttyflag -c $(basename $cometname .comet) -p $amesPort -x --http-port $httpPort --loom $loom --snap-time $snap
+  urbit $ttyflag -c $(basename $cometname .comet) -p $amesPort -x --http-port $httpPort --loom $loom ${snap[@]+"${snap[@]}"}
 fi
 
 # Find the first directory and start urbit with the ship therein
@@ -68,4 +72,4 @@ dirnames="*/"
 dirs=( $dirnames )
 dirname=''${dirnames[0]}
 
-exec urbit $ttyflag -p $amesPort --http-port $httpPort --loom $loom $dirname --snap-time $snap
+exec urbit $ttyflag -p $amesPort --http-port $httpPort --loom $loom $dirname ${snap[@]+"${snap[@]}"}
