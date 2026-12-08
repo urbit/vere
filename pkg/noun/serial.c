@@ -7,6 +7,7 @@
 
 #include "allocate.h"
 #include "crib.h"
+#include "cue_rank.h"
 #include "events.h"
 #include "hashtable.h"
 #include "jets/k.h"
@@ -575,19 +576,17 @@ u3s_cue(u3_atom a)
 */
 typedef struct _cue_frame_s {
   u3_weak ref;
-  c3_d  bit_d;
+  c3_w  sot_w;  //  the cell's slot (see cue_rank.h)
 } _cue_frame_t;
 
 /* _cs_cue_xeno_next(): read next value from bitstream, dictionary off-loom.
 */
 static inline ur_cue_res_e
-_cs_cue_xeno_next(u3a_pile*    pil_u,
-                  ur_bsr_t*    red_u,
-                  ur_dictn_t* dic_u,
-                  u3_noun*       out)
+_cs_cue_xeno_next(u3a_pile* pil_u,
+                  ur_bsr_t* red_u,
+                  _cs_rank* ran_u,
+                  u3_noun*    out)
 {
-  ur_root_t* rot_u = 0;
-
   while ( 1 ) {
     c3_d         bit_d = red_u->bits;
     ur_cue_tok_t tok_u;
@@ -601,10 +600,16 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       default: u3_assert(0);
 
       case ur_jam_cell: {
-        _cue_frame_t* fam_u = u3a_push(pil_u);
+        c3_w          sot_w = _cs_rank_open(ran_u, bit_d);
+        _cue_frame_t* fam_u;
 
+        if ( _CS_RANK_NONE == sot_w ) {
+          return ur_cue_meme;
+        }
+
+        fam_u = u3a_push(pil_u);
         fam_u->ref   = u3_none;
-        fam_u->bit_d = bit_d;
+        fam_u->sot_w = sot_w;
         continue;
       }
 
@@ -614,13 +619,13 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
           return ur_cue_meme;
         }
         else {
-          c3_w bak_w;
+          u3_weak bak = _cs_rank_at(ran_u, tok_u.val);
 
-          if ( !ur_dictn_get(rot_u, dic_u, tok_u.val, &bak_w) ) {
+          if ( u3_none == bak ) {
             return ur_cue_back;
           }
 
-          *out = u3k((u3_noun)bak_w);
+          *out = u3k(bak);
           return ur_cue_good;
         }
       }
@@ -658,7 +663,16 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
           }
         }
 
-        ur_dictn_put(rot_u, dic_u, bit_d, *out);
+        {
+          c3_w sot_w = _cs_rank_open(ran_u, bit_d);
+
+          if ( _CS_RANK_NONE == sot_w ) {
+            u3z(*out);
+            return ur_cue_meme;
+          }
+
+          ran_u->sot[sot_w] = *out;
+        }
         return ur_cue_good;
       }
     }
@@ -666,7 +680,7 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
 }
 
 struct _u3_cue_xeno {
-  ur_dictn_t dic_u;
+  _cs_rank ran_u;
 };
 
 /* _cs_cue_xeno(): cue on-loom from an open reader,
@@ -675,7 +689,7 @@ struct _u3_cue_xeno {
 static u3_weak
 _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 {
-  ur_dictn_t*  dic_u = &sil_u->dic_u;
+  _cs_rank*     ran_u = &sil_u->ran_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   ur_cue_res_e  res_e;
@@ -687,7 +701,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, ran_u, &ref);
 
   //  process cell results
   //
@@ -701,16 +715,14 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, ran_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
       //
       else {
-        ur_root_t* rot_u = 0;
-
         ref   = u3nc(fam_u->ref, ref);
-        ur_dictn_put(rot_u, dic_u, fam_u->bit_d, ref);
+        ran_u->sot[fam_u->sot_w] = ref;
         fam_u = u3a_pop(&pil_u);
       }
     }
@@ -772,7 +784,16 @@ u3s_cue_xeno_init_with(c3_d pre_d, c3_d siz_d)
   u3_cue_xeno* sil_u;
 
   sil_u = c3_calloc(sizeof(*sil_u));
-  ur_dictn_grow((ur_root_t*)0, &sil_u->dic_u, pre_d, siz_d);
+  _cs_rank_init(&sil_u->ran_u, 1);
+
+  //  room for [siz_d] nouns from the start
+  //
+  if (  (siz_d > sil_u->ran_u.soc_w)
+     && (siz_d <= (c3_w_max / 2)) )
+  {
+    sil_u->ran_u.sot   = c3_malloc((c3_z)siz_d * sizeof(u3_noun));
+    sil_u->ran_u.soc_w = (c3_w)siz_d;
+  }
 
   return sil_u;
 }
@@ -797,7 +818,7 @@ u3s_cue_xeno_with(u3_cue_xeno* sil_u,
   u3_assert( &(u3H->rod_u) == u3R );
 
   som = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
-  ur_dictn_wipe(&sil_u->dic_u);
+  _cs_rank_wipe(&sil_u->ran_u);
   return som;
 }
 
@@ -822,7 +843,7 @@ u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
   }
 
   som = _cs_cue_xeno(sil_u, &red_u);
-  ur_dictn_wipe(&sil_u->dic_u);
+  _cs_rank_wipe(&sil_u->ran_u);
 
   //  a font that failed has served zeros for what it could not read,
   //  and the unchecked reads (an atom's bytes) took them
@@ -840,7 +861,7 @@ u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
 void
 u3s_cue_xeno_done(u3_cue_xeno* sil_u)
 {
-  ur_dict_free((ur_dict_t*)&sil_u->dic_u);
+  _cs_rank_done(&sil_u->ran_u);
   c3_free(sil_u);
 }
 
@@ -875,34 +896,12 @@ _cs_cue_need(ur_cue_res_e res_e)
   }
 }
 
-/* _cs_cue_get(): u3h_get wrapper handling allocation and refcounts.
-*/
-static inline u3_weak
-_cs_cue_get(u3p(u3h_root) har_p, c3_d key_d)
-{
-  u3_atom key = _cs_coin_chub(key_d);
-  u3_weak pro = u3h_get(har_p, key);
-  u3z(key);
-  return pro;
-}
-
-/* _cs_cue_put(): u3h_put wrapper handling allocation and refcounts.
-*/
-static inline u3_noun
-_cs_cue_put(u3p(u3h_root) har_p, c3_d key_d, u3_noun val)
-{
-  u3_atom key = _cs_coin_chub(key_d);
-  u3h_put(har_p, key, u3k(val));
-  u3z(key);
-  return val;
-}
-
 /* _cs_cue_bytes_next(): read next value from bitstream.
 */
-static inline u3_noun
-_cs_cue_bytes_next(u3a_pile*     pil_u,
-                   u3p(u3h_root) har_p,
-                   ur_bsr_t*     red_u)
+static inline __attribute__((always_inline)) u3_noun
+_cs_cue_bytes_next(u3a_pile* pil_u,
+                   _cs_rank* ran_u,
+                   ur_bsr_t* red_u)
 {
   while ( 1 ) {
     c3_d         bit_d = red_u->bits;
@@ -914,10 +913,16 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       default: u3_assert(0);
 
       case ur_jam_cell: {
-        _cue_frame_t* fam_u = u3a_push(pil_u);
+        c3_w          sot_w = _cs_rank_open(ran_u, bit_d);
+        _cue_frame_t* fam_u;
 
+        if ( _CS_RANK_NONE == sot_w ) {
+          return u3m_bail(c3__meme);
+        }
+
+        fam_u = u3a_push(pil_u);
         fam_u->ref   = u3_none;
-        fam_u->bit_d = bit_d;
+        fam_u->sot_w = sot_w;
         continue;
       }
 
@@ -927,8 +932,8 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
           return u3m_bail(c3__meme);
         }
         else {
-          u3_weak bak = _cs_cue_get(har_p, tok_u.val);
-          return u3x_good(bak);
+          u3_weak bak = _cs_rank_at(ran_u, tok_u.val);
+          return u3k(u3x_good(bak));
         }
       }
 
@@ -960,7 +965,16 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
           vat = u3i_slab_mint_bytes(&sab_u);
         }
 
-        return _cs_cue_put(har_p, bit_d, vat);
+        {
+          c3_w sot_w = _cs_rank_open(ran_u, bit_d);
+
+          if ( _CS_RANK_NONE == sot_w ) {
+            return u3m_bail(c3__meme);
+          }
+
+          ran_u->sot[sot_w] = vat;
+        }
+        return vat;
       }
     }
   }
@@ -974,16 +988,20 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
-  u3p(u3h_root) har_p;
+  _cs_rank      ran_u;
   u3_noun         ref;
+  c3_o          don_o;
 
   //  initialize stack control
   //
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
-  //  initialize a hash table for dereferencing backrefs
+  //  initialize the table for dereferencing backrefs: slots and pages
+  //  in the yards; the tiers on an inner road's heap, so that a bail
+  //  leaves them to the road, or off the loom at home
   //
-  har_p = u3h_new();
+  _cs_rank_init(&ran_u, ( &(u3H->rod_u) == u3R ));
+  ran_u.yar_t = 1;
 
   //  init bitstream-reader
   //
@@ -995,35 +1013,36 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
     return u3m_bail(c3__meme);
   }
 
-  //  advance into stream
+  //  one call site for the read: it is inlined into this loop
   //
-  ref = _cs_cue_bytes_next(&pil_u, har_p, &red_u);
+  do {
+    //  advance into stream
+    //
+    ref = _cs_cue_bytes_next(&pil_u, &ran_u, &red_u);
 
-  //  process cell results
-  //
-  if ( c3n == u3a_pile_done(&pil_u) ) {
-    fam_u = u3a_peek(&pil_u);
+    //  process cell results
+    //
+    while ( c3n == (don_o = u3a_pile_done(&pil_u)) ) {
+      fam_u = u3a_peek(&pil_u);
 
-    do {
       //  f is a head-frame; stash result and read the tail from the stream
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        ref        = _cs_cue_bytes_next(&pil_u, har_p, &red_u);
-        fam_u      = u3a_peek(&pil_u);
+        break;
       }
       //  f is a tail-frame; pop the stack and continue
       //
       else {
-        ref   = u3nc(fam_u->ref, ref);
-        _cs_cue_put(har_p, fam_u->bit_d, ref);
-        fam_u = u3a_pop(&pil_u);
+        ref = u3nc(fam_u->ref, ref);
+        ran_u.sot[fam_u->sot_w] = ref;
+        u3a_pop(&pil_u);
       }
     }
-    while ( c3n == u3a_pile_done(&pil_u) );
   }
+  while ( c3n == don_o );
 
-  u3h_free(har_p);
+  _cs_rank_done(&ran_u);
 
   return ref;
 }
