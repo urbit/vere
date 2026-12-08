@@ -839,10 +839,8 @@ static u3j_harm _136_hex_bytestream_fuse_extract_a[] = {{".2", u3we_bytestream_f
 //+|  %bitstream
 static u3j_harm _136_hex_bytestream_need_bits_a[] = {{".2", u3we_bytestream_need_bits}, {}};
 static u3j_harm _136_hex_bytestream_drop_bits_a[] = {{".2", u3we_bytestream_drop_bits}, {}};
-// static u3j_harm _136_hex_bytestream_skip_bits_a[] = {{".2", u3we_bytestream_skip_bits}, {}};
 static u3j_harm _136_hex_bytestream_peek_bits_a[] = {{".2", u3we_bytestream_peek_bits}, {}};
 static u3j_harm _136_hex_bytestream_read_bits_a[] = {{".2", u3we_bytestream_read_bits}, {}};
-// static u3j_harm _136_hex_bytestream_read_need_bits_a[] = {{".2", u3we_bytestream_read_need_bits}, {}};
 static u3j_harm _136_hex_bytestream_byte_bits_a[] = {{".2", u3we_bytestream_byte_bits}, {}};
 
 static u3j_core _136_hex_bytestream_d[] =
@@ -865,10 +863,8 @@ static u3j_core _136_hex_bytestream_d[] =
     //+|  %bitstream
     {"need-bits", 7, _136_hex_bytestream_need_bits_a, 0, no_hashes },
     {"drop-bits", 7, _136_hex_bytestream_drop_bits_a, 0, no_hashes },
-    // {"skip-bits", 7, _136_hex_bytestream_skip_bits_a, 0, no_hashes },
     {"peek-bits", 7, _136_hex_bytestream_peek_bits_a, 0, no_hashes },
     {"read-bits", 7, _136_hex_bytestream_read_bits_a, 0, no_hashes },
-    // {"read-need-bits", 7, _136_hex_bytestream_read_need_bits_a, 0, no_hashes },
     {"byte-bits", 7, _136_hex_bytestream_byte_bits_a, 0, no_hashes },
     {}
   };
