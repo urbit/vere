@@ -327,8 +327,9 @@ _pier_on_scry_done(void* ptr_v, u3_noun nun)
     u3l_log("pier: scry failed");
   }
   else {
-    u3_weak out;
-    c3_c *ext_c, *pac_c;
+    u3_atom puf = u3i_string(u3_Host.ops_u.puf_c);
+    c3_t  jam_t = ( c3__jam == puf );
+    c3_c* pac_c;
 
     u3l_log("pier: scry succeeded");
 
@@ -339,38 +340,25 @@ _pier_on_scry_done(void* ptr_v, u3_noun nun)
       pac_c = u3_Host.ops_u.pek_c + 1;
     }
 
-    //  try to serialize as requested
+    //  a jam of any noun, or an atom printed as requested
     //
-    {
-      u3_atom puf = u3i_string(u3_Host.ops_u.puf_c);
-      if ( c3y == u3r_sing(c3__jam, puf) ) {
-        c3_d len_d;
-        c3_y* byt_y;
-        u3s_jam_xeno(res, &len_d, &byt_y);
-        out = u3i_bytes(len_d, byt_y);
-        ext_c = "jam";
-        free(byt_y);
-      }
-      else if ( c3y == u3a_is_atom(res) ) {
-        out   = u3dc("scot", u3k(puf), u3k(res));
-        ext_c = "txt";
+    if ( !jam_t && (c3n == u3a_is_atom(res)) ) {
+      u3l_log("pier: cannot export cell as %s", u3_Host.ops_u.puf_c);
+    }
+    else {
+      c3_c fil_c[256];
+      snprintf(fil_c, 256, "%s.%s", pac_c, jam_t ? "jam" : "txt");
+
+      if ( jam_t ) {
+        u3_unix_save_jam(fil_c, res);
       }
       else {
-        u3l_log("pier: cannot export cell as %s", u3_Host.ops_u.puf_c);
-        out   = u3_none;
+        u3_unix_save(fil_c, u3dc("scot", u3k(puf), u3k(res)));
       }
-      u3z(puf);
-    }
-
-    //  if serialization and export path succeeded, write to disk
-    //
-    if ( u3_none != out ) {
-      c3_c fil_c[256];
-      snprintf(fil_c, 256, "%s.%s", pac_c, ext_c);
-
-      u3_unix_save(fil_c, out);
       u3l_log("pier: scry result in %s/.urb/put/%s", u3_Host.dir_c, fil_c);
     }
+
+    u3z(puf);
   }
 
   u3l_log("pier: exit");

@@ -39,6 +39,7 @@
 #include <ftw.h>
 
 #include "noun.h"
+#include "ur/ur.h"
 
 struct _u3_umon;
 struct _u3_udir;
@@ -319,6 +320,40 @@ _unix_mkdirp(c3_c* pax_c)
   }
 }
 
+/* _unix_save_open(): open .../.urb/put/[pax_c] to write, making its
+**   directories, and produce the descriptor and the full path in
+**   [ful_c] (to be freed); or log, and produce -1.
+*/
+static c3_i
+_unix_save_open(c3_c* pax_c, c3_c** ful_c)
+{
+  c3_i  fid_i;
+  c3_w  lod_w, len_w, rit_w;
+
+  if ( !u3_unix_cane(pax_c) ) {
+    u3l_log("%s: non-canonical path", pax_c);
+    return -1;
+  }
+  if ( '/' == *pax_c) {
+    pax_c++;
+  }
+  lod_w = strlen(u3_Host.dir_c);
+  len_w = lod_w + sizeof("/.urb/put/") + strlen(pax_c);
+  *ful_c = c3_malloc(len_w);
+  rit_w = snprintf(*ful_c, len_w, "%s/.urb/put/%s", u3_Host.dir_c, pax_c);
+  u3_assert(len_w == rit_w + 1);
+
+  _unix_mkdirp(*ful_c);
+  fid_i = c3_open(*ful_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if ( fid_i < 0 ) {
+    u3l_log("%s: %s", *ful_c, strerror(errno));
+    c3_free(*ful_c);
+    return -1;
+  }
+
+  return fid_i;
+}
+
 /* u3_unix_save(): save file under .../.urb/put or bail.
 **
 **  XX this is quite bad, and doesn't share much in common with
@@ -331,28 +366,11 @@ void
 u3_unix_save(c3_c* pax_c, u3_atom pad)
 {
   c3_i  fid_i;
-  c3_w  lod_w, len_w, fln_w, rit_w;
+  c3_w  fln_w, rit_w;
   c3_y* pad_y;
   c3_c* ful_c;
 
-  if ( !u3_unix_cane(pax_c) ) {
-    u3l_log("%s: non-canonical path", pax_c);
-    u3z(pad); u3m_bail(c3__fail);
-  }
-  if ( '/' == *pax_c) {
-    pax_c++;
-  }
-  lod_w = strlen(u3_Host.dir_c);
-  len_w = lod_w + sizeof("/.urb/put/") + strlen(pax_c);
-  ful_c = c3_malloc(len_w);
-  rit_w = snprintf(ful_c, len_w, "%s/.urb/put/%s", u3_Host.dir_c, pax_c);
-  u3_assert(len_w == rit_w + 1);
-
-  _unix_mkdirp(ful_c);
-  fid_i = c3_open(ful_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if ( fid_i < 0 ) {
-    u3l_log("%s: %s", ful_c, strerror(errno));
-    c3_free(ful_c);
+  if ( 0 > (fid_i = _unix_save_open(pax_c, &ful_c)) ) {
     u3z(pad); u3m_bail(c3__fail);
   }
 
@@ -366,6 +384,36 @@ u3_unix_save(c3_c* pax_c, u3_atom pad)
 
   if ( rit_w != fln_w ) {
     u3l_log("%s: %s", ful_c, strerror(errno));
+    c3_free(ful_c);
+    u3m_bail(c3__fail);
+  }
+  c3_free(ful_c);
+}
+
+/* u3_unix_save_jam(): save the jam of [som] by path, or bail: written
+**   to the file as it is made, through a buffer off the loom.
+*/
+void
+u3_unix_save_jam(c3_c* pax_c, u3_noun som)
+{
+  c3_i      fid_i, err_i;
+  c3_y*     buf_y;
+  c3_c*     ful_c;
+  ur_sink_t sik_u;
+
+  if ( 0 > (fid_i = _unix_save_open(pax_c, &ful_c)) ) {
+    u3m_bail(c3__fail);
+  }
+
+  buf_y = c3_malloc(1 << 16);
+  ur_sink_fd(&sik_u, fid_i, buf_y, 1 << 16);
+  u3s_jam_xeno_sink(som, &sik_u);
+  err_i = ur_sink_sync(&sik_u);
+  close(fid_i);
+  c3_free(buf_y);
+
+  if ( err_i ) {
+    u3l_log("%s: %s", ful_c, strerror(err_i));
     c3_free(ful_c);
     u3m_bail(c3__fail);
   }
