@@ -1046,7 +1046,7 @@ u3_lord_init(c3_c* pax_c, c3_h wag_h, c3_d key_d[4], u3_lord_cb cb_u)
     arg_c[i_w++] = per_c;
     arg_c[i_w++] = "--sand-zone-size";        //  sand zone of a road, in MB
     arg_c[i_w++] = san_c;
-    arg_c[i_w++] = "--snap-time";             //  snapshot: seconds of events
+    arg_c[i_w++] = "--snap-work";             //  snapshot: seconds of events
     arg_c[i_w++] = sap_c;
     arg_c[i_w++] = "--snap-dirty";            //  snapshot: MB dirty
     arg_c[i_w++] = sad_c;

@@ -31,7 +31,7 @@ _pages(c3_h meg_h)
 }
 
 /* _test_save_time(): a snapshot is due once the events since the last
-**                    one have taken --snap-time, and never without one.
+**                    one have taken --snap-work, and never without one.
 */
 static c3_i
 _test_save_time(void)

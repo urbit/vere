@@ -1119,6 +1119,7 @@
 #   define c3__snap   c3_s4('s','n','a','p')
 #   define c3__sndi   c3_s4('s','n','d','i')
 #   define c3__snta   c3_s4('s','n','t','a')
+#   define c3__snwo   c3_s4('s','n','w','o')
 #   define c3__so     c3_s2('s','o')
 #   define c3__soak   c3_s4('s','o','a','k')
 #   define c3__sock   c3_s4('s','o','c','k')

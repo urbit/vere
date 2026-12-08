@@ -314,7 +314,8 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "ames-port",           required_argument, NULL, 'p' },
     { "http-port",           required_argument, NULL, c3__http },
     { "https-port",          required_argument, NULL, c3__htls },
-    { "snap-time",           required_argument, NULL, c3__snap },
+    { "snap-work",           required_argument, NULL, c3__snwo },
+    { "snap-time",           required_argument, NULL, c3__snap },  //  ignored
     { "snap-dirty",          required_argument, NULL, c3__sndi },
     { "snap-tasks",          required_argument, NULL, c3__snta },
     { "no-conn",             no_argument,       NULL, c3__noco },
@@ -455,7 +456,15 @@ _main_getopt(c3_i argc, c3_c** argv)
         u3_Host.ops_u.doc = c3n;
         break;
       }
+      //  --snap-time set a wall-clock timer, which is gone: its value
+      //  says nothing about work done, so it's accepted and ignored
+      //
       case c3__snap: {
+        fprintf(stderr, "urbit: warning: --snap-time is ignored; snapshots "
+                        "now follow work done (see --snap-work, --snap-dirty)\r\n");
+        break;
+      }
+      case c3__snwo: {
         if ( c3n == _main_readw(optarg, 65536, &arg_h) ) {
           return c3n;
         } else {
@@ -937,7 +946,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-p, --ames-port PORT          Set the ames port to bind to\n",
     "    --http-port PORT          Set the http port to bind to\n",
     "    --https-port PORT         Set the https port to bind to\n",
-    "    --snap-time TIME          Snapshot after TIME minutes of event computation (> 0)\n",
+    "    --snap-work TIME          Snapshot after TIME minutes of event computation (> 0)\n",
     "    --snap-dirty MB           Also snapshot once MB of the loom is dirty (0: never)\n",
     "    --snap-tasks N            Check for dirty memory every N tasks (> 0)\n",
     "-q, --quiet                   Quiet\n",
@@ -3165,7 +3174,7 @@ _cw_work(c3_i argc, c3_c* argv[])
       { "temporary-cache-size",  required_argument, NULL, 'c' },
       { "ephemeral-file",        required_argument, NULL, 'e' },
       { "loom",                  required_argument, NULL, 'l' },
-      { "snap-time",             required_argument, NULL, 'n' },
+      { "snap-work",             required_argument, NULL, 'n' },
       { "snap-dirty",            required_argument, NULL, 'd' },
       { "snap-tasks",            required_argument, NULL, 'i' },
       { "persistent-cache-size", required_argument, NULL, 'p' },
@@ -3210,7 +3219,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           }
           break;
         }
-        case 'n': {  //  snap-time
+        case 'n': {  //  snap-work
           sscanf(optarg, "%" SCNu32, &u3_Host.ops_u.sap_h);
           break;
         }
