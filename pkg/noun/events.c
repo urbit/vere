@@ -119,6 +119,7 @@
 #endif
 
 #ifdef U3_OS_osx
+#include <sys/param.h>
 #include <mach/mach.h>
 #endif
 
@@ -1715,7 +1716,288 @@ _ce_muk_page(void* ptr_v)
   return _ce_muk_buf(_ce_page, ptr_v);
 }
 
+#ifdef U3_OS_osx
+/* shared loom pages (macOS): the loom maps the image MAP_SHARED through a
+** read-only descriptor of the same file, not MAP_PRIVATE. on macOS, a
+** write into a file keeps the page's old contents in the copy object of
+** every live private mapping of it, whether the mapping holds its own
+** copy of the page or not, until the mapping goes; patch apply writes
+** into the image under the loom. a shared mapping keeps none.
+**
+** a shared page is copied to anonymous memory before it is made
+** writable (_ce_loom_unshare()); a path that misses that fails at its
+** mprotect (EACCES), since the descriptor is read-only.
+**
+** elsewhere the image is mapped privately: on linux a private mapping
+** keeps no such copies (a page the process hasn't written is the page
+** cache's, and shows the file's writes), and a shared one would only
+** make each first write dearer (an mmap and two copies).
+*/
+static struct {
+  c3_d* shr_d;                        //  loom page: mapped shared (a bit)
+  c3_i  rof_i;                        //  the image, read-only, or -1
+  c3_d  ino_d;                        //    its inode
+  c3_d  dev_d;                        //    and device
+  c3_w  unf_w;                        //  pages copied out, since the save
+} _ce_shr = { .rof_i = -1 };
+
+static inline c3_t
+_ce_shr_has(c3_w pag_w)
+{
+  return _ce_shr.shr_d
+      && (_ce_shr.shr_d[pag_w >> u3a_chub_bits_log]
+          & ((c3_d)1 << (pag_w & (u3a_chub_bits-1))));
+}
+
+/* _ce_shr_mark(): loom pages [pag_w, pag_w + num_w) are ([on_t]) or are
+**                 not mapped shared.
+*/
+static void
+_ce_shr_mark(c3_w pag_w, c3_w num_w, c3_t on_t)
+{
+  c3_w i_w;
+
+  if ( !_ce_shr.shr_d ) {
+    return;
+  }
+
+  for ( i_w = pag_w; i_w < (pag_w + num_w); i_w++ ) {
+    c3_d bit_d = (c3_d)1 << (i_w & (u3a_chub_bits-1));
+
+    if ( on_t ) {
+      _ce_shr.shr_d[i_w >> u3a_chub_bits_log] |= bit_d;
+    }
+    else {
+      _ce_shr.shr_d[i_w >> u3a_chub_bits_log] &= ~bit_d;
+    }
+  }
+}
+
+/* _ce_image_rof(): the image open as [fid_i], opened again read-only,
+**                  or -1 if that can't be done.
+*/
+static c3_i
+_ce_image_rof(c3_i fid_i)
+{
+  struct stat buf_u, rob_u;
+  c3_i        rof_i;
+
+  if ( fstat(fid_i, &buf_u) ) {
+    fprintf(stderr, "loom: image stat: %s\r\n", strerror(errno));
+    return -1;
+  }
+
+  if (  (-1 != _ce_shr.rof_i)
+     && (_ce_shr.ino_d == (c3_d)buf_u.st_ino)
+     && (_ce_shr.dev_d == (c3_d)buf_u.st_dev) )
+  {
+    return _ce_shr.rof_i;
+  }
+
+  if ( -1 != _ce_shr.rof_i ) {
+    close(_ce_shr.rof_i);
+    _ce_shr.rof_i = -1;
+  }
+
+  {
+    c3_c pax_c[MAXPATHLEN];
+
+    if ( -1 == fcntl(fid_i, F_GETPATH, pax_c) ) {
+      fprintf(stderr, "loom: image path: %s\r\n", strerror(errno));
+      return -1;
+    }
+
+    if ( -1 == (rof_i = c3_open(pax_c, O_RDONLY)) ) {
+      fprintf(stderr, "loom: image open read-only: %s\r\n", strerror(errno));
+      return -1;
+    }
+  }
+
+  if (  fstat(rof_i, &rob_u)
+     || (rob_u.st_ino != buf_u.st_ino)
+     || (rob_u.st_dev != buf_u.st_dev) )
+  {
+    fprintf(stderr, "loom: image open read-only: another file\r\n");
+    close(rof_i);
+    return -1;
+  }
+
+  _ce_shr.rof_i = rof_i;
+  _ce_shr.ino_d = (c3_d)buf_u.st_ino;
+  _ce_shr.dev_d = (c3_d)buf_u.st_dev;
+
+  return rof_i;
+}
+
+/* _ce_image_mfd(): the descriptor to map the image open as [fid_i]
+**                  from: its read-only twin, to map shared; or [fid_i],
+**                  to map privately (no twin).
+*/
+static c3_i
+_ce_image_mfd(c3_i fid_i)
+{
+  c3_i rof_i;
+
+  if ( !_ce_shr.shr_d ) {
+    return fid_i;
+  }
+
+  if ( -1 == (rof_i = _ce_image_rof(fid_i)) ) {
+    fprintf(stderr, "loom: mapping the image privately\r\n");
+    return fid_i;
+  }
+
+  return rof_i;
+}
+
+/* _ce_shr_init(): the shared-page map, once the loom's size is known.
+*/
+static void
+_ce_shr_init(void)
+{
+  if ( !_ce_shr.shr_d ) {
+    _ce_shr.shr_d = c3_calloc(sizeof(c3_d) * (u3P.pag_w / u3a_chub_bits));
+  }
+}
+
+/* _ce_loom_unshare(): before loom page [pag_w] is made writable: if it is
+**                     mapped shared from the image, put it in anonymous
+**                     memory with what it holds, writable. 1: done; 0:
+**                     not such a page; -1: failed. in a fault handler:
+**                     no allocation.
+*/
+static c3_i
+_ce_loom_unshare(c3_w pag_w)
+{
+  static c3_y con_y[_ce_page];
+
+  if ( !_ce_shr_has(pag_w) ) {
+    return 0;
+  }
+
+  //  readable first: it may be the guard page
+  //
+  if ( 0 != mprotect(_ce_ptr(pag_w), _ce_page, PROT_READ) ) {
+    fprintf(stderr, "loom: unshare protect (%" PRIc3_w "): %s\r\n",
+                    pag_w, strerror(errno));
+    return -1;
+  }
+
+  memcpy(con_y, _ce_ptr(pag_w), _ce_page);
+
+  if ( MAP_FAILED == mmap(_ce_ptr(pag_w),
+                          _ce_page,
+                          (PROT_READ | PROT_WRITE),
+                          (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                          -1, 0) )
+  {
+    fprintf(stderr, "loom: unshare mmap (%" PRIc3_w "): %s\r\n",
+                    pag_w, strerror(errno));
+    return -1;
+  }
+
+  memcpy(_ce_ptr(pag_w), con_y, _ce_page);
+
+  _ce_shr_mark(pag_w, 1, 0);
+  _ce_shr.unf_w++;
+
+  return 1;
+}
+
+/* _ce_loom_unshare_past(): loom pages [pgs_w, old_w), past an image
+**                          shrunk to [pgs_w] pages, mapped anonymous where
+**                          they were shared. the file no longer holds them
+**                          (a read would fault), and what they held is
+**                          not kept: a save maps fresh memory over them.
+*/
+static void
+_ce_loom_unshare_past(c3_w pgs_w, c3_w old_w)
+{
+  c3_w i_w, j_w;
+
+  for ( i_w = pgs_w; i_w < old_w; i_w = j_w ) {
+    j_w = i_w + 1;
+
+    if ( !_ce_shr_has(i_w) ) {
+      continue;
+    }
+
+    while ( (j_w < old_w) && _ce_shr_has(j_w) ) {
+      j_w++;
+    }
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                            -1, 0) )
+    {
+      fprintf(stderr, "loom: unshare past (%" PRIc3_w " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, 0);
+  }
+}
+
+/* _ce_loom_privatize(): every page mapped shared from the image mapped
+**                       privately from it instead, so that the whole
+**                       loom can be made writable (u3e_yolo()).
+*/
+static void
+_ce_loom_privatize(void)
+{
+  c3_w i_w, j_w;
+
+  if ( !_ce_shr.shr_d ) {
+    return;
+  }
+
+  for ( i_w = 0; i_w < u3P.pag_w; i_w = j_w ) {
+    j_w = i_w + 1;
+
+    if ( !_ce_shr_has(i_w) ) {
+      continue;
+    }
+
+    while ( (j_w < u3P.pag_w) && _ce_shr_has(j_w) ) {
+      j_w++;
+    }
+
+    u3_assert( j_w <= u3P.img_u.pgs_w );
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            PROT_READ,
+                            (MAP_FIXED | MAP_PRIVATE),
+                            u3P.img_u.fid_i, (off_t)_ce_len(i_w)) )
+    {
+      fprintf(stderr, "loom: privatize (%" PRIc3_w " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, 0);
+  }
+}
+#elif !defined(U3_OS_windows)
+/* the image is mapped privately: no page is shared.
+*/
+static inline void
+_ce_shr_mark(c3_w pag_w, c3_w num_w, c3_t on_t)
+{
+}
+
+static inline c3_i
+_ce_image_mfd(c3_i fid_i)
+{
+  return fid_i;
+}
+#endif /* ifdef U3_OS_osx */
+
 #ifndef U3_OS_windows
+
 /* _ce_flaw_mmap(): remap non-guard page after fault.
 */
 static inline c3_i
@@ -1746,6 +2028,7 @@ _ce_flaw_mmap(c3_w pag_w)
   // restore contents of page
   //
   memcpy(_ce_ptr(pag_w), con_y, _ce_page);
+  _ce_shr_mark(pag_w, 1, 0);
 
   return 0;
 }
@@ -1756,6 +2039,16 @@ _ce_flaw_mmap(c3_w pag_w)
 static inline c3_i
 _ce_flaw_mprotect(c3_w pag_w)
 {
+#ifdef U3_OS_osx
+  {
+    c3_i ret_i = _ce_loom_unshare(pag_w);
+
+    if ( ret_i ) {
+      return ( 0 > ret_i ) ? 1 : 0;
+    }
+  }
+#endif
+
   if ( 0 != mprotect(_ce_ptr(pag_w), _ce_page, (PROT_READ | PROT_WRITE)) ) {
     fprintf(stderr, "loom: fault mprotect (%"PRIc3_w"): %s\r\n",
                      pag_w, strerror(errno));
@@ -2932,6 +3225,10 @@ _ce_loom_protect(c3_w pgs_w, c3_w old_w)
   if ( old_w > pgs_w ) {
     dif_w = old_w - pgs_w;
 
+#ifdef U3_OS_osx
+    _ce_loom_unshare_past(pgs_w, old_w);
+#endif
+
     if ( 0 != mprotect(_ce_ptr(pgs_w),
                        _ce_len(dif_w),
                        (PROT_READ | PROT_WRITE)) )
@@ -2972,6 +3269,8 @@ _ce_loom_mapf_ephemeral(void)
                     u3P.pag_w, strerror(errno));
     u3_assert(0);
   }
+
+  _ce_shr_mark(0, u3P.pag_w, 0);
 }
 #endif /* ifndef U3_OS_windows */
 
@@ -3097,17 +3396,26 @@ _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
   c3_w dif_w = 0;
 
   if ( pgs_w ) {
+    c3_i mfd_i = _ce_image_mfd(fid_i);
+    c3_t shr_t = (mfd_i != fid_i);
+
     if ( MAP_FAILED == mmap(_ce_ptr(0),
                             _ce_len(pgs_w),
                             PROT_READ,
-                            (MAP_FIXED | MAP_PRIVATE),
-                            fid_i, 0) )
+                            (MAP_FIXED | (shr_t ? MAP_SHARED : MAP_PRIVATE)),
+                            mfd_i, 0) )
     {
       fprintf(stderr, "loom: file-backed mmap failed (%"PRIc3_w" pages): %s\r\n",
                       pgs_w, strerror(errno));
       u3_assert(0);
     }
+
+    _ce_shr_mark(0, pgs_w, shr_t);
   }
+
+  //  past the image: anonymous, or the ephemeral file
+  //
+  _ce_shr_mark(pgs_w, u3P.pag_w - pgs_w, 0);
 
   if ( old_w > pgs_w ) {
     dif_w = old_w - pgs_w;
@@ -3547,6 +3855,14 @@ u3e_save(u3_post low_p, u3_post hig_p)
 
   _ce_meas_save(sav_w, sip_w, bef_d);
 
+#ifdef U3_OS_osx
+  if ( u3C.wag_h & u3o_verbose ) {
+    fprintf(stderr, "sync: %" PRIc3_w " shared pages copied out\r\n",
+                    _ce_shr.unf_w);
+  }
+  _ce_shr.unf_w = 0;
+#endif
+
   u3e_toss(low_p, hig_p);
 }
 
@@ -3620,6 +3936,9 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
   u3P.img_u.nam_c = "image";
   u3P.pag_w = u3C.wor_i >> u3a_page;
   u3P.dit_d = calloc(u3P.pag_w / u3a_chub_bits, sizeof(c3_d));
+#ifdef U3_OS_osx
+  _ce_shr_init();
+#endif
 
   //  XX review dryrun requirements, enable or remove
   //
@@ -3796,6 +4115,15 @@ u3e_stop(void)
     unlink(u3C.eph_c);
   }
 
+#ifdef U3_OS_osx
+  if ( -1 != _ce_shr.rof_i ) {
+    close(_ce_shr.rof_i);
+    _ce_shr.rof_i = -1;
+  }
+  c3_free(_ce_shr.shr_d);
+  _ce_shr.shr_d = 0;
+#endif
+
   close(u3P.img_u.fid_i);
   c3_free(u3P.dit_d);
 }
@@ -3807,6 +4135,9 @@ u3e_yolo(void)
 {
   //  NB: u3e_save() will reinstate protection flags
   //
+#ifdef U3_OS_osx
+  _ce_loom_privatize();
+#endif
 #ifdef U3_OS_windows
   //  a placeholder loom is more than one mapping, and may hold reserved
   //  pages; VirtualProtect can neither span mappings nor touch reserved
@@ -3851,6 +4182,9 @@ u3e_init(void)
 {
   u3P.pag_w = u3C.wor_i >> u3a_page;
   u3P.dit_d = calloc(u3P.pag_w / u3a_chub_bits, sizeof(c3_d));
+#ifdef U3_OS_osx
+  _ce_shr_init();
+#endif
 
   u3P.img_u.fid_i = -1;
 
