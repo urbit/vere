@@ -992,36 +992,29 @@ _conn_io_talk(u3_auto* car_u)
   car_u->liv_o = c3y;
 }
 
-/* _conn_ef_handle(): handle result.
+/* _conn_ef_handle(): handle a %fyrd's result (%avow).
 */
 static void
 _conn_ef_handle(u3_conn*  con_u,
                 c3_h      sev_l,
                 c3_h      coq_l,
                 u3_atom   rid,
-                u3_noun   tag,
                 u3_noun   dat)
 {
   u3_chan* can_u;
 
   if ( 0 != (can_u = _conn_find_chan(con_u, sev_l, coq_l)) ) {
-    if ( c3__avow == tag ) {
-      _conn_send_noun(can_u, u3nt(u3k(rid), c3__avow, u3k(dat)));
-      if ( can_u->fyr_w ) {
-        can_u->fyr_w--;
-      }
-      _conn_chan_done(can_u, 0);
+    _conn_send_noun(can_u, u3nt(u3k(rid), c3__avow, u3k(dat)));
+    if ( can_u->fyr_w ) {
+      can_u->fyr_w--;
     }
-    else {
-      can_u->mor_u.bal_f(can_u, -4, "handle-unknown");
-      u3_king_bail();
-    }
+    _conn_chan_done(can_u, 0);
   }
   else {
     u3l_log("conn: handle-no-coq %" PRIxc3_h " %" PRIc3_h,
             sev_l, coq_l);
   }
-  u3z(rid); u3z(tag); u3z(dat);
+  u3z(rid); u3z(dat);
 }
 
 /* _conn_io_kick(): apply effects.
@@ -1037,13 +1030,17 @@ _conn_io_kick(u3_auto* car_u, u3_noun wir, u3_noun cad)
   if ( c3n == _conn_read_wire(wir, c3__khan, &sev_l, &coq_l, &rid) ) {
     u3z(cad); return c3n;
   }
-  if ( (con_u->sev_l != sev_l) ||
-       (c3n == u3r_cell(cad, &tag, &dat)) )
+  //  khan gives a %fyrd from outside only %avow; anything else is
+  //  left to the auto layer, which reports it lost.
+  //
+  if (  (con_u->sev_l != sev_l)
+     || (c3n == u3r_cell(cad, &tag, &dat))
+     || (c3__avow != tag) )
   {
     u3z(rid); u3z(cad); return c3n;
   }
 
-  _conn_ef_handle(con_u, sev_l, coq_l, rid, u3k(tag), u3k(dat));
+  _conn_ef_handle(con_u, sev_l, coq_l, rid, u3k(dat));
   u3z(cad); return c3y;
 }
 
