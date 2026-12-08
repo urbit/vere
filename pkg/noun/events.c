@@ -2509,7 +2509,6 @@ _ce_patch_apply(u3_ce_patch* pat_u)
   c3_free(buf_y);
 }
 
-#ifndef U3_OS_windows
 /* _ce_fresh_fail(): report a fresh image that could not be written
 **                   ([err_c] is why), and remove what there is of it.
 */
@@ -2534,40 +2533,50 @@ _ce_fresh_fail(const c3_c* cap_c,
   return c3n;
 }
 
-/* _ce_image_fresh(): write the first [tot_w] pages of the loom to a new
-**                    file, and put it in the image's place.
-**
-**   free pages are not written: they are holes in the new file, where a
-**   patch leaves what the image had. their contents are never read.
-**
-**   c3n: the new file could not be written, synced or renamed. it is
-**   gone, the image is as it was, and the caller saves with a patch.
-**   after the rename nothing is recoverable here: the image is the new
-**   one, and a directory that can't be synced is fatal, as an image
-**   that can't be synced is after a patch.
+/* _ce_fresh_paths(): the image's directory, its name and its new file's.
 */
-static c3_o
-_ce_image_fresh(c3_w tot_w)
+static void
+_ce_fresh_paths(c3_c dir_c[8193], c3_c old_c[8193 + 16], c3_c new_c[8193 + 16])
 {
-  c3_c  dir_c[8193];
-  c3_c  old_c[8193 + 16];
-  c3_c  new_c[8193 + 16];
+  snprintf(dir_c, 8193, "%s/.urb/chk", u3P.dir_c);
+  snprintf(old_c, 8193 + 16, "%s/%s.bin", dir_c, u3P.img_u.nam_c);
+  snprintf(new_c, 8193 + 16, "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
+}
+
+/* _ce_fresh_write(): write the first [tot_w] pages of the loom to the
+**                    new file [new_c], and sync it. produces the file,
+**                    open; or -1: it could not be written or synced, it
+**                    is gone, and the image is as it was.
+**
+**   free pages are not written. where the filesystem makes a hole of an
+**   unwritten range they are holes, and elsewhere (ntfs, unless the file
+**   is marked sparse) zeros; a patch leaves what the image had. their
+**   contents are never read.
+*/
+static c3_i
+_ce_fresh_write(c3_w tot_w, const c3_c* new_c)
+{
   c3_w  off_w = u3R->rut_p >> u3a_page;
   c3_w  i_w, j_w;
-  c3_i  fid_i, dir_i;
+  c3_i  fid_i;
   c3_zs ret_zs;
 
-  snprintf(dir_c, sizeof(dir_c), "%s/.urb/chk", u3P.dir_c);
-  snprintf(old_c, sizeof(old_c), "%s/%s.bin", dir_c, u3P.img_u.nam_c);
-  snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
-
   if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
-    return _ce_fresh_fail("open", strerror(errno), fid_i, new_c);
+    _ce_fresh_fail("open", strerror(errno), fid_i, new_c);
+    return -1;
   }
 
-  if ( ftruncate(fid_i, (off_t)_ce_len(tot_w)) ) {
-    return _ce_fresh_fail("truncate", strerror(errno), fid_i, new_c);
+#ifdef U3_OS_windows
+  if ( u3_wnd_truncate(fid_i, (c3_d)_ce_len(tot_w)) ) {
+    _ce_fresh_fail("truncate", "failed", fid_i, new_c);
+    return -1;
   }
+#else
+  if ( ftruncate(fid_i, (off_t)_ce_len(tot_w)) ) {
+    _ce_fresh_fail("truncate", strerror(errno), fid_i, new_c);
+    return -1;
+  }
+#endif
 
   //  write each run of pages that are not free, a batch at most per call
   //
@@ -2590,14 +2599,43 @@ _ce_image_fresh(c3_w tot_w)
     if ( (c3_zs)len_z !=
          (ret_zs = pwrite(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) )
     {
-      return _ce_fresh_fail("write",
-                            (0 <= ret_zs) ? "partial" : strerror(errno),
-                            fid_i, new_c);
+      _ce_fresh_fail("write",
+                     (0 <= ret_zs) ? "partial" : strerror(errno),
+                     fid_i, new_c);
+      return -1;
     }
   }
 
   if ( -1 == c3_sync(fid_i) ) {
-    return _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
+    _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
+    return -1;
+  }
+
+  return fid_i;
+}
+
+#ifndef U3_OS_windows
+/* _ce_image_fresh(): write the first [tot_w] pages of the loom to a new
+**                    file, and put it in the image's place.
+**
+**   c3n: the new file could not be written, synced or renamed. it is
+**   gone, the image is as it was, and the caller saves with a patch.
+**   after the rename nothing is recoverable here: the image is the new
+**   one, and a directory that can't be synced is fatal, as an image
+**   that can't be synced is after a patch.
+*/
+static c3_o
+_ce_image_fresh(c3_w tot_w)
+{
+  c3_c  dir_c[8193];
+  c3_c  old_c[8193 + 16];
+  c3_c  new_c[8193 + 16];
+  c3_i  fid_i, dir_i;
+
+  _ce_fresh_paths(dir_c, old_c, new_c);
+
+  if ( -1 == (fid_i = _ce_fresh_write(tot_w, new_c)) ) {
+    return c3n;
   }
 
   if ( c3_rename(new_c, old_c) ) {
@@ -2626,6 +2664,80 @@ _ce_image_fresh(c3_w tot_w)
 
   return c3y;
 }
+#else /* ifndef U3_OS_windows */
+/* _ce_fresh_tries, _ce_fresh_wait: how often the new image is moved into
+**   place before the save gives up, and the milliseconds between tries.
+**   another process (a scanner, an indexer) may hold either file open
+**   for a moment, and the move fails while it does.
+*/
+#define _ce_fresh_tries   50
+#define _ce_fresh_wait    100
+
+/* _ce_fresh_move(): [new_c], whole and synced, takes the name [old_c],
+**                   durably. c3n: it could not, and GetLastError() says
+**                   why.
+**
+**   there is no directory to sync: MOVEFILE_WRITE_THROUGH returns when
+**   the move is on disk.
+*/
+static c3_o
+_ce_fresh_move(const c3_c* new_c, const c3_c* old_c)
+{
+  return MoveFileExA(new_c, old_c,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+         ? c3y : c3n;
+}
+
+/* _ce_fresh_swap(): the new file [new_c], open as [fid_i], whole and
+**                   synced, takes the image's place.
+**
+**   windows won't replace a file that is mapped or open, so the view
+**   and both handles go first. the view takes the loom with it
+**   (u3_wnd_loom_unmapf()): from there on the state is in the new file
+**   alone, a patch can no longer be composed, and a move that fails is
+**   fatal. the old image is whole and still has its name, so the next
+**   boot loads it, removes the new file and replays.
+*/
+static void
+_ce_fresh_swap(c3_i fid_i, c3_w tot_w, const c3_c* new_c, const c3_c* old_c)
+{
+  c3_w  try_w;
+  DWORD err_u = 0;
+
+  close(fid_i);
+
+  if ( !(u3C.wag_h & u3o_no_demand) ) {
+    u3_assert( c3y == u3_wnd_loom_unmapf() );
+  }
+
+  if ( -1 != u3P.img_u.fid_i ) {
+    close(u3P.img_u.fid_i);
+    u3P.img_u.fid_i = -1;
+  }
+
+  for ( try_w = 0; try_w < _ce_fresh_tries; try_w++ ) {
+    if ( c3y == _ce_fresh_move(new_c, old_c) ) {
+      break;
+    }
+
+    err_u = GetLastError();
+    Sleep(_ce_fresh_wait);
+  }
+
+  if ( _ce_fresh_tries == try_w ) {
+    fprintf(stderr, "loom: fresh image: move %s: error %lu\r\n",
+                    new_c, (unsigned long)err_u);
+    u3_assert(!"loom: image move");
+  }
+
+  if ( -1 == (u3P.img_u.fid_i = c3_open(old_c, O_RDWR, 0666)) ) {
+    fprintf(stderr, "loom: image reopen %s: %s\r\n", old_c, strerror(errno));
+    u3_assert(0);
+  }
+
+  u3P.img_u.pgs_w = tot_w;
+}
+#endif /* ifndef U3_OS_windows */
 
 /* _ce_fresh_tally(): count the dirty pages of the first [tot_w], as a
 **                    patch would have: [sip_w] gets the free ones, the
@@ -2653,7 +2765,6 @@ _ce_fresh_tally(c3_w tot_w, c3_w* sip_w)
     }
   }
 }
-#endif /* ifndef U3_OS_windows */
 
 /* _ce_loom_track_sane(): quiescent page state invariants.
 */
@@ -3196,20 +3307,14 @@ _ce_save_patch(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
 **                   as a fresh image. c3n: nothing was saved, and the
 **                   image is as it was.
 **
-**   XX windows: always saves with a patch, as it did. a fresh image
-**   there is a change of its own: the new file has to be written while
-**   the image is mapped (its clean pages are read through the view);
-**   the view and the handle then have to go before the image can be
-**   replaced, as in _ce_loom_unmapf(); rename() won't replace a file
-**   there; and there is no directory sync for the crash argument to
-**   end on.
+**   windows: the image can't be replaced while it is mapped or open,
+**   and dropping the view drops the loom. so the dirty pages are
+**   counted while the loom is there, and once the new file is whole
+**   and synced there is no way back to a patch: see _ce_fresh_swap().
 */
 static c3_o
 _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
 {
-#ifdef U3_OS_windows
-  return c3n;
-#else
   //  attempt to avoid propagating anything insane to disk
   //
   u3a_loom_sane();
@@ -3220,11 +3325,29 @@ _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
   u3_assert( c3y == _ce_loom_fine() );
 #endif
 
+#ifdef U3_OS_windows
+  {
+    c3_c dir_c[8193];
+    c3_c old_c[8193 + 16];
+    c3_c new_c[8193 + 16];
+    c3_i fid_i;
+
+    _ce_fresh_paths(dir_c, old_c, new_c);
+
+    if ( -1 == (fid_i = _ce_fresh_write(max_w, new_c)) ) {
+      return c3n;
+    }
+
+    _ce_fresh_tally(max_w, sip_w);
+    _ce_fresh_swap(fid_i, max_w, new_c, old_c);
+  }
+#else
   if ( c3n == _ce_image_fresh(max_w) ) {
     return c3n;
   }
 
   _ce_fresh_tally(max_w, sip_w);
+#endif
 
   if ( u3C.wag_h & u3o_verbose ) {
     fprintf(stderr, "sync: skipped %" PRIc3_w " free", *sip_w);
@@ -3233,7 +3356,6 @@ _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
   }
 
   return c3y;
-#endif
 }
 
 /*
@@ -3246,7 +3368,9 @@ _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
   If at least one page in `_ce_fresh_part` is dirty, write the whole
   loom below [low_p] to a new file, sync it, rename it over the image
   and sync the directory (`_ce_save_fresh`). A crash leaves the old
-  image or the new one, never a mix.
+  image or the new one, never a mix. (On windows the image's view and
+  handles go before the new file is moved into place, and the loom
+  with them: see `_ce_fresh_swap`.)
 
   Otherwise, or if the new file can't be written (`_ce_save_patch`):
 
@@ -3444,6 +3568,30 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
       c3_c new_c[8193 + 16];
 
       snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", chk_c, u3P.img_u.nam_c);
+
+#ifdef U3_OS_windows
+      //  the move that replaces the image is not known to be atomic
+      //  across a crash. if the image has no file and the new one is
+      //  there, the move had begun, so the new file was whole and
+      //  synced (_ce_fresh_swap()): finish the move. it is the only
+      //  copy of that state, so it is not removed if that fails.
+      //
+      {
+        c3_c old_c[8193 + 16];
+
+        snprintf(old_c, sizeof(old_c), "%s/%s.bin", chk_c, u3P.img_u.nam_c);
+
+        if ( (0 != access(old_c, F_OK)) && (0 == access(new_c, F_OK)) ) {
+          if ( c3n == _ce_fresh_move(new_c, old_c) ) {
+            fprintf(stderr, "boot: no image, and %s can't take its place:"
+                            " error %lu\r\n",
+                            new_c, (unsigned long)GetLastError());
+            exit(1);
+          }
+          fprintf(stderr, "boot: finished the save of a fresh image\r\n");
+        }
+      }
+#endif
 
       if ( !c3_unlink(new_c) ) {
         fprintf(stderr, "boot: removed unfinished image %s\r\n", new_c);
