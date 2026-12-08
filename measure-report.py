@@ -15,7 +15,9 @@ log's last snapshot are ignored.
 
 Log lines (one snapshot interval ends at each S line):
   E <eve> <poke|task> <changed> <first-faults> <dirty> <hash-us>: <pages...>
-  S <eve> <time> <patch-pages> <skipped-free> <tasks>
+  S <eve> <time> <patch-pages> <skipped-free> <tasks> <image-pages>
+                                            image-pages: the image after this save
+                                            (not in older logs)
   F <phase> <kind> <chunk-log2> <pages>     first write that dirtied a patch page
                                             (take-pek, jam-pek, free-pek: a peek's
                                             product taken, its response encoded
@@ -186,7 +188,15 @@ skipped; measure-piers/scripts/measure-report-proto.py reads them.
                                             why: live (|pack, |meld, conn), memory
                                             (memory threshold), loom (replay out of
                                             loom), offline (urbit pack/meld/melt).
-                                            options: 1 memo, 2 ford, 4 cold
+                                            options: 1 memo, 2 ford, 4 cold.
+                                            then fields by name (not in older logs):
+                                            image (its pages when the operation ran),
+                                            before and after (home heap pages), dirty
+                                            (pages the next save will write), melt,
+                                            reclaim, seek, rewrite, move, ream (ms by
+                                            step; a meld is a melt and a pack), peak
+                                            (the most the process has had resident,
+                                            bytes: since it started, not the operation's)
 
 Lines after an S line report on that interval, except O lines, which
 carry their own time. The header gives the ship, the runtime version,
@@ -302,7 +312,8 @@ def parse(path):
                 try:
                     ops.append({"time": int(p[1]), "eve": int(p[2]), "op": p[3],
                                 "why": p[4], "opt": int(p[5]), "ms": int(p[6]),
-                                "words": int(p[7])})
+                                "words": int(p[7]),
+                                "by": dict(x.split("=", 1) for x in p[8:] if "=" in x)})
                 except (IndexError, ValueError):
                     continue
             elif t == "S":
@@ -506,6 +517,15 @@ def main():
             print(f"  {when}  {o['ship']:<16} event {o['eve']:<12} {o['op']:<5} "
                   f"{o['why']:<8} options {opts:<15} {o['ms'] / 1000:7.1f} s   "
                   f"freed {o['words']} words")
+            by = o.get("by")
+            if by:
+                steps = ", ".join(f"{k} {int(by[k]) / 1000:.1f}" for k in
+                                  ("melt", "reclaim", "seek", "rewrite", "move", "ream")
+                                  if by.get(k, "0").isdigit() and int(by[k]))
+                print(f"      image {by.get('image', '?')} pages; heap "
+                      f"{by.get('before', '?')} to {by.get('after', '?')} pages; "
+                      f"{by.get('dirty', '?')} to save; s by step: {steps or '-'}; "
+                      f"peak resident {int(by.get('peak', 0)) / 2**20:.0f} MiB")
         print()
     if not intervals:
         print("no complete snapshot intervals yet (or only startup ones; "

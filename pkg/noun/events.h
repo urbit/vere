@@ -285,8 +285,18 @@
           } cib_u[7];
         } u3e_meter;
 
+      /* u3e_toil: what a pack, meld or melt did, for its O line. the
+      ** steps add up, so a meld's holds its melt and its pack.
+      */
+        typedef struct {
+          c3_w pre_w;        //  home heap pages at its first step
+          c3_d mel_d;        //  microseconds: melt
+          c3_d pak_d[5];     //  pack: reclaim, seek, rewrite, move, ream
+        } u3e_toil;
+
       extern volatile c3_y u3e_Phase;
       extern u3e_meter    u3e_Meter;
+      extern u3e_toil     u3e_Toil;
 
     /* u3e_measuring(): measurement is on.
     */
@@ -317,9 +327,15 @@
       c3_d
       u3e_measure_us(void);
 
+    /* u3e_measure_open(): begin a pack, meld or melt: clear u3e_Toil
+    **                     and produce the time, as u3e_measure_ms().
+    */
+      c3_d
+      u3e_measure_open(void);
+
     /* u3e_measure_op(): if measuring, log a pack, meld or melt [op_c],
     **                   run because of [why_c], with melt options
-    **                   [opt_w], begun at [bef_d] (u3e_measure_ms())
+    **                   [opt_w], begun at [bef_d] (u3e_measure_open())
     **                   and freeing [gan_w] words.
     */
       void
