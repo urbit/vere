@@ -893,6 +893,11 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "jet-diff-test",
+                .file = "pkg/vere/jet_diff_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
                 .name = "pact-test",
                 .file = "pkg/vere/io/mesa/pact_test.c",
                 .deps = vere_test_deps,
