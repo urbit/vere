@@ -499,7 +499,7 @@ _conn_ovum_bail(u3_ovum* egg_u, u3_noun lud)
     //  chan was closed; noop.
     //
     u3z(ran_u->rid); c3_free(ran_u);
-    u3z(lud); return;
+    u3z(lud); u3_ovum_free(egg_u); return;
   }
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__bail, lud));
   _conn_drop_cran(can_u, ran_u);
