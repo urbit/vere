@@ -697,18 +697,18 @@ u3r_sing_c(const c3_c* a_c,
     return c3n;
   }
   else {
-    c3_w w_sof = strlen(a_c);
-    c3_w i_w;
+    size_t len_i = strlen(a_c);
+    c3_w   wor_w;
 
-    if ( w_sof != u3r_met(3, b) ) {
+    //  an atom's bytes are in order in its words on a little-endian host
+    //
+    STATIC_ASSERT( __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+                   "atom byte order" );
+
+    if ( len_i != u3r_met(3, b) ) {
       return c3n;
     }
-    for ( i_w = 0; i_w < w_sof; i_w++ ) {
-      if ( u3r_byte(i_w, b) != a_c[i_w] ) {
-        return c3n;
-      }
-    }
-    return c3y;
+    return __( 0 == memcmp(u3r_word_buffer(&b, &wor_w), a_c, len_i) );
   }
 }
 
