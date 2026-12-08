@@ -167,22 +167,20 @@ _extend_directory(c3_w siz_w)  // num pages
     nex_w &= ~((((c3_w)1) << u3a_page) - 1);
     dif_w = nex_w >> u3a_page; // new pages
   } while ( dif_w != pif_w );
-  HEAP.pag_p  = u3R->hat_p;
-  HEAP.pag_p += HEAP.off_ws * (c3_ws)nex_w;
-  u3R->hat_p += HEAP.dir_ws * (c3_ws)nex_w; //  XX overflow
-
+  //  the hat moves only if the directory fits, as in _extend_heap().
+  //  the room is measured first: a hat moved past either end of the
+  //  loom wraps, and a comparison with the cap made after the move
+  //  passes
+  //
   //  XX depend on the guard page for these?
   //
-  if ( 1 == HEAP.dir_ws ) {
-    if ( u3R->hat_p >= u3R->cap_p ) {
-      u3m_bail(c3__meme); return;
-    }
+  if ( nex_w >= u3a_open(u3R) ) {
+    u3m_bail(c3__meme); return;
   }
-  else {
-    if ( u3R->hat_p <= u3R->cap_p ) {
-      u3m_bail(c3__meme); return;
-    }
-  }
+
+  HEAP.pag_p  = u3R->hat_p;
+  HEAP.pag_p += HEAP.off_ws * (c3_ws)nex_w;
+  u3R->hat_p += HEAP.dir_ws * (c3_ws)nex_w;
 
   dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
   pag_w = post_to_page(HEAP.pag_p);
@@ -683,10 +681,20 @@ static u3_post
 _imalloc(c3_w len_w)
 {
   if ( len_w > (((c3_w)1) << (u3a_page - 1)) ) {
-    len_w  += (((c3_w)1) << u3a_page) - 1;
-    len_w >>= u3a_page;
+    //  rounded up without wrapping: within a page of the most a word
+    //  counts, adding the round wrapped to a few pages or none, and
+    //  the caller wrote its whole length over them
+    //
+    c3_w pag_w = (len_w >> u3a_page)
+               + !!(len_w & (((c3_w)1 << u3a_page) - 1));
+
+    //  nor may the pages' length in words wrap (see _extend_heap())
+    //
+    if ( pag_w > (c3_w_max >> u3a_page) ) {
+      return u3m_bail(c3__meme);
+    }
     //  XX poison suffix
-    return _alloc_pages(len_w);
+    return _alloc_pages(pag_w);
   }
 
   return _alloc_words(c3_max(len_w, u3a_minimum));
