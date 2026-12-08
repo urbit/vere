@@ -2039,7 +2039,7 @@ _ce_patch_delete(void)
   }
 }
 
-/* _ce_patch_verify(): check patch data checksum.
+/* _ce_patch_verify(): check patch data checksum, at boot.
 */
 static c3_o
 _ce_patch_verify(u3_ce_patch* pat_u)
@@ -3143,8 +3143,8 @@ u3e_backup(c3_c* pux_c, c3_c* pax_c, c3_o ovw_o)
 }
 
 /* _ce_save_patch(): save [pgs_w] dirty pages of the first [max_w] with
-**                   a patch: write it, sync it, check it, apply it to
-**                   the image and sync that. [sip_w] gets the count of
+**                   a patch: write it, sync it, apply it to the image
+**                   and sync that. [sip_w] gets the count of
 **                   dirty free pages, which are skipped.
 */
 static void
@@ -3165,11 +3165,12 @@ _ce_save_patch(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
     u3a_print_memory(stderr, "sync: save", pat_u->con_u->pgs_w << u3a_page);
   }
 
+  //  the patch is not read back here: that read comes from the page
+  //  cache, not the disk. boot checks a patch it finds
+  //  (_ce_patch_open()), which is what tells a whole patch from one
+  //  that a crash cut short.
+  //
   _ce_patch_sync(pat_u);
-
-  if ( c3n == _ce_patch_verify(pat_u) ) {
-    u3_assert(!"loom: save failed");
-  }
 
 #ifdef U3_SNAPSHOT_VALIDATION
   //  check that clean pages are correct
@@ -3250,7 +3251,6 @@ _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
   Otherwise, or if the new file can't be written (`_ce_save_patch`):
 
   - Write all dirty pages to a patch, and sync the patch files to disk.
-  - Verify the patch (because why not?)
   - Write the patch data into the image file (This is idempotent.).
   - Sync the image file.
   - Delete the patchfile and free it.
