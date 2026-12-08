@@ -159,6 +159,17 @@
         return yar_u->use_i;
       }
 
+    /* u3a_yard_room(): the bytes a u3a_yard_take() at [aln_i] has
+    **                  left, to the end of the reservation.
+    */
+      static inline size_t
+      u3a_yard_room(u3a_yard* yar_u, size_t aln_i)
+      {
+        size_t bas_i = (yar_u->use_i + (aln_i - 1)) & ~(aln_i - 1);
+
+        return ( bas_i < yar_u->max_i ) ? (yar_u->max_i - bas_i) : 0;
+      }
+
     /* u3a_yard_drop(): give back what's committed past the floor.
     */
       void
