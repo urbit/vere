@@ -1648,7 +1648,7 @@ _test_jam_fill(u3_noun arg)
 
 /* _test_jam_ceiling(): more numbers than the result yard has room
 **   for: a %meme, with the yard's end put back; and the same noun
-**   jams once there's room.
+**   jams once there's room. the numbers use the yard to its end.
 */
 static c3_i
 _test_jam_ceiling(void)
@@ -1687,6 +1687,33 @@ _test_jam_ceiling(void)
       sam = u3nc(1000 + i_w, sam);
     }
     ret_i &= _test_jam_same("under the ceiling", 0, sam);
+    u3z(sam);
+  }
+
+  //  a yard between two doublings of the numbers, at either width:
+  //  they grow into what is left of it
+  //
+  {
+    u3_noun sam = u3_nul;
+
+    for ( i_w = 0; i_w < 2300; i_w++ ) {
+      sam = u3nc(1000 + i_w, sam);
+    }
+
+    u3m_yard_size(0, 5120 * 3 * sizeof(c3_d));
+
+    pro = u3m_soft(0, _test_jam_senior, u3k(sam));
+
+    if ( (u3_blip != u3h(pro)) || (c3y != u3t(pro)) ) {
+      fprintf(stderr, "\033[31mjam ceiling: not in what is left\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+
+    if ( u3a_Yard_res.use_i ) {
+      fprintf(stderr, "\033[31mjam ceiling: yard in use\033[0m\r\n");
+      ret_i = 0;
+    }
     u3z(sam);
   }
 

@@ -175,17 +175,29 @@ _cs_numb_wide(c3_w len_w, c3_z wid_z, c3_t loc_t)
   return len_w * 2;
 }
 
-/* _cs_numb_more(): room for more numbers: twice as many, in the yard.
+/* _cs_numb_more(): room for more numbers, in the yard: twice as many,
+**   or as many as the yard has room for.
 */
 static void
 _cs_numb_more(_cs_numbs* nus_u)
 {
   u3a_yard*  yar_u = &u3a_Yard_res;
   c3_h       add_h = c3_min(nus_u->cap_h, c3_h_max - nus_u->cap_h);
+  c3_z       lef_z = u3a_yard_room(yar_u, alignof(_cs_numb))
+                   / sizeof(_cs_numb);
   _cs_numb*  new_u = 0;
 
+  //  the first take is of the numbers there are, too
+  //
+  if ( !nus_u->yar_t ) {
+    lef_z = ( lef_z > nus_u->cap_h ) ? (lef_z - nus_u->cap_h) : 0;
+  }
+  if ( lef_z < add_h ) {
+    add_h = (c3_h)lef_z;
+  }
+
   if ( !add_h ) {
-    //  a number is 32 bits
+    //  a number is 32 bits, and the yard has a ceiling
   }
   else if ( !nus_u->yar_t ) {
     nus_u->res_z = u3a_yard_here(yar_u);
