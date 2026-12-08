@@ -256,7 +256,6 @@ const c_source_files = [_][]const u8{
     "jets/b/lent.c",
     "jets/b/levy.c",
     "jets/b/lien.c",
-    "jets/b/mate.c",
     "jets/b/murn.c",
     "jets/b/need.c",
     "jets/b/reap.c",
