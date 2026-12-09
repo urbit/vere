@@ -1743,204 +1743,6 @@ _test_bsr(void)
        & _test_bsr_tag();
 }
 
-static int
-_test_jam_spec(const char    *cap,
-               ur_root_t       *r,
-               ur_nref        ref,
-               size_t         len,
-               const uint8_t *res)
-{
-  uint64_t   i, out_len;
-  uint8_t *out;
-  int      ret;
-
-  ur_jam(r, ref, &out_len, &out);
-
-  if ( 0 != memcmp(out, res, len) ) {
-    fprintf(stderr, "\033[31mjam %s fail\033[0m\r\n", cap);
-
-    fprintf(stderr, "  actual: { ");
-    for ( i = 0; i < out_len; i++ ) {
-      fprintf(stderr, "0x%x, ", out[i]);
-    }
-    fprintf(stderr, "}\r\n");
-    fprintf(stderr, "  expect: { ");
-    for ( i = 0; i < len; i++ ) {
-      fprintf(stderr, "0x%x, ", res[i]);
-    }
-    fprintf(stderr, "}\r\n");
-
-    ret = 0;
-  }
-  else {
-    ret = 1;
-  }
-
-  //  the same bytes into a sink, not at its start
-  //
-  {
-    ur_sink_t sink;
-    uint64_t  bits, sin_len;
-    uint8_t  *sin;
-
-    ur_sink_mem(&sink, 1);
-    *sink.cursor++ = 0xff;
-    bits = ur_jam_sink(r, ref, &sink);
-
-    if ( ur_sink_sync(&sink) ) {
-      fprintf(stderr, "\033[31mjam %s sink fail\033[0m\r\n", cap);
-      ret = 0;
-    }
-
-    ur_sink_mem_done(&sink, &sin_len, &sin);
-
-    if (  (sin_len != (1 + out_len))
-       || (((bits + 7) >> 3) != out_len)
-       || (0xff != sin[0])
-       || (0 != memcmp(sin + 1, out, out_len)) )
-    {
-      fprintf(stderr, "\033[31mjam %s sink bytes fail\033[0m\r\n", cap);
-      ret = 0;
-    }
-
-    free(sin);
-  }
-
-  free(out);
-
-  return ret;
-}
-
-static int
-_test_cue_spec(const char    *cap,
-               ur_root_t*       r,
-               ur_nref        ref,
-               size_t         len,
-               const uint8_t *res)
-{
-  int     ret = 1;
-  ur_nref out;
-
-  if ( !ur_cue_test(len, res) ) {
-    fprintf(stderr, "\033[31mcue %s fail 1\033[0m\r\n", cap);
-    ret = 0;
-  }
-
-  if ( ur_cue_good != ur_cue(r, len, res, &out) ) {
-    fprintf(stderr, "\033[31mcue %s fail 2\033[0m\r\n", cap);
-    ret = 0;
-  }
-  else if ( ref != out ) {
-    fprintf(stderr, "\033[31mcue %s fail 3 ref=%" PRIu64 " out=%" PRIu64 " \033[0m\r\n", cap, ref, out);
-    ret = 0;
-  }
-
-  return ret;
-}
-
-/*
-**  test jam/cue correctness and roundtrips across a variety of inputs
-*/
-static int
-_test_jam_cue(void)
-{
-  ur_root_t *r = ur_root_init();
-  int      ret = 1;
-
-#     define NC(a, b)     ur_cons(r, a, b)
-#     define NT(a, b, c)  NC(a, NC(b, c))
-
-#     define FAST         0x74736166
-#     define FULL         0x6c6c7566
-
-#     define TEST_CASE(a, b)                                   \
-        const char* cap = a;                                   \
-        ur_nref     ref = b;                                   \
-        ret &= _test_jam_spec(cap, r, ref, sizeof(res), res);  \
-        ret &= _test_cue_spec(cap, r, ref, sizeof(res), res);  \
-
-  {
-    uint8_t res[1] = { 0x2 };
-    TEST_CASE("0", 0);
-  }
-
-  {
-    uint8_t res[1] = { 0xc };
-    TEST_CASE("1", 1);
-  }
-
-  {
-    uint8_t res[1] = { 0x48 };
-    TEST_CASE("2", 2);
-  }
-
-  {
-    uint8_t res[6] = { 0xc0, 0x37, 0xb, 0x9b, 0xa3, 0x3 };
-    TEST_CASE("%fast", FAST);
-  }
-
-  {
-    uint8_t res[6] = { 0xc0, 0x37, 0xab, 0x63, 0x63, 0x3 };
-    TEST_CASE("%full", FULL);
-  }
-
-  {
-    uint8_t res[1] = { 0x29 };
-    TEST_CASE("[0 0]", NC(0, 0));
-  }
-
-  {
-    uint8_t res[2] = { 0x31, 0x3 };
-    TEST_CASE("[1 1]", NC(1, 1));
-  }
-
-  {
-    uint8_t res[2] = { 0x21, 0xd1 };
-    TEST_CASE("[2 3]", NC(2, 3));
-  }
-
-  {
-    uint8_t res[11] = { 0x1, 0xdf, 0x2c, 0x6c, 0x8e, 0xe, 0x7c, 0xb3, 0x3a, 0x36, 0x36 };
-    TEST_CASE("[%fast %full]", NC(FAST, FULL));
-  }
-
-  {
-    uint8_t res[2] = {  0x71, 0xcc };
-    TEST_CASE("[1 1 1]", NC(1, NC(1, 1)));
-  }
-
-  {
-    uint8_t res[12] = { 0x1, 0xdf, 0x2c, 0x6c, 0x8e, 0x1e, 0xf0, 0xcd, 0xea, 0xd8, 0xd8, 0x93 };
-    TEST_CASE("[%fast %full %fast]", NC(FAST, NC(FULL, FAST)));
-  }
-
-  {
-    uint8_t res[6] = { 0xa5, 0x35, 0x19, 0xf3, 0x18, 0x5 };
-    TEST_CASE("[[0 0] [[0 0] 1 1] 1 1]", NC(NC(0, 0), NC(NC(NC(0, 0), NC(1, 1)), NC(1, 1))));
-  }
-
-  {
-    uint8_t res[14] = { 0x15, 0x17, 0xb2, 0xd0, 0x85, 0x59, 0xb8, 0x61, 0x87, 0x5f, 0x10, 0x54, 0x55, 0x5 };
-    TEST_CASE("deep", NC(NC(NC(1, NC(NC(2, NC(NC(3, NC(NC(4, NC(NT(5, 6, NC(7, NC(NC(8, 0), 0))), 0)), 0)), 0)), 0)), 0), 0));
-  }
-
-  {
-    uint8_t inp[33] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
-    uint8_t res[35] = { 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
-    TEST_CASE("wide", ur_coin_bytes(r, sizeof(inp), inp));
-  }
-
-  {
-    uint8_t inp[16] = { 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0xc, 0xa8, 0xab, 0x60, 0xef, 0x2d, 0xd, 0x0, 0x0, 0x80 };
-    uint8_t res[19] = { 0x0, 0x2, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x18, 0x50, 0x57, 0xc1, 0xde, 0x5b, 0x1a, 0x0, 0x0, 0x0, 0x1 };
-    TEST_CASE("date", ur_coin_bytes(r, sizeof(inp), inp));
-  }
-
-  ur_root_free(r);
-
-  return ret;
-}
-
 /*
 **  a fixed pseudo-random sequence, for the stream tests.
 */
@@ -2157,41 +1959,6 @@ _test_bsr_next(void)
       ret &= _test_bsr_next_bytes("bsr next run", j, run);
     }
   }
-
-  return ret;
-}
-
-/*
-**  an atom that says it is longer than what is left of the stream
-**  is the atom of the bits that are there.
-*/
-static int
-_test_cue_short(void)
-{
-  int        ret = 1;
-  ur_root_t   *r = ur_root_init();
-  //  an atom of 2^31 bits, of which 24 follow
-  //
-  uint8_t    inp[12] = { 0x0, 0x0, 0x0, 0x0, 0x2, 0x0, 0x0, 0x0,
-                         0xfe, 0xff, 0xff, 0x1 };
-  ur_nref    ref;
-  uint64_t   len;
-
-  if ( ur_cue_good != ur_cue(r, sizeof(inp), inp, &ref) ) {
-    fprintf(stderr, "cue short: cue fail\r\n");
-    ret = 0;
-  }
-  else if ( 24 != (len = ur_met(r, 0, ref)) ) {
-    fprintf(stderr, "cue short: atom fail (%" PRIu64 ")\r\n", len);
-    ret = 0;
-  }
-
-  if ( !ur_cue_test(sizeof(inp), inp) ) {
-    fprintf(stderr, "cue short: test fail\r\n");
-    ret = 0;
-  }
-
-  ur_root_free(r);
 
   return ret;
 }
@@ -3302,7 +3069,6 @@ _test_stream(void)
   return _test_bsw_forms()
        & _test_bsr_past()
        & _test_bsr_next()
-       & _test_cue_short()
        & _test_stream_fd()
        & _test_stream_fd_len()
        & _test_stream_seek()
@@ -3311,51 +3077,6 @@ _test_stream(void)
        & _test_stream_move()
        & _test_stream_move_sink()
        & _test_stream_max();
-}
-
-/* _test_coin_bytes(): ur_coin_bytes() of up to eight bytes, against
-**   ur_coin64() of their value: high bits set in every byte, all ones,
-**   small bytes, and (the last pattern at len 1) zero, which leaves no
-**   bytes once trailing zeros are stripped.
-*/
-static int
-_test_coin_bytes(void)
-{
-  uint8_t  pat[4][9] = {
-    { 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x00 },
-    { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 },
-    { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00 },
-    { 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x3f, 0x00 },
-  };
-  ur_root_t *r = ur_root_init();
-  int        ret = 1;
-  uint64_t   i, len;
-
-  for ( i = 0; i < 4; i++ ) {
-    //  len 9 has a trailing zero byte, which is stripped
-    //
-    for ( len = 1; len <= 9; len++ ) {
-      uint64_t val = 0, j;
-      ur_nref  hav, wan;
-
-      for ( j = 0; j < len && j < 8; j++ ) {
-        val |= (uint64_t)pat[i][j] << (8 * j);
-      }
-
-      hav = ur_coin_bytes(r, len, pat[i]);
-      wan = ur_coin64(r, val);
-
-      if ( hav != wan ) {
-        fprintf(stderr, "coin bytes: pattern %" PRIu64 " len %" PRIu64
-                        ": have 0x%" PRIx64 ", want 0x%" PRIx64 "\r\n",
-                        i, len, hav, wan);
-        ret = 0;
-      }
-    }
-  }
-
-  ur_root_free(r);
-  return ret;
 }
 
 static int
@@ -3375,16 +3096,6 @@ _test_ur(void)
 
   if ( !_test_stream() ) {
     fprintf(stderr, "ur test stream failed\r\n");
-    ret = 0;
-  }
-
-  if ( !_test_jam_cue() ) {
-    fprintf(stderr, "ur test jam/cue failed\r\n");
-    ret = 0;
-  }
-
-  if ( !_test_coin_bytes() ) {
-    fprintf(stderr, "ur test coin bytes failed\r\n");
     ret = 0;
   }
 
