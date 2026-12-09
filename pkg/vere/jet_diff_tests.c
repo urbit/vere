@@ -66,6 +66,13 @@
 ///     JET_DIFF_CEN_WISH names Hoon to compile and look up in the
 ///     registry; with JET_DIFF_CENSUS, after the census, saying whether
 ///     it was explored.
+///   - JET_DIFF_FUZZ=1 runs the census, then the fuzzer (below) on
+///     every driver it reached: JET_DIFF_FUZ_N cases an arm (default
+///     100), each run's budget JET_DIFF_FUZ_MIL (default 200 ms);
+///     JET_DIFF_FUZ_ONLY a substring of the driver paths to fuzz, and
+///     JET_DIFF_FUZ_CASE the one case to run. Each arm runs in a child
+///     process, so that a crash is reported, with its case (on Windows,
+///     which has no fork, in this one: a crash ends the run).
 ///
 /// To try something by hand: JET_DIFF_TRY names a file of Hoon, a list
 /// of traps (compiled after _lib_c, as the generators are), and
@@ -78,6 +85,10 @@
 #include "vere.h"
 
 #include <time.h>
+#include <unistd.h>
+#ifndef U3_OS_windows
+#include <sys/wait.h>
+#endif
 
 /* _fam: a family of jets.
 */
@@ -2574,6 +2585,580 @@ _census(c3_h kel_h)
                   hav_h, all_h, kel_c);
 }
 
+/* The fuzzer: every driver the census reached, on its own core with
+** the data in it replaced.
+**
+** A core's location depends on its battery and on its parent, found
+** at an axis of its payload, and so on up to a root, whose payload
+** counts too. Everything else in the core is data: a gate's sample, a
+** door's, anything beside the parent. Those axes are filled from a
+** seed, shaped like what the census found there, and each arm with a
+** driver is kicked twice, as the families' traps are: with drivers
+** live, and with that arm's off. The outcomes are judged as theirs.
+*/
+static c3_d _fuz_rng_d;             //  generator state
+static c3_i _fuz_pip_i = -1;        //  in a child: the pipe to its parent
+static c3_w _fuz_cap_w;             //  largest atom, in bits
+static c3_d _fuz_cal_d;             //  calls of the driver under test
+static u3_noun (*_fuz_fun_f)(u3_noun);
+
+/* _fuz_jump(): count a call of the driver under test, and make it.
+*/
+static u3_noun
+_fuz_jump(u3_noun cor)
+{
+  _fuz_cal_d++;
+  return _fuz_fun_f(cor);
+}
+
+/* _fuz_rand(): splitmix64.
+*/
+static c3_d
+_fuz_rand(void)
+{
+  c3_d z_d = (_fuz_rng_d += 0x9e3779b97f4a7c15ULL);
+  z_d = (z_d ^ (z_d >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z_d = (z_d ^ (z_d >> 27)) * 0x94d049bb133111ebULL;
+  return z_d ^ (z_d >> 31);
+}
+
+/* _fuz_bits(): an atom of [len_w] bits, its top bit set.
+*/
+static u3_atom
+_fuz_bits(c3_w len_w)
+{
+  if ( !len_w ) {
+    return 0;
+  }
+  {
+    c3_w     byt_w = (len_w + 7) >> 3;
+    c3_y*    buf_y = c3_malloc(byt_w);
+    u3_atom  pro;
+
+    for ( c3_w i_w = 0; i_w < byt_w; i_w++ ) {
+      buf_y[i_w] = (c3_y)_fuz_rand();
+    }
+    if ( len_w & 7 ) {
+      buf_y[byt_w - 1] &= (c3_y)((1 << (len_w & 7)) - 1);
+    }
+    buf_y[byt_w - 1] |= (c3_y)(1 << ((len_w - 1) & 7));
+    pro = u3i_bytes(byt_w, buf_y);
+    c3_free(buf_y);
+    return pro;
+  }
+}
+
+/* _fuz_atom(): an atom: small, at a word's edges, text, or long.
+*/
+static u3_atom
+_fuz_atom(void)
+{
+  static const c3_w edg_w[] = { 7, 8, 9, 15, 16, 17, 31, 32, 33, 62, 63,
+                                64, 65, 127, 128, 129 };
+  c3_d r_d = _fuz_rand() % 16;
+  c3_w len_w;
+
+  if ( r_d < 5 ) {
+    return (u3_atom)(_fuz_rand() % 17);
+  }
+  else if ( r_d < 8 ) {
+    len_w = edg_w[_fuz_rand() % (sizeof(edg_w) / sizeof(edg_w[0]))];
+    if ( len_w > _fuz_cap_w ) len_w = _fuz_cap_w;
+    {
+      u3_atom pro = _fuz_bits(len_w);
+
+      //  2^n - 1 and 2^n as well as random bits
+      //
+      switch ( _fuz_rand() % 3 ) {
+        case 0: u3z(pro); return u3qc_bex(len_w - (len_w > 0));
+        case 1: u3z(pro); return u3ka_dec(u3qc_bex(len_w));
+        default: return pro;
+      }
+    }
+  }
+  else if ( r_d < 11 ) {
+    //  text: letters, a space, a newline, a NUL, a byte over 0x7f
+    //
+    static const c3_c txt_c[] = "abcxyz09 \n\0\xff.-";
+    c3_w  len_w = (c3_w)(_fuz_rand() % 24);
+    c3_y* buf_y = c3_malloc(len_w + 1);
+    u3_atom pro;
+
+    for ( c3_w i_w = 0; i_w < len_w; i_w++ ) {
+      buf_y[i_w] = (c3_y)txt_c[_fuz_rand() % (sizeof(txt_c) - 1)];
+    }
+    pro = u3i_bytes(len_w, buf_y);
+    c3_free(buf_y);
+    return pro;
+  }
+  else {
+    len_w = (c3_w)(_fuz_rand() % (_fuz_cap_w + 1));
+    return _fuz_bits(len_w);
+  }
+}
+
+/* _fuz_noun(): a noun to fill an axis that held [tem], to depth [dep_w].
+*/
+static u3_noun
+_fuz_noun(u3_noun tem, c3_w dep_w)
+{
+  c3_d r_d = _fuz_rand() % 16;
+
+  if ( r_d == 0 ) {
+    return u3k(tem);
+  }
+  if ( c3y == u3du(tem) ) {
+    if ( (r_d < 13) && dep_w ) {
+      return u3nc(_fuz_noun(u3h(tem), dep_w - 1),
+                  _fuz_noun(u3t(tem), dep_w - 1));
+    }
+    return _fuz_atom();
+  }
+  //  an atom, often a bunt: ~ that could be a list, a tree, a unit
+  //
+  if ( (r_d < 6) || !dep_w ) {
+    return _fuz_atom();
+  }
+  else if ( r_d < 11 ) {
+    c3_w    len_w = (c3_w)(_fuz_rand() % 9);
+    u3_noun lis   = u3_nul;
+
+    while ( len_w-- ) {
+      lis = u3nc(_fuz_noun(0, dep_w - 1), lis);
+    }
+    return lis;
+  }
+  else if ( r_d < 14 ) {
+    //  a tree, [n l r]
+    //
+    return u3nt(_fuz_noun(0, dep_w - 1),
+                _fuz_noun(0, dep_w - 1),
+                _fuz_noun(0, dep_w - 1));
+  }
+  else {
+    return u3nc(_fuz_noun(0, dep_w - 1), _fuz_noun(0, dep_w - 1));
+  }
+}
+
+/* _fuz_code(): is [non] code: over 32 cells, or a battery the census
+**              knows? [_fuz_cells()] counts down from a limit.
+*/
+static c3_d _fuz_cod_d;             //  axes kept for code
+
+static c3_w
+_fuz_cells(u3_noun non, c3_w lim_w)
+{
+  while ( lim_w && (c3y == u3du(non)) ) {
+    lim_w = _fuz_cells(u3h(non), lim_w - 1);
+    non   = u3t(non);
+  }
+  return lim_w;
+}
+
+static c3_t
+_fuz_code(u3_noun non)
+{
+  u3_weak had;
+
+  if ( c3n == u3du(non) ) {
+    return 0;
+  }
+  //  a sample, a bunt or a pin is small; a battery isn't
+  //
+  if ( !_fuz_cells(non, 32) ) {
+    return 1;
+  }
+  if ( u3_none != (had = u3h_get(_cen_bat_p, non)) ) {
+    u3z(had);
+    return 1;
+  }
+  if ( u3R->jed.cod_p && (u3_none != (had = u3h_get(u3R->jed.cod_p, non))) ) {
+    u3z(had);
+    return 1;
+  }
+  return 0;
+}
+
+/* _fuz_free(): the data axes of [cor], at location [loc], as a list,
+**              relative to [axe]: the core sits at [axe] of the noun
+**              being filled.
+*/
+static u3_noun
+_fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
+{
+  u3_noun pat = u3h(loc);
+  u3_noun axs = u3_nul;
+  c3_w    par_w;
+  u3_weak par, pel;
+
+  if ( c3y == u3h(pat) ) {
+    if ( c3y == u3h(u3t(pat)) ) {
+      return u3_nul;                  //  a root: its payload counts
+    }
+    par_w = 3;
+  }
+  else {
+    if ( c3n == u3a_is_cat(u3h(u3t(pat))) ) {
+      return u3_nul;
+    }
+    par_w = (c3_w)u3h(u3t(pat));
+  }
+
+  //  siblings along the path to the parent, but the battery, and the
+  //  batteries of unregistered cores between them: code the formula
+  //  may call, which the registry doesn't see
+  //
+  for ( c3_w a_w = par_w; a_w > 1; a_w >>= 1 ) {
+    c3_w    sib_w = a_w ^ 1;
+    u3_weak sib;
+
+    if ( 2 == sib_w ) {
+      continue;
+    }
+    sib = u3r_at(sib_w, cor);
+    if ( (u3_none != sib) && _fuz_code(sib) ) {
+      _fuz_cod_d++;
+      continue;
+    }
+    axs = u3nc(u3qc_peg(axe, sib_w), axs);
+  }
+
+  //  and the parent's, with its location
+  //
+  par = u3r_at(par_w, cor);
+  pel = u3t(u3t(pat));
+  if ( (u3_none != par) && (c3y == u3du(pel)) ) {
+    u3_noun sub = _fuz_free(par, pel, u3qc_peg(axe, par_w));
+    axs = u3kb_weld(axs, sub);
+  }
+  u3z(axe);
+  return axs;
+}
+
+/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; an atom of a
+**               megabyte or more as [%big mug length], as _w_kick().
+*/
+static u3_noun
+_fuz_w_nock(u3_noun arg)
+{
+  u3_noun pro = u3n_nock_on(u3k(u3h(arg)), u3k(u3t(arg)));
+
+  u3z(arg);
+  if ( (c3y == u3a_is_atom(pro)) && (u3r_met(3, pro) >= (1 << 20)) ) {
+    u3_noun big = u3nt(c3_s3('b', 'i', 'g'), u3r_mug(pro),
+                        u3i_word(u3r_met(3, pro)));
+
+    u3z(pro);
+    return big;
+  }
+  return pro;
+}
+
+/* _fuz_sum: one driver arm's outcomes.
+*/
+typedef struct {
+  c3_d sam_d, exi_d, bal_d, non_d, bad_d, cal_d, cas_d;
+  c3_d dif_d, ret_d, jex_d;         //  differences by kind: products,
+                                    //  the jet returned, the jet exited
+} _fuz_sum;
+
+static c3_d _fuz_bad_d;             //  differences, in all
+static c3_w _fuz_arm_w;             //  arms tested
+static c3_w _fuz_vac_w;             //  ... never with two equal products
+static c3_w _fuz_unc_w;             //  ... whose driver was never called
+
+/* _fuz_seed(): a seed from a path and a case.
+*/
+static c3_d
+_fuz_seed(const c3_c* pax_c, c3_d cas_d)
+{
+  c3_d h_d = 1469598103934665603ULL;
+
+  for ( ; *pax_c; pax_c++ ) {
+    h_d = (h_d ^ (c3_y)*pax_c) * 1099511628211ULL;
+  }
+  return h_d ^ (cas_d * 0x9e3779b97f4a7c15ULL);
+}
+
+/* _fuz_arm(): fuzz arm [axe_w] of [cor], harm [ham_u], for [num_d] cases.
+*/
+static void
+_fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+         u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  _fuz_sum sum_u;
+  c3_o     ice_o = ham_u->ice;
+  u3_noun  fol   = u3nt(9, axe_w, u3nc(0, 1));
+  c3_c     nam_c[300];
+
+  memset(&sum_u, 0, sizeof(sum_u));
+  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w, pax_c, axe_w);
+
+  _fuz_fun_f   = ham_u->fun_f;
+  ham_u->fun_f = _fuz_jump;
+  ham_u->ice   = c3y;
+  _fuz_cap_w   = 256;
+
+  for ( c3_d cas_d = (one_d ? one_d : 1);
+        cas_d <= (one_d ? one_d : num_d); cas_d++ )
+  {
+    u3_noun mut = u3k(cor), jet, nol;
+    c3_d    cal_d = _fuz_cal_d;
+
+    _fuz_rng_d = _fuz_seed(nam_c, cas_d);
+    if ( 0 <= _fuz_pip_i ) {
+      if ( 8 != write(_fuz_pip_i, &cas_d, 8) ) _exit(3);
+    }
+
+    for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+      u3_weak tem = u3r_at(u3h(i), cor);
+      mut = u3i_edit(mut, u3h(i),
+                     _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+    }
+
+    jet = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
+                       u3nc(u3k(mut), u3k(fol)), 0);
+    ham_u->liv = c3n;
+    nol = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
+                       u3nc(u3k(mut), u3k(fol)), 0);
+    ham_u->liv = c3y;
+
+    sum_u.cas_d++;
+    if ( _fuz_cal_d > cal_d ) sum_u.cal_d++;
+
+    {
+      c3_t jok_t = (0 == u3h(jet)), fok_t = (0 == u3h(nol));
+      const c3_c* wat_c = 0;
+
+      if ( jok_t && fok_t ) {
+        if ( c3y == u3r_sing(u3t(jet), u3t(nol)) ) sum_u.sam_d++;
+        else { wat_c = "different products"; sum_u.dif_d++; }
+      }
+      else if ( !fok_t && (2 == u3h(nol)) ) {
+        if ( jok_t ) {
+          wat_c = "the jet returned where the formula exits";
+          sum_u.ret_d++;
+        }
+        else sum_u.exi_d++;
+      }
+      else if ( fok_t ) {
+        if ( 2 == u3h(jet) ) {
+          wat_c = "the jet exited where the formula returns";
+          sum_u.jex_d++;
+        }
+        else sum_u.bal_d++;
+      }
+      else {
+        sum_u.non_d++;
+        if ( (3 == u3h(nol)) && (c3__alrm == u3h(u3t(nol)))
+           && (_fuz_cap_w > 8) )
+        {
+          _fuz_cap_w >>= 1;
+        }
+      }
+
+      if ( wat_c ) {
+        sum_u.bad_d++;
+        _fuz_bad_d++;
+        if ( _sho_t || (sum_u.bad_d <= 2) ) {
+          fprintf(stderr, "fuzz: %s case %llu: %s\r\n", nam_c,
+                          (unsigned long long)cas_d, wat_c);
+          if ( _sho_t ) {
+            for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+              u3m_p("  sample", u3r_at(u3h(i), mut));
+            }
+            if ( 0 == u3h(jet) ) u3m_p("  jet", u3t(jet));
+            if ( 0 == u3h(nol) ) u3m_p("  formula", u3t(nol));
+          }
+        }
+      }
+    }
+    u3z(jet);
+    u3z(nol);
+    u3z(mut);
+  }
+
+  ham_u->fun_f = _fuz_fun_f;
+  ham_u->ice   = ice_o;
+  u3z(fol);
+
+  _fuz_arm_w++;
+  if ( !sum_u.cal_d ) _fuz_unc_w++;
+  else if ( !sum_u.sam_d ) _fuz_vac_w++;
+
+  if ( 0 <= _fuz_pip_i ) {
+    c3_d end_d[4] = { ~0ULL, sum_u.bad_d, !sum_u.cal_d,
+                      sum_u.cal_d && !sum_u.sam_d };
+    if ( sizeof(end_d) != write(_fuz_pip_i, end_d, sizeof(end_d)) ) _exit(3);
+  }
+
+  if ( _tal_t || sum_u.bad_d || !sum_u.cal_d ) {
+    fprintf(stderr, "fuzz: %-60s %4llu same %4llu exit %4llu bail "
+                    "%4llu fail %4llu bad (%llu products, %llu returned, "
+                    "%llu exited), called in %llu of %llu\r\n",
+                    nam_c,
+                    (unsigned long long)sum_u.sam_d,
+                    (unsigned long long)sum_u.exi_d,
+                    (unsigned long long)sum_u.bal_d,
+                    (unsigned long long)sum_u.non_d,
+                    (unsigned long long)sum_u.bad_d,
+                    (unsigned long long)sum_u.dif_d,
+                    (unsigned long long)sum_u.ret_d,
+                    (unsigned long long)sum_u.jex_d,
+                    (unsigned long long)sum_u.cal_d,
+                    (unsigned long long)sum_u.cas_d);
+  }
+}
+
+static c3_w _fuz_cra_w;             //  arms whose driver crashed
+
+#ifdef U3_OS_windows
+/* _fuz_fork(): no fork on windows: _fuz_arm() in this process, so a
+**              jet that brings it down ends the run.
+*/
+static void
+_fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+          u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  _fuz_arm(pax_c, cor, axs, axe_w, ham_u, num_d, one_d);
+}
+#else
+/* _fuz_fork(): _fuz_arm() in a child process, so that a jet that
+**              brings the process down is reported, with its case, and
+**              the rest go on. the lite boot's loom is a private
+**              mapping: the child's writes are its own.
+*/
+static void
+_fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+          u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  c3_i  pip_i[2];
+  pid_t pid_i;
+
+  fflush(stderr);
+  if ( pipe(pip_i) || (0 > (pid_i = fork())) ) {
+    fprintf(stderr, "fuzz: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    close(pip_i[0]);
+    _fuz_pip_i = pip_i[1];
+    _fuz_arm(pax_c, cor, axs, axe_w, ham_u, num_d, one_d);
+    fflush(stderr);
+    _exit(0);
+  }
+
+  close(pip_i[1]);
+  {
+    c3_d  cas_d = 0, val_d, end_d[3];
+    c3_t  end_t = 0;
+    c3_i  sat_i;
+
+    while ( 8 == read(pip_i[0], &val_d, 8) ) {
+      if ( ~0ULL == val_d ) {
+        if ( sizeof(end_d) == read(pip_i[0], end_d, sizeof(end_d)) ) {
+          end_t = 1;
+        }
+        break;
+      }
+      cas_d = val_d;
+    }
+    close(pip_i[0]);
+    waitpid(pid_i, &sat_i, 0);
+
+    _fuz_arm_w++;
+    if ( end_t ) {
+      _fuz_bad_d += end_d[0];
+      _fuz_unc_w += (c3_w)end_d[1];
+      _fuz_vac_w += (c3_w)end_d[2];
+    }
+    else {
+      _fuz_cra_w++;
+      fprintf(stderr, "fuzz: %s .%" PRIc3_w " case %llu: the process died "
+                      "(%s %d)\r\n",
+                      pax_c, axe_w, (unsigned long long)cas_d,
+                      WIFSIGNALED(sat_i) ? "signal" : "exit",
+                      WIFSIGNALED(sat_i) ? WTERMSIG(sat_i) : WEXITSTATUS(sat_i));
+    }
+  }
+}
+#endif
+
+/* _fuz_hap(): each arm in the map [hap], axis to harm index, of driver
+**             core [cop_u].
+*/
+static void
+_fuz_hap(const c3_c* pax_c, u3_noun cor, u3_noun axs, u3j_core* cop_u,
+         u3_noun hap, c3_d num_d, c3_d one_d)
+{
+  if ( u3_nul == hap ) {
+    return;
+  }
+  {
+    u3_noun axe = u3h(u3h(hap)), inx = u3t(u3h(hap));
+    u3j_harm* ham_u = &cop_u->arm_u[inx];
+
+    if ( ham_u->fun_f && (c3y == u3a_is_cat(axe)) ) {
+      _fuz_fork(pax_c, cor, axs, (c3_w)axe, ham_u, num_d, one_d);
+    }
+  }
+  _fuz_hap(pax_c, cor, axs, cop_u, u3h(u3t(hap)), num_d, one_d);
+  _fuz_hap(pax_c, cor, axs, cop_u, u3t(u3t(hap)), num_d, one_d);
+}
+
+static c3_d        _fuz_num_d;
+static c3_d        _fuz_one_d;
+static const c3_c* _fuz_pat_c;
+
+/* _fuz_loc(): fuzz the location [kev], [loc core], if it has a driver.
+*/
+static void
+_fuz_loc(u3_noun kev)
+{
+  u3_noun loc = u3h(kev), cor = u3t(kev);
+  u3_weak act = u3h_get(u3R->jed.war_p, loc);
+  c3_l    jax_l;
+
+  if ( u3_none == act ) {
+    return;
+  }
+  jax_l = (c3_l)u3h(act);
+  if ( jax_l && u3D.ray_u[jax_l].arm_u
+     && (!_fuz_pat_c || strstr(_cen_jax_c[jax_l], _fuz_pat_c)) )
+  {
+    u3_noun axs = _fuz_free(cor, loc, 1);
+
+    _fuz_hap(_cen_jax_c[jax_l], cor, axs, &u3D.ray_u[jax_l],
+             u3h(u3t(act)), _fuz_num_d, _fuz_one_d);
+    u3z(axs);
+  }
+  u3z(act);
+}
+
+/* _fuzz(): the census, then the fuzzer. produces 1 if no differences.
+*/
+static c3_t
+_fuzz(c3_h kel_h)
+{
+  c3_c* env_c;
+
+  _fuz_num_d = 100;
+  if ( (env_c = getenv("JET_DIFF_FUZ_N")) )    _fuz_num_d = strtoull(env_c, 0, 10);
+  if ( (env_c = getenv("JET_DIFF_FUZ_CASE")) ) _fuz_one_d = strtoull(env_c, 0, 10);
+  _fuz_pat_c = getenv("JET_DIFF_FUZ_ONLY");
+
+  _census(kel_h);
+  u3h_walk(_cen_loc_p, _fuz_loc);
+
+  fprintf(stderr, "fuzz: %" PRIc3_w " arms, %llu differences, %" PRIc3_w
+                  " crashed; %" PRIc3_w " never called, %" PRIc3_w " never "
+                  "with two equal products; %llu axes kept for code\r\n",
+                  _fuz_arm_w, (unsigned long long)_fuz_bad_d, _fuz_cra_w,
+                  _fuz_unc_w, _fuz_vac_w, (unsigned long long)_fuz_cod_d);
+  return (0 == _fuz_bad_d) && (0 == _fuz_cra_w);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -2613,6 +3198,12 @@ main(int argc, char* argv[])
     fprintf(stderr, "jet-diff: %u of %u cores with drivers are tested\r\n",
                     hav_h, all_h);
     return 0;
+  }
+
+  if ( getenv("JET_DIFF_FUZZ") ) {
+    if ( (env_c = getenv("JET_DIFF_FUZ_MIL")) ) _mil_w = (c3_w)atoi(env_c);
+    else _mil_w = 200;
+    return _fuzz(kel_h) ? 0 : 1;
   }
 
   if ( (env_c = getenv("JET_DIFF_CEN_WISH")) ) {
