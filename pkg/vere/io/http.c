@@ -8,6 +8,15 @@
 #include "openssl/ssl.h"
 #include "version.h"
 
+//  general flow after registering request handlers:
+//
+//    _http_*_accept handlers receive the request as h2o_req_t.
+//    if not _http_rec_sane, respond and return early.
+//    _http_req_prepare to retrieve u3_hcon and create u3_hreq.
+//    if that was lazy, figure out the appropriate _http_*_register to call
+//    proceed with specific request handling logic
+//
+
 /** Global variables.
 **/
 typedef struct _u3_h2o_serv {
@@ -27,21 +36,14 @@ typedef struct _u3_h2o_serv {
     u3_rsat_ripe = 3,                   //  responding
   } u3_rsat;
 
-/* u3_husk: request hostname kind
-*/
-  typedef enum {
-    u3_husk_nope = 0,                   //  unknown hostname
-    u3_husk_ripe = 1,                   //  ip address
-    u3_husk_root = 2,                   //  root domain
-    u3_husk_desk = 3,                   //  desk subdomain
-  } u3_husk;
-
 /* u3_hreq: incoming http request.
 */
   typedef struct _u3_hreq {
     h2o_req_t*       rec_u;             //  h2o request
     c3_w             seq_l;             //  sequence within connection
     u3_rsat          sat_e;             //  request state
+    u3_weak          hed;               //  nounified headers w/ host
+    u3_weak          con;               //  request context (sec, host, target)
     uv_timer_t*      tim_u;             //  timeout
     void*            gen_u;             //  response generator
     struct _u3_preq* peq_u;             //  scry-backed (rsat_peek only)
@@ -56,6 +58,7 @@ typedef struct _u3_h2o_serv {
       struct _u3_hreq* req_u;           //  originating request (nullable)
       struct _u3_httd* htd_u;           //  device backpointer
       u3_noun          pax;             //  partial scry path
+      c3_o             lat_o;           //  was scry with local auth
       c3_o             las_o;           //  was scry at now
     } u3_preq;
 
@@ -102,7 +105,7 @@ typedef struct _u3_h2o_serv {
 /* u3_form: http config from %eyre
 */
   typedef struct _u3_form {
-    u3_noun          dom;               //  known root domains (list @t)
+    u3_noun          dom;               //  known root domains (set turf)
     c3_o             rip;               //  risk/ip mode enabled
     c3_o             log;               //  keep access log
     c3_o             red;               //  redirect to HTTPS
@@ -115,7 +118,8 @@ typedef struct _u3_h2o_serv {
     u3_form*         for_u;             //  config from %eyre
     c3_c*            key_c;             //  auth token key
     c3_w             key_w;             //  auth token key length
-    u3_noun          ses;               //  local session tokens (map @t (unit desk))
+    u3_noun          ses;               //  sessions (map @uv [identity @da])
+    u3_noun          bem;               //  embedder desks (set desk)
     struct _u3_hreq* seq_u;             //  open slog requests
     struct _u3_hreq* siq_u;             //  open spin requests
     uv_timer_t*      sit_u;             //  stream heartbeat
@@ -135,8 +139,9 @@ typedef struct _u3_httd {
   u3t_spin*          stk_u;             //  spin stack
 } u3_httd;
 
-static u3_weak _http_rec_to_httq(h2o_req_t* rec_u);
+static u3_weak _http_req_to_httq(u3_hreq* req_u);
 static u3_hreq* _http_req_prepare(h2o_req_t* rec_u, u3_hreq* (*new_f)(u3_hcon*, h2o_req_t*));
+static void _http_req_register_cleanup(u3_hreq* req_u, void (*done_f)(void*));
 static void _http_serv_free(u3_http* htp_u);
 static void _http_serv_start_all(u3_httd* htd_u);
 static void _http_form_free(u3_httd* htd_u);
@@ -165,14 +170,14 @@ _http_close_cb(uv_handle_t* han_u)
 static u3_weak
 _http_vec_to_meth(h2o_iovec_t vec_u)
 {
-  return ( 0 == strncmp(vec_u.base, "GET",     vec_u.len) ) ? u3i_string("GET") :
-         ( 0 == strncmp(vec_u.base, "PUT",     vec_u.len) ) ? u3i_string("PUT")  :
-         ( 0 == strncmp(vec_u.base, "POST",    vec_u.len) ) ? u3i_string("POST") :
-         ( 0 == strncmp(vec_u.base, "HEAD",    vec_u.len) ) ? u3i_string("HEAD") :
-         ( 0 == strncmp(vec_u.base, "CONNECT", vec_u.len) ) ? u3i_string("CONNECT") :
-         ( 0 == strncmp(vec_u.base, "DELETE",  vec_u.len) ) ? u3i_string("DELETE") :
-         ( 0 == strncmp(vec_u.base, "OPTIONS", vec_u.len) ) ? u3i_string("OPTIONS") :
-         ( 0 == strncmp(vec_u.base, "TRACE",   vec_u.len) ) ? u3i_string("TRACE") :
+  return h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("GET")) ? u3i_string("GET") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("PUT")) ? u3i_string("PUT")  :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("POST")) ? u3i_string("POST") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("HEAD")) ? u3i_string("HEAD") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("CONNECT")) ? u3i_string("CONNECT") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("DELETE")) ? u3i_string("DELETE") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("OPTIONS")) ? u3i_string("OPTIONS") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("TRACE")) ? u3i_string("TRACE") :
          // TODO ??
          // ( 0 == strncmp(vec_u.base, "PATCH",   vec_u.len) ) ? c3__patc :
          u3_none;
@@ -270,25 +275,6 @@ _cttp_bods_to_vec(u3_hbod* bod_u, c3_w* tot_w)
   return vec_u;
 }
 
-/* _http_heds_to_noun(): convert h2o_header_t to (list (pair @t @t))
-*/
-static u3_noun
-_http_heds_to_noun(h2o_header_t* hed_u, c3_d hed_d)
-{
-  u3_noun hed = u3_nul;
-  c3_d dex_d  = hed_d;
-
-  h2o_header_t deh_u;
-
-  while ( 0 < dex_d ) {
-    deh_u = hed_u[--dex_d];
-    hed = u3nc(u3nc(_http_vec_to_atom(*deh_u.name),
-                    _http_vec_to_atom(deh_u.value)), hed);
-  }
-
-  return hed;
-}
-
 /* _http_heds_free(): free header linked list
 */
 static void
@@ -327,6 +313,59 @@ _http_hed_new(u3_atom nam, u3_atom val)
   return hed_u;
 }
 
+/* _http_req_headers(): get or construct request headers as nouns
+*/
+static u3_noun  //REVIEW  should always `u3k` when returning?
+_http_req_headers(u3_hreq* req_u)
+{
+  if ( u3_none != req_u->hed ) return req_u->hed;
+
+  h2o_header_t* hed_u = req_u->rec_u->headers.entries;
+  c3_d          hed_d = req_u->rec_u->headers.size;
+  c3_d dex_d  = hed_d;
+  h2o_header_t deh_u;
+
+  req_u->hed = u3_nul;
+  while ( 0 < dex_d ) {
+    deh_u = hed_u[--dex_d];
+    req_u->hed = u3nc(u3nc(_http_vec_to_atom(*deh_u.name),
+                           _http_vec_to_atom(deh_u.value)), req_u->hed);
+  }
+  req_u->hed = u3nc(u3nc(u3i_string("host"),
+                         _http_vec_to_atom(req_u->rec_u->authority)), req_u->hed);
+  return req_u->hed;
+}
+
+/* _http_req_context(): get or construct request context as nouns
+*
+*     writes the result into req_u->con.
+*     returns c3y if the request's target was recognized,
+*     returns c3n if the request's target is unknown.
+*/
+static c3_o
+_http_req_context(u3_hreq* req_u)
+{
+  if ( u3_none != req_u->con ) return c3y;
+
+  u3_noun con = u3do("request-context:eyre-util", u3nq(
+    u3nc(
+      u3k(req_u->hon_u->htp_u->htd_u->fig_u.for_u->dom),
+      u3k(req_u->hon_u->htp_u->htd_u->fig_u.for_u->rip)
+    ),
+    u3k(req_u->hon_u->htp_u->sec),
+    u3nc(c3__ipv4, u3i_words(1, &req_u->hon_u->ipf_w)),
+    u3k(_http_req_headers(req_u))
+  ));
+
+  if ( u3_nul == con ) {
+    return c3n;
+  } else {
+    req_u->con = u3k(u3t(con));
+    u3z(con);
+    return c3y;
+  }
+}
+
 /* _http_heds_from_noun(): convert (list (pair @t @t)) to u3_hhed
 */
 static u3_hhed*
@@ -350,194 +389,72 @@ _http_heds_from_noun(u3_noun hed)
   return hed_u;
 }
 
-/* _http_req_get_scope(): attempt to read request hostname for target scope
+/* _http_req_to_auth_request(): construct $auth-request:eyre-util
 */
-static u3_husk
-_http_req_get_scope(u3_hfig*      fig_u,
-                    h2o_req_t*    rec_u,
-                    h2o_iovec_t*  root,
-                    u3_weak*      desk)
+static u3_noun
+_http_req_to_auth_request(u3_hreq* req_u,
+                          u3_noun pathowner)  //TODO  u3_weak ?
 {
-  h2o_iovec_t aut_u;
-  h2o_iovec_t hos_u;
-  uint16_t    por_s;
-  const c3_c* end_c;
-  struct in_addr  ip4_u;
-  struct in6_addr ip6_u;
-  u3_noun dom;
+  h2o_req_t* rec_u = req_u->rec_u;
+  u3_noun met = _http_vec_to_meth(rec_u->method);  //  assumed safe at this point
+  u3_noun hed = u3k(_http_req_headers(req_u));
 
-  *desk = u3_none;
-  *root = h2o_iovec_init(NULL, 0);
-
-  //  copy, normalize, and null-terminate the complete authority.
-  //  this retains the port, if present.
-  //
-  aut_u = h2o_strdup(&rec_u->pool,
-                     rec_u->authority.base,
-                     rec_u->authority.len);
-  h2o_strtolower(aut_u.base, aut_u.len);
-
-  end_c = h2o_url_parse_hostport(aut_u.base, aut_u.len, &hos_u, &por_s);
-  if ( end_c != (aut_u.base + aut_u.len) ) {
-    return u3_husk_nope;
-  }
-
-  //  null-terminate the hostname separately for inet_pton below.
-  //
-  hos_u = h2o_strdup(&rec_u->pool, hos_u.base, hos_u.len);
-
-  //  detect ip address cases
-  //
-  if ( 0 == h2o_hostinfo_aton(hos_u, &ip4_u) ) {
-    *root = aut_u;
-    return u3_husk_ripe;
-  }
-  if ( 0 != memchr(hos_u.base, ':', hos_u.len) ) {
-    if ( 1 == inet_pton(AF_INET6, hos_u.base, &ip6_u) ) {
-      *root = aut_u;
-      return u3_husk_ripe;
-    }
-    return u3_husk_nope;
-  }
-
-  //  find root domain match among known domains.
-  //  for_u->dom is longest-first, so we find the longest matching root.
-  //  if it is a direct subdomain, update desk and remove that segment
-  //  from the returned hostname.
-  //
-  for ( dom = fig_u->for_u->dom; u3_nul != dom; dom = u3t(dom) ) {
-    u3_atom rot   = u3h(dom);
-    c3_w    len_w = u3r_met(3, rot);
-    size_t  off_z;
-    c3_w    i_w;
-
-    if ( hos_u.len < len_w ) {
-      continue;
-    }
-
-    off_z = hos_u.len - len_w;
-    for ( i_w = 0; i_w < len_w; i_w++ ) {
-      if ( (c3_y)hos_u.base[off_z + i_w] != u3r_byte(i_w, rot) ) {
-        break;
-      }
-    }
-
-    if ( i_w != len_w ) {
-      continue;
-    }
-
-    if ( 0 == off_z ) {
-      *root = aut_u;
-      return u3_husk_root;
-    }
-
-    //  require and extract exactly one segment before the root domain
-    //
-    if (  ('.' == hos_u.base[off_z - 1])
-       && (1 < off_z)
-       && (0 == memchr(hos_u.base, '.', off_z - 1)) )
-    {
-      *desk = u3i_bytes(off_z - 1, (const c3_y*)hos_u.base);
-
-      //  off_z is also the offset into aut_u for ordinary domain names.
-      //  slicing aut_u here retains any trailing ":port"
-      //
-      *root = h2o_iovec_init(aut_u.base + off_z, aut_u.len - off_z);
-      return u3_husk_desk;
-    }
-  }
-
-  return u3_husk_nope;
+  return u3nq(u3k(req_u->con), pathowner, met, hed);
 }
 
-/* _http_heds_get_auth(): get auth value (if present) for local cookie key
-*/
-static u3_weak
-_http_heds_get_auth(u3_http* htp_u, h2o_headers_t* hed_u)
+static u3_noun  //  $auth-res tag
+_http_req_new_auth(u3_hreq* req_u, u3_noun pathowner, u3_noun* identity)
 {
-  //  try to find a cookie header
-  //TODO  check Authentication header also
-  //
-  ssize_t hin_i = -1;
-  while (-1 != (hin_i = h2o_find_header_by_str(hed_u, "cookie", 6, hin_i)))
+  u3_noun tag;
+  u3_hfig fig_u = req_u->hon_u->htp_u->htd_u->fig_u;
+
+  u3_weak req = _http_req_to_auth_request(req_u, pathowner);
+  if ( u3_none == req ) {
+    return u3i_string("reject");
+  }
+
   {
-    h2o_iovec_t coo_u = hed_u->entries[hin_i].value;
+    u3_noun our = u3i_chubs(2, req_u->hon_u->htp_u->htd_u->car_u.pir_u->who_d);
 
-    //  see if the cookie contains a valid auth token
-    //
-    c3_c*       key_c = htp_u->htd_u->fig_u.key_c;
-    c3_w        key_w = htp_u->htd_u->fig_u.key_w;
-    h2o_iovec_t val_u;
-    const c3_c* nam_c;
-    size_t      nam_w;
+    struct timeval tim_tv;
+    gettimeofday(&tim_tv, 0);
+    u3_noun now = u3m_time_in_tv(&tim_tv);
 
-    //  for secure connections, eyre sends __Host- prefixed cookie keys.
-    //  for insecure connections, we must not include that in the search key.
+    u3_noun dom = u3k(fig_u.for_u->dom);
+    u3_noun ses = u3k(fig_u.ses);
+    u3_noun bem = u3k(fig_u.bem);
+
+    //TODO  could %have non-local identity!
+    u3_noun res = u3v_do( "read-auth-vere:eyre-util",
+                          u3nq(our, now, dom, u3nt(bem, req, ses)) );
+    tag = u3k(u3h(u3t(res)));
+
+    //  if caller cares to know the scope, and we %have auth,
+    //  write it into their noun
     //
-    if ( c3n == htp_u->sec ) {
-      key_c = key_c + (sizeof("__Host-")-1);
-      key_w = key_w - (sizeof("__Host-")-1);
+    if ( 0 != identity && c3y == u3r_sing_c("have", tag) ) {
+      *identity = u3k(u3t(u3t(u3t(res))));  //  identity.res
     }
 
-    while ( NULL != (nam_c = h2o_next_token(&coo_u, ';', &nam_w, &val_u)) ) {
-      if ( (NULL != val_u.base) && h2o_memis(nam_c, nam_w, key_c, key_w) ) {
-        return u3i_bytes((c3_w)val_u.len, (c3_y*)val_u.base);
-      }
-    }
+    u3z(res);
   }
-  return u3_none;
+
+  return tag;
 }
 
-/* _http_req_get_auth(): get auth value (if present) for local cookie key
-*/
-static u3_weak
-_http_req_get_auth(u3_hreq* req_u)
-{
-  return _http_heds_get_auth(req_u->hon_u->htp_u, &req_u->rec_u->headers);
-}
-
-/* _http_req_is_auth(): returns c3y if tok (TRANSFER) is valid auth for desk or root
-*
-*    if desk is u3_none, any valid authentication token is accepted.
-*    if desk is a noun, the auth token's desk must be root, or match exactly.
-*/
+//REVIEW  maybe most callsites want to respect %negotiate?
 static c3_o
-_http_req_is_auth(u3_hfig* fig_u, u3_weak desk, u3_weak tok)
+_http_req_easy_is_local_auth(u3_hreq* req_u, u3_noun pathowner)
 {
-  //  if no auth token provided, can't be authenticated
-  //
-  if (u3_none == tok) {
-    return c3n;
-  }
-
-  u3_noun aut = u3kdb_get(u3k(fig_u->ses), u3k(tok));
-  u3_noun pas;
-
-  //  unknown token in request, no auth
-  //
-  if ( u3_none == aut ) {
-    pas = c3n;
-  } else {
-    //  known token for root, always auth
-    //
-    if ( c3y == u3a_is_atom(aut) ) {
-      //NOTE  for cases where desk is %base, normal usage expects to see a
-      //      token with root scope, so such cases enter this branch too.
-      pas = c3y;
-    } else {
-      //  otherwise, compare desk against token scope
-      //
-      if ( u3_none == desk ) {
-        pas = c3y;
-      } else {
-        pas = u3r_sing(desk, u3t(aut));
-      }
-    }
-  }
-
-  u3z(tok);
-  u3z(aut);
-  return pas;
+  u3_noun identity = u3_none;
+  u3_noun auth = _http_req_new_auth(req_u, pathowner, &identity);
+  c3_o out = ( c3y == u3r_sing_c("have", auth)
+            && c3y == u3r_sing_c("ours", u3h(u3h(identity))) )
+        ? c3y
+        : c3n;
+  u3z(auth);
+  u3z(identity);
+  return out;
 }
 
 /* _http_req_find(): find http request in connection by sequence.
@@ -733,6 +650,9 @@ _http_req_close(u3_hreq* req_u)
     uv_close((uv_handle_t*)req_u->tim_u, _http_close_cb);
     req_u->tim_u = 0;
   }
+
+  u3z(req_u->hed);
+  u3z(req_u->con);
 }
 
 /* _http_req_done(): request finished, deallocation callback
@@ -740,7 +660,7 @@ _http_req_close(u3_hreq* req_u)
 static void
 _http_req_done(void* ptr_v)
 {
-  u3_hreq* req_u = (u3_hreq*)ptr_v;
+  u3_hreq* req_u = *(u3_hreq**)ptr_v;
   _http_req_close(req_u);
   _http_req_unlink(req_u);
 }
@@ -750,7 +670,7 @@ _http_req_done(void* ptr_v)
 static void
 _http_spin_done(void* ptr_v)
 {
-  u3_hreq* siq_u = (u3_hreq*)ptr_v;
+  u3_hreq* siq_u = *(u3_hreq**)ptr_v;
   _http_req_close(siq_u);
   _http_spin_unlink(siq_u);
 }
@@ -760,9 +680,30 @@ _http_spin_done(void* ptr_v)
 static void
 _http_seq_done(void* ptr_v)
 {
-  u3_hreq* seq_u = (u3_hreq*)ptr_v;
+  u3_hreq* seq_u = *(u3_hreq**)ptr_v;
   _http_req_close(seq_u);
   _http_seq_unlink(seq_u);
+}
+
+static void
+_http_req_register(u3_hreq* req_u)
+{
+  _http_req_link(req_u->hon_u, req_u);
+  _http_req_register_cleanup(req_u, _http_req_done);
+}
+
+static void
+_http_spin_register(u3_hreq* req_u)
+{
+  _http_spin_link(req_u->hon_u, req_u);
+  _http_req_register_cleanup(req_u, _http_spin_done);
+}
+
+static void
+_http_seq_register(u3_hreq* req_u)
+{
+  _http_seq_link(req_u->hon_u, req_u);
+  _http_req_register_cleanup(req_u, _http_seq_done);
 }
 
 static void
@@ -810,52 +751,29 @@ _http_req_timer_cb(uv_timer_t* tim_u)
   }
 }
 
-/* _http_req_new(): receive standard http request.
+/* _http_req_new_lazy(): _http_req_new but "lazy" in linking & registering cleanup
+*
+*    caller MUST call exactly one _http_*_register() with the u3_hreq*!
+*
+*/
+static u3_hreq*
+_http_req_new_lazy(u3_hcon* hon_u, h2o_req_t* rec_u)
+{
+  u3_hreq* req_u = h2o_mem_alloc_pool(&rec_u->pool, sizeof(*req_u));
+  memset(req_u, 0, sizeof(*req_u));
+  req_u->rec_u = rec_u;
+  req_u->hon_u = hon_u;
+  return req_u;
+}
+
+/* _http_req_new(): allocate standard vere http request
 */
 static u3_hreq*
 _http_req_new(u3_hcon* hon_u, h2o_req_t* rec_u)
 {
-  u3_hreq* req_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*req_u),
-                                        _http_req_done);
-  memset(req_u, 0, sizeof(*req_u));
-  req_u->rec_u = rec_u;
-  req_u->sat_e = u3_rsat_init;
 
-  _http_req_link(hon_u, req_u);
-
-  return req_u;
-}
-
-/* _http_spin_new(): receive spin stack http request.
-*/
-static u3_hreq*
-_http_spin_new(u3_hcon* hon_u, h2o_req_t* rec_u)
-{
-  // XX change to be for spin
-  u3_hreq* req_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*req_u),
-                                        _http_spin_done);
-  memset(req_u, 0, sizeof(*req_u));
-  req_u->rec_u = rec_u;
-  req_u->sat_e = u3_rsat_plan;
-
-  _http_spin_link(hon_u, req_u);
-
-  return req_u;
-}
-
-/* _http_seq_new(): receive slog stream http request.
-*/
-static u3_hreq*
-_http_seq_new(u3_hcon* hon_u, h2o_req_t* rec_u)
-{
-  u3_hreq* req_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*req_u),
-                                        _http_seq_done);
-  memset(req_u, 0, sizeof(*req_u));
-  req_u->rec_u = rec_u;
-  req_u->sat_e = u3_rsat_plan;
-
-  _http_seq_link(hon_u, req_u);
-
+  u3_hreq* req_u = _http_req_new_lazy(hon_u, rec_u);
+  _http_req_register(req_u);
   return req_u;
 }
 
@@ -956,9 +874,6 @@ _http_scry_cb(void* vod_p, u3_noun nun)
   u3_preq* peq_u = vod_p;
   u3_httd* htd_u = peq_u->htd_u;
   u3_hreq* req_u = peq_u->req_u;
-  u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
-  c3_o auth = _http_req_is_auth( fig_u, u3_none,
-                                 _http_req_get_auth(req_u) );
 
   if ( req_u ) {
     u3_assert(u3_rsat_peek == req_u->sat_e);
@@ -970,7 +885,11 @@ _http_scry_cb(void* vod_p, u3_noun nun)
   if (  (c3n == peq_u->las_o)
      && (u3_nul != nun) )
   {
-    u3_noun key = u3nc(auth, u3k(peq_u->pax));
+    //NOTE  provenance already in the pax, auth affects the gang in this
+    //      binary way (local vs other), so this uniquely identifies the
+    //      scry response
+    //TODO  cache doesn't bust if permissions change...
+    u3_noun key = u3nc(u3k(peq_u->lat_o), u3k(peq_u->pax));
     u3h_put(htd_u->nax_p, key, nun);
     u3z(key);
   }
@@ -1094,13 +1013,29 @@ _get_beam(u3_hreq* req_u, c3_c* txt_c, c3_w len_w, c3_o* las_o)
 }
 
 /* _http_redirect_domain(): 303 to //(desk.)host(/url)
+*
+*    root is [domain=turf port=(unit @ud)] and is RETAINED
 */
 static void
-_http_redirect_domain(h2o_req_t* rec_u, h2o_iovec_t host, u3_weak desk)
+_http_redirect_domain(h2o_req_t* rec_u, u3_noun root, u3_weak desk)
 {
   u3_hreq*    req_u;
   h2o_iovec_t loc_u;
   u3_noun     hed;
+
+  h2o_iovec_t host;
+  {
+    u3_noun hos = u3do("host-string:eyre-util", u3k(root));
+    c3_w len_w = u3r_met(3, hos);
+
+    host = h2o_iovec_init(
+      h2o_mem_alloc_pool(&rec_u->pool, len_w),
+      len_w
+    );
+
+    u3r_bytes(0, len_w, (c3_y*)host.base, hos);
+    u3z(hos);
+  }
 
   req_u = _http_req_prepare(rec_u, _http_req_new);
   req_u->sat_e = u3_rsat_plan;
@@ -1211,7 +1146,7 @@ _http_peek_dispatch(u3_hreq* req_u, beam* bem_u, u3_noun gang, u3_noun spur)
 /* _http_req_dispatch(): dispatch http request. RETAINS `req`
 */
 static void
-_http_req_dispatch(u3_hreq* req_u, u3_noun req)
+_http_req_dispatch(u3_hreq* req_u)
 {
   u3_assert(u3_rsat_init == req_u->sat_e);
   req_u->sat_e = u3_rsat_plan;
@@ -1233,7 +1168,7 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
       u3_noun adr = u3nc(c3__ipv4, u3i_words(1, &req_u->hon_u->ipf_w));
       //  XX loopback automatically secure too?
       //
-      u3_noun dat = u3nt(htp_u->sec, adr, u3k(req));
+      u3_noun dat = u3nt(htp_u->sec, adr, _http_req_to_httq(req_u));
 
       cad = ( c3y == req_u->hon_u->htp_u->lop )
             ? u3nc(u3i_string("request-local"), dat)
@@ -1241,9 +1176,17 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
       u3_auto_plan(&htd_u->car_u, u3_ovum_init(0, c3__e, wir, cad));
     }
     else {
+      u3_noun auth, identity = u3_none;
+
       // '/_~_/' found
       bas_c = bas_c + 4;  //  retain '/' after /_~_
       len_w = len_w - 4;
+
+      if ( c3n == _http_req_context(req_u) ) {
+        c3_c* msg_c = "bad host";
+        h2o_send_error_generic(req_u->rec_u, 421, msg_c, msg_c, 0);
+        return;
+      }
 
       c3_o las_o = c3n;
       beam bem = _get_beam(req_u, bas_c, len_w, &las_o);
@@ -1258,19 +1201,47 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
         return;
       }
 
+      auth = _http_req_new_auth(req_u, u3_nul, &identity);
+
+      if ( c3y == u3r_sing_c("negotiate", auth)
+        || c3y == u3r_sing_c("miss", auth) ) {
+        //REVIEW  this makes a fresh u3_hreq even though we already received one...
+        //        (some other callsites might have this problem too)
+        _http_jump_respond(req_u->rec_u);
+        _free_beam(&bem);
+        u3z(auth); u3z(identity);
+        return;
+      }
+      else if ( c3y == u3r_sing_c("reject", auth)
+             || c3y == u3r_sing_c("invalid", auth) )
+      {
+        _http_start_respond(req_u, 403, u3_nul, u3_nul, c3y);
+        _free_beam(&bem);
+        u3z(auth); u3z(identity);
+        return;
+      }
+
       req_u->peq_u    = c3_malloc(sizeof(*req_u->peq_u));
 
       req_u->peq_u->req_u = req_u;
       req_u->peq_u->htd_u = htd_u;
       req_u->peq_u->las_o = las_o;
       req_u->sat_e = u3_rsat_peek;
-      req_u->peq_u->pax = u3_nul;
+      req_u->peq_u->pax   = u3_nul;
+      req_u->peq_u->lat_o = _( c3y == u3r_sing_c("have", auth)
+                            && c3y == u3r_sing_c("ours", u3h(u3h(identity))) );
 
       u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
-      h2o_req_t* rec_u = req_u->rec_u;
 
-      u3_noun gang = ( _(_http_req_is_auth( fig_u, u3_none,
-                                            _http_req_get_auth(req_u) )) )
+      //REVIEW  proceeding here even in %drop cases is more permissive than
+      //        eyre's handling of this request would be.
+      //        eyre itself 403s on requests that aren't locally authenticated,
+      //        and it always scries with the gang=[~ ~].
+      //        the situation should be evaluated for security properties:
+      //        requests without any auth lack a scope we can check scry
+      //        permissions for.
+
+      u3_noun gang = _( req_u->peq_u->lat_o )
                    ? u3nc(u3_nul, u3_nul)
                    : u3_nul;
 
@@ -1296,21 +1267,17 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
         spur = u3nq(u3i_string("range"), beg, end, u3k(bem.pur));
       }
 
-      //TODO  deduplicate with call for gang above
-      u3_weak tok = _http_req_get_auth(req_u);
-      if (u3_none == tok) {
-        tok = u3_nul;
+      //REVIEW  potentially fraught, see bigger REVIEW comment above
+      if ( c3y == u3r_sing_c("have", auth) ) {
+        //  /desk/[provenance]/rest-of-spur
+        //TODO  update eyre-side
+        u3_noun scope = u3t(identity);
+        if ( u3_nul == scope ) {
+          spur = u3nt(u3i_string("desk"), u3_nul, spur);
+        } else {
+          spur = u3nt(u3i_string("desk"), u3k(u3t(scope)), spur);
+        }
       }
-
-      // /token/[auth-token]/rest-of-spur
-      spur = u3nt(u3i_string("token"), tok, spur);
-
-      //REVIEWxx  but that is going to make _http_peek_dispatch and onward
-      //          put each requester's response in the cache under the
-      //          "tokenized" spur, which is stupid.
-      //          the _real_ way to implement this, is do a _separate_
-      //          /can-read/token/[auth-token]/[spur] scry first, and only if
-      //          that is true scry out the data, put it into cache, & serve
 
       if ( c3n == _http_peek_dispatch(req_u, &bem, gang, spur) ) {
         u3z(req_u->peq_u->pax);
@@ -1320,6 +1287,8 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
       u3z(gang);
       u3z(spur);
       _free_beam(&bem);
+      u3z(auth);
+      u3z(identity);
     }
   }
 }
@@ -1333,30 +1302,16 @@ _http_cache_respond(u3_hreq* req_u, u3_noun nun)
   u3_httd* htd_u = req_u->hon_u->htp_u->htd_u;
 
   if ( u3_nul == nun ) {
-    u3_weak req = _http_rec_to_httq(rec_u);
-    if ( u3_none == req ) {
-      if ( (u3C.wag_h & u3o_verbose) ) {
-        u3l_log("strange %.*s request", (c3_i)rec_u->method.len,
-                rec_u->method.base);
-      }
-      c3_c* msg_c = "bad request";
-      h2o_send_error_generic(rec_u, 400, msg_c, msg_c, 0);
-    }
-    else {
-      u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
-      _http_req_dispatch(req_u, req);
-    }
-    //  can be u3_none
-    //
-    u3z(req);
+    //TODO  superfluous req_u
+    u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
+    //  httq not weak, we checked method above
+    _http_req_dispatch(req_u);
   }
   else if ( u3_none == u3r_at(15, nun) ) {
     h2o_send_error_500(rec_u, "Internal Server Error", "scry failed", 0);
   }
   else {
-    h2o_iovec_t root;
-    u3_weak target;
-    u3_husk huk_u = _http_req_get_scope(&htd_u->fig_u, rec_u, &root, &target);
+    u3_noun target = u3t(u3t(req_u->con));
 
     //TODO  isn't this broken now for old eyres? yes it is
     //TODO  check first: is the 3rd noun a cell? then it's old, `[auth=? %payload ^]`
@@ -1366,23 +1321,23 @@ _http_cache_respond(u3_hreq* req_u, u3_noun nun)
     u3_noun status, headers;
     u3x_cell(response_header, &status, &headers);
 
-    //  if the request is to a different desk's subdomain,
-    //  or the request is to root but cache entry isn't base's,
+    //  if the request is in domain mode,
+    //  but not on root for a base desk cache entry,
+    //  or just doesn't match the entry's desk,
     //  try to redirect to the appropriate (sub)domain
     //
-    if ( ( u3_husk_desk == huk_u && c3n == u3r_sing(target, desk) )
-      || ( u3_husk_root == huk_u && c3n == u3r_sing_c("base", desk) ) ) {
-      if ( c3y == u3r_sing_c("base", desk) ) {
-        _http_redirect_domain(rec_u, root, u3_none);
-      } else {
-        _http_redirect_domain(rec_u, root, desk);
-      }
+    u3_noun easy_desk = u3_nul;
+    if ( c3n == u3r_sing_c("base", desk) ) {
+      easy_desk = u3nc(u3_nul, u3k(desk));
     }
-    //  if the request is to an ip address but that's not enabled,
-    //  reject it
-    //
-    else if ( u3_husk_ripe == huk_u && c3n == htd_u->fig_u.for_u->rip ) {
-      h2o_send_error_generic(rec_u, 421, "Bad host", "bad host", 0);
+    if ( c3y == u3h(target)
+      && c3n == u3r_sing(easy_desk, u3t(u3t(target))) )
+    {
+      if ( u3_nul == easy_desk ) {
+        _http_redirect_domain(rec_u, u3h(u3t(target)), u3_none);
+      } else {
+        _http_redirect_domain(rec_u, u3h(u3t(target)), desk);
+      }
     }
     else if ( c3n == auth ) {
       //  the cache entry doesn't require auth, always serve it
@@ -1391,16 +1346,20 @@ _http_cache_respond(u3_hreq* req_u, u3_noun nun)
       _http_start_respond(req_u, u3k(status), u3k(headers), u3k(data), c3y);
     }
     else {
-      u3_weak tok = _http_req_get_auth(req_u);
+      u3_noun identity = u3_none;
+      //REVIEW  pathowner=~ for base desk cache entries, is that what we want??
+      u3_noun auth = _http_req_new_auth(req_u, u3k(easy_desk), &identity);
 
       //  if no auth provided _at all_: redirect to auth negotation.
       //  else if the provided auth is no good: serve 403.
       //  else, the provided auth is good: serve the cached response.
       //
-      if ( u3_none == tok ) {
+      if ( c3y == u3r_sing_c("negotiate", auth)
+        || c3y == u3r_sing_c("miss", auth) ) {
         _http_jump_respond(rec_u);
       }
-      else if ( c3n == _http_req_is_auth(&htd_u->fig_u, desk, tok) )
+      else if ( c3n == u3r_sing_c("have", auth)
+             || c3n == u3r_sing_c("ours", u3h(u3h(identity))) )
       {
         h2o_send_error_403(rec_u, "Unauthorized", "unauthorized", 0);
       }
@@ -1408,8 +1367,11 @@ _http_cache_respond(u3_hreq* req_u, u3_noun nun)
         req_u->sat_e = u3_rsat_plan;
         _http_start_respond(req_u, u3k(status), u3k(headers), u3k(data), c3y);
       }
+
+      u3z(identity);
+      u3z(auth);
     }
-    u3z(target);
+    u3z(easy_desk);
   }
   u3z(nun);
 }
@@ -1422,22 +1384,7 @@ _http_scry_respond(u3_hreq* req_u, u3_noun nun)
   h2o_req_t* rec_u = req_u->rec_u;
   u3_httd* htd_u = req_u->hon_u->htp_u->htd_u;
 
-  if ( u3_nul == nun ) {
-    u3_weak req = _http_rec_to_httq(rec_u);
-    if ( u3_none == req ) {
-      if ( (u3C.wag_h & u3o_verbose) ) {
-        u3l_log("strange %.*s request", (c3_i)rec_u->method.len,
-                rec_u->method.base);
-      }
-      c3_c* msg_c = "bad request";
-      h2o_send_error_generic(rec_u, 400, msg_c, msg_c, 0);
-    }
-    else {
-      u3z(req);
-      h2o_send_error_500(rec_u, "Internal Server Error", "scry failed", 0);
-    }
-  }
-  else if ( u3_none == u3r_at(7, nun) ) {
+  if ( u3_nul == nun || u3_none == u3r_at(7, nun) ) {
     h2o_send_error_500(rec_u, "Internal Server Error", "scry failed", 0);
   }
   else {
@@ -1448,8 +1395,7 @@ _http_scry_respond(u3_hreq* req_u, u3_noun nun)
 
     // check auth
     if ( (c3y == auth)
-      && (c3n == _http_req_is_auth(&htd_u->fig_u, u3_none,
-                                   _http_req_get_auth(req_u))) )
+      && (c3n == _http_req_easy_is_local_auth(req_u, u3_nul)) )
     {
       h2o_send_error_403(rec_u, "Unauthorized", "unauthorized", 0);
     }
@@ -1511,6 +1457,13 @@ _http_req_cache(u3_hreq* req_u)
 
   if ( u3_none == sac ) {
     return c3n;
+  }
+
+  if ( c3n == _http_req_context(req_u) ) {
+    c3_c* msg_c = "bad host";
+    h2o_send_error_generic(req_u->rec_u, 421, msg_c, msg_c, 0);
+    u3z(sac);
+    return c3y;
   }
 
   u3_weak nac = u3h_get(htd_u->nax_p, sac);
@@ -1795,26 +1748,17 @@ _http_cancel_respond(u3_hreq* req_u)
   }
 }
 
-/* _http_rec_to_httq(): convert h2o_req_t to httq
+/* _http_req_to_httq(): convert h2o_req_t to httq
 */
 static u3_weak
-_http_rec_to_httq(h2o_req_t* rec_u)
+_http_req_to_httq(u3_hreq* req_u)
 {
+  h2o_req_t* rec_u = req_u->rec_u;
+  //NOTE  method sanity/weakness assumed to have been checked earlier
   u3_noun med = _http_vec_to_meth(rec_u->method);
 
-  if ( u3_none == med ) {
-    return u3_none;
-  }
-
   u3_noun url = _http_vec_to_atom(rec_u->path);
-  u3_noun hed = _http_heds_to_noun(rec_u->headers.entries,
-                                   rec_u->headers.size);
-
-  // restore host header
-  hed = u3nc(u3nc(u3i_string("host"),
-                  _http_vec_to_atom(rec_u->authority)),
-             hed);
-
+  u3_noun hed = u3k(_http_req_headers(req_u));
   u3_noun bod = _http_vec_to_octs(rec_u->entity);
 
   return u3nq(med, url, hed, bod);
@@ -1824,6 +1768,26 @@ typedef struct _h2o_uv_sock {         //  see private st_h2o_uv_socket_t
   h2o_socket_t     sok_u;             //  socket
   uv_stream_t*     han_u;             //  client stream handler (u3_hcon)
 } h2o_uv_sock;
+
+/* _http_rec_sane(): if c3n, we reject the request early
+*/
+static c3_o
+_http_rec_sane(h2o_req_t* rec_u)
+{
+  u3_weak met = _http_vec_to_meth(rec_u->method);
+
+  if ( u3_none == met ) {
+    if ( (u3C.wag_h & u3o_verbose) ) {
+      u3l_log("strange %.*s request", (c3_i)rec_u->method.len,
+              rec_u->method.base);
+    }
+    h2o_send_error_generic(rec_u, 400,
+                           "bad request", "unsupported method", 0);
+    return c3n;
+  }
+  u3z(met);
+  return c3y;
+}
 
 /* _http_rec_sock(): u3 http connection from h2o request; hacky.
 */
@@ -1848,14 +1812,27 @@ _http_req_prepare(h2o_req_t* rec_u,
                   u3_hreq* (*new_f)(u3_hcon*, h2o_req_t*))
 {
   u3_hcon* hon_u = _http_rec_sock(rec_u);
-  u3_hreq* seq_u = new_f(hon_u, rec_u);
+  u3_hreq* req_u = new_f(hon_u, rec_u);
 
-  seq_u->tim_u = c3_malloc(sizeof(*seq_u->tim_u));
-  seq_u->tim_u->data = seq_u;
-  uv_timer_init(u3L, seq_u->tim_u);
-  uv_timer_start(seq_u->tim_u, _http_req_timer_cb, 600 * 1000, 0);
+  req_u->sat_e = u3_rsat_init;
+  req_u->hed = u3_none;
+  req_u->con = u3_none;
 
-  return seq_u;
+  req_u->tim_u = c3_malloc(sizeof(*req_u->tim_u));
+  req_u->tim_u->data = req_u;
+  uv_timer_init(u3L, req_u->tim_u);
+  uv_timer_start(req_u->tim_u, _http_req_timer_cb, 600 * 1000, 0);
+
+  return req_u;
+}
+
+static void
+_http_req_register_cleanup(u3_hreq* req_u, void (*done_f)(void*))
+{
+  u3_hreq** slot = h2o_mem_alloc_shared(
+    &req_u->rec_u->pool, sizeof(*slot), done_f);
+
+  *slot = req_u;
 }
 
 /* _http_spin_accept(): handle incoming http request on spin stack endpoint
@@ -1863,35 +1840,51 @@ _http_req_prepare(h2o_req_t* rec_u,
 static c3_i
 _http_spin_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 {
-  u3_hcon* hon_u = _http_rec_sock(rec_u);
+  if ( c3n == _http_rec_sane(rec_u) ) {
+    return 0;
+  }
+  u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new_lazy);
+  u3_hcon* hon_u = req_u->hon_u;
+
+  if ( c3n == _http_req_context(req_u) ) {
+    _http_req_register(req_u);
+    c3_c* msg_c = "bad host";
+    h2o_send_error_generic(req_u->rec_u, 421, msg_c, msg_c, 0);
+    return 0;
+  }
 
   if ( NULL == hon_u->htp_u->htd_u->stk_u ) {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
+    _http_req_register(req_u);
     req_u->sat_e = u3_rsat_plan;
     _http_start_respond(req_u, 404, u3_nul, u3_nul, c3y);
     return 0;
   }
 
-  u3_weak tok = _http_heds_get_auth(hon_u->htp_u, &rec_u->headers);
+  u3_noun identity = u3_none;
+  u3_noun auth = _http_req_new_auth(req_u, u3_nul, &identity);
 
   //  if the request does not have authentication, start negotiation for it
   //
-  if ( u3_none == tok ) {
+  if ( c3y == u3r_sing_c("negotiate", auth)
+    || c3y == u3r_sing_c("miss", auth) ) {
+    _http_req_register(req_u);
     _http_jump_respond(rec_u);
+    u3z(auth); u3z(identity);
     return 0;
   }
 
   //  if the request is not authenticated, reject it
   //
-  if ( c3n == _http_req_is_auth(&hon_u->htp_u->htd_u->fig_u, u3_none, tok) ) {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
+  if ( c3n == u3r_sing_c("have", auth)
+    || c3n == u3r_sing_c("ours", u3h(u3h(identity))) ) {
+    _http_req_register(req_u);
     req_u->sat_e = u3_rsat_plan;
     _http_start_respond(req_u, 403, u3_nul, u3_nul, c3y);
   }
   //  if it is authenticated, send slogstream/sse headers
   //
   else {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_spin_new);
+    _http_spin_register(req_u);
     u3_noun  hed   = u3nl(u3nc(u3i_string("Content-Type"),
                                u3i_string("text/event-stream")),
                           u3nc(u3i_string("Cache-Control"),
@@ -1899,12 +1892,14 @@ _http_spin_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
                           u3nc(u3i_string("Connection"),
                                u3i_string("keep-alive")));
 
+    req_u->sat_e = u3_rsat_plan;
     _http_start_respond(req_u, 200, hed, u3_nul, c3n);
 
     //TODO  auth token may expire at some point. if we want to close the
     //      slogstream when that happens, we need to store the token that
     //      was used alongside it...
   }
+  u3z(auth); u3z(identity);
   return 0;
 }
 
@@ -1913,29 +1908,46 @@ _http_spin_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 static c3_i
 _http_seq_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 {
-  u3_hcon* hon_u = _http_rec_sock(rec_u);
+  if ( c3n == _http_rec_sane(rec_u) ) {
+    return 0;
+  }
+  u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new_lazy);
+  u3_hcon* hon_u = req_u->hon_u;
   //REVIEWxx  would be fun to gate this behind a userspace perm...
 
-  u3_weak  tok   = _http_heds_get_auth(hon_u->htp_u, &rec_u->headers);
+  if ( c3n == _http_req_context(req_u) ) {
+    _http_req_register(req_u);
+    c3_c* msg_c = "bad host";
+    h2o_send_error_generic(req_u->rec_u, 421, msg_c, msg_c, 0);
+    return 0;
+  }
 
-  //  if the request has no authentication at all, start negotiation for it
+  u3_noun identity = u3_none;
+  u3_noun auth = _http_req_new_auth(req_u, u3_nul, &identity);
+
+  //  if the request does not have authentication, start negotiation for it
   //
-  if ( u3_none == tok ) {
+  if ( c3y == u3r_sing_c("negotiate", auth)
+    || c3y == u3r_sing_c("miss", auth) ) {
+    u3m_p("slog accept jump", auth);
+    _http_req_register(req_u);
     _http_jump_respond(rec_u);
+    u3z(auth); u3z(identity);
     return 0;
   }
 
   //  if the request is not authenticated, reject it
   //
-  if ( c3n == _http_req_is_auth(&hon_u->htp_u->htd_u->fig_u, u3_none, tok) ) {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
+  if ( c3n == u3r_sing_c("have", auth)
+    || c3n == u3r_sing_c("ours", u3h(u3h(identity))) ) {
+    _http_req_register(req_u);
     req_u->sat_e = u3_rsat_plan;
     _http_start_respond(req_u, 403, u3_nul, u3_nul, c3y);
   }
   //  if it is authenticated, send slogstream/sse headers
   //
   else {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_seq_new);
+    _http_seq_register(req_u);
     u3_noun  hed   = u3nl(u3nc(u3i_string("Content-Type"),
                                u3i_string("text/event-stream")),
                           u3nc(u3i_string("Cache-Control"),
@@ -1943,6 +1955,7 @@ _http_seq_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
                           u3nc(u3i_string("Connection"),
                                u3i_string("keep-alive")));
 
+    req_u->sat_e = u3_rsat_plan;
     _http_start_respond(req_u, 200, hed, u3_nul, c3n);
 
     //TODO  auth token may expire at some point. if we want to close the
@@ -1950,6 +1963,7 @@ _http_seq_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
     //      was used alongside it...
   }
 
+  u3z(auth); u3z(identity);
   return 0;
 }
 
@@ -1958,6 +1972,9 @@ _http_seq_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 static c3_i
 _http_sat_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 {
+  if ( c3n == _http_rec_sane(rec_u) ) {
+    return 0;
+  }
   c3_o bus_o;
   {
     u3_hcon* hon_u = _http_rec_sock(rec_u);
@@ -1986,26 +2003,15 @@ _http_sat_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 static c3_i
 _http_rec_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
 {
-  u3_weak req = _http_rec_to_httq(rec_u);
-
-  if ( u3_none == req ) {
-    if ( (u3C.wag_h & u3o_verbose) ) {
-      u3l_log("strange %.*s request", (c3_i)rec_u->method.len,
-              rec_u->method.base);
-    }
-    c3_c* msg_c = "bad request";
-    h2o_send_error_generic(rec_u, 400, msg_c, msg_c, 0);
-  }
-  else {
-    u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
-    if ( c3n == _http_req_cache(req_u) ) {
-      _http_req_dispatch(req_u, req);
-    }
+  if ( c3n == _http_rec_sane(rec_u) ) {
+    return 0;
   }
 
-  //  can be u3_none
-  //
-  u3z(req);
+  u3_hreq* req_u = _http_req_prepare(rec_u, _http_req_new);
+  if ( c3n == _http_req_cache(req_u) ) {
+    //NOTE  httq not weak, we checked the method above
+    _http_req_dispatch(req_u);
+  }
 
   return 0;
 }
@@ -3044,7 +3050,9 @@ static void
 _http_auth_free(u3_httd* htd_u)
 {
   u3z(htd_u->fig_u.ses);
+  u3z(htd_u->fig_u.bem);
   htd_u->fig_u.ses = u3_nul;
+  htd_u->fig_u.bem = u3_nul;
   c3_free(htd_u->fig_u.key_c);
 }
 
@@ -3204,6 +3212,10 @@ _http_ef_http_server(u3_httd* htd_u,
   }
   else if ( c3y == u3r_sing_c("sessions", tag) ) {
     u3_http_ef_auth(htd_u, u3k(dat));
+  }
+  else if ( c3y == u3r_sing_c("embedders", tag) ) {
+    u3z(htd_u->fig_u.bem);
+    htd_u->fig_u.bem = u3k(dat);
   }
   //  handles a cache notification
   //
@@ -3512,10 +3524,25 @@ _http_io_kick(u3_auto* car_u, u3_noun wir, u3_noun cad)
   }
 }
 
+static c3_w
+_http_io_mark_requests(u3_hreq* req_u)
+{
+  c3_w siz_w = 0;
+  for ( ; req_u; req_u = req_u->nex_u ) {
+    if ( u3_none != req_u->hed ) {
+      siz_w += u3a_mark_noun(req_u->hed);
+    }
+    if ( u3_none != req_u->con ) {
+      siz_w += u3a_mark_noun(req_u->con);
+    }
+  }
+  return siz_w;
+}
+
 static u3m_quac**
 _http_io_mark(u3_auto* car_u, c3_w *out_w)
 {
-  u3m_quac** all_u = c3_malloc(4 * sizeof(*all_u));
+  u3m_quac** all_u = c3_malloc(6 * sizeof(*all_u));
   u3_httd*   htd_u = (u3_httd*)car_u;
 
   all_u[0] = c3_malloc(sizeof(**all_u));
@@ -3523,21 +3550,49 @@ _http_io_mark(u3_auto* car_u, c3_w *out_w)
   all_u[0]->siz_w = 4 * u3a_mark_noun(htd_u->fig_u.ses);
   all_u[0]->qua_u = 0;
 
-  //TODO  mark fig_u.for_u->dom, fig_u.for_u->cer_u ?
-
   all_u[1] = c3_malloc(sizeof(**all_u));
-  all_u[1]->nam_c = strdup("url->scry cache");
-  all_u[1]->siz_w = 4 * u3h_mark_tot(htd_u->sax_p);
+  all_u[1]->nam_c = strdup("embedder desks");
+  all_u[1]->siz_w = 4 * u3a_mark_noun(htd_u->fig_u.bem);
   all_u[1]->qua_u = 0;
 
+  //TODO  mark fig_u.for_u->dom, fig_u.for_u->cer_u ?
+
   all_u[2] = c3_malloc(sizeof(**all_u));
-  all_u[2]->nam_c = strdup("scry->noun cache");
-  all_u[2]->siz_w = 4 * u3h_mark_tot(htd_u->nax_p);
+  all_u[2]->nam_c = strdup("url->scry cache");
+  all_u[2]->siz_w = 4 * u3h_mark_tot(htd_u->sax_p);
   all_u[2]->qua_u = 0;
 
-  all_u[3] = 0;
+  all_u[3] = c3_malloc(sizeof(**all_u));
+  all_u[3]->nam_c = strdup("scry->noun cache");
+  all_u[3]->siz_w = 4 * u3h_mark_tot(htd_u->nax_p);
+  all_u[3]->qua_u = 0;
 
-  *out_w = all_u[0]->siz_w + all_u[1]->siz_w + all_u[2]->siz_w;
+  c3_w req_w = _http_io_mark_requests(htd_u->fig_u.seq_u)
+             + _http_io_mark_requests(htd_u->fig_u.siq_u);
+
+  for ( u3_http* htp_u = htd_u->htp_u;
+        htp_u;
+        htp_u = htp_u->nex_u )
+  {
+    for ( u3_hcon* hon_u = htp_u->hon_u;
+          hon_u;
+          hon_u = hon_u->nex_u )
+    {
+      req_w += _http_io_mark_requests(hon_u->req_u);
+    }
+  }
+
+  all_u[4] = c3_malloc(sizeof(**all_u));
+  all_u[4]->nam_c = strdup("request nouns");
+  all_u[4]->siz_w = 4 * req_w;
+  all_u[4]->qua_u = 0;
+
+  all_u[5] = 0;
+
+  *out_w = 0;
+  for ( c3_w i_w = 0; all_u[i_w]; ++i_w ) {
+    *out_w += all_u[i_w]->siz_w;
+  }
 
   return all_u;
 }
