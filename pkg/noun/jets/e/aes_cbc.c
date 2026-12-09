@@ -54,16 +54,16 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbca-en", _cqea_cbca_en(a, b, c));
     }
+    return u3l_punt("cbca-en", _cqea_cbca_en(a, b, c));
   }
 
   static u3_atom
@@ -81,16 +81,16 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbca-de", _cqea_cbca_de(a, b, c));
     }
+    return u3l_punt("cbca-de", _cqea_cbca_de(a, b, c));
   }
 
   static u3_atom
@@ -108,16 +108,16 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbcb-en", _cqea_cbcb_en(a, b, c));
     }
+    return u3l_punt("cbcb-en", _cqea_cbcb_en(a, b, c));
   }
 
   static u3_atom
@@ -135,16 +135,16 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbcb-de", _cqea_cbcb_de(a, b, c));
     }
+    return u3l_punt("cbcb-de", _cqea_cbcb_de(a, b, c));
   }
 
   static u3_atom
@@ -162,16 +162,16 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbcc-en", _cqea_cbcc_en(a, b, c));
     }
+    return u3l_punt("cbcc-en", _cqea_cbcc_en(a, b, c));
   }
 
   static u3_atom
@@ -189,14 +189,14 @@ typedef int (*urcrypt_cbc)(c3_y*, size_t, c3_y*, c3_y*);
   {
     u3_noun a, b, c;
 
-    c = u3h(u3t(cor));
-    a = u3h(u3h(u3t(u3t(u3t(cor)))));
-    b = u3t(u3h(u3t(u3t(u3t(cor)))));
-
-    if ( c3n == u3ud(a) ||
-         c3n == u3ud(b) ) {
+    //  a key, iv or message not an atom: the formula exits
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &c}, {60, &a}, {61, &b}))
+       || (c3n == u3ud(a))
+       || (c3n == u3ud(b))
+       || (c3n == u3ud(c)) )
+    {
       return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("cbcc-de", _cqea_cbcc_de(a, b, c));
     }
+    return u3l_punt("cbcc-de", _cqea_cbcc_de(a, b, c));
   }
