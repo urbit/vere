@@ -3596,6 +3596,81 @@ u3m_pack_image(void)
 #endif
 }
 
+/* u3m_meld_image(): canonicalize and pack the home road into a new
+**                   image, which becomes the image and the loom; the
+**                   loom is only read until then. it is a save: the
+**                   state must be one a snapshot may hold. c3n where it
+**                   can't run, and the caller melds in place; else the
+**                   u3a_open() delta in [gan_w].
+**
+**   if the new image can't be written, there is no meld: the image and
+**   the loom are as they were (but for the reclaim).
+*/
+c3_o
+u3m_meld_image(c3_w* gan_w)
+{
+#ifdef U3_OS_windows
+  return c3n;
+#else
+  c3_w pre_w = u3a_open(u3R);
+  c3_y pha_y = u3e_Phase;
+  c3_i fid_i;
+  c3_d now_d;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  if ( u3C.wag_h & (u3o_no_demand | u3o_swap | u3o_dryrun) ) {
+    return c3n;
+  }
+
+  u3e_Phase = u3e_pha_pack;
+  now_d     = u3e_measure_us();
+
+  if ( !u3e_Toil.pre_w ) {
+    u3e_Toil.pre_w = u3R->hep.len_w;
+  }
+
+  //  reclaim first, as u3m_pack(): what's left must be relocatable
+  //
+  u3m_reclaim();
+  _cm_pack_step(0, &now_d);
+
+  //  the hashcons set's size, kept in the road's struct
+  //
+  u3m_sole_hint();
+
+  u3a_wait();
+
+  if (  (-1 == (fid_i = u3e_pack_open()))
+     || (c3n == u3e_pack_commit(fid_i, u3a_meld_image(fid_i, _cm_pack_roots))) )
+  {
+    u3a_dash();
+    _cm_pack_step(5, &now_d);
+    fprintf(stderr, "meld: no new image: not melded\r\n");
+  }
+  //  the loom is the new image
+  //
+  else {
+    u3_post low_p, hig_p;
+
+    u3a_pack_image_done();
+    u3m_water(&low_p, &hig_p);
+    u3e_toss(low_p, hig_p);
+    u3a_dash();
+    _cm_pack_step(5, &now_d);
+
+    //  the home-road hashcons set refers to old locations
+    //
+    u3m_sole_ream();
+    _cm_pack_step(4, &now_d);
+  }
+
+  u3e_Phase = pha_y;
+  *gan_w = u3a_open(u3R) - pre_w;
+  return c3y;
+#endif
+}
+
 /* u3m_pack: compact (defragment) memory, returns u3a_open delta.
 */
 c3_w
