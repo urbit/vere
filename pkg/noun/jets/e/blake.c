@@ -144,21 +144,22 @@
   u3_noun
   u3we_blake3_chunk_output(u3_noun cor)
   {
-    u3_noun counter, msg, wid, dat, key, flags;
+    u3_noun counter, wid, dat, key, flags;
 
-    counter = u3h(u3h(u3t(cor)));
-    msg = u3t(u3h(u3t(cor)));
-    key = u3h(u3h(u3t(u3t(u3t(cor)))));
-    flags = u3t(u3h(u3t(u3t(u3t(cor)))));
-    wid = u3h(msg);
-    dat = u3t(msg);
-
-    if ( u3ud(wid) || u3ud(dat) || u3ud(key) || u3ud(flags))
+    //  a counter, message, key or flags not atoms: the formula decides
+    //
+    if (  (c3n == u3r_mean(cor, {12, &counter}, {26, &wid}, {27, &dat},
+                                {60, &key}, {61, &flags}))
+       || (c3n == u3ud(counter))
+       || (c3n == u3ud(wid))
+       || (c3n == u3ud(dat))
+       || (c3n == u3ud(key))
+       || (c3n == u3ud(flags)) )
     {
-      return u3m_bail(c3__exit);
-    } else {
-      return u3l_punt("blake3_chunk_output", _cqe_blake3_chunk_output(wid, dat, key, counter, flags));
+      return u3_none;
     }
+    return u3l_punt("blake3_chunk_output",
+                    _cqe_blake3_chunk_output(wid, dat, key, counter, flags));
   }
 
   static u3_weak
