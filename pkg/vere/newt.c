@@ -382,9 +382,76 @@ u3_newt_mojo_stop(u3_mojo* moj_u, u3_moor_bail bal_f)
   uv_close((uv_handle_t*)&moj_u->pyp_u, _mojo_stop_cb);
 }
 
-/* u3_newt_send(): write buffer to stream.
+/* the largest message a frame carries: its length is four bytes.
+**
+**   U3_NEWT_MAX in the environment lowers it, to test what happens
+**   past it without a 4 GB message. read once; 0 until then.
+*/
+static c3_d _newt_max_d;
+
+/* u3_newt_max(): the largest message a frame carries.
+*/
+c3_d
+u3_newt_max(void)
+{
+  if ( !_newt_max_d ) {
+    c3_c* max_c = getenv("U3_NEWT_MAX");
+    c3_d  max_d = max_c ? strtoull(max_c, 0, 10) : 0;
+
+    _newt_max_d = ( max_d && (max_d < 0xffffffffULL) )
+                  ? max_d
+                  : 0xffffffffULL;
+  }
+
+  return _newt_max_d;
+}
+
+/* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
 */
 void
+u3_newt_max_set(c3_d max_d)
+{
+  _newt_max_d = c3_min(max_d, 0xffffffffULL);
+}
+
+/* u3_newt_fits(): yes if a frame can carry [len_d] bytes.
+*/
+c3_o
+u3_newt_fits(c3_d len_d)
+{
+  return __( len_d <= u3_newt_max() );
+}
+
+/* u3_newt_goof(): a goof for a message too large to send ([len_d]
+**                 0 if not known).
+*/
+u3_noun
+u3_newt_goof(const c3_c* wat_c, c3_d len_d)
+{
+  c3_c txt_c[128];
+
+  if ( len_d ) {
+    snprintf(txt_c, sizeof(txt_c),
+             "%s too large to send: %" PRIc3_d " bytes, past the cap of %"
+             PRIc3_d, wat_c, len_d, u3_newt_max());
+  }
+  else {
+    snprintf(txt_c, sizeof(txt_c),
+             "%s too large to send: past the cap of %" PRIc3_d,
+             wat_c, u3_newt_max());
+  }
+
+  return u3nc(c3__exit, u3nc(u3nc(c3__leaf, u3i_tape(txt_c)), u3_nul));
+}
+
+/* u3_newt_send(): write buffer to stream, yes if queued.
+**
+**   a message past the cap can't be framed: it is refused and the
+**   stream bails, where the length used to be truncated and the
+**   stream lost its framing. a caller that can fail more gently
+**   checks u3_newt_fits() first.
+*/
+c3_o
 u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
 {
   n_req* req_u;
@@ -393,7 +460,16 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
   //
   if ( uv_is_closing((uv_handle_t*)&moj_u->pyp_u) ) {
     c3_free(byt_y);
-    return;
+    return c3n;
+  }
+
+  if ( c3n == u3_newt_fits(len_d) ) {
+    c3_free(byt_y);
+    fprintf(stderr, "newt: message too large to send: %" PRIc3_d
+                    " bytes, past the cap of %" PRIc3_d "\r\n",
+                    len_d, u3_newt_max());
+    moj_u->bal_f(moj_u->ptr_v, UV_E2BIG, "message too large to send");
+    return c3n;
   }
 
   req_u = c3_malloc(sizeof(*req_u));
@@ -421,9 +497,13 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
                                 buf_u, 2,
                                 _newt_write_cb)) )
     {
+      c3_free(req_u->buf_y);
       c3_free(req_u);
       fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
       moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
+      return c3n;
     }
   }
+
+  return c3y;
 }
