@@ -26,6 +26,8 @@
       p = u3qa_add(v, b);
       q = u3qc_cat(0, w, z);
 
+      u3z(b);
+      u3z(c);
       u3z(u);
       u3z(v);
       u3z(w);
@@ -43,6 +45,11 @@
 
     if ( (u3_none == (a = u3r_at(u3x_sam, cor))) ) {
       return u3m_bail(c3__fail);
+    }
+    //  the arm takes an atom: its arithmetic doesn't return on a cell
+    //
+    else if ( c3n == u3ud(a) ) {
+      return u3m_bail(c3__exit);
     } else {
       return u3qe_mat(a);
     }

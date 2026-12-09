@@ -3,7 +3,10 @@
 
 #include "error.h"
 #include "manage.h"
+#include "options.h"
 #include "rsignal.h"
+#include "c3/c3.h"
+#include <stddef.h>
 
   /**  Constants.
   **/
@@ -13,23 +16,93 @@
 
     /* u3a_vits: number of virtual bits in a noun reference gained via shifting
     */
-#     define u3a_vits    2
+#     define u3a_vits_h   2
+#     define u3a_vits_d   0
+#ifndef VERE64
+#     define u3a_vits   u3a_vits_h
+#else
+#     define u3a_vits   u3a_vits_d
+#endif
+
+#     define u3a_word_bytes  (sizeof(c3_w))
+
+#     define u3a_half_bits  32
+#     define u3a_half_bits_log 5
+#     define u3a_half_bytes_shift  (u3a_half_bits_log - 3)
+#     define u3a_indirect_mask_h  0x3fffffff
+#     define u3a_direct_max_h  0x7fffffff
+#     define u3a_indirect_flag_h  0x80000000
+#     define u3a_cell_flag_h  0xc0000000
+
+#     define u3a_chub_bits  64
+#     define u3a_chub_bits_log 6
+#     define u3a_chub_bytes_shift  (u3a_chub_bits_log - 3)
+#     define u3a_indirect_mask_d  0x3fffffffffffffffULL
+#     define u3a_direct_max_d  0x7fffffffffffffffULL
+#     define u3a_indirect_flag_d  0x8000000000000000ULL
+#     define u3a_cell_flag_d  0xc000000000000000ULL
+
+#ifndef VERE64
+#     define u3a_word_bits  u3a_half_bits
+#     define u3a_word_bytes_shift  u3a_half_bytes_shift
+#     define u3a_word_bits_log u3a_half_bits_log
+#     define u3a_indirect_mask  u3a_indirect_mask_h
+#     define u3a_direct_max  u3a_direct_max_h
+#     define u3a_indirect_flag  u3a_indirect_flag_h
+#     define u3a_cell_flag  u3a_cell_flag_h
+#     define u3a_word_words 1
+#else
+#     define u3a_word_bits  u3a_chub_bits
+#     define u3a_word_bytes_shift  u3a_chub_bytes_shift
+#     define u3a_word_bits_log u3a_chub_bits_log
+#     define u3a_indirect_mask  u3a_indirect_mask_d
+#     define u3a_direct_max  u3a_direct_max_d
+#     define u3a_indirect_flag  u3a_indirect_flag_d
+#     define u3a_cell_flag  u3a_cell_flag_d
+#     define u3a_word_words 2
+#endif
 
     /* u3a_walign: references into the loom are guaranteed to be word-aligned to:
     */
-#     define u3a_walign  (1 << u3a_vits)
-
-    /* u3a_balign: u3a_walign in bytes
-    */
-#     define u3a_balign  (sizeof(c3_w)*u3a_walign)
+#     define u3a_walign_h  ((c3_h)1 << u3a_vits_h)
+#     define u3a_walign_d  ((c3_d)1 << u3a_vits_d)
+#ifndef VERE64
+#     define u3a_walign  u3a_walign_h
+#else
+#     define u3a_walign  u3a_walign_d
+#endif
 
      /* u3a_bits_max: max loom bex
      */
-#    define u3a_bits_max (8 * sizeof(c3_w) + u3a_vits)
+#     define u3a_bits_max_h ((c3_h)8 * sizeof(c3_h) + u3a_vits_h)
+#     define u3a_bits_max_d ((c3_d)8 * sizeof(c3_d) + u3a_vits_d)
+#ifndef VERE64
+#     define u3a_bits_max  u3a_bits_max_h
+#else
+#     define u3a_bits_max  u3a_bits_max_d
+#endif
 
     /* u3a_page: number of bits in word-addressed page.  12 == 16K page
     */
-#     define u3a_page    12ULL
+#     define u3a_page_h    12ULL
+#     define u3a_page_d    11ULL
+#     define u3a_page      U3_NATIVE(u3a_page)
+
+    /* u3a_cell_spare_no: cells an inner road's cell cache sets aside for
+    **                    u3m_bail(), in the last slots of its page: the
+    **                    two of the largest ball, [3 mote trace]. the
+    **                    road makes nothing else before it is left.
+    ** u3a_cell_cap: the cells the cache holds besides.
+    */
+#     define u3a_cell_spare_no  2
+#     define u3a_cell_cap       ((((c3_w)1) << u3a_page) - u3a_cell_spare_no)
+
+    /* u3a_heap_init_no: the most pages an inner road's heap and cell
+    **                   cache take when they're made (_extend_heap()):
+    **                   the page directory, the cache, a page of cells,
+    **                   and the pages of what describes them.
+    */
+#     define u3a_heap_init_no  6
 
     /* u3a_pages: maximum number of pages in memory.
     */
@@ -51,17 +124,28 @@
     */
 #     define u3a_maximum (u3a_words - c3_wiseof(u3a_atom))
 
-    /* u3a_minimum: minimum loom object size (actual size of a cell).
+    /* u3a_minimum: minimum loom object size.
     */
-#     define u3a_minimum ((c3_w)c3_wiseof(u3a_cell))
+#ifndef VERE64
+#     define u3a_minimum  (c3_w)4  //  actual size of a cell
+#else
+#     define u3a_minimum  (c3_w)2  //  half the size of a cell
+#endif
+//#     define u3a_minimum ((c3_w)c3_wiseof(u3a_cell))
 
     /* u3a_min_log: log2(u3a_minimum)
     */
-#     define u3a_min_log  2
+#     define u3a_min_log_h  (c3_w)2
+#     define u3a_min_log_d  (c3_w)1
+#     define u3a_min_log    U3_NATIVE(u3a_min_log)
 
-    /* u3a_crag_no: number of hunk (small allocation) sizes
+// XX: add static asserts for u3a_minimum, u3a_min_log, and u3a_cell (probably u3a_atom too?)
+
+    /* u3a_crag_no: number of hunk (small allocation) sizes.
     */
-#     define u3a_crag_no  (u3a_page - u3a_min_log)
+#     define u3a_crag_no_h  (u3a_page_h - u3a_min_log_h)
+#     define u3a_crag_no_d  (u3a_page_d - u3a_min_log_d)
+#     define u3a_crag_no    U3_NATIVE(u3a_crag_no)
 
     /* page table constants
     */
@@ -75,28 +159,56 @@
         c3_w use_w;
         c3_w buf_w[0];
       } u3a_rate;
-    /* u3a_atom, u3a_cell: logical atom and cell structures.
+    /* u3a_noun: shared atom/cell prefix.
     */
       typedef struct {
         c3_w use_w;
         c3_w mug_w;
       } u3a_noun;
 
-      typedef struct {
-        c3_w use_w;
-        c3_w mug_w;
-        c3_w len_w;
-        c3_w buf_w[0];
-      } u3a_atom;
+    /* Bit-pinned format declarations.  Both 32-bit and 64-bit loom layouts
+    ** are declared unconditionally; native u3a_atom / u3a_cell / u3a_road
+    ** typedef-alias the matching bitness.
+    */
+#     define  u3a_is_cat_h(som)   (((som) >> 31) ? c3n : c3y)
+#     define  u3a_is_pug_h(som)   ((0b10 == ((som) >> 30)) ? c3y : c3n)
+#     define  u3a_is_pom_h(som)   ((0b11 == ((som) >> 30)) ? c3y : c3n)
+#     define  u3a_is_cell_h(som)  u3a_is_pom_h(som)
+#     define  u3a_is_cat_d(som)   (((som) >> 63) ? c3n : c3y)
+#     define  u3a_is_pug_d(som)   ((0x2ULL == ((som) >> 62)) ? c3y : c3n)
+#     define  u3a_is_pom_d(som)   ((0x3ULL == ((som) >> 62)) ? c3y : c3n)
+#     define  u3a_is_cell_d(som)  u3a_is_pom_d(som)
 
-      typedef struct {
-        c3_w  use_w;
-        c3_w  mug_w;
-        u3_noun hed;
-        u3_noun tel;
-      } u3a_cell;
+#     define  u3a_to_off_h(som)   (((som) & 0x3fffffffu) << u3a_vits_h)
+#     define  u3a_to_ptr_h(som)   (u3a_into_h(u3a_to_off_h(som)))
+#     define  u3a_to_pug_h(off)   (((off) >> u3a_vits_h) | 0x80000000u)
+#     define  u3a_to_off_d(som)   ((som) & 0x3fffffffffffffffULL)
+#     define  u3a_to_ptr_d(som)   (u3a_into_d(u3a_to_off_d(som)))
 
-STATIC_ASSERT( (1U << u3a_min_log) == u3a_minimum,
+    /* u3a_{atom,cell}_{h,d}: 32- and 64-bit logical atom and cell
+    ** layouts.  u3a_atom / u3a_cell typedef-alias matching bitness.
+    */
+#define U3A_ATOM_BODY(S) \
+  U3_W(S) use_w;         \
+  U3_W(S) mug_w;         \
+  U3_W(S) len_w;         \
+  U3_W(S) buf_w[0];
+
+#define U3A_CELL_BODY(S) \
+  U3_W(S) use_w;         \
+  U3_W(S) mug_w;         \
+  U3_N(S) hed;           \
+  U3_N(S) tel;
+
+      U3_DEFINE_PAIR(u3a_atom, U3A_ATOM_BODY);
+      U3_DEFINE_PAIR(u3a_cell, U3A_CELL_BODY);
+
+#     define  u3a_head_h(som)  (((u3a_cell_h *)u3a_to_ptr_h(som))->hed)
+#     define  u3a_tail_h(som)  (((u3a_cell_h *)u3a_to_ptr_h(som))->tel)
+#     define  u3a_head_d(som)  (((u3a_cell_d *)u3a_to_ptr_d(som))->hed)
+#     define  u3a_tail_d(som)  (((u3a_cell_d *)u3a_to_ptr_d(som))->tel)
+
+STATIC_ASSERT( (((c3_w)1) << u3a_min_log) == u3a_minimum,
                "log2 minimum allocation" );
 STATIC_ASSERT( u3a_vits <= u3a_min_log,
                "virtual-bit alignment" );
@@ -108,7 +220,7 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
         c3_w                  pag_w;     //  page index
         c3_s                  log_s;     //  size log2
         c3_s                  fre_s;     //  free chunks
-        c3_w                  map_w[1];  //  free-chunk bitmap
+        c3_h                  map_h[1];  //  free-chunk bitmap
       } u3a_crag;
 
     /* u3a_dell: page free-list entry
@@ -120,107 +232,150 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
         c3_w                  siz_w;     //  number of pages
       } u3a_dell;
 
-    /* u3a_jets: jet dashboard
+    /* u3a_jets_{h,d}: 32- / 64-bit jet dashboard layouts.
+    ** u3a_jets typedef-aliases the variant matching this build.
     */
-      typedef struct _u3a_jets {
-        u3p(u3h_root) hot_p;                  //  hot state (home road only)
-        u3p(u3h_root) war_p;                  //  warm state
-        u3p(u3h_root) cod_p;                  //  cold state
-        u3p(u3h_root) han_p;                  //  hank cache
-        u3p(u3h_root) bas_p;                  //  battery hashes
-      } u3a_jets;
+#define U3A_JETS_BODY(S)                                     \
+  U3_W(S) hot_p;          /*  hot state (home road only)  */ \
+  U3_W(S) war_p;          /*  warm state                  */ \
+  U3_W(S) cod_p;          /*  cold state                  */ \
+  U3_W(S) han_p;          /*  hank cache                  */ \
+  U3_W(S) bas_p;          /*  battery hashes              */
 
-    /* u3a_road: contiguous allocation and execution context.
+      U3_DEFINE_PAIR(u3a_jets, U3A_JETS_BODY);
+
+    /* u3a_road_esc_{h,d}: setjmp escape state.  The 64-bit variant
+    ** additionally carries a `why_w` slot adjacent to the jmp_buf.
     */
-      typedef struct _u3a_road {
-        u3p(struct _u3a_road) par_p;          //  parent road
-        u3p(struct _u3a_road) kid_p;          //  child road list
-        u3p(struct _u3a_road) nex_p;          //  sibling road
+      typedef struct {
+        union {
+          jmp_buf buf;
+          c3_h    buf_w[256];               /*  futureproofing  */
+        };
+      } u3a_road_esc_h;
 
-        u3p(c3_w) cap_p;                      //  top of transient region
-        u3p(c3_w) hat_p;                      //  top of durable region
-        u3p(c3_w) mat_p;                      //  bottom of transient region
-        u3p(c3_w) rut_p;                      //  bottom of durable region
-        u3p(c3_w) ear_p;                      //  original cap if kid is live
-
-        c3_w off_w;                           //  spin stack offset
-        c3_w fow_w;                           //  spin stack overflow count
-        u3p(u3h_root) lop_p;                  //  %loop hint set
-        u3_noun tim;                          //  list of absolute deadlines
-
-        c3_w fut_w[28];                       //  futureproof buffer
-
-        struct {                              //  escape buffer
-          union {
+      typedef struct {
+        union {
+          struct {
             jmp_buf buf;
-            c3_w buf_w[256];                  //  futureproofing
+            c3_d    why_w;
           };
-        } esc;
+          c3_d buf_w[256];                  /*  futureproofing  */
+        };
+      } u3a_road_esc_d;
 
-        struct {                              //  miscellaneous config
-          c3_w fag_w;                         //  flag bits
-        } how;                                //
+    /* u3a_road_{h,d}: 32- and 64-bit contiguous allocation and
+    ** execution context layouts.  u3a_road typedef-aliases the
+    ** variant matching this build.
+    */
+#define U3A_ROAD_BODY(S)                                                                         \
+  U3_W(S) par_p;                                /*  parent road                               */ \
+  U3_W(S) kid_p;                                /*  child road list                           */ \
+  U3_W(S) nex_p;                                /*  sibling road                              */ \
+                                                                                                 \
+  U3_W(S) cap_p;                                /*  top of transient region                   */ \
+  U3_W(S) hat_p;                                /*  top of durable region                     */ \
+  U3_W(S) mat_p;                                /*  bottom of transient region                */ \
+  U3_W(S) rut_p;                                /*  bottom of durable region                  */ \
+  U3_W(S) ear_p;                                /*  original cap if kid is live               */ \
+                                                                                                 \
+  c3_h    off_h;                                /*  spin stack offset                         */ \
+  c3_h    fow_h;                                /*  spin stack overflow count                 */ \
+  U3_W(S) lop_p;                                /*  %loop hint set                            */ \
+  U3_N(S) tim;                                  /*  list of absolute deadlines                */ \
+  U3_N(S) dup_p;                                /*  deduplication set                         */ \
+                                                                                                 \
+  U3_W(S) hcz_w;                                /*  hashcons size hint (home road)            */ \
+  U3_W(S) lol_p;                                /*  lose list (inner roads; allocate.c)       */ \
+  U3_W(S) san_p;                                /*  next word of the sand zone (inner roads)  */ \
+  U3_W(S) bas_p;                                /*  rut before the sand zone (inner roads)    */ \
+  U3_W(S) big_w;                                /*  words counted beside sand (inner roads)   */ \
+  U3_W(S) fut_w[22];                            /*  futureproof buffer                        */ \
+                                                                                                 \
+  U3_PASTE(u3a_road_esc, S) esc;                /*  escape buffer                             */ \
+                                                                                                 \
+  struct {                                      /*  miscellaneous config                      */ \
+    U3_W(S) fag_w;                              /*  flag bits                                 */ \
+  } how;                                                                                         \
+                                                                                                 \
+  /*  XX re/move  */                                                                             \
+  struct {                                      /*  allocation pools                          */ \
+    U3_W(S) fre_w;                              /*  number of free words                      */ \
+    U3_W(S) max_w;                              /*  maximum allocated                         */ \
+  } all;                                                                                         \
+                                                                                                 \
+  struct {                                      /*    heap allocator                          */ \
+    U3_W(S)  fre_p;                             /*  free list entry                           */ \
+    U3_W(S)  erf_p;                             /*  free list exit                            */ \
+    U3_W(S)  cac_p;                             /*  cached pgfree struct                      */ \
+    U3_WS(S) dir_ws;                            /*  1 || -1 (multiplicand for local offsets)  */ \
+    U3_WS(S) off_ws;                            /*  0 || -1 (word-offset for hat && rut)      */ \
+    U3_W(S)  siz_w;                             /*  directory size                            */ \
+    U3_W(S)  len_w;                             /*  directory entries                         */ \
+    U3_W(S)  pag_p;                             /*  directory                                 */ \
+    U3_W(S)  wee_p[U3_PASTE_(u3a_crag_no, S)];  /*  chunk lists                               */ \
+  } hep;                                                                                         \
+                                                                                                 \
+  struct {                                      /*    cell pool                               */ \
+    U3_W(S) cel_p;                              /*  array of cells                            */ \
+    U3_W(S) hav_w;                              /*  length                                    */ \
+    U3_W(S) bat_w;                              /*  batch counter                             */ \
+  } cel;                                                                                         \
+                                                                                                 \
+  U3_PASTE(u3a_jets, S) jed;                    /*  jet dashboard                             */ \
+                                                                                                 \
+  struct {                                      /*  bytecode state                            */ \
+    U3_W(S) har_p;                              /*  formula->post of bytecode                 */ \
+  } byc;                                                                                         \
+                                                                                                 \
+  struct {                                      /*  scry namespace                            */ \
+    U3_N(S) gul;                                /*  (list $+(* (unit (unit)))) now            */ \
+  } ski;                                                                                         \
+                                                                                                 \
+  struct {                                      /*  trace stack                               */ \
+    U3_N(S) tax;                                /*  (list ,*)                                 */ \
+    U3_N(S) mer;                                /*  emergency buffer to release               */ \
+  } bug;                                                                                         \
+                                                                                                 \
+  struct {                                      /*  profile stack                             */ \
+    c3_d    nox_d;                              /*  nock steps                                */ \
+    c3_d    cel_d;                              /*  cell allocations                          */ \
+    U3_N(S) don;                                /*  (list batt)                               */ \
+    U3_N(S) trace;                              /*  (list trace)                              */ \
+    U3_N(S) day;                                /*  doss, only in u3H (moveme)                */ \
+  } pro;                                                                                         \
+                                                                                                 \
+  struct {                                      /*  memoization caches                        */ \
+    U3_W(S) har_p;                              /*  transient                                 */ \
+    U3_W(S) per_p;                              /*  persistent                                */ \
+    U3_W(S) for_p;                              /*  ford                                      */ \
+    /* road struct terminator: no data after it, no */\
+    /* padding between the last real field and it   */\
+    c3_y end_y[0];                                    \
+  } cax;
 
-        //  XX re/move
-        struct {                              //  allocation pools
-          c3_w fre_w;                         //  number of free words
-          c3_w max_w;                         //  maximum allocated
-        } all;
-
-        struct {                              //    heap allocator
-          u3p(u3a_dell)  fre_p;               //  free list entry
-          u3p(u3a_dell)  erf_p;               //  free list exit
-          u3p(u3a_dell)  cac_p;               //  cached pgfree struct
-          c3_ws          dir_ws;              //  1 || -1 (multiplicand for local offsets)
-          c3_ws          off_ws;              //  0 || -1 (word-offset for hat && rut)
-          c3_w           siz_w;               //  directory size
-          c3_w           len_w;               //  directory entries
-          u3p(u3a_crag*) pag_p;               //  directory
-          u3p(u3a_crag)  wee_p[u3a_crag_no];  //  chunk lists
-        } hep;
-
-        struct {                              //    cell pool
-          u3_post cel_p;                      //  array of cells
-          c3_w    hav_w;                      //  length
-          c3_w    bat_w;                      //  batch counter
-        } cel;
-
-        u3a_jets jed;                         //  jet dashboard
-
-        struct {                              //  bytecode state
-          u3p(u3h_root) har_p;                //  formula->post of bytecode
-        } byc;
-
-        struct {                              //  scry namespace
-          u3_noun gul;                        //  (list $+(* (unit (unit)))) now
-        } ski;
-
-        struct {                              //  trace stack
-          u3_noun tax;                        //  (list ,*)
-          u3_noun mer;                        //  emergency buffer to release
-        } bug;
-
-        struct {                              //  profile stack
-          c3_d    nox_d;                      //  nock steps
-          c3_d    cel_d;                      //  cell allocations
-          u3_noun don;                        //  (list batt)
-          u3_noun trace;                      //  (list trace)
-          u3_noun day;                        //  doss, only in u3H (moveme)
-        } pro;
-
-        struct {                              //  memoization caches
-          u3p(u3h_root) har_p;                //  transient
-          u3p(u3h_root) per_p;                //  persistent
-        } cax;
-      } u3a_road;
+      U3_DEFINE_PAIR(u3a_road, U3A_ROAD_BODY);
       typedef u3a_road u3_road;
 
-    /* u3a_flag: flags for how.fag_w.  All arena related.
+      STATIC_ASSERT( _Alignof(c3_d) == _Alignof(u3a_road_d),
+                     "64-bit road alignment" );
+      STATIC_ASSERT( _Alignof(c3_d) == _Alignof(u3a_road_h),
+                     "32-bit road alignment" );
+
+    /* u3a_flag: flags for how.fag_w.
     */
       enum u3a_flag {
-        u3a_flag_sand  = 1 << 1,              //  bump allocation (XX not impl)
-        u3a_flag_cash  = 1 << 2,              //  memo cache harvesting
+        u3a_flag_sand  = 1 << 1,              //  bump allocation: a sand zone with room
+        u3a_flag_cash  = 1 << 2,              //  memo cache harvesting, flows forward
+        u3a_flag_nest  = 1 << 3,              //  root +nest:ut call on the stack
+        u3a_flag_froz  = 1 << 4,              //  a full sand zone
+        u3a_flag_bare  = 1 << 5,              //  entered without a trap (see u3m_bail())
       };
+
+    /* u3a_flag_zone: the road has a sand zone, with room or full: memory
+    **                of the road outside [rut, hat), senior by its address.
+    */
+#define u3a_flag_zone  (c3_w)(u3a_flag_sand | u3a_flag_froz)
 
     /* u3a_pile: stack control, abstracted over road direction.
     */
@@ -228,6 +383,7 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
         c3_ws    mov_ws;
         c3_ws    off_ws;
         u3_post   top_p;
+        u3_post   beg_p;
 #ifdef U3_MEMORY_DEBUG
         u3a_road* rod_u;
 #endif
@@ -237,19 +393,19 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
   **/
     /* u3a_is_cat(): yes if noun [som] is direct atom.
     */
-#     define u3a_is_cat(som)    (((som) >> 31) ? c3n : c3y)
+#     define u3a_is_cat(som)    (((som) >> (u3a_word_bits - 1)) ? c3n : c3y)
 
     /* u3a_is_dog(): yes if noun [som] is indirect noun.
     */
-#     define u3a_is_dog(som)    (((som) >> 31) ? c3y : c3n)
+#     define u3a_is_dog(som)    (((som) >> (u3a_word_bits - 1)) ? c3y : c3n)
 
     /* u3a_is_pug(): yes if noun [som] is indirect atom.
     */
-#     define u3a_is_pug(som)    ((0b10 == ((som) >> 30)) ? c3y : c3n)
+#     define u3a_is_pug(som)    ((0b10 == ((som) >> (u3a_word_bits - 2))) ? c3y : c3n)
 
     /* u3a_is_pom(): yes if noun [som] is indirect cell.
     */
-#     define u3a_is_pom(som)    ((0b11 == ((som) >> 30)) ? c3y : c3n)
+#     define u3a_is_pom(som)    ((0b11 == ((som) >> (u3a_word_bits - 2))) ? c3y : c3n)
 
     /* u3a_is_atom(): yes if noun [som] is direct atom or indirect atom.
     */
@@ -279,13 +435,13 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
 #     define u3t(som) u3a_t(som)
 
 #     define  u3to(type, x) ((type *)u3a_into(x))
-#     define  u3tn(type, x) (x) ? (type*)u3a_into(x) : (void*)NULL
+#     define  u3tn(type, x) ((x) ? (type*)u3a_into(x) : (void*)NULL)
 
 #     define  u3of(type, x) (u3a_outa((type*)x))
 
     /* u3a_is_north(): yes if road [r] is north road.
     */
-#     define  u3a_is_north(r)  __((r)->cap_p > (r)->hat_p)
+#     define  u3a_is_north(r)  __((r)->mat_p > (r)->rut_p)
 
     /* u3a_is_south(): yes if road [r] is south road.
     */
@@ -354,8 +510,18 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
                          ?  u3a_north_is_senior(r, som) \
                          :  u3a_south_is_senior(r, som) )
 
+  /* u3a_is_mutable(): [som] may be edited in place on road [r]: a cell
+  **                   on [r] that we hold the only reference to.
+  **
+  **   Never on the home road: the home-road hashcons set refers to its
+  **   members without counting, so a member can look uniquely held, and
+  **   editing it in place would change a value the set has filed. Nock
+  **   rarely runs on the home road, so copying there costs nothing.
+  */
 #     define  u3a_is_mutable(r, som) \
                 ( _(u3a_is_atom(som)) \
+                  ? c3n \
+                  : !(r)->par_p \
                   ? c3n \
                   : _(u3a_is_senior(r, som)) \
                   ? c3n \
@@ -428,25 +594,50 @@ typedef struct {
       extern u3_road* u3a_Road;
 #       define u3R  u3a_Road
 
+      static_assert(
+        offsetof(u3a_road, cax.end_y) == offsetof(u3a_road, cax.for_p)
+                                       + sizeof(u3R->cax.for_p),
+      "no padding between the last real field of u3_road and end marker");
+
     /* u3_Code: memory code.
     */
 #ifdef U3_MEMORY_DEBUG
       extern c3_w u3_Code;
 #endif
 
-#   define u3_Loom      ((c3_w *)(void *)U3_OS_LoomBase)
+#ifdef VERE64
+#   define u3_Loom_d   ((c3_d *)(void *)U3_OS_LoomBase)
+#   define u3_Loom_h   ((c3_h *)((c3_c *)U3_OS_LoomBase + ((c3_z)8 << u3a_bits_max_h)))
+#   define u3_Loom      u3_Loom_d
+#else
+#   define u3_Loom_h   ((c3_h *)(void *)U3_OS_LoomBase)
+#   define u3_Loom_d   ((c3_d *)((c3_c *)U3_OS_LoomBase + ((c3_z)8 << u3a_bits_max_h)))
+#   define u3_Loom      u3_Loom_h
+#endif
+
+  /* u3a_{32,64}_into(): convert loom offset [x] into generic pointer.
+   */
+#   define u3a_into_h(x)  ((void *)(u3_Loom_h + (x)))
+#   define u3a_into_d(x)  ((void *)(u3_Loom_d + (x)))
+
+  /* u3a_{32,64}_outa(): convert pointer [p] into word offset into loom.
+   */
+#   define u3a_outa_h(p)  ((c3_h *)(void *)(p) - u3_Loom_h)
+#   define u3a_outa_d(p)  ((c3_d *)(void *)(p) - u3_Loom_d)
 
   /* u3a_into(): convert loom offset [x] into generic pointer.
    */
-#   define u3a_into(x)  ((void *)(u3_Loom + (x)))
-
-  /* u3a_outa(): convert pointer [p] into word offset into loom.
-   */
-#   define u3a_outa(p)  ((c3_w *)(void *)(p) - u3_Loom)
+#ifdef VERE64
+#   define u3a_into(x)  u3a_into_d(x)
+#   define u3a_outa(p)  u3a_outa_d(p)
+#else
+#   define u3a_into(x)  u3a_into_h(x)
+#   define u3a_outa(p)  u3a_outa_h(p)
+#endif
 
   /* u3a_to_off(): mask off bits 30 and 31 from noun [som].
    */
-#   define u3a_to_off(som)  (((som) & 0x3fffffff) << u3a_vits)
+#   define u3a_to_off(som)  (((som) & u3a_indirect_mask) << u3a_vits)
 
   /* u3a_to_ptr(): convert noun [som] into generic pointer into loom.
    */
@@ -458,22 +649,93 @@ typedef struct {
 
   /**  Inline functions.
   **/
-  /* u3a_to_pug(): set bit 31 of [off].
+  /* u3a_to_pug(): set indirect atom flag bit of [off].
    */
   inline c3_w u3a_to_pug(c3_w off) {
     c3_dessert((off & u3a_walign-1) == 0);
-    return (off >> u3a_vits) | 0x80000000;
+    return (off >> u3a_vits) | u3a_indirect_flag;
   }
 
-  /* u3a_to_pom(): set bits 30 and 31 of [off].
+  /* u3a_to_pom(): set indirect cell flag bits of [off].
    */
   inline c3_w u3a_to_pom(c3_w off) {
     c3_dessert((off & u3a_walign-1) == 0);
-    return (off >> u3a_vits) | 0xc0000000;
+    return (off >> u3a_vits) | u3a_cell_flag;
   }
+
+  /* u3a_Sole_w: home-road hashcons membership (off-loom), one bit per
+  **             cell-sized step of loom (u3a_sole_log), or 0. see
+  **             u3m_sole_home().
+  */
+    extern c3_w* u3a_Sole_w;
+
+  /* u3a_sole_has(): indirect [som] is a member of the home-road
+  **                 hashcons set.
+  */
+    /* u3a_sole_log: log2 of the bitmap's step, in words: a cell's size,
+    **               the smallest noun box at either width (boxes are
+    **               powers of two, naturally aligned).
+    */
+#     define u3a_sole_log  2
+
+STATIC_ASSERT( (((c3_w)1) << u3a_sole_log) == c3_wiseof(u3a_cell),
+               "sole bitmap step is a cell" );
+
+    static inline c3_t
+    u3a_sole_has(u3_noun som)
+    {
+      if ( !u3a_Sole_w ) {
+        return 0;
+      }
+      else {
+        c3_w idx_w = u3a_to_off(som) >> u3a_sole_log;
+        return 1 & (u3a_Sole_w[idx_w / u3a_word_bits]
+                    >> (idx_w % u3a_word_bits));
+      }
+    }
+
+  /* u3a_is_sole(): [som] is canonical: a cat, or a member of the
+  **                home-road hashcons set.
+  */
+    static inline c3_t
+    u3a_is_sole(u3_noun som)
+    {
+      return ( c3y == u3a_is_cat(som) ) || u3a_sole_has(som);
+    }
+
+  /* u3a_dbg_ram(): debugging memory, where a leak fails the checks: a
+  **                unification whose old value can't go on a lose list
+  **                is refused, not leaked.
+  */
+    static inline c3_t
+    u3a_dbg_ram(void)
+    {
+#ifdef U3_MEMORY_DEBUG
+      return 1;
+#else
+      return !!(u3C.wag_h & u3o_debug_ram);
+#endif
+    }
 
     /**  road stack.
     **/
+        /* u3a_tell(): set the road's cap with a store that is kept.
+        **
+        **   the fault handler reads [cap_p] to judge a hit on the guard
+        **   page, so a grown cap must be in the road before anything is
+        **   written under it. the compiler may drop an ordinary store
+        **   that another follows with no aliasing access between, and
+        **   a write to a stack frame is no such access.
+        **
+        **   a cap that shrinks needs no telling: a stale one only
+        **   overstates the stack.
+        */
+          inline void
+          u3a_tell(u3_post cap_p)
+          {
+            *(volatile __typeof__(u3R->cap_p)*)&u3R->cap_p = cap_p;
+          }
+
         /* u3a_drop(): drop a road stack frame per [pil_u].
         */
           inline void
@@ -504,7 +766,7 @@ typedef struct {
           inline void*
           u3a_push(const u3a_pile* pil_u)
           {
-            u3R->cap_p += pil_u->mov_ws;
+            u3a_tell(u3R->cap_p + pil_u->mov_ws);
 
 #ifndef U3_GUARD_PAGE
             //  !off means we're on a north road
@@ -539,7 +801,9 @@ typedef struct {
           inline c3_o
           u3a_pile_done(const u3a_pile* pil_u)
           {
-            return (pil_u->top_p == u3R->cap_p) ? c3y : c3n;
+            if (pil_u->top_p != u3R->cap_p) return c3n;
+            u3R->cap_p = pil_u->beg_p;
+            return c3y;
           }
 
   /**  Functions.
@@ -589,47 +853,142 @@ u3a_post_info(u3_post);
           void*
           u3a_walloc(c3_w len_w);
 
-        /* u3a_celloc(): allocate a cell.  Faster, sometimes.
+        /* u3a_cell_spare(): on an inner road, put the cells its cell
+        **                   cache set aside (u3a_cell_spare_no of them,
+        **                   when the cache was made) where the next
+        **                   allocations find them. u3m_bail() calls it,
+        **                   so that building the error ball can't run
+        **                   out of memory in turn. a road with no cache
+        **                   has allocated nothing outside its sand zone,
+        **                   and has all the room of its counted heap.
+        */
+          void
+          u3a_cell_spare(void);
+
+        /* u3a_sand_big: a block of this many words or more is not sand:
+        **               it is counted, freed and resized in place.
+        */
+#         define u3a_sand_big  128
+
+        /* u3a_sand_open(): set aside the sand zone of u3R, a road just
+        **                  leapt to, before anything is allocated on it.
+        */
+          void
+          u3a_sand_open(void);
+
+        /* u3a_in_sand(): indirect [som] is in the sand zone of [rod_u]:
+        **                memory of that road which every seniority test
+        **                takes for senior.
+        */
+          static inline c3_t
+          u3a_in_sand(u3a_road* rod_u, u3_noun som)
+          {
+            if ( !(rod_u->how.fag_w & u3a_flag_zone) ) {
+              return 0;
+            }
+            else {
+              u3_post off_p = u3a_to_off(som);
+
+              return ( c3y == u3a_is_north(rod_u) )
+                   ? ((off_p >= rod_u->bas_p) && (off_p < rod_u->rut_p))
+                   : ((off_p >= rod_u->rut_p) && (off_p < rod_u->bas_p));
+            }
+          }
+
+        /* u3a_celloc_cold(): allocate a cell, out of line: the home road,
+        **                    an empty cell cache, the profiling build.
         */
           c3_w*
-          u3a_celloc(void);
+          u3a_celloc_cold(void);
+
+        /* u3a_celloc_try(): a cell from the cell cache of an inner road,
+        **                   or 0.  In line: four loads and a store.
+        */
+          static inline c3_w*
+          u3a_celloc_try(void)
+          {
+#ifndef U3_CPU_DEBUG
+            u3a_road* rod_u = u3R;
+            c3_w      hav_w = rod_u->cel.hav_w;
+
+            //  the home road has no cache, and so never has any
+            //
+            if ( c3_likely(hav_w) ) {
+              rod_u->cel.hav_w = --hav_w;
+              return (c3_w*)u3a_into(u3to(u3_post, rod_u->cel.cel_p)[hav_w]);
+            }
+            //  a sand zone with room: the cell is its next four words,
+            //  which lie outside [rut, hat) and so are senior from birth
+            //
+            else if ( rod_u->how.fag_w & u3a_flag_sand ) {
+              if ( rod_u->hep.dir_ws > 0 ) {
+                u3_post pot_p = rod_u->san_p;
+                u3_post new_p = pot_p + c3_wiseof(u3a_cell);
+
+                if ( c3_likely(new_p <= rod_u->rut_p) ) {
+                  rod_u->san_p = new_p;
+                  return (c3_w*)u3a_into(pot_p);
+                }
+              }
+              else {
+                u3_post new_p = rod_u->san_p - c3_wiseof(u3a_cell);
+
+                if ( c3_likely(new_p >= rod_u->rut_p) ) {
+                  rod_u->san_p = new_p;
+                  return (c3_w*)u3a_into(new_p);
+                }
+              }
+            }
+#endif
+            return 0;
+          }
+
+        /* u3a_celloc(): allocate a cell.
+        */
+          static inline c3_w*
+          u3a_celloc(void)
+          {
+            c3_w* cel_w = u3a_celloc_try();
+
+            return c3_likely(cel_w) ? cel_w : u3a_celloc_cold();
+          }
 
         /* u3a_wfree(): free storage.
         */
           void
           u3a_wfree(void* lag_v);
 
-        /* u3a_wtrim(): trim storage.
+        /* u3a_wtrim(): trim storage. produces it, where it is now.
         */
-          void
+          void*
           u3a_wtrim(void* tox_v, c3_w old_w, c3_w len_w);
 
         /* u3a_wealloc(): word realloc.
         */
           void*
-          u3a_wealloc(void* lag_v, c3_w len_w);
+          u3a_wealloc(void* lag_v, c3_w old_w, c3_w len_w);
 
         /* u3a_pile_prep(): initialize stack control.
         */
           void
-          u3a_pile_prep(u3a_pile* pil_u, c3_w len_w);
+          u3a_pile_prep(u3a_pile* pil_u, c3_w len_w, c3_w alg_w);
 
       /* C-style aligned allocation - *not* compatible with above.
       */
         /* u3a_malloc(): aligned storage measured in bytes.
         */
           void*
-          u3a_malloc(size_t len_i);
+          u3a_malloc(c3_z len_z);
 
         /* u3a_calloc(): aligned storage measured in bytes.
         */
           void*
-          u3a_calloc(size_t num_i, size_t len_i);
+          u3a_calloc(c3_z num_z, c3_z len_z);
 
         /* u3a_realloc(): aligned realloc in bytes.
         */
           void*
-          u3a_realloc(void* lag_v, size_t len_i);
+          u3a_realloc(void* lag_v, c3_z old_z, c3_z len_z);
 
         /* u3a_free(): free for aligned malloc.
         */
@@ -642,7 +1001,34 @@ u3a_post_info(u3_post);
         */
           u3_weak
           u3a_gain(u3_weak som);
-#         define u3k(som) u3a_gain(som)
+#         define u3k(som) ({                                                    \
+            u3_noun __som = som;                                                \
+            ( c3y == u3a_is_cat(__som) ) ? __som : u3a_gain(__som);             \
+          })
+
+        /* u3a_Take_home_t: an exit to home is taking its caches: takes
+        **                  canonicalize into the home-road hashcons set
+        **                  (_ca_take_sole()), and loses of home nouns go
+        **                  to the home lose list (u3a_lose_later()). set
+        **                  only on the home road.
+        */
+          extern c3_t u3a_Take_home_t;
+
+        /* u3a_Take_open_t: the takes of an exit to home are under way,
+        **                  the product's included: junior memory holds
+        **                  home nouns without counting them, so nothing
+        **                  on the home road is freed until they're done
+        **                  (asserted under -Dc3dbg, in the lose).
+        */
+          extern c3_t u3a_Take_open_t;
+
+        /* u3a_lose_later(): lose [som]; during the takes of an exit
+        **                   home, at the drain instead. with the home
+        **                   lose list full, [som] is leaked, for the
+        **                   next grab to free (u3o_check_corrupt).
+        */
+          void
+          u3a_lose_later(u3_noun som);
 
         /* u3a_take(): gain, copying juniors.
         */
@@ -658,7 +1044,10 @@ u3a_post_info(u3_post);
         */
           void
           u3a_lose(u3_weak som);
-#         define u3z(som) u3a_lose(som)
+#         define u3z(som) ({                                                    \
+            u3_noun __som = som;                                                \
+            ( c3y == u3a_is_cat(__som) ) ? (void)0 : u3a_lose(__som);           \
+          })
 
         /* u3a_wash(): wash all lazy mugs in subtree.  RETAIN.
         */
@@ -670,10 +1059,89 @@ u3a_post_info(u3_post);
           c3_w
           u3a_use(u3_noun som);
 
-        /* u3a_wed(): unify noun references.
+        /* u3a_wed(): unify the equal nouns in slots [a] and [b]: merge
+        **            them on this road or a senior one below home, else,
+        **            on an inner road, point one slot at the other's
+        **            value.
         */
           void
           u3a_wed(u3_noun *restrict a, u3_noun *restrict b);
+
+        /* u3a_lose_ent, u3a_lose_chunk: an inner road's lose list
+        **                   (lol_p): a stack of chunks in its heap.
+        */
+          typedef struct {
+            u3_post rod_p;                      //  the road the value is on
+            u3_noun val;                        //  u3_none once lost
+          } u3a_lose_ent;
+
+          typedef struct {
+            u3_post      nex_p;                 //  older chunk
+            c3_w         len_w;                 //  entries published
+            u3a_lose_ent ent_u[];
+          } u3a_lose_chunk;
+
+        /* u3a_lose_drain(): lose the values unification unpointed from
+        **                   slots on this road, and copy the other
+        **                   entries of the child's list [lol_p] up. after
+        **                   every take of the exit from road [kid_p];
+        **                   this road's list stood at entry [bot_w] of
+        **                   chunk [bot_p] as the exit began, after
+        **                   u3m_fall(). (all unused on the home road.)
+        */
+          void
+          u3a_lose_drain(u3_post kid_p,
+                         u3_post lol_p,
+                         u3_post bot_p,
+                         c3_w    bot_w);
+
+        /* u3a_lose_mark(): mark this road's lose list, for a grab.
+        */
+          c3_w
+          u3a_lose_mark(void);
+
+        /* u3a_lose_leap(): a new excursion from the home road, or a
+        **                  signal's reset of it: lose what an interrupted
+        **                  exit left on the home lose list. home road only.
+        */
+          void
+          u3a_lose_leap(void);
+
+        /* u3a_lose_size(): restart the home lose list at [min_w] entries,
+        **                  at most [max_w] (tests). home road only, empty.
+        */
+          void
+          u3a_lose_size(c3_w min_w, c3_w max_w);
+
+        /* u3a_lose_report(): log the home lose list's drops at its ceiling.
+        **                    between events.
+        */
+          void
+          u3a_lose_report(void);
+
+        /* u3a_Defer_max_w: most nouns with deferred gains at once.
+        */
+          extern c3_w u3a_Defer_max_w;
+
+        /* u3a_defer_open(): defer home-road refcount gains, cancelling
+        **                   them against loses, until u3a_defer_close().
+        **                   a hook for u3m_soft_with().
+        */
+          void
+          u3a_defer_open(void);
+
+        /* u3a_defer_close(): write the gains still pending, stop deferring.
+        */
+          void
+          u3a_defer_close(void);
+
+        /* u3a_lose_ends(): yes if losing [dog], an indirect noun of
+        **                  the home road, on the home road now would
+        **                  free it: its count is 1, and no gain on it
+        **                  is deferred. for measurement.
+        */
+          c3_t
+          u3a_lose_ends(u3_noun dog);
 
         /* u3a_luse(): check refcount sanity.
         */
@@ -689,6 +1157,16 @@ u3a_post_info(u3_post);
         */
           c3_w
           u3a_mark_mptr(void* ptr_v);
+
+        /* u3a_mark_rptr(): mark a refcounted, word-aligned ptr for gc.
+        */
+          c3_w
+          u3a_mark_rptr(void* ptr_v);
+
+        /* u3a_marked(): [som] was marked, without marking it.
+        */
+          c3_t
+          u3a_marked(u3_noun som);
 
         /* u3a_mark_noun(): mark a noun for gc.  Produce size.
         */
@@ -764,6 +1242,17 @@ u3a_dash(void);
           c3_w
           u3a_sweep(void);
 
+        /* u3a_sweep_quiet(): u3a_sweep(), without logging the words it
+        **                    frees as leaks or whose counts it repairs.
+        */
+          c3_w
+          u3a_sweep_quiet(void);
+
+        /* u3a_sweep_leaked(): words the last sweep found leaked, and freed.
+        */
+          c3_w
+          u3a_sweep_leaked(void);
+
         /* u3a_pack_seek(): sweep the heap, modifying boxes to record new addresses.
         */
           void
@@ -797,7 +1286,7 @@ u3a_dash(void);
         /* u3a_print_quac: print a quac memory report.
         */
           void
-          u3a_print_quac(FILE* fil_u, c3_w den_w, u3m_quac* mas_u);
+          u3a_print_quac(FILE* fil_u, c3_h den_h, u3m_quac* mas_u);
 
         /* u3a_print_memory(): print memory amount to file descriptor.
         */

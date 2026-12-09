@@ -105,6 +105,14 @@
           else return c3n;
         }
 
+      /* u3r_cat: assert direct atom
+      */
+        inline u3_atom
+        u3r_cat(u3_noun a)
+        {
+          return ( c3y == u3a_is_cat(a) ) ? a : u3m_bail(c3__fail);
+        }
+
       /* u3r_at(): fragment `a` of `b`, or u3_none.
       */
         u3_weak
@@ -112,50 +120,95 @@
 
       /* u3r_mean():
       **
-      **   Attempt to deconstruct `a` by axis, noun pairs; 0 terminates.
+      **   Attempt to deconstruct `a` by axis, noun pairs.
       **   Axes must be sorted in tree order.
       */
+        typedef struct {c3_w axe_w; u3_noun* som;} u3r_mean_pair;
+
         c3_o
-        u3r_vmean(u3_noun a, va_list ap);
-        c3_o
-        u3r_mean(u3_noun a, ...);
+        u3r_vmean(u3_noun a, u3r_mean_pair pairs[], c3_z len_z);
+
+#       define u3r_mean(a, ...) ({                                      \
+          u3r_mean_pair _pairs[] = {__VA_ARGS__};                       \
+          u3r_vmean(a, _pairs, sizeof(_pairs) / sizeof(u3r_mean_pair)); \
+        })
 
       /* u3r_mug_both(): Join two mugs.
       */
-        c3_l
-        u3r_mug_both(c3_w lef_w, c3_w rit_w);
+        c3_h
+        u3r_mug_both(c3_h lef_h, c3_h rit_h);
 
       /* u3r_mug_bytes(): Compute the mug of `buf`, `len`, LSW first.
       */
-        c3_l
+        c3_h
         u3r_mug_bytes(const c3_y *buf_y,
-                      c3_w        len_w);
+                      c3_d        len_d);
 
       /* u3r_mug_c(): Compute the mug of `a`, LSB first.
       */
-        c3_l
+        c3_h
         u3r_mug_c(const c3_c *a_c);
 
       /* u3r_mug_cell(): Compute the mug of the cell `[hed tel]`.
       */
-        c3_l
+        c3_h
         u3r_mug_cell(u3_noun hed,
                      u3_noun tel);
 
       /* u3r_mug_chub(): Compute the mug of `num`, LSW first.
       */
-        c3_l
+        c3_h
         u3r_mug_chub(c3_d num_d);
 
       /* u3r_mug_words(): 31-bit nonzero MurmurHash3 on raw words.
       */
-        c3_l
-        u3r_mug_words(const c3_w* key_w, c3_w len_w);
+        c3_h
+        u3r_mug_halfs(const c3_h* key_h, c3_w len_w);
 
-      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      /* u3r_mug_words(): 31-bit nonzero MurmurHash3 on raw words.
+      */
+        c3_h
+        u3r_mug_chubs(const c3_d* key_d, c3_w len_w);
+
+      /* u3r_mug_words(): 31-bit nonzero MurmurHash3 on raw words.
+      */
+        c3_h
+        u3r_mug_words(const c3_w* key_d, c3_w len_w);
+
+      /* u3r_mug_word(): 31-bit nonzero MurmurHash3 of a single word.
       */
         c3_l
-        u3r_mug(u3_noun veb);
+        u3r_mug_word(c3_w key_w);
+
+      /* u3r_mug_cold(): mug a noun, whatever its mug slot holds.
+      */
+        c3_h
+        u3r_mug_cold(u3_noun veb);
+
+      /* u3r_mug(): statefully mug a noun with 31-bit murmur3.
+      **
+      **   the mug a noun already has is read here; a noun without one,
+      **   or one that has left for a copy elsewhere (its slot holds the
+      **   copy's address, above 31 bits), goes to u3r_mug_cold().
+      */
+        inline c3_h
+        u3r_mug(u3_noun veb)
+        {
+          if ( c3y == u3a_is_cat(veb) ) {
+            return u3r_mug_word(veb);
+          }
+          else {
+            c3_w mug_w;
+
+            u3_assert( u3_none != veb );
+
+            mug_w = ((u3a_noun*)u3a_to_ptr(veb))->mug_w;
+
+            return ( c3_likely(mug_w && !(mug_w >> 31)) )
+                   ? (c3_h)mug_w
+                   : u3r_mug_cold(veb);
+          }
+        }
 
       /* u3r_fing():
       **
@@ -205,12 +258,42 @@
                       u3_noun s,
                       u3_noun b);
 
+      /* u3r_sing_wed(): equality of the nouns in slots [a] and [b],
+      **                 unifying the slots when equal: either may be
+      **                 rewritten to hold the other's value. each slot
+      **                 must be in a road's heap, or be u3R's (off the
+      **                 loom, or on u3R's stack); it must own its
+      **                 reference if the noun is on u3R (references to
+      **                 senior nouns are never counted), and still owns
+      **                 what it holds afterward. to compare a borrowed
+      **                 noun, gain it first and lose the slot's value
+      **                 after.
+      */
+        c3_o
+        u3r_sing_wed_imp(u3_noun* a, u3_noun* b);
+
+        //  pointer equality inline, as u3r_sing()
+        //
+#       define u3r_sing_wed(a, b) ({                                          \
+          u3_noun* __sa = (a);                                                \
+          u3_noun* __sb = (b);                                                \
+          ( *__sa == *__sb ) ? c3y : u3r_sing_wed_imp(__sa, __sb);            \
+        })
+
       /* u3r_sing(): noun value equality.
       **
       **   Unifies noun pointers on inner roads.
       */
         c3_o
-        u3r_sing(u3_noun a, u3_noun b);
+        u3r_sing_imp(u3_noun a, u3_noun b);
+
+        #define u3r_sing(a, b) ({                                               \
+          u3_noun __a = a;                                                      \
+          u3_noun __b = b;                                                      \
+          ( __a == __b ) ? c3y :                                                \
+          ( _(c3o(u3a_is_cat(__a), u3a_is_cat(__b))) ) ? c3n :                  \
+          u3r_sing_imp(__a, __b);                                               \
+        })
 
       /* u3r_sing_c(): cord/C-string value equivalence.
       */
@@ -461,6 +544,22 @@
       **
       **   Return word (a_w) of (b).
       */
+        c3_h
+        u3r_half(c3_w    a_w,
+                 u3_atom b);
+
+      /* u3r_chub():
+      **
+      **   Return double-word (a_w) of (b).
+      */
+        c3_d
+        u3r_chub(c3_w    a_w,
+                 u3_atom b);
+
+      /* u3r_word():
+      **
+      **   Return double-word (a_w) of (b).
+      */
         c3_w
         u3r_word(c3_w    a_w,
                  u3_atom b);
@@ -471,25 +570,33 @@
       **   Fill (out_w) with (a) if it fits, returning success.
       */
         c3_t
+        u3r_half_fit(c3_h*   out_w,
+                     u3_atom a);
+
+      /* u3r_chub_fit():
+      **
+      **   Fill (out_w) with (a) if it fits, returning success.
+      */
+        c3_t
+        u3r_chub_fit(c3_d*   out_w,
+                     u3_atom a);
+
+      /* u3r_word_fit():
+      **
+      **   Fill (out_w) with (a) if it fits, returning success.
+      */
+        c3_t
         u3r_word_fit(c3_w*   out_w,
                      u3_atom a);
 
-      /* u3r_chub():
-      **
-      **   Return double-word (a_w) of (b).
-      */
-        c3_d
-        u3r_chub(c3_w    a_w,
-                 u3_atom b);
-
       /* u3r_words():
       **
-      **  Copy words (a_w) through (a_w + b_w - 1) from (d) to (c).
+      **  copy words (a_w) through (a_w + b_w - 1) from (d) to (c).
       */
         void
-        u3r_words(c3_w    a_w,
+        u3r_halfs(c3_w    a_w,
                   c3_w    b_w,
-                  c3_w*   c_w,
+                  c3_h*   c_w,
                   u3_atom d);
 
       /* u3r_chubs():
@@ -502,6 +609,17 @@
                   c3_d*   c_d,
                   u3_atom d);
 
+
+      /* u3r_words():
+      **
+      **  Copy double-words (a_w) through (a_w + b_w - 1) from (d) to (c).
+      */
+        void
+        u3r_words(c3_w    a_w,
+                  c3_w    b_w,
+                  c3_w*   c_w,
+                  u3_atom d);
+
       /* u3r_safe_byte(): validate and retrieve byte.
       */
         c3_o
@@ -510,12 +628,17 @@
       /* u3r_safe_word(): validate and retrieve word.
       */
         c3_o
-        u3r_safe_word(u3_noun dat, c3_w* out_w);
+        u3r_safe_half(u3_noun dat, c3_h* out_w);
 
       /* u3r_safe_chub(): validate and retrieve chub.
       */
         c3_o
         u3r_safe_chub(u3_noun dat, c3_d* out_d);
+
+      /* u3r_safe_word(): validate and retrieve word.
+      */
+        c3_o
+        u3r_safe_word(u3_noun dat, c3_w* out_w);
 
       /* u3r_string(): `a`, a text atom, as malloced C string.
       */

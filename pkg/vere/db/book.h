@@ -16,20 +16,20 @@
     **   las_d is updated after each batch of events is committed
     **   seq_d is monotonically increasing; determines which slot is current
     **   bat_w is the number of deeds in the latest batch written
-    **   sum_w is CRC32 of the latest batch of deeds (for integrity check)
-    **   crc_w is CRC32 of preceding fields to detect partial writes
+    **   sum_h is CRC32 of the latest batch of deeds (for integrity check)
+    **   crc_h is CRC32 of preceding fields to detect partial writes
     **
     **   two header slots at offsets 0 and 4096; deeds start at 8192
     */
       typedef struct _u3_book_head {
-        c3_w mag_w;      //  magic number: 0x424f4f4b ("BOOK")
-        c3_w ver_w;      //  format version: 1
+        c3_h mag_h;      //  magic number: 0x424f4f4b ("BOOK")
+        c3_h ver_h;      //  format version: 1
         c3_d fir_d;      //  first event number in file
         c3_d las_d;      //  last event number (commit marker)
         c3_d seq_d;      //  sequence number (for double-buffer)
         c3_d bat_w;      //  number of deeds in latest batch
-        c3_w sum_w;      //  CRC32 of latest deed batch data
-        c3_w crc_w;      //  CRC32 checksum (of preceding fields)
+        c3_h sum_h;      //  CRC32 of latest deed batch data
+        c3_h crc_h;      //  CRC32 checksum (of preceding fields)
       } u3_book_head;
 
     /* u3_book_meta: on-disk metadata format (fixed 256 bytes)
@@ -38,15 +38,15 @@
     **     [4 bytes] version
     **     [16 bytes] who_d (c3_d[2], identity)
     **     [1 byte] fak_o (fake security bit)
-    **     [4 bytes] lif_w (lifecycle length)
+    **     [4 bytes] lif_h (lifecycle length)
     **     [231 bytes] reserved for future use
     **
     **   total: 256 bytes
     */
       typedef struct _u3_book_meta {
         c3_d who_d[2];   //  ship identity (16 bytes)
-        c3_w ver_w;      //  metadata format version
-        c3_w lif_w;      //  lifecycle length (4 bytes)
+        c3_h ver_h;      //  metadata format version
+        c3_h lif_h;      //  lifecycle length (4 bytes)
         c3_o fak_o;      //  fake security flag (1 byte)
         c3_y pad_y[231]; //  reserved (231 bytes)
       } u3_book_meta;
@@ -60,7 +60,7 @@
         u3_book_head hed_u;      //  cached header (current valid state)
         c3_d         las_d;      //  cached last event number
         c3_d         off_d;      //  cached append offset (end of last event)
-        c3_w         act_w;      //  active header slot a or b (0 or 1)
+        c3_h         act_h;      //  active header slot a or b (0 or 1)
       } u3_book;
 
     /* u3_book_walk: event iterator

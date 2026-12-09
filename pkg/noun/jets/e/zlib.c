@@ -2,6 +2,7 @@
 
 #include <allocate.h>
 #include <stdio.h>
+#include <limits.h>
 #include "zlib.h"
 
 #include "jets/q.h"
@@ -68,8 +69,16 @@ _decompress(u3_atom pos, u3_noun octs, int window_bits)
   int ret;
   z_stream strm;
 
+  //  avail_in is a 32-bit uInt: hand zlib the input in pieces that fit,
+  //  and count what it has been given in .fed_d
+  //
+  c3_d fed_d = 0;
+
   if (pos_w < len_w) {
-    strm.avail_in = (len_w - pos_w);
+    c3_d rem_d = (c3_d)len_w - pos_w;
+
+    fed_d = c3_min(rem_d, (c3_d)UINT_MAX);
+    strm.avail_in = (uInt)fed_d;
   }
   else {
     strm.avail_in = 0;
@@ -120,7 +129,17 @@ _decompress(u3_atom pos, u3_noun octs, int window_bits)
     //
     if (strm.avail_in == 0) {
 
-      if (leading_zeros) {
+      // More of the atom to hand over
+      //
+      if ( ((c3_d)pos_w + fed_d) < (c3_d)len_w ) {
+        c3_d rem_d = (c3_d)len_w - ((c3_d)pos_w + fed_d);
+        c3_d nex_d = c3_min(rem_d, (c3_d)UINT_MAX);
+
+        strm.next_in  = input + fed_d;
+        strm.avail_in = (uInt)nex_d;
+        fed_d += nex_d;
+      }
+      else if (leading_zeros) {
         // Position in the stream exceeded atom bytes,
         // but is still below stream length
         //
@@ -188,13 +207,13 @@ u3qe_decompress_zlib(u3_atom pos, u3_noun octs)
   return _decompress(pos, octs, 15);
 }
 
-u3_noun
+u3_weak
 u3we_decompress_gzip(u3_noun cor)
 {
   u3_atom pos;
   u3_noun octs;
 
-  u3_noun a = u3r_at(u3x_sam, cor);
+  u3_noun a = u3x_at(u3x_sam, cor);
   u3x_cell(a, &pos, &octs);
 
   if(_(u3a_is_atom(pos)) && _(u3a_is_cell(octs))) {
@@ -206,13 +225,13 @@ u3we_decompress_gzip(u3_noun cor)
   }
 }
 
-u3_noun
+u3_weak
 u3we_decompress_zlib(u3_noun cor)
 {
   u3_atom pos;
   u3_noun octs;
 
-  u3_noun a = u3r_at(u3x_sam, cor);
+  u3_noun a = u3x_at(u3x_sam, cor);
   u3x_cell(a, &pos, &octs);
 
   if(_(u3a_is_atom(pos)) && _(u3a_is_cell(octs))) {

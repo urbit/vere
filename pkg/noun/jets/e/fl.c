@@ -45,7 +45,7 @@
   static u3_noun
   _mp_to_satom(mpz_t a_mp)
   {
-    c3_ws b = mpz_sgn(a_mp);
+    c3_hs b = mpz_sgn(a_mp);
     switch ( b ) {
       default: return u3m_bail(c3__fail);
       case  0: {
@@ -235,7 +235,7 @@
     }
     _xpd(&c, &d);
     switch ( i ) {
-      c3_ws x;
+      c3_hs x;
       default:
         mpz_clear(v); mpz_clear(h); mpz_clear(g);
         mpz_clear(d.minExp); mpz_clear(d.expWidth);
@@ -302,6 +302,15 @@
     mpz_set(g, d.minExp);
     mpz_add(g, g, d.expWidth);
     if ( (d.eMode != c3__i) && (mpz_cmp(g, c.e) < 0) ) {
+      //  rounding toward zero saturates to the largest finite value
+      if ( (i == c3__fl) || (i == c3__sm) ) {
+        mpz_set(c.e, g);
+        mpz_set_ui(c.a, 1);
+        mpz_mul_2exp(c.a, c.a, d.precision);
+        mpz_sub_ui(c.a, c.a, 1);
+        mpz_clear(v); mpz_clear(h); mpz_clear(g);
+        goto end;
+      }
       mpz_clear(v); mpz_clear(h); mpz_clear(g);
       mpz_clear(d.minExp); mpz_clear(d.expWidth);
       mpz_clear(c.a); mpz_clear(c.e);
@@ -358,7 +367,7 @@
     mpz_init_set_ui(mn, 1);
     mpz_init(i);
     mpz_init(j);
-    c3_w se = mpz_sgn(c.e);
+    c3_hs se = mpz_sgn(c.e);
     if ( se == 1 ) {
       mpz_mul_2exp(r, r, mpz_get_ui(c.e));
       mpz_mul_2exp(mn, mn, mpz_get_ui(c.e));

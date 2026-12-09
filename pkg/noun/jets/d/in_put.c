@@ -34,7 +34,7 @@ u3qdi_put(u3_noun a,
                       u3k(r_a));
         }
         else {
-          u3r_trel(c, &n_c, &l_c, &r_c);
+          u3x_trel(c, &n_c, &l_c, &r_c);
           {
             u3_noun d = u3nt(u3k(n_c),
                              u3k(l_c),
@@ -54,7 +54,7 @@ u3qdi_put(u3_noun a,
                       c);
         }
         else {
-          u3r_trel(c, &n_c, &l_c, &r_c);
+          u3x_trel(c, &n_c, &l_c, &r_c);
           {
             u3_noun d = u3nt(u3k(n_c),
                              u3nt(u3k(n_a), u3k(l_a), u3k(l_c)),
@@ -73,7 +73,7 @@ u3_noun
 u3wdi_put(u3_noun cor)
 {
   u3_noun a, b;
-  u3x_mean(cor, u3x_sam, &b, u3x_con_sam, &a, 0);
+  u3x_mean(cor, {u3x_sam, &b}, {u3x_con_sam, &a});
   return u3qdi_put(a, b);
 }
 

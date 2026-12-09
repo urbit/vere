@@ -9,7 +9,7 @@
 */
 typedef struct _u3_chan {
   struct _u3_moor   mor_u;            //  message handler
-  c3_l              coq_l;            //  connection number
+  c3_h              coq_h;            //  connection number
   c3_o              liv_o;            //  connection live
   struct _u3_shan*  san_u;            //  server backpointer
 } u3_chan;
@@ -18,7 +18,7 @@ typedef struct _u3_chan {
 */
 typedef struct _u3_shan {
   uv_pipe_t          pyp_u;           //  server stream handler
-  c3_l               nex_l;           //  next connection number
+  c3_h               nex_l;           //  next connection number
   struct _u3_port*   gen_u;           //  port backpointer
   struct _u3_chan*   can_u;           //  connection list
 } u3_shan;
@@ -134,7 +134,7 @@ _lick_send_noun(u3_chan* can_u, u3_noun nun)
   c3_y* byt_y;
   c3_d  len_d;
 
-  u3s_jam_xeno(nun, &len_d, &byt_y);
+  u3s_ram_xeno(nun, &len_d, &byt_y);
   u3z(nun);
   u3_newt_send((u3_mojo*)&can_u->mor_u, len_d, byt_y);
 }
@@ -200,8 +200,15 @@ _lick_close_chan(u3_chan* can_u)
   u3_shan* san_u = can_u->san_u;
   u3_lick* lic_u = san_u->gen_u->lic_u;
   u3_port* gen_u = san_u->gen_u;
-  gen_u->con_o = c3n;
   u3_chan*  inn_u;
+
+  //  already closing; freed from the close callback. teardown is idempotent.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
+  gen_u->con_o = c3n;
   //  remove chan from server's connection list.
   //
   if ( san_u->can_u == can_u ) {
@@ -245,12 +252,24 @@ _lick_moor_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
 {
   u3_chan*  can_u = (u3_chan*)ptr_v;
 
+  //  already closing; freed from the close callback.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
   if ( err_i != UV_EOF ) {
     u3l_log("lick: moor bail %zd %s", err_i, err_c);
+
+    //  notify the client, unless it's already gone: writing to a dead
+    //  pipe fails again and re-enters here before liv_o is cleared.
+    //
     if ( _(can_u->liv_o) ) {
-      _lick_send_noun(can_u, u3nq(0, c3__bail, u3i_word(err_i),
-                      u3i_string(err_c)));
       can_u->liv_o = c3n;
+      if ( (UV_EPIPE != err_i) && (UV_ECONNRESET != err_i) ) {
+        _lick_send_noun(can_u, u3nq(0, c3__bail, u3i_word(err_i),
+                        u3i_string(err_c)));
+      }
     }
   }
   _lick_close_chan(can_u);
@@ -270,7 +289,7 @@ _lick_sock_cb(uv_stream_t* sem_u, c3_i tas_i)
   can_u->mor_u.ptr_v = can_u;
   can_u->mor_u.pok_f = _lick_moor_poke;
   can_u->mor_u.bal_f = _lick_moor_bail;
-  can_u->coq_l = san_u->nex_l++;
+  can_u->coq_h = san_u->nex_l++;
   can_u->san_u = san_u;
   err_i = uv_timer_init(u3L, &can_u->mor_u.tim_u);
   u3_assert(!err_i);
@@ -309,13 +328,13 @@ _lick_close_sock(u3_shan* san_u)
     _lick_close_chan(san_u->can_u);
   }
 
-  c3_w len_w = strlen(lic_u->fod_c) + strlen(san_u->gen_u->nam_c) + 2;
-  c3_c* paf_c = c3_malloc(len_w);
+  c3_h len_h = strlen(lic_u->fod_c) + strlen(san_u->gen_u->nam_c) + 2;
+  c3_c* paf_c = c3_malloc(len_h);
   c3_i  wit_i;
-  wit_i = snprintf(paf_c, len_w, "%s/%s", lic_u->fod_c, san_u->gen_u->nam_c);
+  wit_i = snprintf(paf_c, len_h, "%s/%s", lic_u->fod_c, san_u->gen_u->nam_c);
 
   u3_assert(wit_i > 0);
-  u3_assert(len_w == (c3_w)wit_i + 1);
+  u3_assert(len_h == (c3_h)wit_i + 1);
 
   if ( 0 != unlink(paf_c) ) {
     if ( ENOENT != errno ) {

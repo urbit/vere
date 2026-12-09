@@ -25,6 +25,7 @@ u3qe_crc32(u3_noun input_octs)
   }
   else {
     u3a_atom* vat_u = u3a_to_ptr(tail);
+    // XX: little endian
     input = (c3_y*)vat_u->buf_w;
   }
 
@@ -35,7 +36,9 @@ u3qe_crc32(u3_noun input_octs)
   c3_w led_w = hed_w - tel_w;
   c3_w crc_w = 0;
 
-  crc_w = crc32(crc_w, input, tel_w);
+  //  crc32() takes a 32-bit length; crc32_z() takes a size_t
+  //
+  crc_w = crc32_z(crc_w, input, (size_t)tel_w);
 
   while ( led_w > 0 ) {
     c3_y byt_y = 0;
@@ -51,7 +54,10 @@ u3we_crc32(u3_noun cor)
 {
   u3_noun a = u3r_at(u3x_sam, cor);
 
-  if ( (u3du(a) == c3y) && (u3ud(u3h(a)) == c3y) && (u3ud(u3t(a)) == c3y) ) {
+  if ( (u3_none != a)
+  && (u3du(a) == c3y)
+  && (u3ud(u3h(a)) == c3y)
+  && (u3ud(u3t(a)) == c3y) ) {
     return u3qe_crc32(a);
   } else {
     return u3m_bail(c3__exit);

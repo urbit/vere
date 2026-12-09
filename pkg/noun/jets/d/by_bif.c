@@ -5,70 +5,53 @@
 
 #include "noun.h"
 
-/* internal functions
-*/
-static u3_noun
-_b_bif_putroot(u3_noun a,
-               u3_noun b)
-{
-  if ( u3_nul == a ) {
-    return u3nt(u3k(b), u3_nul, u3_nul);
-  }
-  else {
-    u3_noun n_a, l_a, r_a;
-    u3_noun p_n_a, q_n_a;
-    u3x_trel(a, &n_a, &l_a, &r_a);
-    u3x_cell(n_a, &p_n_a, &q_n_a);
-
-    if ( c3y == u3r_sing(b, p_n_a) ) {
-      return u3nt(u3k(b), u3k(l_a), u3k(r_a));
-    }
-    else {
-      u3_noun c, n_c, l_c, r_c;
-      u3_noun d;
-
-      if ( c3y == u3qc_gor(b, p_n_a) ) {
-        c = _b_bif_putroot(l_a, b);
-        u3r_trel(c, &n_c, &l_c, &r_c);
-        d = u3nt(u3k(n_c),
-                 u3k(l_c),
-                 u3nt(u3k(n_a), u3k(r_c), u3k(r_a))
-                );
-        u3z(c);
-        return d;
-      }
-      else {
-        c = _b_bif_putroot(r_a, b);
-        u3r_trel(c, &n_c, &l_c, &r_c);
-        d = u3nt(u3k(n_c),
-                 u3nt(u3k(n_a), u3k(l_a), u3k(l_c)),
-                 u3k(r_c)
-                );
-        u3z(c);
-        return d;
-      }
-    }
-  }
-}
-
 u3_noun
 u3wdb_bif(u3_noun cor)
 {
   u3_noun a, b;
-  u3x_mean(cor, u3x_sam, &b, u3x_con_sam, &a, 0);
+  u3x_mean(cor, {u3x_sam, &b}, {u3x_con_sam, &a});
   return u3qdb_bif(a, b);
 }
 
+//  NB: as the hoon, the product is the tail of the node whose key
+//  is [b], whatever that is: not a cell if the node has no children
+//
 u3_noun
 u3qdb_bif(u3_noun a,
           u3_noun b)
 {
-  u3_noun c, n_c, l_c, r_c;
-  u3_noun d;
+  if ( u3_nul == a ) {
+    return u3nc(u3_nul, u3_nul);
+  }
+  else {
+    u3_noun n_a, lr_a, p_n_a;
+    u3x_cell(a, &n_a, &lr_a);
+    p_n_a = u3h(n_a);
 
-  c = _b_bif_putroot(a, b);
-  u3r_trel(c, &n_c, &l_c, &r_c);
-  d = u3nc(u3k(l_c), u3k(r_c));
-  u3z(c);
-  return d;
+    if ( c3y == u3r_sing(b, p_n_a) ) {
+      return u3k(lr_a);
+    }
+    else {
+      u3_noun l_a, r_a;
+      u3_noun d, l_d, r_d;
+      u3_noun pro;
+      u3x_cell(lr_a, &l_a, &r_a);
+
+      if ( c3y == u3qc_gor(b, p_n_a) ) {
+        d = u3qdb_bif(l_a, b);
+        u3x_cell(d, &l_d, &r_d);
+        pro = u3nc(u3k(l_d),
+                   u3nt(u3k(n_a), u3k(r_d), u3k(r_a)));
+      }
+      else {
+        d = u3qdb_bif(r_a, b);
+        u3x_cell(d, &l_d, &r_d);
+        pro = u3nc(u3nt(u3k(n_a), u3k(l_a), u3k(l_d)),
+                   u3k(r_d));
+      }
+
+      u3z(d);
+      return pro;
+    }
+  }
 }

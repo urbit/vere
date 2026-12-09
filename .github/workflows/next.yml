@@ -10,7 +10,9 @@ on:
       - 'ext/**'
       - '!ext/**.md'
       - 'pkg/**'
+      - 'tests/**'
       - '.github/workflows/**.yml'
+      - '.github/actions/**'
       - '*.sh'
 
 jobs:

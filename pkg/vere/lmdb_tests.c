@@ -70,8 +70,8 @@ _bench_make_event(c3_z siz_z, c3_d eve_d)
   c3_y* buf_y = _alloc(siz_z);
 
   //  mug: simple hash from event number
-  c3_w mug_w = (c3_w)(eve_d * 0x12345678);
-  memcpy(buf_y, &mug_w, 4);
+  c3_h mug_h = (c3_h)(eve_d * 0x12345678);
+  memcpy(buf_y, &mug_h, 4);
 
   //  fill remaining bytes with pattern
   for ( c3_z i = 4; i < siz_z; i++ ) {
@@ -120,8 +120,8 @@ _bench_write_speed(c3_d num_d, c3_z siz_z)
   //  write events one at a time (single-event transactions)
   for ( c3_d i = 0; i < num_d; i++ ) {
     //  update event data pattern for variety
-    c3_w mug_w = (c3_w)((i + 1) * 0x12345678);
-    memcpy(evt_y, &mug_w, 4);
+    c3_h mug_h = (c3_h)((i + 1) * 0x12345678);
+    memcpy(evt_y, &mug_h, 4);
 
     void*  byt_p[1] = { evt_y };
     size_t siz_i[1] = { siz_z };
@@ -212,8 +212,8 @@ _bench_write_speed_batched(c3_d num_d, c3_z siz_z, c3_d bat_d)
 
     //  update event data patterns
     for ( c3_d i = 0; i < batch_size; i++ ) {
-      c3_w mug_w = (c3_w)((written_d + i + 1) * 0x12345678);
-      memcpy(evt_y[i], &mug_w, 4);
+      c3_h mug_h = (c3_h)((written_d + i + 1) * 0x12345678);
+      memcpy(evt_y[i], &mug_h, 4);
     }
 
     c3_o sav_o = u3_lmdb_save(env_u, written_d + 1, batch_size, byt_p, siz_i);
@@ -329,7 +329,7 @@ _bench_write_speed_mixed(c3_d num_d, c3_z siz_z)
 
   //  deterministic xorshift32 PRNG
   //
-  c3_w rng_w = 12345;
+  c3_h rng_h = 12345;
 
   c3_d wit_d = 0;  //  events written
   c3_d cal_d = 0;  //  save calls made
@@ -341,13 +341,13 @@ _bench_write_speed_mixed(c3_d num_d, c3_z siz_z)
   while ( tot_d > 0 ) {
     //  xorshift32 step
     //
-    rng_w ^= rng_w << 13;
-    rng_w ^= rng_w >> 17;
-    rng_w ^= rng_w << 5;
+    rng_h ^= rng_h << 13;
+    rng_h ^= rng_h >> 17;
+    rng_h ^= rng_h << 5;
 
     //  weighted selection from remaining counts
     //
-    c3_d pick = (c3_d)rng_w % tot_d;
+    c3_d pick = (c3_d)rng_h % tot_d;
     c3_d acc  = 0;
     c3_d idx  = 0;
 
@@ -363,8 +363,8 @@ _bench_write_speed_mixed(c3_d num_d, c3_z siz_z)
     //  update mug patterns in event buffers
     //
     for ( c3_d j = 0; j < bsz; j++ ) {
-      c3_w mug_w = (c3_w)((wit_d + j + 1) * 0x12345678);
-      memcpy(evt_y[j], &mug_w, 4);
+      c3_h mug_h = (c3_h)((wit_d + j + 1) * 0x12345678);
+      memcpy(evt_y[j], &mug_h, 4);
     }
 
     c3_o sav_o = u3_lmdb_save(env_u, wit_d + 1, bsz, byt_p, siz_i);

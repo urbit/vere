@@ -5,19 +5,23 @@
 
 #include "noun.h"
 
+//  This version of the jet has a bug, fixing which makes some versions of the
+//  compiler too strict, making them fail to compile correct Hoon code.
+//  See ut_nest2.c
+
 u3_noun
-u3wfu_nest_dext(u3_noun dext_core)
+u3wfu_nest_dext1(u3_noun dext_core)
 {
   u3_noun nest_in_core, nest_core;
   u3_noun bat, sut, ref, van, seg, reg, gil;
 
   if (  (u3_none == (nest_in_core = u3r_at(3, dext_core)))
-     || (c3n == u3r_mean(nest_in_core, u3x_sam_2, &seg,
-                                       u3x_sam_6, &reg,
-                                       u3x_sam_7, &gil,
-                                       u3x_con, &nest_core, 0))
-     || (c3n == u3r_mean(nest_core, u3x_sam_3, &ref,
-                                    u3x_con, &van, 0))
+     || (c3n == u3r_mean(nest_in_core, {u3x_sam_2, &seg},
+                                       {u3x_sam_6, &reg},
+                                       {u3x_sam_7, &gil},
+                                       {u3x_con, &nest_core}))
+     || (c3n == u3r_mean(nest_core, {u3x_sam_3, &ref},
+                                    {u3x_con, &van}))
      || (u3_none == (bat = u3r_at(u3x_bat, van)))
      || (u3_none == (sut = u3r_at(u3x_sam, van))) )
   {

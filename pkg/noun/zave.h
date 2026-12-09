@@ -19,7 +19,7 @@
       typedef enum {
         u3z_memo_toss  = 0,
         u3z_memo_keep  = 1,
-        // u3z_memo_ford  = 2,
+        u3z_memo_ford  = 2,
         // u3z_memo_ames  = 3,
         // ...
       } u3z_cid;
@@ -45,6 +45,10 @@
     /* u3z_save_m(): save in memo cache. Arguments retained
     */
       u3_noun u3z_save_m(u3z_cid cid, c3_m fun_m, u3_noun one, u3_noun val);
+
+    /* u3z_save_m_sole(): save in memo cache, canonicalized. All but val is retained.
+    */
+      u3_noun u3z_save_m_sole(u3z_cid cid, c3_m fun, u3_noun one, u3_noun val);
 
     /* u3z_uniq(): uniquify with memo cache.
     */

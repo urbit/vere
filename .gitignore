@@ -16,7 +16,7 @@ MODULE.bazel.lock
 # clangd
 **/.cache
 compile_commands.json
-/cdb
+/cdb-*
 
 # Swap files.
 *.swo
@@ -288,3 +288,7 @@ GTAGS
 /nel
 /nev
 /fes
+
+# Python
+__pycache__/
+*.pyc

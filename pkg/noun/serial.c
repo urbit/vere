@@ -6,9 +6,12 @@
 #include <fcntl.h>
 
 #include "allocate.h"
+#include "crib.h"
+#include "events.h"
 #include "hashtable.h"
 #include "jets/k.h"
 #include "jets/q.h"
+#include "log.h"
 #include "retrieve.h"
 #include "serial.h"
 #include "ur/ur.h"
@@ -24,213 +27,12 @@ const c3_y u3s_dit_y[64] = {
   '-', '~'
 };
 
-/* _cs_jam_buf: struct for tracking the fibonacci-allocated jam of a noun
-*/
-struct _cs_jam_fib {
-  u3i_slab*     sab_u;
-  u3p(u3h_root) har_p;
-  c3_w          a_w;
-  c3_w          b_w;
-  c3_w          bit_w;
-};
-
-/* _cs_jam_fib_grow(): reallocate buffer with fibonacci growth
-*/
-static inline void
-_cs_jam_fib_grow(struct _cs_jam_fib* fib_u, c3_w mor_w)
-{
-  c3_w wan_w = fib_u->bit_w + mor_w;
-
-  // check for c3_w overflow
-  //
-  if ( wan_w < mor_w ) {
-    u3m_bail(c3__fail);
-    return;
-  }
-
-  if ( wan_w > fib_u->a_w ) {
-    c3_w   c_w = 0;
-
-    //  fibonacci growth
-    //
-    while ( c_w < wan_w ) {
-      c_w        = fib_u->a_w + fib_u->b_w;
-      fib_u->b_w = fib_u->a_w;
-      fib_u->a_w = c_w;
-    }
-
-    u3i_slab_grow(fib_u->sab_u, 0, c_w);
-  }
-}
-
-/* _cs_jam_fib_chop(): chop [met_w] bits of [a] into [fib_u]
-*/
-static inline void
-_cs_jam_fib_chop(struct _cs_jam_fib* fib_u, c3_w met_w, u3_noun a)
-{
-  c3_w bit_w = fib_u->bit_w;
-  _cs_jam_fib_grow(fib_u, met_w);
-  fib_u->bit_w += met_w;
-
-  {
-    c3_w* buf_w = fib_u->sab_u->buf_w;
-    u3r_chop(0, 0, met_w, bit_w, buf_w, a);
-  }
-}
-
-/* _cs_jam_fib_mat(): length-prefixed encode (mat) [a] into [fib_u]
-*/
-static void
-_cs_jam_fib_mat(struct _cs_jam_fib* fib_u, u3_noun a)
-{
-  if ( 0 == a ) {
-    _cs_jam_fib_chop(fib_u, 1, 1);
-  }
-  else {
-    c3_w   a_w = u3r_met(0, a);
-    c3_w   b_w = c3_bits_word(a_w);
-    c3_w bit_w = fib_u->bit_w;
-
-    //  amortize overflow checks and reallocation
-    //
-    {
-      c3_w met_w = a_w + (2 * b_w);
-
-      if ( a_w > (UINT32_MAX - 64) ) {
-        u3m_bail(c3__fail);
-        return;
-      }
-
-      _cs_jam_fib_grow(fib_u, met_w);
-      fib_u->bit_w += met_w;
-    }
-
-    {
-      c3_w  src_w[2];
-      c3_w* buf_w = fib_u->sab_u->buf_w;
-
-      //  _cs_jam_fib_chop(fib_u, b_w+1, 1 << b_w);
-      //
-      {
-        c3_d dat_d = (c3_d)1 << b_w;
-        src_w[0]   = (c3_w)dat_d;
-        src_w[1]   = dat_d >> 32;
-
-        u3r_chop_words(0, 0, b_w + 1, bit_w, buf_w, 2, src_w);
-        bit_w += b_w + 1;
-      }
-
-      //  _cs_jam_fib_chop(fib_u, b_w-1, a_w);
-      //
-      {
-        src_w[0] = a_w;
-        u3r_chop_words(0, 0, b_w - 1, bit_w, buf_w, 1, src_w);
-        bit_w += b_w - 1;
-      }
-
-      //  _cs_jam_fib_chop(fib_u, a_w, a);
-      //
-      u3r_chop(0, 0, a_w, bit_w, buf_w, a);
-    }
-  }
-}
-
-/* _cs_jam_fib_atom_cb(): encode atom or backref
-*/
-static void
-_cs_jam_fib_atom_cb(u3_atom a, void* ptr_v)
-{
-  struct _cs_jam_fib* fib_u = ptr_v;
-  u3_weak b = u3h_git(fib_u->har_p, a);
-
-  //  if [a] has no backref, encode atom and put cursor into [har_p]
-  //
-  if ( u3_none == b ) {
-    u3h_put(fib_u->har_p, a, u3i_words(1, &(fib_u->bit_w)));
-    _cs_jam_fib_chop(fib_u, 1, 0);
-    _cs_jam_fib_mat(fib_u, a);
-  }
-  else {
-    c3_w a_w = u3r_met(0, a);
-    c3_w b_w = u3r_met(0, b);
-
-    //  if [a] is smaller than the backref, encode atom
-    //
-    if ( a_w <= b_w ) {
-      _cs_jam_fib_chop(fib_u, 1, 0);
-      _cs_jam_fib_mat(fib_u, a);
-    }
-    //  otherwise, encode backref
-    //
-    else {
-      _cs_jam_fib_chop(fib_u, 2, 3);
-      _cs_jam_fib_mat(fib_u, b);
-    }
-  }
-}
-
-/* _cs_jam_fib_cell_cb(): encode cell or backref
-*/
-static c3_o
-_cs_jam_fib_cell_cb(u3_noun a, void* ptr_v)
-{
-  struct _cs_jam_fib* fib_u = ptr_v;
-  u3_weak b = u3h_git(fib_u->har_p, a);
-
-  //  if [a] has no backref, encode cell and put cursor into [har_p]
-  //
-  if ( u3_none == b ) {
-    u3h_put(fib_u->har_p, a, u3i_words(1, &(fib_u->bit_w)));
-    _cs_jam_fib_chop(fib_u, 2, 1);
-    return c3y;
-  }
-  //  otherwise, encode backref and shortcircuit traversal
-  //
-  else {
-    _cs_jam_fib_chop(fib_u, 2, 3);
-    _cs_jam_fib_mat(fib_u, b);
-    return c3n;
-  }
-}
-
-/* u3s_jam_fib(): jam without atom allocation.
-**
-**   returns atom-suitable words, and *bit_w will have
-**   the length (in bits). return should be freed with u3a_wfree().
-*/
-c3_w
-u3s_jam_fib(u3i_slab* sab_u, u3_noun a)
-{
-  struct _cs_jam_fib fib_u;
-  fib_u.har_p = u3h_new();
-  fib_u.sab_u = sab_u;
-
-  //  fib(12) is small enough to be reasonably fast to allocate.
-  //  fib(11) is needed to get fib(13).
-  //
-  //
-  fib_u.a_w   = ur_fib12;
-  fib_u.b_w   = ur_fib11;
-  fib_u.bit_w = 0;
-  u3i_slab_init(sab_u, 0, fib_u.a_w);
-
-  u3a_walk_fore(a, &fib_u, _cs_jam_fib_atom_cb, _cs_jam_fib_cell_cb);
-
-  u3h_free(fib_u.har_p);
-  return fib_u.bit_w;
-}
-
-typedef struct _jam_xeno_s {
-  u3p(u3h_root) har_p;
-  ur_bsw_t      rit_u;
-} _jam_xeno_t;
-
 /* _cs_coin_chub(): shortcircuit u3i_chubs().
 */
 static inline u3_atom
 _cs_coin_chub(c3_d a_d)
 {
-  return ( 0x7fffffffULL >= a_d ) ? a_d : u3i_chubs(1, &a_d);
+  return ( ((c3_d)u3a_direct_max) >= a_d ) ? a_d : u3i_chubs(1, &a_d);
 }
 
 /* _cs_jam_xeno_atom(): encode in/direct atom in bitstream.
@@ -252,6 +54,11 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
     ur_bsw_atom_bytes(rit_u, (c3_d)met_w, byt_y);
   }
 }
+
+typedef struct _jam_xeno_s {
+  u3p(u3h_root) har_p;
+  ur_bsw_t      rit_u;
+} _jam_xeno_t;
 
 /* _cs_jam_bsw_back(): encode in/direct backref in bitstream.
 */
@@ -313,19 +120,372 @@ _cs_jam_xeno_cell(u3_noun a, void* ptr_v)
   }
 }
 
+/*  backreferences, for u3s_jam_xeno() and u3s_ram_xeno().
+**
+**    a table maps each noun met to its position in the output:
+**    open-addressed with linear probing, at most half full, in an array
+**    off the loom (c3_calloc) made for each call. it takes no
+**    references: what it holds, and the walk's stack of tails, are held
+**    only by the noun being jammed. the tails are in the scratch yard
+**    (crib.h).
+**
+**    by value, for u3s_jam_xeno(): keyed by mug and compared with
+**    u3r_sing(), as +jam's table is, so the bytes are +jam's. the jam
+**    runs on a road of its own, where every noun it compares is senior:
+**    the equal ones u3r_sing() unifies lose their old values only when
+**    that road exits (u3a_wed()). on the road that called it, a
+**    unification could free a noun the table or the stack still holds.
+**    the jam still stores the mugs it computes, and the slots it
+**    unifies, in the noun.
+**
+**    by pointer, for u3s_ram_xeno(): keyed by address, so nouns equal
+**    in value but apart in memory are each written out, and the bytes
+**    depend on the noun's layout. nothing on the loom is read but the
+**    noun, or written.
+**
+**    a bail or a signal that unwinds either one leaks the table, as it
+**    does the output; the trap that catches it gives the tails back.
+*/
+typedef struct {
+  u3_noun key;      //  noun
+  c3_h    has_h;    //  its mug, or its address's hash
+  c3_d    bit_d;    //  its position plus one; 0 if the slot is empty
+} _cs_jam_slot;
+
+typedef struct {
+  _cs_jam_slot* tab_u;  //  table
+  c3_w          cap_w;  //  slots, a power of two
+  c3_w          len_w;  //  slots filled
+  c3_t          val_t;  //  keyed by value
+  ur_bsw_t      rit_u;  //  output
+} _cs_jam_back;
+
+#define _CS_JAM_SLOTS  (1 << 10)
+
+/* _cs_ram_hash(): hash a noun's address.
+*/
+static inline c3_h
+_cs_ram_hash(u3_noun a)
+{
+  c3_d x_d = (c3_d)a;
+
+  x_d ^= x_d >> 33;
+  x_d *= 0xff51afd7ed558ccdULL;
+  x_d ^= x_d >> 33;
+  return (c3_h)x_d;
+}
+
+/* _cs_jam_find(): [a]'s slot, or the empty slot where it would go.
+*/
+static inline _cs_jam_slot*
+_cs_jam_find(_cs_jam_back* jam_u, u3_noun a, c3_h has_h)
+{
+  c3_w msk_w = jam_u->cap_w - 1;
+  c3_w idx_w = has_h & msk_w;
+
+  while ( 1 ) {
+    _cs_jam_slot* sot_u = &jam_u->tab_u[idx_w];
+
+    if (  !sot_u->bit_d
+       || (a == sot_u->key)
+       || (  jam_u->val_t
+          && (has_h == sot_u->has_h)
+          && (c3y == u3r_sing(a, sot_u->key)) ) )
+    {
+      return sot_u;
+    }
+    idx_w = (idx_w + 1) & msk_w;
+  }
+}
+
+/* _cs_jam_hole(): the empty slot for hash [has_h] in [tab_u]: for
+**   rehashing, where every key is new.
+*/
+static inline _cs_jam_slot*
+_cs_jam_hole(_cs_jam_slot* tab_u, c3_w cap_w, c3_h has_h)
+{
+  c3_w msk_w = cap_w - 1;
+  c3_w idx_w = has_h & msk_w;
+
+  while ( tab_u[idx_w].bit_d ) {
+    idx_w = (idx_w + 1) & msk_w;
+  }
+
+  return &tab_u[idx_w];
+}
+
+/* _cs_jam_fill(): rehash [old_w] slots at [tab_u] into an empty table.
+*/
+static void
+_cs_jam_fill(_cs_jam_slot* new_u, c3_w cap_w, _cs_jam_slot* tab_u, c3_w old_w)
+{
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < old_w; i_w++ ) {
+    if ( tab_u[i_w].bit_d ) {
+      *_cs_jam_hole(new_u, cap_w, tab_u[i_w].has_h) = tab_u[i_w];
+    }
+  }
+}
+
+/* _cs_jam_grow(): double the table.
+*/
+static void
+_cs_jam_grow(_cs_jam_back* jam_u)
+{
+  c3_w          old_w = jam_u->cap_w;
+  c3_w          cap_w = old_w << 1;
+  _cs_jam_slot* new_u;
+
+  //  unreachable: the heap runs out first
+  //
+  u3_assert( cap_w > old_w );
+
+  new_u = c3_calloc((size_t)cap_w * sizeof(_cs_jam_slot));
+  _cs_jam_fill(new_u, cap_w, jam_u->tab_u, old_w);
+  c3_free(jam_u->tab_u);
+
+  jam_u->tab_u = new_u;
+  jam_u->cap_w = cap_w;
+}
+
+/* _cs_jam_look(): [a]'s position plus one, or 0 after entering it at
+**   the output's end.
+*/
+static inline c3_d
+_cs_jam_look(_cs_jam_back* jam_u, u3_noun a)
+{
+  c3_h          has_h = jam_u->val_t ? u3r_mug(a) : _cs_ram_hash(a);
+  _cs_jam_slot* sot_u = _cs_jam_find(jam_u, a, has_h);
+
+  if ( sot_u->bit_d ) {
+    return sot_u->bit_d;
+  }
+
+  sot_u->key   = a;
+  sot_u->has_h = has_h;
+  sot_u->bit_d = jam_u->rit_u.bits + 1;
+
+  if ( ++jam_u->len_w > (jam_u->cap_w >> 1) ) {
+    _cs_jam_grow(jam_u);
+  }
+
+  return 0;
+}
+
+/* _cs_jam_back_atom(): encode atom or backref.
+*/
+static inline void
+_cs_jam_back_atom(_cs_jam_back* jam_u, u3_atom a)
+{
+  ur_bsw_t* rit_u = &(jam_u->rit_u);
+  c3_w      met_w = u3r_met(0, a);
+  c3_d      bak_d = _cs_jam_look(jam_u, a);
+  c3_w      bak_w;
+
+  if ( bak_d ) {
+    bak_d--;
+    bak_w = c3_bits_chub(bak_d);
+
+    if ( met_w > bak_w ) {
+      ur_bsw_back64(rit_u, (c3_y)bak_w, bak_d);
+      return;
+    }
+  }
+
+  _cs_jam_bsw_atom(rit_u, met_w, a);
+}
+
+/* _cs_jam_back_cell(): encode cell or backref; c3y if its head and tail
+**   are to follow.
+*/
+static inline c3_o
+_cs_jam_back_cell(_cs_jam_back* jam_u, u3_noun a)
+{
+  ur_bsw_t* rit_u = &(jam_u->rit_u);
+  c3_d      bak_d = _cs_jam_look(jam_u, a);
+
+  if ( !bak_d ) {
+    ur_bsw_cell(rit_u);
+    return c3y;
+  }
+
+  bak_d--;
+  ur_bsw_back64(rit_u, (c3_y)c3_bits_chub(bak_d), bak_d);
+  return c3n;
+}
+
+/* _cs_jam_walk(): encode [a], preorder, with the stack of tails in the
+**   scratch yard: a word for each cell whose head is under way, so never
+**   more than the yard reserves (a word per cell the loom can hold, see
+**   u3m_yard_size()) unless an enclosing user holds the difference.
+*/
+static void
+_cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
+{
+  u3a_yard* yar_u = &u3a_Yard_wok;
+  size_t    end_i = u3a_yard_here(yar_u);
+  size_t    bot_i;
+  u3_noun*  top;
+
+  //  align the end, so that a frame is the last [sizeof(u3_noun)]
+  //  bytes taken: an enclosing user may have left it anywhere. the end
+  //  goes back where it was
+  //
+  (void)u3a_yard_take(yar_u, 0, alignof(u3_noun));
+  bot_i = u3a_yard_here(yar_u);
+
+  while ( 1 ) {
+    if ( c3y == u3a_is_atom(a) ) {
+      _cs_jam_back_atom(jam_u, a);
+    }
+    else if ( c3y == _cs_jam_back_cell(jam_u, a) ) {
+      top = u3a_yard_take(yar_u, sizeof(u3_noun), alignof(u3_noun));
+
+      //  the yard is full, or the system has no memory to commit: as
+      //  fatal as a table that can't be allocated
+      //
+      u3_assert( top );
+
+      *top = u3t(a);
+      a    = u3h(a);
+      continue;
+    }
+
+    if ( u3a_yard_here(yar_u) > bot_i ) {
+      u3a_yard_give(yar_u, sizeof(u3_noun));
+      a = *(u3_noun*)(void*)(yar_u->buf_y + u3a_yard_here(yar_u));
+    }
+    else {
+      u3a_yard_back(yar_u, end_i);
+      return;
+    }
+  }
+}
+
 /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
 */
 c3_d
 u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 {
-  _jam_xeno_t jam_u = {0};
+  _cs_jam_back jam_u = {0};
+
+  //  a road of its own, for what its comparisons unify (see above), and
+  //  nothing else: the jam takes no memory from it. no trap: a bail
+  //  goes on to the road that called it (u3m_bail())
+  //
+  u3m_hate(0);
+
+  jam_u.val_t = 1;
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
   ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+
+  _cs_jam_walk(&jam_u, a);
+
+  c3_free(jam_u.tab_u);
+  u3m_love(u3_nul);
+
+  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
+*/
+c3_d
+u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  _cs_jam_back jam_u = {0};
+
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+
+  _cs_jam_walk(&jam_u, a);
+
+  c3_free(jam_u.tab_u);
+
+  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* _cs_jam_slab_pour(): make room in the slab under a sink.
+*/
+static void
+_cs_jam_slab_pour(ur_sink_t* sik_u, c3_d wan_d)
+{
+  u3i_slab* sab_u = sik_u->ptr;
+  c3_d      fil_d = (c3_d)(sik_u->cursor - sik_u->start);
+  c3_d      siz_d = (c3_d)(sik_u->end - sik_u->start);
+  c3_d      ned_d = fil_d + c3_max(wan_d, (c3_d)ur_sink_min);
+  c3_d      nex_d = siz_d + (siz_d >> 1);
+  //  the most bytes a slab holds: its length is a word of words, and
+  //  the length in bits is 64 bits
+  //
+  c3_d      lim_d = c3_min(c3_d_max >> 3,
+                           (c3_d)c3_w_max << u3a_word_bytes_shift);
+
+  if ( nex_d < ned_d ) {
+    nex_d = ned_d;
+  }
+
+  if ( (ned_d < fil_d) || (ned_d > lim_d) ) {
+    u3m_bail(c3__fail);
+    return;
+  }
+  else if ( (nex_d < siz_d) || (nex_d > lim_d) ) {
+    nex_d = lim_d;
+  }
+
+  u3i_slab_grow_bare(sab_u, 3, nex_d);
+
+  sik_u->start  = sab_u->buf_y;
+  sik_u->cursor = sik_u->start + fil_d;
+  sik_u->end    = sik_u->start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+}
+
+/* u3s_jam(): jam into a slab.
+**
+**   returns the length in bits; [sab_u] holds the bytes, with zeros
+**   to the end of its last word. finish with u3i_slab_mint(), or
+**   dispose of it with u3i_slab_free().
+*/
+c3_d
+u3s_jam(u3i_slab* sab_u, u3_noun a)
+{
+  _jam_xeno_t jam_u = {0};
+  ur_sink_t   sik_u = {0};
+  c3_d        bit_d, fil_d;
+
+  //  room for the writer's first step, so a small jam never grows
+  //
+  u3i_slab_bare(sab_u, 3, 2 * ur_sink_min);
+
+  sik_u.start = sik_u.cursor = sab_u->buf_y;
+  sik_u.end   = sik_u.start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+  sik_u.pour  = _cs_jam_slab_pour;
+  sik_u.ptr   = sab_u;
+  sik_u.fd    = -1;
+
+  ur_bsw_open(&jam_u.rit_u, &sik_u);
   jam_u.har_p = u3h_new();
 
   u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
 
   u3h_free(jam_u.har_p);
-  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+
+  bit_d = ur_bsw_shut(&jam_u.rit_u);
+  fil_d = (c3_d)(sik_u.cursor - sik_u.start);
+
+  //  trim the slab to the words written, zeroing the rest of the last
+  //
+  {
+    c3_w wor_w = (c3_w)((fil_d + (u3a_word_bytes - 1)) / u3a_word_bytes);
+
+    memset(sab_u->buf_y + fil_d, 0,
+           ((c3_z)wor_w * u3a_word_bytes) - (c3_z)fil_d);
+    sab_u->len_w = wor_w;
+  }
+
+  return bit_d;
 }
 
 /* _cs_cue: stack frame for tracking intermediate cell results
@@ -433,7 +593,7 @@ u3s_cue(u3_atom a)
 
   //  initialize stack control
   //
-  u3a_pile_prep(&pil_u, sizeof(*fam_u));
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
   //  commence cueing at bit-position 0
   //
@@ -495,21 +655,21 @@ typedef struct _cue_frame_s {
 static inline ur_cue_res_e
 _cs_cue_xeno_next(u3a_pile*    pil_u,
                   ur_bsr_t*    red_u,
-                  ur_dict32_t* dic_u,
+                  ur_dictn_t* dic_u,
                   u3_noun*       out)
 {
   ur_root_t* rot_u = 0;
 
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
     ur_cue_res_e res_e;
 
-    if ( ur_cue_good != (res_e = ur_bsr_tag(red_u, &tag_e)) ) {
+    if ( ur_cue_good != (res_e = ur_bsr_next(red_u, &tok_u)) ) {
       return res_e;
     }
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -521,17 +681,14 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_back: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
-        else if ( 62 < len_d ) {
+        //  XX: not 63?
+        if ( 62 < tok_u.len ) {
           return ur_cue_meme;
         }
         else {
-          c3_d bak_d = ur_bsr64_any(red_u, len_d);
           c3_w bak_w;
 
-          if ( !ur_dict32_get(rot_u, dic_u, bak_d, &bak_w) ) {
+          if ( !ur_dictn_get(rot_u, dic_u, tok_u.val, &bak_w) ) {
             return ur_cue_back;
           }
 
@@ -541,28 +698,39 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
       }
 
       case ur_jam_atom: {
-        if ( ur_cue_good != (res_e = ur_bsr_rub_len(red_u, &len_d)) ) {
-          return res_e;
-        }
-
-        if ( 31 >= len_d ) {
-          *out = (u3_noun)ur_bsr32_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          *out = ( (u3a_word_bits-1) >= tok_u.len )
+               ? (u3_noun)tok_u.val
+               : u3i_chub(tok_u.val);
         }
         else {
+          c3_d     len_d = tok_u.len;
           c3_d     byt_d = (len_d + 0x7) >> 3;
           u3i_slab sab_u;
 
-          if ( 0xffffffffULL < byt_d) {
+          if ( c3_w_max < byt_d) {
             return ur_cue_meme;
           }
+          //  read no more than the stream has: the rest is zeros,
+          //  which the atom would lose anyway
+          //
           else {
-            u3i_slab_init(&sab_u, 3, byt_d);
-            ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+            c3_d red_d = c3_min(len_d, ur_bsr_left(red_u));
+
+            u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
+            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+            if ( red_d != len_d ) {
+              ur_bsr_skip_any(red_u, len_d - red_d);
+            }
+
             *out = u3i_slab_mint_bytes(&sab_u);
           }
         }
 
-        ur_dict32_put(rot_u, dic_u, bit_d, *out);
+        ur_dictn_put(rot_u, dic_u, bit_d, *out);
         return ur_cue_good;
       }
     }
@@ -570,18 +738,16 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
 }
 
 struct _u3_cue_xeno {
-  ur_dict32_t dic_u;
+  ur_dictn_t dic_u;
 };
 
-/* _cs_cue_xeno(): cue on-loom, with off-loom dictionary in handle.
+/* _cs_cue_xeno(): cue on-loom from an open reader,
+**                 with off-loom dictionary in handle.
 */
 static u3_weak
-_cs_cue_xeno(u3_cue_xeno* sil_u,
-             c3_d         len_d,
-             const c3_y*  byt_y)
+_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 {
-  ur_bsr_t      red_u = {0};
-  ur_dict32_t*  dic_u = &sil_u->dic_u;
+  ur_dictn_t*  dic_u = &sil_u->dic_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   ur_cue_res_e  res_e;
@@ -589,22 +755,11 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
 
   //  initialize stack control
   //
-  u3a_pile_prep(&pil_u, sizeof(*fam_u));
-
-  //  init bitstream-reader
-  //
-  if ( ur_cue_good != (res_e = ur_bsr_init(&red_u, len_d, byt_y)) ) {
-    return c3n;
-  }
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //
-  else if ( 0x7ffffffffffffffULL < len_d ) {
-    return c3n;
-  }
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
 
   //  process cell results
   //
@@ -618,7 +773,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, &red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -627,7 +782,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
         ur_root_t* rot_u = 0;
 
         ref   = u3nc(fam_u->ref, ref);
-        ur_dict32_put(rot_u, dic_u, fam_u->bit_d, ref);
+        ur_dictn_put(rot_u, dic_u, fam_u->bit_d, ref);
         fam_u = u3a_pop(&pil_u);
       }
     }
@@ -640,17 +795,45 @@ _cs_cue_xeno(u3_cue_xeno* sil_u,
   }
   //  on failure, unwind the stack and dispose of intermediate nouns
   //
-  else if ( c3n == u3a_pile_done(&pil_u) ) {
-    do {
-      if ( u3_none != fam_u->ref ) {
-        u3z(fam_u->ref);
-      }
-      fam_u = u3a_pop(&pil_u);
+  //    NB: the first read can fail with frames pushed,
+  //    so the top is looked up here
+  //
+  while ( c3n == u3a_pile_done(&pil_u) ) {
+    fam_u = u3a_peek(&pil_u);
+
+    if ( u3_none != fam_u->ref ) {
+      u3z(fam_u->ref);
     }
-    while ( c3n == u3a_pile_done(&pil_u) );
+
+    u3a_drop(&pil_u);
   }
 
   return u3_none;
+}
+
+/* _cs_cue_xeno_bytes(): cue on-loom from bytes,
+**                       with off-loom dictionary in handle.
+*/
+static u3_weak
+_cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
+                   c3_d         len_d,
+                   const c3_y*  byt_y)
+{
+  ur_bsr_t red_u;
+
+  //  init bitstream-reader
+  //
+  if ( ur_cue_good != ur_bsr_init(&red_u, len_d, byt_y) ) {
+    return u3_none;
+  }
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
+  //
+  //  XX: not 63?
+  else if ( 0x7ffffffffffffffULL < len_d ) {
+    return u3_none;
+  }
+
+  return _cs_cue_xeno(sil_u, &red_u);
 }
 
 /* u3s_cue_xeno_init_with(): initialize a cue_xeno handle as specified.
@@ -661,7 +844,7 @@ u3s_cue_xeno_init_with(c3_d pre_d, c3_d siz_d)
   u3_cue_xeno* sil_u;
 
   sil_u = c3_calloc(sizeof(*sil_u));
-  ur_dict32_grow((ur_root_t*)0, &sil_u->dic_u, pre_d, siz_d);
+  ur_dictn_grow((ur_root_t*)0, &sil_u->dic_u, pre_d, siz_d);
 
   return sil_u;
 }
@@ -685,8 +868,42 @@ u3s_cue_xeno_with(u3_cue_xeno* sil_u,
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  som = _cs_cue_xeno(sil_u, len_d, byt_y);
-  ur_dict32_wipe(&sil_u->dic_u);
+  som = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
+  ur_dictn_wipe(&sil_u->dic_u);
+  return som;
+}
+
+/* u3s_cue_xeno_font(): cue on-loom from a font,
+**                      with off-loom dictionary in handle.
+*/
+u3_weak
+u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
+{
+  ur_bsr_t red_u;
+  u3_weak    som;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  ur_bsr_open(&red_u, fon_u);
+
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms,
+  //  which can be said in advance only of a font that knows its length
+  //
+  if ( fon_u->done && ((0x7ffffffffffffffULL << 3) < ur_bsr_left(&red_u)) ) {
+    return u3_none;
+  }
+
+  som = _cs_cue_xeno(sil_u, &red_u);
+  ur_dictn_wipe(&sil_u->dic_u);
+
+  //  a font that failed has served zeros for what it could not read,
+  //  and the unchecked reads (an atom's bytes) took them
+  //
+  if ( fon_u->error && (u3_none != som) ) {
+    u3z(som);
+    som = u3_none;
+  }
+
   return som;
 }
 
@@ -711,7 +928,7 @@ u3s_cue_xeno(c3_d        len_d,
   u3_assert( &(u3H->rod_u) == u3R );
 
   sil_u = u3s_cue_xeno_init();
-  som   = _cs_cue_xeno(sil_u, len_d, byt_y);
+  som   = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   u3s_cue_xeno_done(sil_u);
   return som;
 }
@@ -760,12 +977,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
                    ur_bsr_t*     red_u)
 {
   while ( 1 ) {
-    c3_d  len_d, bit_d = red_u->bits;
-    ur_cue_tag_e tag_e;
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
 
-    _cs_cue_need(ur_bsr_tag(red_u, &tag_e));
+    _cs_cue_need(ur_bsr_next(red_u, &tok_u));
 
-    switch ( tag_e ) {
+    switch ( tok_u.tag ) {
       default: u3_assert(0);
 
       case ur_jam_cell: {
@@ -777,14 +994,12 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       }
 
       case ur_jam_back: {
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
-        if ( 62 < len_d ) {
+        //  XX: not 63?
+        if ( 62 < tok_u.len ) {
           return u3m_bail(c3__meme);
         }
         else {
-          c3_d  bak_d = ur_bsr64_any(red_u, len_d);
-          u3_weak bak = _cs_cue_get(har_p, bak_d);
+          u3_weak bak = _cs_cue_get(har_p, tok_u.val);
           return u3x_good(bak);
         }
       }
@@ -792,16 +1007,28 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
       case ur_jam_atom: {
         u3_atom vat;
 
-        _cs_cue_need(ur_bsr_rub_len(red_u, &len_d));
-
-        if ( 31 >= len_d ) {
-          vat = (u3_noun)ur_bsr32_any(red_u, len_d);
+        //  the token carries values of up to 62 bits
+        //
+        if ( 62 >= tok_u.len ) {
+          vat = ( (u3a_word_bits-1) >= tok_u.len )
+              ? (u3_noun)tok_u.val
+              : u3i_chub(tok_u.val);
         }
+        //  read no more than the stream has: the rest is zeros,
+        //  which the atom would lose anyway
+        //
         else {
+          c3_d     len_d = tok_u.len;
+          c3_d     red_d = c3_min(len_d, ur_bsr_left(red_u));
           u3i_slab sab_u;
-          u3i_slab_init(&sab_u, 0, len_d);
 
-          ur_bsr_bytes_any(red_u, len_d, sab_u.buf_y);
+          u3i_slab_init(&sab_u, 0, red_d);
+          ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+
+          if ( red_d != len_d ) {
+            ur_bsr_skip_any(red_u, len_d - red_d);
+          }
+
           vat = u3i_slab_mint_bytes(&sab_u);
         }
 
@@ -816,7 +1043,7 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
 u3_noun
 u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 {
-  ur_bsr_t      red_u = {0};
+  ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   u3p(u3h_root) har_p;
@@ -824,7 +1051,7 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 
   //  initialize stack control
   //
-  u3a_pile_prep(&pil_u, sizeof(*fam_u));
+  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
   //  initialize a hash table for dereferencing backrefs
   //
@@ -835,7 +1062,7 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   _cs_cue_need(ur_bsr_init(&red_u, len_d, byt_y));
 
   //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //
+  //  XX: not 63?
   if ( 0x7ffffffffffffffULL < len_d ) {
     return u3m_bail(c3__meme);
   }
@@ -1152,6 +1379,7 @@ _cs_etch_uv_size(u3_atom a, c3_w* out_w)
   c3_w end_w = 0;
   u3r_chop(0, max_w, 25, 0, &end_w, a);
 
+  // XX: 64 what do 
   c3_w bit_w = c3_bits_word(end_w);
   c3_w las_w = _divc_nz(bit_w, 5);       //  digits before separator
 
@@ -1246,6 +1474,7 @@ _cs_etch_uw_size(u3_atom a, c3_w* out_w)
   c3_w end_w = 0;
   u3r_chop(0, max_w, 30, 0, &end_w, a);
 
+  // XX: 64 what do
   c3_w bit_w = c3_bits_word(end_w);
   c3_w las_w = _divc_nz(bit_w, 6);       //  digits before separator
 
@@ -1358,8 +1587,8 @@ u3s_sift_ud_bytes(c3_w len_w, c3_y* byt_y)
   } while (0)
 
   switch ( num_y ) {
-    case 3: NEXT();
-    case 2: NEXT();
+    case 3: NEXT(); [[fallthrough]];
+    case 2: NEXT(); [[fallthrough]];
     case 1: NEXT(); break;
     case 0: return u3_none;
   }
@@ -1402,8 +1631,8 @@ u3s_sift_ud_bytes(c3_w len_w, c3_y* byt_y)
     //
     mpz_t a_mp;
     {
-      c3_d bit_d = (c3_d)(len_w / 4) * 10;
-      mpz_init2(a_mp, (c3_w)c3_min(bit_d, UINT32_MAX));
+      c3_d bit_d = (c3_d)(len_w / sizeof(c3_w)) * 10;
+      mpz_init2(a_mp, (c3_w)c3_min(bit_d, c3_w_max));
       mpz_set_ui(a_mp, val_s);
     }
 

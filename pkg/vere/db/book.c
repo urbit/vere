@@ -42,7 +42,7 @@
 static c3_l
 _book_head_crc(const u3_book_head* hed_u)
 {
-  c3_z len_z = offsetof(u3_book_head, crc_w);
+  c3_z len_z = offsetof(u3_book_head, crc_h);
   return (c3_l)crc32(0, (const c3_y*)hed_u, len_z);
 }
 
@@ -51,16 +51,16 @@ _book_head_crc(const u3_book_head* hed_u)
 static c3_o
 _book_head_okay(const u3_book_head* hed_u)
 {
-  if ( BOOK_MAGIC != hed_u->mag_w ) {
+  if ( BOOK_MAGIC != hed_u->mag_h ) {
     return c3n;
   }
 
-  if ( BOOK_VERSION != hed_u->ver_w ) {
+  if ( BOOK_VERSION != hed_u->ver_h ) {
     return c3n;
   }
 
-  c3_w crc_w = _book_head_crc(hed_u);
-  if ( crc_w != hed_u->crc_w ) {
+  c3_h crc_h = _book_head_crc(hed_u);
+  if ( crc_h != hed_u->crc_h ) {
     return c3n;
   }
 
@@ -70,15 +70,15 @@ _book_head_okay(const u3_book_head* hed_u)
 /* _book_save_head(): write header to inactive slot, sync, swap active.
 **
 **   caller must set hed_u fields (e.g. las_d) before calling.
-**   increments seq_d, recomputes crc_w, and swaps active slot.
+**   increments seq_d, recomputes crc_h, and swaps active slot.
 */
 static c3_o
 _book_save_head(u3_book* txt_u)
 {
   txt_u->hed_u.seq_d++;
-  txt_u->hed_u.crc_w = _book_head_crc(&txt_u->hed_u);
+  txt_u->hed_u.crc_h = _book_head_crc(&txt_u->hed_u);
 
-  c3_d slot_d = (txt_u->act_w == 0) ? BOOK_HEAD_B : BOOK_HEAD_A;
+  c3_d slot_d = (txt_u->act_h == 0) ? BOOK_HEAD_B : BOOK_HEAD_A;
   if ( sizeof(u3_book_head) != pwrite(txt_u->fid_i, &txt_u->hed_u,
                                       sizeof(u3_book_head), slot_d) )
   {
@@ -91,7 +91,7 @@ _book_save_head(u3_book* txt_u)
     return c3n;
   }
 
-  txt_u->act_w = (txt_u->act_w == 0) ? 1 : 0;
+  txt_u->act_h = (txt_u->act_h == 0) ? 1 : 0;
   return c3y;
 }
 
@@ -204,12 +204,12 @@ _book_make_head(u3_book* txt_u)
   c3_d  las_d = txt_u->hed_u.las_d;
 
   memset(&txt_u->hed_u, 0, sizeof(u3_book_head));
-  txt_u->hed_u.mag_w = BOOK_MAGIC;
-  txt_u->hed_u.ver_w = BOOK_VERSION;
+  txt_u->hed_u.mag_h = BOOK_MAGIC;
+  txt_u->hed_u.ver_h = BOOK_VERSION;
   txt_u->hed_u.fir_d = fir_d;
   txt_u->hed_u.las_d = las_d;
   txt_u->hed_u.seq_d = 0;
-  txt_u->hed_u.crc_w = _book_head_crc(&txt_u->hed_u);
+  txt_u->hed_u.crc_h = _book_head_crc(&txt_u->hed_u);
 
   ret_zs = pwrite(txt_u->fid_i, &txt_u->hed_u,
                   sizeof(u3_book_head), BOOK_HEAD_A);
@@ -242,7 +242,7 @@ _book_make_head(u3_book* txt_u)
     return c3n;
   }
 
-  txt_u->act_w = 0;  //  start with slot A as active
+  txt_u->act_h = 0;  //  start with slot A as active
 
   return c3y;
 }
@@ -252,26 +252,26 @@ _book_make_head(u3_book* txt_u)
 static c3_o
 _book_take_head(const u3_book_head* hed_u, c3_o val_o,
                 const u3_book_head* deh_u, c3_o lav_o,
-                u3_book_head* out_u, c3_w* act_w)
+                u3_book_head* out_u, c3_h* act_h)
 {
   if ( c3y == val_o && c3y == lav_o ) {
     if ( hed_u->seq_d >= deh_u->seq_d ) {
       *out_u = *hed_u;
-      if ( act_w ) *act_w = 0;  //  A
+      if ( act_h ) *act_h = 0;  //  A
     } else {
       *out_u = *deh_u;
-      if ( act_w ) *act_w = 1;  //  B
+      if ( act_h ) *act_h = 1;  //  B
     }
     return c3y;
   }
   if ( c3y == val_o ) {
     *out_u = *hed_u;
-    if ( act_w ) *act_w = 0;    //  A
+    if ( act_h ) *act_h = 0;    //  A
     return c3y;
   }
   if ( c3y == lav_o ) {
     *out_u = *deh_u;
-    if ( act_w ) *act_w = 1;    //  B
+    if ( act_h ) *act_h = 1;    //  B
     return c3y;
   }
   return c3n;
@@ -283,7 +283,7 @@ _book_take_head(const u3_book_head* hed_u, c3_o val_o,
 **   with the higher sequence number. this implements the LMDB-style
 **   double-buffered commit protocol.
 **
-**   on success, txt_u->hed_u contains the valid header and txt_u->act_w
+**   on success, txt_u->hed_u contains the valid header and txt_u->act_h
 **   is set to the active slot index (0 or 1).
 */
 static c3_o
@@ -312,7 +312,7 @@ _book_read_head(u3_book* txt_u)
   }
 
   if ( c3n == _book_take_head(&hed_a, val_a, &hed_b, val_b,
-                                 &txt_u->hed_u, &txt_u->act_w) ) {
+                                 &txt_u->hed_u, &txt_u->act_h) ) {
     fprintf(stderr, "book: no valid header found\r\n");
     return c3n;
   }
@@ -532,10 +532,10 @@ _book_scan_back(u3_book* txt_u, c3_d* off_d)
         return c3n;
       }
 
-      c3_w sum_w = (c3_w)crc32(0, bat_y, byt_d);
+      c3_h sum_h = (c3_h)crc32(0, bat_y, byt_d);
       c3_free(bat_y);
 
-      if ( sum_w != txt_u->hed_u.sum_w ) {
+      if ( sum_h != txt_u->hed_u.sum_h ) {
         fprintf(stderr, "book: batch checksum mismatch\r\n");
         *off_d = BOOK_DEED_BASE;
         return c3n;
@@ -632,7 +632,7 @@ _book_scan_fore(u3_book* txt_u, c3_d* off_d)
 
     //  update header to match recovered state
     txt_u->hed_u.las_d = las_d;
-    txt_u->hed_u.sum_w = 0;
+    txt_u->hed_u.sum_h = 0;
     txt_u->hed_u.bat_w = 0;
     _book_save_head(txt_u);
   } else {
@@ -696,10 +696,10 @@ _book_check_batch(u3_book* txt_u)
     return;
   }
 
-  c3_w sum_w = (c3_w)crc32(0, bat_y, byt_d);
+  c3_h sum_h = (c3_h)crc32(0, bat_y, byt_d);
   c3_free(bat_y);
 
-  if ( sum_w == txt_u->hed_u.sum_w ) {
+  if ( sum_h == txt_u->hed_u.sum_h ) {
     return;  //  checksum valid
   }
 
@@ -738,7 +738,7 @@ _book_check_batch(u3_book* txt_u)
   txt_u->off_d       = cur_d;
   txt_u->las_d       = las_d;
   txt_u->hed_u.las_d = las_d;
-  txt_u->hed_u.sum_w = 0;
+  txt_u->hed_u.sum_h = 0;
   txt_u->hed_u.bat_w = 0;
   _book_save_head(txt_u);
 }
@@ -937,7 +937,7 @@ u3_book_stat(const c3_c* log_c)
 
   fprintf(stderr, "book info:\r\n");
   fprintf(stderr, "  file: %s\r\n", log_c);
-  fprintf(stderr, "  format: %u\r\n", hed_u.ver_w);
+  fprintf(stderr, "  format: %u\r\n", hed_u.ver_h);
   fprintf(stderr, "  first event: %" PRIu64 "\r\n", hed_u.fir_d);
   fprintf(stderr, "  last event: %" PRIu64 "\r\n", hed_u.las_d);
   fprintf(stderr, "  sequence: %" PRIu64 "\r\n", hed_u.seq_d);
@@ -965,9 +965,9 @@ u3_book_stat(const c3_c* log_c)
     if ( ret_zs == sizeof(u3_book_meta) ) {
       fprintf(stderr, "\r\ndisk metadata:\r\n");
       fprintf(stderr, "  who: %s\r\n", u3_ship_to_string(met_u.who_d));
-      fprintf(stderr, "  version: %u\r\n", met_u.ver_w);
+      fprintf(stderr, "  version: %u\r\n", met_u.ver_h);
       fprintf(stderr, "  fake: %s\r\n", _(met_u.fak_o) ? "yes" : "no");
-      fprintf(stderr, "  life: %u\r\n", met_u.lif_w);
+      fprintf(stderr, "  life: %u\r\n", met_u.lif_h);
     }
     close(met_i);
   }
@@ -1033,7 +1033,7 @@ u3_book_save(u3_book* txt_u,
   struct iovec iov_u[max_ded_d * 3];
   c3_d now_d = txt_u->off_d;
   c3_d dun_d = 0;
-  c3_w chk_w = (c3_w)crc32(0, Z_NULL, 0);
+  c3_h chk_h = (c3_h)crc32(0, Z_NULL, 0);
 
   while ( dun_d < len_d ) {
     c3_d cun_d = c3_min(len_d - dun_d, max_ded_d);
@@ -1051,9 +1051,9 @@ u3_book_save(u3_book* txt_u,
       iov_u[idx_d + 2].iov_base = &siz_i[src_d];
       iov_u[idx_d + 2].iov_len  = sizeof(c3_d);
 
-      chk_w = (c3_w)crc32(chk_w, (const c3_y*)&siz_i[src_d], sizeof(c3_d));
-      chk_w = (c3_w)crc32(chk_w, buf_y, siz_i[src_d]);
-      chk_w = (c3_w)crc32(chk_w, (const c3_y*)&siz_i[src_d], sizeof(c3_d));
+      chk_h = (c3_h)crc32(chk_h, (const c3_y*)&siz_i[src_d], sizeof(c3_d));
+      chk_h = (c3_h)crc32(chk_h, buf_y, siz_i[src_d]);
+      chk_h = (c3_h)crc32(chk_h, (const c3_y*)&siz_i[src_d], sizeof(c3_d));
 
       cun_z += sizeof(c3_d) + siz_i[src_d] + sizeof(c3_d);
     }
@@ -1072,7 +1072,7 @@ u3_book_save(u3_book* txt_u,
 
   c3_d new_las_d = eve_d + len_d - 1;
   txt_u->hed_u.las_d = new_las_d;
-  txt_u->hed_u.sum_w = chk_w;
+  txt_u->hed_u.sum_h = chk_h;
   txt_u->hed_u.bat_w = len_d;
 
   //  commit header: write to inactive slot, fsync, swap active
@@ -1181,7 +1181,7 @@ u3_book_read_meta(u3_book*    txt_u,
   }
 
   if ( 0 == strcmp(key_c, "version") ) {
-    read_f(ptr_v, sizeof(c3_w), &met_u.ver_w);
+    read_f(ptr_v, sizeof(c3_h), &met_u.ver_h);
   }
   else if ( 0 == strcmp(key_c, "who") ) {
     read_f(ptr_v, sizeof(c3_d[2]), met_u.who_d);
@@ -1190,7 +1190,7 @@ u3_book_read_meta(u3_book*    txt_u,
     read_f(ptr_v, sizeof(c3_o), &met_u.fak_o);
   }
   else if ( 0 == strcmp(key_c, "life") ) {
-    read_f(ptr_v, sizeof(c3_w), &met_u.lif_w);
+    read_f(ptr_v, sizeof(c3_h), &met_u.lif_h);
   }
   else {
     read_f(ptr_v, -1, 0);
@@ -1217,8 +1217,8 @@ u3_book_save_meta(u3_book*    txt_u,
   }
 
   if ( 0 == strcmp(key_c, "version") ) {
-    if ( val_z != sizeof(c3_w) ) return c3n;
-    memcpy(&met_u.ver_w, val_p, val_z);
+    if ( val_z != sizeof(c3_h) ) return c3n;
+    memcpy(&met_u.ver_h, val_p, val_z);
   }
   else if ( 0 == strcmp(key_c, "who") ) {
     if ( val_z != sizeof(c3_d[2]) ) return c3n;
@@ -1229,8 +1229,8 @@ u3_book_save_meta(u3_book*    txt_u,
     memcpy(&met_u.fak_o, val_p, val_z);
   }
   else if ( 0 == strcmp(key_c, "life") ) {
-    if ( val_z != sizeof(c3_w) ) return c3n;
-    memcpy(&met_u.lif_w, val_p, val_z);
+    if ( val_z != sizeof(c3_h) ) return c3n;
+    memcpy(&met_u.lif_h, val_p, val_z);
   }
   else {
     return c3n;

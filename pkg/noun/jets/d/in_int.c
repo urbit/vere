@@ -23,7 +23,9 @@ u3qdi_int(u3_noun a, u3_noun b)
       u3x_cell(a, &n_a, &lr_a);
       u3x_cell(b, &n_b, &lr_b);
 
-      if ( c3y == u3qc_mor(n_a, n_b) ) {
+      //  as the hoon: the root of .a comes first in +mor
+      //
+      if ( c3n == u3qc_mor(n_a, n_b) ) {
         u3_noun c;
         c = a;    a    = b;    b    = c;
         c = n_a;  n_a  = n_b;  n_b  = c;
@@ -60,6 +62,6 @@ u3_noun
 u3wdi_int(u3_noun cor)
 {
   u3_noun a, b;
-  u3x_mean(cor, u3x_sam, &b, u3x_con_sam, &a, 0);
+  u3x_mean(cor, {u3x_sam, &b}, {u3x_con_sam, &a});
   return u3qdi_int(a, b);
 }

@@ -13,13 +13,7 @@
            u3_atom d)
   {
     c3_w b_w, c_w;
-    if ( !_(u3a_is_cat(a)) || (a >= 32) ) {
-      return u3m_bail(c3__fail);
-    }
-    if ( !_(u3r_safe_word(b, &b_w)) ) {
-      return u3m_bail(c3__fail);
-    }
-    if ( !_(u3r_safe_word(c, &c_w)) ) {
+    if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
       return u3m_bail(c3__fail);
     }
 
@@ -27,11 +21,19 @@
       c3_g a_g   = a;
       c3_w len_w = u3r_met(a_g, d);
 
-      if ( (0 == c_w) || (b_w >= len_w) ) {
+      //  .len_w always fits a word: an offset that doesn't starts past
+      //  the end of .d, and a width that doesn't runs past it
+      //
+      if ( !_(u3r_safe_word(b, &b_w)) || (b_w >= len_w) ) {
         return 0;
       }
-      if ( b_w + c_w > len_w ) {
-        c_w = (len_w - b_w);
+      //  .b_w < .len_w here, so this can't wrap like .b_w + .c_w
+      //
+      if ( !_(u3r_safe_word(c, &c_w)) || (c_w > len_w - b_w) ) {
+        c_w = len_w - b_w;
+      }
+      if ( 0 == c_w ) {
+        return 0;
       }
       if ( (b_w == 0) && (c_w == len_w) ) {
         return u3k(d);
@@ -51,11 +53,12 @@
   {
     u3_noun a, b, c, d;
 
-    if ( (c3n == u3r_mean(cor, u3x_sam_2,  &a,
-                                u3x_sam_12, &b,
-                                u3x_sam_13, &c,
-                                u3x_sam_7,  &d, 0)) ||
-         (c3n == u3ud(a)) ||
+    a = u3h(u3h(u3t(cor)));
+    b = u3h(u3h(u3t(u3h(u3t(cor)))));
+    c = u3t(u3h(u3t(u3h(u3t(cor)))));
+    d = u3t(u3t(u3h(u3t(cor))));
+
+    if ( (c3n == u3ud(a)) ||
          (c3n == u3ud(b)) ||
          (c3n == u3ud(c)) ||
          (c3n == u3ud(d)) )
