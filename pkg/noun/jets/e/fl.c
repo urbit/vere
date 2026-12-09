@@ -20,6 +20,34 @@
     mpz_t a;
   } ea;
 
+  /* _fl_ea_ok(): is [b] a float, [e=@s a=@u]?
+  */
+  static c3_t
+  _fl_ea_ok(u3_noun b)
+  {
+    u3_noun e, a;
+
+    return (c3y == u3r_cell(b, &e, &a))
+        && (c3y == u3ud(e))
+        && (c3y == u3ud(a));
+  }
+
+  /* _fl_opt_ok(): are [b] options, [[p=@u v=@s w=@u] r=@tas d=@tas]?
+  */
+  static c3_t
+  _fl_opt_ok(u3_noun b)
+  {
+    u3_noun c, r, d, p, v, w;
+
+    return (c3y == u3r_trel(b, &c, &r, &d))
+        && (c3y == u3r_trel(c, &p, &v, &w))
+        && (c3y == u3ud(p))
+        && (c3y == u3ud(v))
+        && (c3y == u3ud(w))
+        && (c3y == u3ud(r))
+        && (c3y == u3ud(d));
+  }
+
   static void
   _satom_to_mp(mpz_t a_mp,
                u3_atom b)
@@ -335,10 +363,18 @@
   u3wef_lug(u3_noun cor)
   {
     u3_noun a, b, c, d, e;
-    a = u3x_at(u3x_sam, cor);
-    b = u3x_at(30, cor);
-    u3x_trel(a, &c, &d, &e);
 
+    //  a sample or options of another shape: the formula decides
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &a}, {30, &b}))
+       || (c3n == u3r_trel(a, &c, &d, &e))
+       || (c3n == u3ud(c))
+       || (c3n == u3ud(e))
+       || !_fl_ea_ok(d)
+       || !_fl_opt_ok(b) )
+    {
+      return u3_none;
+    }
     return u3qef_lug(d, b, c, e);
   }
 
@@ -443,8 +479,14 @@
   u3wef_drg(u3_noun cor)
   {
     u3_noun a, b;
-    a = u3x_at(u3x_sam, cor);
-    b = u3x_at(30, cor);
 
+    //  a sample or options of another shape: the formula decides
+    //
+    if (  (c3n == u3r_mean(cor, {u3x_sam, &a}, {30, &b}))
+       || !_fl_ea_ok(a)
+       || !_fl_opt_ok(b) )
+    {
+      return u3_none;
+    }
     return u3qef_drg(a, b);
   }
