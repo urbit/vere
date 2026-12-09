@@ -1,0 +1,758 @@
+#!/usr/bin/env python3
+"""latom: end-to-end large-atom benchmarks against fake ships.
+
+Boots fresh fake ships from a pill, installs a few threads and an eyre
+generator (./hoon), and pushes payloads of increasing size through each
+i/o path. For every (scenario, size) it records whether the payload
+arrived whole, the wall time, the peak resident memory of the king and
+serf, and the growth of the event log.
+
+  latom.py run    --bin URBIT --pill PILL --label NAME [options]
+  latom.py report results/A.jsonl [results/B.jsonl ...]
+  latom.py list
+
+Only the standard library and `curl` are needed. One run at a time: fake
+galaxies use fixed ames ports.
+"""
+import argparse, http.server, json, os, shutil, signal, socket, subprocess
+import sys, threading, time, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KB, MB, GB = 1 << 10, 1 << 20, 1 << 30
+
+
+def size_of(txt):
+    txt = txt.strip().upper()
+    for suf, mul in (('K', KB), ('M', MB), ('G', GB)):
+        if txt.endswith(suf):
+            return int(float(txt[:-1]) * mul)
+    return int(txt)
+
+
+def human(n):
+    for suf, mul in (('G', GB), ('M', MB), ('K', KB)):
+        if n >= mul:
+            v = n / mul
+            return ('%d%s' % (v, suf)) if v == int(v) else ('%.1f%s' % (v, suf))
+    return str(n)
+
+
+# ---------------------------------------------------------------- nouns
+
+def cord(s):
+    return int.from_bytes(s if isinstance(s, bytes) else s.encode(), 'little')
+
+
+def path(s):
+    """'/a/b' -> [%a %b ~]"""
+    out = 0
+    for seg in reversed([x for x in s.split('/') if x]):
+        out = (cord(seg), out)
+    return out
+
+
+def _mat(a):
+    if a == 0:
+        return (1, 1)
+    b = a.bit_length()
+    c = b.bit_length()
+    return (c + c + b,
+            (1 << c) | ((b & ((1 << (c - 1)) - 1)) << (c + 1)) | (a << (c + c)))
+
+
+def jam(n):
+    """jam a noun (ints and 2-tuples) to bytes. no backreferences: valid,
+    and the nouns we send are small trees with at most one large atom."""
+    chunks = []          # (bit length, int)
+
+    def go(n):
+        if isinstance(n, int):
+            l, v = _mat(n)
+            chunks.append((l + 1, v << 1))
+        else:
+            chunks.append((2, 1))
+            go(n[0])
+            go(n[1])
+    go(n)
+    out, pos = 0, 0
+    # fold small chunks first; shift the (single) large one once
+    for l, v in chunks:
+        out |= v << pos
+        pos += l
+    return out.to_bytes((pos + 7) // 8, 'little')
+
+
+def cue(buf):
+    """cue bytes to a noun. reads windows of the buffer, so a large atom
+    costs one slice, not a shift of the whole message per bit."""
+    refs = {}
+
+    def bits(pos, n):
+        if n == 0:
+            return 0
+        lo, hi = pos >> 3, (pos + n + 7) >> 3
+        v = int.from_bytes(buf[lo:hi], 'little') >> (pos & 7)
+        return v & ((1 << n) - 1)
+
+    def rub(pos):
+        c = 0
+        while not bits(pos + c, 1):
+            c += 1
+        if c == 0:
+            return (1, 0)
+        b = (1 << (c - 1)) | bits(pos + c + 1, c - 1)
+        return (c + c + b, bits(pos + c + c, b))
+
+    # iterative, to survive long lists
+    stack, out = [('noun', 0)], []
+    while stack:
+        op, pos = stack.pop()
+        if op == 'noun':
+            if not bits(pos, 1):
+                l, v = rub(pos + 1)
+                refs[pos] = v
+                out.append((l + 1, v))
+            elif not bits(pos + 1, 1):
+                stack.append(('tail', pos))
+                stack.append(('noun', pos + 2))
+            else:
+                l, r = rub(pos + 2)
+                out.append((2 + l, refs[r]))
+        elif op == 'tail':
+            l1, _ = out[-1]
+            stack.append(('cons', pos))
+            stack.append(('noun', pos + 2 + l1))
+        else:
+            l2, t = out.pop()
+            l1, h = out.pop()
+            v = (h, t)
+            refs[pos] = v
+            out.append((2 + l1 + l2, v))
+    return out[0][1]
+
+
+# ---------------------------------------------------------------- ships
+
+class Dead(Exception):
+    pass
+
+
+class Ship:
+    def __init__(self, name, num, work, args):
+        self.name, self.num = name, num
+        self.pier = os.path.join(work, name)
+        self.log = os.path.join(work, name + '.log')
+        self.args = args
+        self.king = None
+
+    def boot(self):
+        shutil.rmtree(self.pier, ignore_errors=True)
+        cmd = [self.args.bin, '-t', '--lite-boot', '--fake', self.name,
+               '--bootstrap', self.args.pill, '--pier', self.pier]
+        cmd += self.args.urbit_arg
+        self.logf = open(self.log, 'wb')
+        self.king = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                     stdout=self.logf, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+
+    def wait_live(self, timeout=300):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.king.poll() is not None:
+                raise Dead('%s exited during boot' % self.name)
+            try:
+                txt = open(self.log, 'rb').read()
+            except OSError:
+                txt = b''
+            if b'): live' in txt and os.path.exists(self.ports_file()):
+                time.sleep(3)
+                return
+            time.sleep(0.5)
+        raise Dead('%s did not boot in %ds' % (self.name, timeout))
+
+    def ports_file(self):
+        return os.path.join(self.pier, '.http.ports')
+
+    def port(self, kind):
+        for line in open(self.ports_file()):
+            f = line.split()
+            if len(f) == 3 and f[2] == kind:
+                return int(f[0])
+        raise Dead('no %s port for %s' % (kind, self.name))
+
+    def serf(self):
+        try:
+            out = subprocess.run(['pgrep', '-P', str(self.king.pid)],
+                                 capture_output=True, text=True).stdout.split()
+            return int(out[0]) if out else None
+        except Exception:
+            return None
+
+    def alive(self):
+        return self.king is not None and self.king.poll() is None and self.serf()
+
+    def check(self):
+        if not self.alive():
+            raise Dead('%s died: %s' % (self.name, self.tail()))
+
+    def tail(self, n=3):
+        try:
+            lines = open(self.log, 'rb').read().decode(errors='replace').splitlines()
+            return ' | '.join(l.strip() for l in lines[-n:] if l.strip())[:300]
+        except OSError:
+            return ''
+
+    def stop(self):
+        if self.king is None:
+            return
+        try:
+            os.killpg(self.king.pid, signal.SIGTERM)
+            self.king.wait(timeout=15)
+        except Exception:
+            try:
+                os.killpg(self.king.pid, signal.SIGKILL)
+            except Exception:
+                pass
+        self.king = None
+        try:
+            self.logf.close()
+        except Exception:
+            pass
+
+    # -- talking to the ship
+
+    def hood(self, gen, timeout=120):
+        """run a hood generator through lens. never used for threads or for
+        dojo expressions with large output: those wedge lens."""
+        body = json.dumps({'source': {'dojo': gen}, 'sink': {'app': 'hood'}}).encode()
+        req = urllib.request.Request('http://localhost:%d' % self.port('loopback'), data=body)
+        return urllib.request.urlopen(req, timeout=timeout).read()
+
+    def dojo(self, expr, timeout=60):
+        body = json.dumps({'source': {'dojo': expr}, 'sink': {'stdout': None}}).encode()
+        req = urllib.request.Request('http://localhost:%d' % self.port('loopback'), data=body)
+        return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+
+    def khan(self, thread, arg, timeout=60):
+        """run a thread from %base over the conn socket. returns its product."""
+        cwd = os.getcwd()
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            os.chdir(os.path.join(self.pier, '.urb'))   # sun_path is short
+            s.settimeout(timeout)
+            s.connect('conn.sock')
+        finally:
+            os.chdir(cwd)
+        try:
+            msg = jam((7, (cord('fyrd'), (cord('base'), (cord(thread),
+                      (cord('noun'), (cord('noun'), arg)))))))
+            s.sendall(b'\x00' + len(msg).to_bytes(4, 'little') + msg)
+
+            def rd(k):
+                d = bytearray()
+                while len(d) < k:
+                    x = s.recv(min(k - len(d), 1 << 20))
+                    if not x:
+                        raise EOFError('conn closed')
+                    d += x
+                return bytes(d)
+            hed = rd(5)
+            r = cue(rd(int.from_bytes(hed[1:], 'little')))
+        finally:
+            s.close()
+        if r[0] == 0 or r[1][0] != cord('avow'):
+            raise RuntimeError('conn: %r' % (str(r)[:200],))
+        if r[1][1][0] != 0:
+            raise RuntimeError('thread %s failed: %s' % (thread, goof(r[1][1][1])))
+        return r[1][1][1][1]
+
+    def log_bytes(self):
+        tot = 0
+        for root, _, files in os.walk(os.path.join(self.pier, '.urb', 'log')):
+            for f in files:
+                if f == 'data.mdb':
+                    tot += os.stat(os.path.join(root, f)).st_blocks * 512
+        return tot
+
+
+def goof(n):
+    """best-effort rendering of a goof's mote"""
+    try:
+        return n[0].to_bytes((n[0].bit_length() + 7) // 8, 'little').decode()
+    except Exception:
+        return str(n)[:120]
+
+
+class Sampler(threading.Thread):
+    """peak resident memory of each ship's king and serf, in bytes"""
+
+    def __init__(self, ships):
+        super().__init__(daemon=True)
+        self.pids = {}
+        for sh in ships:
+            self.pids[sh.name + '.king'] = sh.king.pid
+            self.pids[sh.name + '.serf'] = sh.serf()
+        self.base, self.peak = {}, {}
+        self.done = threading.Event()
+        self.sample(first=True)
+
+    def sample(self, first=False):
+        ids = [str(p) for p in self.pids.values() if p]
+        out = subprocess.run(['ps', '-o', 'pid=,rss=', '-p', ','.join(ids)],
+                             capture_output=True, text=True).stdout
+        rss = {}
+        for line in out.splitlines():
+            f = line.split()
+            if len(f) == 2:
+                rss[int(f[0])] = int(f[1]) * 1024
+        for k, p in self.pids.items():
+            v = rss.get(p, 0)
+            if first:
+                self.base[k] = v
+            self.peak[k] = max(self.peak.get(k, 0), v)
+
+    def run(self):
+        while not self.done.wait(0.1):
+            self.sample()
+
+    def finish(self):
+        self.done.set()
+        self.join()
+        return self.base, self.peak
+
+
+# ---------------------------------------------------------------- fixtures
+
+class Origin:
+    """a local http origin: GET /<n> streams n bytes"""
+
+    def __init__(self):
+        blk = b'latom' * (MB // 5 + 1)
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
+            def do_GET(self):
+                n = int(self.path.strip('/') or 0)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(n))
+                self.end_headers()
+                while n > 0:
+                    k = min(n, MB)
+                    self.wfile.write(blk[:k])
+                    n -= k
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+
+
+def make_file(pax, n):
+    """n bytes, no zero bytes, so the atom is exactly n bytes long"""
+    blk = bytes((i % 251) + 1 for i in range(MB))
+    with open(pax, 'wb') as f:
+        left = n
+        while left > 0:
+            k = min(left, MB)
+            f.write(blk[:k])
+            left -= k
+
+
+class Ctx:
+    def __init__(self, args):
+        self.args = args
+        self.work = args.work
+        self.zod = Ship('zod', 0, self.work, args)
+        self.nec = Ship('nec', 1, self.work, args)
+        self.origin = Origin()
+        self.payload = os.path.join(self.work, 'payload.bin')
+
+    def ships(self, two):
+        return [self.zod, self.nec] if two else [self.zod]
+
+    def up(self, two, mesa=False):
+        self.down()
+        ships = self.ships(two)
+        for sh in ships:
+            sh.boot()
+        for sh in ships:
+            sh.wait_live()
+        if mesa:
+            self.zod.hood('+hood/pass [%a %mate [~ ~nec] |]')
+            self.nec.hood('+hood/pass [%a %mate [~ ~zod] |]')
+            time.sleep(2)
+        for sh in ships:
+            sh.hood('+hood/mount %base')
+        for sh in ships:
+            self.wait_for(lambda: os.path.isdir(os.path.join(sh.pier, 'base', 'ted')), 60)
+            for sub in ('gen', 'ted'):
+                src = os.path.join(HERE, 'hoon', sub)
+                for f in os.listdir(src):
+                    shutil.copy(os.path.join(src, f), os.path.join(sh.pier, 'base', sub, f))
+            sh.hood('+hood/commit %base')
+        for sh in ships:
+            self.wait_for(lambda: self.try_khan(sh, 'latom-len', 5) == 1, 120)
+        self.zod.hood('+hood/eyre/serve /latom %base /gen/latom-http/hoon')
+        time.sleep(1)
+
+    def try_khan(self, sh, thread, arg):
+        try:
+            return sh.khan(thread, arg, timeout=30)
+        except Exception:
+            return None
+
+    def wait_for(self, fn, timeout, ships=None):
+        end = time.time() + timeout
+        while time.time() < end:
+            if fn():
+                return True
+            for sh in (ships or []):
+                sh.check()
+            time.sleep(0.25)
+        raise TimeoutError('timed out after %ds' % timeout)
+
+    def down(self):
+        for sh in (self.zod, self.nec):
+            sh.stop()
+
+    def url(self, tail):
+        return 'http://localhost:%d%s' % (self.zod.port('public'), tail)
+
+    def commit_file(self, n, timeout):
+        """put an n-byte %atom file in zod's %base and wait for clay to have it.
+        returns (file name, seconds from |commit to the new revision)."""
+        nam = 'f%d' % n
+        os.makedirs(os.path.join(self.zod.pier, 'base', 'latom'), exist_ok=True)
+        make_file(os.path.join(self.zod.pier, 'base', 'latom', nam + '.atom'), n)
+        rev = self.zod.khan('latom-rev', cord('base'))
+        t0 = time.time()
+        self.zod.hood('+hood/commit %base', timeout=timeout)
+        self.wait_for(lambda: self.zod.khan('latom-rev', cord('base'), timeout=timeout) > rev,
+                      timeout, [self.zod])
+        dt = time.time() - t0
+        got = self.zod.khan('latom-size', (cord('base'), path('/latom/%s/atom' % nam)), timeout=timeout)
+        if got != n:
+            raise RuntimeError('clay has %d bytes, wanted %d' % (got, n))
+        return nam, dt
+
+
+# ---------------------------------------------------------------- scenarios
+#
+# each takes (ctx, n, timeout) and returns (seconds, note). it raises on a
+# wrong or missing result. `two` ships and `mesa` are per-scenario setup.
+
+def curl(args, timeout):
+    r = subprocess.run(['curl', '-s', '--max-time', str(int(timeout))] + args,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError('curl exit %d' % r.returncode)
+    return r.stdout
+
+
+def s_http_upload(c, n, t):
+    make_file(c.payload, n)
+    t0 = time.time()
+    out = curl(['-T', c.payload, '-H', 'Expect:', '-w', ' %{http_code}', c.url('/latom/put')], t)
+    dt = time.time() - t0
+    if out.strip() != '%d 200' % n:
+        raise RuntimeError('got %r' % out.strip()[:80])
+    return dt, ''
+
+
+def s_http_download(c, n, t):
+    t0 = time.time()
+    out = curl(['-o', '/dev/null', '-w', '%{size_download} %{http_code}', c.url('/latom/get/%d' % n)], t)
+    dt = time.time() - t0
+    if out.strip() != '%d 200' % n:
+        raise RuntimeError('got %r' % out.strip()[:80])
+    return dt, ''
+
+
+def s_http_range(c, n, t):
+    """one 4MiB range from the middle of a committed file, by the runtime's
+    /_~_/ scry path, then the same range again (runtime cache)."""
+    nam, _ = c.commit_file(n, t)
+    code = c.zod.dojo('+code').strip().strip('"').replace('\\n', '')
+    jar = os.path.join(c.work, 'cookies')
+    curl(['-c', jar, '-d', 'password=' + code, '-o', '/dev/null', c.url('/~/login')], 30)
+    beg = (n // 2) & ~(4 * MB - 1)
+    end = min(beg + 4 * MB, n) - 1
+    args = ['-b', jar, '-H', 'Range: bytes=%d-%d' % (beg, end), '-o', '/dev/null',
+            '-w', '%{size_download} %{http_code}', c.url('/_~_/=/=/=/cx/latom/%s/atom' % nam)]
+    t0 = time.time()
+    out = curl(args, t)
+    dt = time.time() - t0
+    want = end - beg + 1
+    if out.split()[:1] != [str(want)] or out.split()[1:] not in (['206'], ['200']):
+        raise RuntimeError('got %r, wanted %d bytes' % (out.strip()[:80], want))
+    t1 = time.time()
+    curl(args, t)
+    return dt, 'repeat %.2fs' % (time.time() - t1)
+
+
+def s_iris_fetch(c, n, t):
+    t0 = time.time()
+    got = c.zod.khan('latom-fetch', cord('http://127.0.0.1:%d/%d' % (c.origin.port, n)), timeout=t)
+    dt = time.time() - t0
+    if got != n:
+        raise RuntimeError('got %d bytes' % got)
+    return dt, ''
+
+
+def s_clay_commit(c, n, t):
+    _, dt = c.commit_file(n, t)
+    return dt, ''
+
+
+def s_clay_mount(c, n, t):
+    nam, _ = c.commit_file(n, t)
+    out = os.path.join(c.zod.pier, 'base', 'latom', nam + '.atom')
+    c.zod.hood('+hood/unmount %base', timeout=t)
+    c.wait_for(lambda: not os.path.exists(out), t, [c.zod])
+    t0 = time.time()
+    c.zod.hood('+hood/mount %base', timeout=t)
+    c.wait_for(lambda: os.path.exists(out) and os.path.getsize(out) == n, t, [c.zod])
+    return time.time() - t0, 'whole desk remounted'
+
+
+def s_clay_remote(c, n, t):
+    c.zod.hood('+hood/public %base')
+    nam, _ = c.commit_file(n, t)
+    t0 = time.time()
+    got = c.nec.khan('latom-read', (0, (cord('base'), path('/latom/%s/atom' % nam))), timeout=t)
+    dt = time.time() - t0
+    if got != n:
+        raise RuntimeError('got %d bytes' % got)
+    return dt, ''
+
+
+def s_poke(c, n, t):
+    t0 = time.time()
+    got = c.nec.khan('latom-poke', (0, n), timeout=t)
+    dt = time.time() - t0
+    if got != n:
+        raise RuntimeError('got %r' % (got,))
+    return dt, ''
+
+
+def s_conn_result(c, n, t):
+    t0 = time.time()
+    got = c.zod.khan('latom-make', n, timeout=t)
+    dt = time.time() - t0
+    if (got.bit_length() + 7) // 8 != n:
+        raise RuntimeError('got %d bytes' % ((got.bit_length() + 7) // 8))
+    return dt, ''
+
+
+def s_conn_arg(c, n, t):
+    arg = int.from_bytes(b'a' * n, 'little')
+    t0 = time.time()
+    got = c.zod.khan('latom-len', arg, timeout=t)
+    dt = time.time() - t0
+    if got != n:
+        raise RuntimeError('got %r' % (got,))
+    return dt, ''
+
+
+BIG = '1M 16M 64M 128M 256M 512M 1G 2G 4G'
+NET = '64K 1M 16M 64M 128M 256M 512M 1G'
+SCENARIOS = {
+    #  name: (function, two ships, mesa, default sizes, what it exercises)
+    'http-upload':       (s_http_upload,   False, False, BIG, 'PUT body -> eyre generator'),
+    'http-download':     (s_http_download, False, False, BIG, 'eyre generator -> GET body, one %start'),
+    'http-range':        (s_http_range,    False, False, '16M 64M 128M 256M 512M 1G', 'one 4MiB range of a clay file via /_~_/'),
+    'iris-fetch':        (s_iris_fetch,    False, False, BIG, 'iris GET from a local origin'),
+    'clay-commit':       (s_clay_commit,   False, False, BIG, 'mount file -> |commit'),
+    'clay-mount':        (s_clay_mount,    False, False, BIG, 'clay file -> |mount (%ergo)'),
+    'conn-result':       (s_conn_result,   False, False, '4K 64K 1M 16M 64M 128M 256M 512M', 'thread product -> conn socket'),
+    'conn-arg':          (s_conn_arg,      False, False, '4K 64K 1M 16M 64M 128M 256M 512M', 'conn socket -> thread argument'),
+    'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),
+    'mesa-poke':         (s_poke,          True,  True,  NET, 'poke nec -> zod over mesa'),
+    'clay-remote-ames':  (s_clay_remote,   True,  False, NET, 'nec reads a zod file over ames'),
+    'clay-remote-mesa':  (s_clay_remote,   True,  True,  NET, 'nec reads a zod file over mesa'),
+}
+
+
+# ---------------------------------------------------------------- runner
+
+def timeout_for(n, args):
+    return min(args.timeout_max, args.timeout_base + args.timeout_per_mb * n / MB)
+
+
+def run(args):
+    os.makedirs(args.work, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    names = args.only.split(',') if args.only else list(SCENARIOS)
+    skip = set(args.skip.split(',')) if args.skip else set()
+    c = Ctx(args)
+    ver = subprocess.run([args.bin, '--version'], capture_output=True, text=True)
+    version = (ver.stdout + ver.stderr).splitlines()[0] if (ver.stdout + ver.stderr) else '?'
+    out = open(args.out, 'a')
+
+    def emit(row):
+        row.update(label=args.label, version=version, when=int(time.time()))
+        out.write(json.dumps(row) + '\n')
+        out.flush()
+        m = lambda k: row.get(k, 0) / MB
+        print('%-18s %6s  %-8s %8.2fs  king %6.0fM  serf %6.0fM  log +%.0fM  %s' % (
+            row['scenario'], human(row['size']), row['result'], row.get('secs', 0),
+            m('king_peak'), m('serf_peak'), m('log_delta'), row.get('note', '')), flush=True)
+
+    try:
+        for name in names:
+            if name in skip:
+                continue
+            fn, two, mesa, sizes, _ = SCENARIOS[name]
+            todo = [size_of(s) for s in (args.sizes or sizes).split()]
+            todo = [n for n in todo if args.min_size <= n <= args.max_size]
+            if not todo:
+                continue
+            try:
+                c.up(two, mesa)
+            except Exception as e:
+                emit(dict(scenario=name, size=0, result='setup', note=str(e)[:200]))
+                continue
+            for n in todo:
+                t = timeout_for(n, args)
+                ships = c.ships(two)
+                sam = Sampler(ships)
+                sam.start()
+                log0 = c.zod.log_bytes()
+                row = dict(scenario=name, size=n)
+                t0 = time.time()
+                try:
+                    secs, note = fn(c, n, t)
+                    row.update(result='ok', secs=secs, note=note)
+                except Exception as e:
+                    dead = [sh for sh in ships if not sh.alive()]
+                    kind = 'crash' if dead else ('timeout' if isinstance(e, (TimeoutError, socket.timeout)) or 'curl exit 28' in str(e) else 'fail')
+                    note = str(e)[:200]
+                    if dead:
+                        note = '%s died: %s' % (dead[0].name, dead[0].tail())
+                    row.update(result=kind, secs=time.time() - t0, note=note)
+                base, peak = sam.finish()
+                # the busier ship: zod receives in every scenario
+                row.update(king_base=base['zod.king'], king_peak=peak['zod.king'],
+                           serf_base=base['zod.serf'], serf_peak=peak['zod.serf'])
+                if two:
+                    row.update(nec_king_peak=peak['nec.king'], nec_serf_peak=peak['nec.serf'])
+                try:
+                    row['log_delta'] = c.zod.log_bytes() - log0
+                except Exception:
+                    pass
+                emit(row)
+                if row['result'] != 'ok':
+                    break
+    finally:
+        c.down()
+        c.origin.close()
+        try:
+            os.remove(c.payload)
+        except OSError:
+            pass
+        if not args.keep:
+            for sh in (c.zod, c.nec):
+                shutil.rmtree(sh.pier, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- report
+
+def load(paths):
+    rows = []
+    for p in paths:
+        for line in open(p):
+            if line.strip():
+                rows.append(json.loads(line))
+    return rows
+
+
+def report(args):
+    rows = load(args.files)
+    labels = []
+    for r in rows:
+        if r['label'] not in labels:
+            labels.append(r['label'])
+    last = {}
+    for r in rows:                         # later rows replace earlier ones
+        last[(r['label'], r['scenario'], r['size'])] = r
+    print('## Largest size that worked\n')
+    print('| Scenario | ' + ' | '.join(labels) + ' |')
+    print('|---|' + '---|' * len(labels))
+    for name in SCENARIOS:
+        cells = []
+        for lab in labels:
+            rs = sorted((r for (l, s, _), r in last.items() if l == lab and s == name), key=lambda r: r['size'])
+            if not rs:
+                cells.append('not run')
+                continue
+            ok = [r for r in rs if r['result'] == 'ok']
+            bad = [r for r in rs if r['result'] != 'ok']
+            cell = human(ok[-1]['size']) if ok else 'none'
+            if bad:
+                cell += ' (%s at %s)' % (bad[0]['result'], human(bad[0]['size']))
+            else:
+                cell += ' (largest tried)'
+            cells.append(cell)
+        print('| `%s` | ' % name + ' | '.join(cells) + ' |')
+    for lab in labels:
+        print('\n## %s\n' % lab)
+        vers = {r['version'] for r in rows if r['label'] == lab}
+        print('Binary: `%s`\n' % '`, `'.join(sorted(vers)))
+        print('| Scenario | Size | Result | Time | MB/s | King peak | Serf peak | Peak / size | Log growth | Note |')
+        print('|---|---|---|---|---|---|---|---|---|---|')
+        for name in SCENARIOS:
+            rs = sorted((r for (l, s, _), r in last.items() if l == lab and s == name), key=lambda r: r['size'])
+            for r in rs:
+                n = r['size']
+                secs = r.get('secs', 0)
+                kp, sp = r.get('king_peak', 0), r.get('serf_peak', 0)
+                over = (max(kp - r.get('king_base', 0), 0) + max(sp - r.get('serf_base', 0), 0)) / n if n else 0
+                rate = ('%.1f' % (n / MB / secs)) if (r['result'] == 'ok' and secs > 0) else ''
+                print('| `%s` | %s | %s | %.2f s | %s | %.0f MB | %.0f MB | %.1f× | %.0f MB | %s |' % (
+                    name, human(n), r['result'], secs, rate, kp / MB, sp / MB, over,
+                    r.get('log_delta', 0) / MB, r.get('note', '').replace('|', '/')))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('run')
+    r.add_argument('--bin', required=True, help='urbit binary')
+    r.add_argument('--pill', required=True, help='brass pill')
+    r.add_argument('--label', required=True, help='name for this configuration, e.g. develop-32')
+    r.add_argument('--out', help='results file (default results/<label>.jsonl)')
+    r.add_argument('--work', default='/tmp/latom-work', help='scratch directory for piers')
+    r.add_argument('--only', help='comma-separated scenarios')
+    r.add_argument('--skip', help='comma-separated scenarios')
+    r.add_argument('--sizes', help='sizes for every scenario, e.g. "1M 16M"')
+    r.add_argument('--min-size', type=size_of, default=0)
+    r.add_argument('--max-size', type=size_of, default=GB)
+    r.add_argument('--timeout-base', type=float, default=120)
+    r.add_argument('--timeout-per-mb', type=float, default=1.5)
+    r.add_argument('--timeout-max', type=float, default=900)
+    r.add_argument('--urbit-arg', action='append', default=[], help='extra argument for urbit, repeatable')
+    r.add_argument('--keep', action='store_true', help='keep the piers afterwards')
+    p = sub.add_parser('report')
+    p.add_argument('files', nargs='+')
+    sub.add_parser('list')
+    args = ap.parse_args()
+    if args.cmd == 'list':
+        for k, v in SCENARIOS.items():
+            print('%-18s %-45s %s' % (k, v[4], v[3]))
+    elif args.cmd == 'report':
+        report(args)
+    else:
+        args.bin = os.path.abspath(args.bin)
+        args.pill = os.path.abspath(args.pill)
+        args.out = args.out or os.path.join(HERE, 'results', args.label + '.jsonl')
+        run(args)
+
+
+if __name__ == '__main__':
+    main()
