@@ -566,10 +566,99 @@ _cs_cue_next(u3a_pile* pil_u,
   }
 }
 
+/* u3s_Cue_two: see serial.h. the first pass costs about what reading
+**              the input does: a third more for a cue of a few MB,
+**              whose tables are small and stay in the caches, and 4 to
+**              10% for a pill or a rock, whose tables don't (and are
+**              a tenth or less when read twice). below this, the
+**              tables are too small to matter.
+*/
+c3_d u3s_Cue_two = (c3_d)1 << 24;
+
+/* _cs_cue_mark(): the first of two passes: mark what the
+**                 backreferences name (see cue_rank.h). 0 if the
+**                 input doesn't read as a jam: the cue then reads it
+**                 in one pass, and fails as that does.
+*/
+static c3_t
+_cs_cue_mark(_cs_rank* ran_u, ur_bsr_t* red_u)
+{
+  c3_d pen_d = 1;  //  nouns yet to read
+
+  while ( pen_d ) {
+    c3_d         bit_d = red_u->bits;
+    ur_cue_tok_t tok_u;
+
+    if ( ur_cue_good != ur_bsr_next(red_u, &tok_u) ) {
+      return 0;
+    }
+
+    switch ( tok_u.tag ) {
+      default: u3_assert(0);
+
+      case ur_jam_cell: {
+        pen_d++;
+      } break;
+
+      case ur_jam_back: {
+        if ( 62 < tok_u.len ) {
+          return 0;
+        }
+
+        //  a reference forward, or to nothing, fails in the second
+        //
+        if ( tok_u.val < bit_d ) {
+          _cs_rank_mark(ran_u, tok_u.val);
+        }
+        pen_d--;
+      } break;
+
+      case ur_jam_atom: {
+        if ( 62 < tok_u.len ) {
+          ur_bsr_skip_any(red_u, tok_u.len);
+        }
+        pen_d--;
+      } break;
+    }
+  }
+
+  return 1;
+}
+
+/* _cs_cue_twice(): the first of two passes, if the input is long
+**                  enough and the reader can start again (else the
+**                  input is read once): ur_cue_gone if it couldn't.
+*/
+static ur_cue_res_e
+_cs_cue_twice(_cs_rank* ran_u, ur_bsr_t* red_u)
+{
+  c3_d len_d = ur_bsr_left(red_u);
+
+  //  the reader was just opened: positions count from where it is
+  //
+  u3_assert( !red_u->bits );
+
+  if (  (red_u->font && (!red_u->font->seek || red_u->font->error))
+     || (UINT64_MAX == len_d)
+     || ((len_d >> 3) < u3s_Cue_two)
+     || !_cs_rank_twice(ran_u, len_d) )
+  {
+    return ur_cue_good;
+  }
+
+  if ( !_cs_cue_mark(ran_u, red_u) ) {
+    _cs_rank_done(ran_u);
+    _cs_rank_init(ran_u, ran_u->ext_t);
+  }
+
+  return ur_bsr_restart(red_u) ? ur_cue_gone : ur_cue_good;
+}
+
 /* _cs_cue(): cue onto the road from an open reader: the noun, or
 **            u3_none and the failure in [res_e]. its tables are in the
 **            yards, the tiers on an inner road's heap or off the loom
-**            at home (see cue_rank.h).
+**            at home (see cue_rank.h). a long input that can be read
+**            again is read twice, keeping only what is referred to.
 **
 **   past a yard's ceiling, a cue on an inner road bails (%meme); at
 **   home its table moves off the loom. any other failure frees what
@@ -590,6 +679,14 @@ _cs_cue(ur_bsr_t* red_u, ur_cue_res_e* res_e)
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
   _cs_rank_init(&ran_u, ( &(u3H->rod_u) == u3R ));
+
+  //  a reader that couldn't start again has nothing left to read
+  //
+  if ( ur_cue_good != (rez_e = _cs_cue_twice(&ran_u, red_u)) ) {
+    _cs_rank_done(&ran_u);
+    *res_e = rez_e;
+    return u3_none;
+  }
 
   //  one call site for the read: it is inlined into this loop
   //

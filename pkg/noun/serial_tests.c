@@ -2305,6 +2305,156 @@ _test_cue_yard(void)
   return ret_i;
 }
 
+/* _cue_twice_one(): cue [byt_y] once and twice: the same noun, or the
+**                   same failure.
+*/
+static c3_i
+_cue_twice_one(const c3_c* cap_c, c3_w i_w, c3_w len_w, const c3_y* byt_y)
+{
+  c3_d    two_d = u3s_Cue_two;
+  c3_i    ret_i = 1;
+  u3_weak one, two;
+  u3_noun pon, pow;
+
+  u3s_Cue_two = c3_d_max;
+  one = u3s_cue_xeno(len_w, byt_y);
+  pon = u3m_soft(0, u3s_cue_atom, u3i_bytes(len_w, byt_y));
+  u3s_Cue_two = 0;
+  two = u3s_cue_xeno(len_w, byt_y);
+  pow = u3m_soft(0, u3s_cue_atom, u3i_bytes(len_w, byt_y));
+  u3s_Cue_two = two_d;
+
+  if (  ((u3_none == one) != (u3_none == two))
+     || ((u3_none != one) && (c3n == u3r_sing(one, two))) )
+  {
+    fprintf(stderr, "\033[31mcue twice %s %u: xeno differs\033[0m\r\n",
+                    cap_c, (unsigned)i_w);
+    ret_i = 0;
+  }
+
+  if ( (u3h(pon) != u3h(pow)) || (c3n == u3r_sing(u3t(pon), u3t(pow))) ) {
+    fprintf(stderr, "\033[31mcue twice %s %u: bytes differ\033[0m\r\n",
+                    cap_c, (unsigned)i_w);
+    ret_i = 0;
+  }
+
+  if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mcue twice %s %u: yards in use\033[0m\r\n",
+                    cap_c, (unsigned)i_w);
+    ret_i = 0;
+  }
+
+  if ( u3_none != one ) u3z(one);
+  if ( u3_none != two ) u3z(two);
+  u3z(pon);
+  u3z(pow);
+
+  return ret_i;
+}
+
+/* _test_cue_twice(): every cue test again, every input read twice; a
+**                    jam with references, each bit flipped and cut at
+**                    each byte, read once and twice; and a pipe, which
+**                    is read once.
+*/
+static c3_i
+_test_cue_twice(void)
+{
+  c3_d    two_d = u3s_Cue_two;
+  c3_i    ret_i = 1;
+  u3_noun som   = u3_nul;
+  c3_y*   byt_y;
+  c3_w    len_w, i_w;
+
+  u3s_Cue_two = 0;
+
+  ret_i &= _test_jam_roundtrip();
+  ret_i &= _test_cue_widths();
+  ret_i &= _test_cue_short();
+  ret_i &= _test_cue_xeno_fail();
+  ret_i &= _test_cue_rank();
+  ret_i &= _test_cue_yard();
+
+  u3s_Cue_two = two_d;
+
+  //  cells, each followed by a reference to one a third as far in,
+  //  an atom of 40 bits, and a reference to the atom
+  //
+  {
+    u3_noun cel[100];
+
+    for ( i_w = 0; i_w < 100; i_w++ ) {
+      cel[i_w] = u3nc(i_w, u3i_chub(0xfedcba9876ULL + i_w));
+    }
+    for ( i_w = 100; i_w--; ) {
+      som = u3nc(u3k(cel[i_w]), u3nc(u3k(cel[i_w / 3]), som));
+    }
+    for ( i_w = 0; i_w < 100; i_w++ ) {
+      u3z(cel[i_w]);
+    }
+  }
+
+  byt_y = _rank_jam(som, &len_w);
+
+  ret_i &= _cue_twice_one("whole", 0, len_w, byt_y);
+
+  for ( i_w = 0; i_w < (len_w << 3); i_w++ ) {
+    byt_y[i_w >> 3] ^= (c3_y)(1 << (i_w & 7));
+    ret_i &= _cue_twice_one("flip", i_w, len_w, byt_y);
+    byt_y[i_w >> 3] ^= (c3_y)(1 << (i_w & 7));
+  }
+
+  for ( i_w = 1; i_w < len_w; i_w++ ) {
+    ret_i &= _cue_twice_one("cut", i_w, i_w, byt_y);
+  }
+
+#if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+  //  a pipe can't start again: one pass
+  //
+  if ( len_w <= 4096 ) {
+    c3_i      pip_i[2];
+    c3_y      buf_y[64];
+    ur_font_t fon_u;
+    u3_weak     out;
+
+    u3s_Cue_two = 0;
+
+    if (  (0 != pipe(pip_i))
+       || ((ssize_t)len_w != write(pip_i[1], byt_y, len_w)) )
+    {
+      fprintf(stderr, "\033[31mcue twice: pipe failed\033[0m\r\n");
+      ret_i = 0;
+    }
+    else {
+      close(pip_i[1]);
+      ur_font_fd(&fon_u, pip_i[0], buf_y, sizeof(buf_y));
+
+      out = u3s_cue_xeno_font(&fon_u);
+
+      if ( (u3_none == out) || (c3n == u3r_sing(out, som)) || fon_u.error ) {
+        fprintf(stderr, "\033[31mcue twice: pipe differs\033[0m\r\n");
+        ret_i = 0;
+      }
+      if ( u3_none != out ) {
+        u3z(out);
+      }
+      close(pip_i[0]);
+    }
+
+    u3s_Cue_two = two_d;
+  }
+  else {
+    fprintf(stderr, "\033[31mcue twice: too long for a pipe\033[0m\r\n");
+    ret_i = 0;
+  }
+#endif
+
+  c3_free(byt_y);
+  u3z(som);
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -2376,6 +2526,11 @@ main(int argc, char* argv[])
 
   if ( !_test_cue_rank() ) {
     fprintf(stderr, "test cue rank: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_cue_twice() ) {
+    fprintf(stderr, "test cue twice: failed\r\n");
     exit(1);
   }
 

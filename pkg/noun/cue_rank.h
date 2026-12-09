@@ -25,6 +25,20 @@
 **    noun is held by the result, or by a frame of the cue that waits
 **    for its tail.
 **
+**    a cue that can read its input twice, and is long enough to be
+**    worth it (u3s_Cue_two, serial.c), first ([map_d]) marks what
+**    the backreferences name, and then keeps only the tokens that
+**    begin in what is marked: a bit of the map for each 16 bits of
+**    input. a large jam refers back to few of its tokens (a twentieth
+**    of a rock's, or of a pill's), and a token that isn't kept has
+**    no slot (it is written to slot 0, which nothing reads). the
+**    kept tokens' positions are in order: their low 16 bits, and for
+**    each block of 2^16 bits of input the first kept token at or
+**    after it. a lookup is a search of its block, of at most 32,768
+**    positions (a token is two bits at least). the map and the
+**    directory are in the yards under the slots and the positions,
+**    which grow as the slots and pages do.
+**
 **    a small input's tables are the ones in the struct. past that:
 **
 **      - the slots are in the scratch yard and the pages in the
@@ -53,6 +67,8 @@
 
 #define _CS_RANK_NONE   c3_w_max
 #define _CS_RANK_TIERS  10
+#define _CS_RANK_GRAN   4       //  log2 of the bits of input a map bit covers
+#define _CS_RANK_BLOK   16      //  log2 of the bits of input a block covers
 
 /* _cs_rank_page: the tokens that begin in 512 bits of the input.
 */
@@ -97,6 +113,15 @@ typedef struct {
   _cs_rank_tier  tir_u[_CS_RANK_TIERS];
   _cs_rank_page  lop_u[2];
   u3_noun        los[32];
+  //  two passes: positions in place of pages
+  //
+  c3_d*          map_d;                   //  what's referred to, or 0
+  c3_w*          dir_w;                   //  blocks' first kept tokens
+  c3_w           dil_w;                   //  blocks that have one so far
+  c3_s*          low_s;                   //  kept positions, low bits:
+                                          //  room for as many as slots
+  c3_z           mae_z[2];                //  the yards' ends under both
+  c3_s           lol_s[32];
 } _cs_rank;
 
 /* _cs_rank_init(): no nouns, in the struct's own tables.
@@ -116,6 +141,7 @@ _cs_rank_init(_cs_rank* ran_u, c3_t ext_t)
   ran_u->tie_w = 0;
   ran_u->ext_t = ext_t;
   ran_u->iny_t[0] = ran_u->iny_t[1] = 0;
+  ran_u->map_d = 0;
 }
 
 /* _cs_rank_yard(): the yard of table [tab_w]: 0 slots, 1 pages.
@@ -155,6 +181,9 @@ _cs_rank_done(_cs_rank* ran_u)
     u3a_yard_back(_cs_rank_yard(1), ran_u->end_z[1]);
     ran_u->iny_t[1] = 0;
   }
+  else if ( ran_u->map_d ) {
+    _cs_rank_free(ran_u, ran_u->low_s, ran_u->lol_s);
+  }
   else {
     _cs_rank_free(ran_u, ran_u->pag_u, ran_u->lop_u);
   }
@@ -165,6 +194,69 @@ _cs_rank_done(_cs_rank* ran_u)
   else {
     _cs_rank_free(ran_u, ran_u->sot, ran_u->los);
   }
+  if ( ran_u->map_d ) {
+    u3a_yard_back(_cs_rank_yard(1), ran_u->mae_z[1]);
+    u3a_yard_back(_cs_rank_yard(0), ran_u->mae_z[0]);
+    ran_u->map_d = 0;
+  }
+}
+
+/* _cs_rank_twice(): two passes over [len_d] bits of input: the map
+**                   and the directory, empty, in the yards. 0 if they
+**                   don't fit there: one pass then.
+*/
+static c3_t
+_cs_rank_twice(_cs_rank* ran_u, c3_d len_d)
+{
+  c3_d  maw_d = (len_d >> (_CS_RANK_GRAN + 6)) + 1;
+  c3_d  dic_d = (len_d >> _CS_RANK_BLOK) + 1;
+  c3_z  wok_z = u3a_yard_here(&u3a_Yard_wok);
+  c3_z  res_z = u3a_yard_here(&u3a_Yard_res);
+  void* map_v;
+  void* dir_v;
+
+  //  the directory counts kept tokens in a word, as the slots do
+  //
+  if (  (dic_d > c3_w_max)
+     || (maw_d > (u3a_yard_room(&u3a_Yard_wok, alignof(c3_d)) / sizeof(c3_d)))
+     || (dic_d > (u3a_yard_room(&u3a_Yard_res, alignof(c3_d)) / sizeof(c3_w))) )
+  {
+    return 0;
+  }
+
+  map_v = u3a_yard_take(&u3a_Yard_wok, maw_d * sizeof(c3_d), alignof(c3_d));
+  dir_v = map_v
+        ? u3a_yard_take(&u3a_Yard_res, dic_d * sizeof(c3_w), alignof(c3_d))
+        : 0;
+
+  if ( !dir_v ) {
+    u3a_yard_back(&u3a_Yard_wok, wok_z);
+    return 0;
+  }
+
+  memset(map_v, 0, maw_d * sizeof(c3_d));
+
+  ran_u->map_d = map_v;
+  ran_u->dir_w = dir_v;
+  ran_u->dil_w = 0;
+  ran_u->low_s = ran_u->lol_s;
+  ran_u->mae_z[0] = wok_z;
+  ran_u->mae_z[1] = res_z;
+
+  //  slot 0 takes what isn't kept
+  //
+  ran_u->sol_w = 1;
+
+  return 1;
+}
+
+/* _cs_rank_mark(): a backreference names [bit_d].
+*/
+static inline void
+_cs_rank_mark(_cs_rank* ran_u, c3_d bit_d)
+{
+  bit_d >>= _CS_RANK_GRAN;
+  ran_u->map_d[bit_d >> 6] |= (c3_d)1 << (bit_d & 63);
 }
 
 /* _cs_rank_yard_wide(): table [tab_w] in its yard, with room for
@@ -415,6 +507,61 @@ _cs_rank_slot_new(_cs_rank* ran_u)
   return 1;
 }
 
+/* _cs_rank_kept_new(): room for more kept tokens: positions, then
+**                      slots. the two start with the same room and
+**                      double together.
+*/
+static __attribute__((noinline)) c3_t
+_cs_rank_kept_new(_cs_rank* ran_u)
+{
+  c3_w  cap_w = ran_u->soc_w;
+  void* new_v = _cs_rank_wide(ran_u, 1, ran_u->low_s, ran_u->lol_s,
+                              ran_u->sol_w, &cap_w,
+                              sizeof(*ran_u->low_s));
+
+  _Static_assert(  (sizeof(ran_u->lol_s) / sizeof(ran_u->lol_s[0]))
+                == (sizeof(ran_u->los) / sizeof(ran_u->los[0])),
+                 "cue: kept positions and slots start with the same room");
+
+  if ( !new_v ) {
+    return 0;
+  }
+  ran_u->low_s = new_v;
+
+  return _cs_rank_slot_new(ran_u);
+}
+
+/* _cs_rank_keep(): _cs_rank_open() on two passes: slot 0 if the token
+**                  isn't kept.
+*/
+static inline __attribute__((always_inline)) c3_w
+_cs_rank_keep(_cs_rank* ran_u, c3_d bit_d)
+{
+  c3_d gra_d = bit_d >> _CS_RANK_GRAN;
+  c3_w blk_w = (c3_w)(bit_d >> _CS_RANK_BLOK);
+  c3_w sot_w;
+
+  if ( !((ran_u->map_d[gra_d >> 6] >> (gra_d & 63)) & 1) ) {
+    return 0;
+  }
+
+  if (  (ran_u->sol_w == ran_u->soc_w)
+     && !_cs_rank_kept_new(ran_u) )
+  {
+    return _CS_RANK_NONE;
+  }
+
+  while ( ran_u->dil_w <= blk_w ) {
+    ran_u->dir_w[ran_u->dil_w++] = ran_u->sol_w;
+  }
+
+  sot_w = ran_u->sol_w++;
+  ran_u->low_s[sot_w] = (c3_s)bit_d;
+  ran_u->sot[sot_w]   = u3_none;
+
+  return sot_w;
+}
+
 /* _cs_rank_open(): a token begins at [bit_d], after every other so
 **                  far: its slot, holding no noun yet, or
 **                  _CS_RANK_NONE if there is no room off the loom.
@@ -426,6 +573,10 @@ _cs_rank_open(_cs_rank* ran_u, c3_d bit_d)
   c3_w           wor_w = (bit_d >> 6) & 7;
   _cs_rank_page* pag_u;
   c3_w           sot_w;
+
+  if ( ran_u->map_d ) {
+    return _cs_rank_keep(ran_u, bit_d);
+  }
 
   if (  !ran_u->pal_w
      || (ran_u->pag_u[ran_u->pal_w - 1].num_d != num_d) )
@@ -478,6 +629,42 @@ _cs_rank_dig(const _cs_rank* ran_u, c3_d key_d)
   return i_w;
 }
 
+/* _cs_rank_kept_at(): _cs_rank_at() on two passes.
+*/
+static u3_weak
+_cs_rank_kept_at(const _cs_rank* ran_u, c3_d bit_d)
+{
+  c3_d blk_d = bit_d >> _CS_RANK_BLOK;
+  c3_s key_s = (c3_s)bit_d;
+  c3_w lo_w, hi_w, end_w;
+
+  if ( blk_d >= ran_u->dil_w ) {
+    return u3_none;
+  }
+
+  lo_w  = ran_u->dir_w[blk_d];
+  end_w = ( (blk_d + 1) < ran_u->dil_w ) ? ran_u->dir_w[blk_d + 1]
+                                          : ran_u->sol_w;
+  hi_w  = end_w;
+
+  while ( lo_w < hi_w ) {
+    c3_w mid_w = lo_w + ((hi_w - lo_w) >> 1);
+
+    if ( ran_u->low_s[mid_w] < key_s ) {
+      lo_w = mid_w + 1;
+    }
+    else {
+      hi_w = mid_w;
+    }
+  }
+
+  if ( (lo_w < end_w) && (ran_u->low_s[lo_w] == key_s) ) {
+    return ran_u->sot[lo_w];
+  }
+
+  return u3_none;
+}
+
 /* _cs_rank_at(): the noun that began at [bit_d], RETAINED, or u3_none
 **                if no token began there, or a cell that isn't whole.
 */
@@ -489,6 +676,10 @@ _cs_rank_at(const _cs_rank* ran_u, c3_d bit_d)
   c3_d                 mas_d = (c3_d)1 << (bit_d & 63);
   const _cs_rank_page* pag_u;
   c3_w                 pag_w;
+
+  if ( ran_u->map_d ) {
+    return _cs_rank_kept_at(ran_u, bit_d);
+  }
 
   if ( !ran_u->hei_w || (num_d < ran_u->den_w) ) {
     if ( num_d >= ran_u->pal_w ) {
