@@ -66,6 +66,13 @@
     if ( !u3r_word_fit(&wid_w, wid) || !u3r_word_fit(&out_w, out) ) {
       return u3m_bail(c3__fail);
     }
+    //  the formula reads data past the message's length, and 32 bits of
+    //  the flags, where urcrypt takes the length's bytes and 8 bits:
+    //  punt on more
+    //
+    else if ( (u3r_met(3, dat) > wid_w) || (u3r_met(3, flags) > 1) ) {
+      return u3_none;
+    }
     else {
       c3_y key_y[32];
       u3r_bytes(0, 32, key_y, key);
@@ -111,7 +118,18 @@
     c3_w wid_w;
     if ( !u3r_word_fit(&wid_w, wid) ) {
       return u3m_bail(c3__fail);
-    } else {
+    }
+    //  the formula keeps data past the chunk's length, all of the flags,
+    //  and all of a chaining value it doesn't compress, where urcrypt
+    //  takes the length's bytes, 8 bits and 32 bytes: punt on more
+    //
+    else if (  (u3r_met(3, dat) > wid_w)
+            || (u3r_met(3, flags) > 1)
+            || (u3r_met(3, cv) > 32) )
+    {
+      return u3_none;
+    }
+    else {
       c3_y  cv_y[32], block_y[64], block_len;
       c3_y *dat_y = u3r_bytes_alloc(0, wid_w, dat);
       c3_d counter_d = u3r_chub(0, counter);
