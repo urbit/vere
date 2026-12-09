@@ -380,6 +380,12 @@
     if ( u3_nul == q_vex ) {
       return u3k(vex);
     }
+    //  the formula's ;~(pfix bus sab) reads sab's sample when it runs,
+    //  whether or not bus parses
+    //
+    else if ( u3_none == u3r_at(u3x_sam, sab) ) {
+      return u3m_bail(c3__exit);
+    }
     else {
       u3_noun uq_vex = u3t(q_vex);
       u3_noun puq_vex, quq_vex;
