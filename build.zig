@@ -858,6 +858,16 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "book-test",
+                .file = "pkg/vere/book_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
+                .name = "lmdb-test",
+                .file = "pkg/vere/lmdb_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
                 .name = "mesa-test",
                 .file = "pkg/vere/mesa_tests.c",
                 .deps = vere_test_deps,
