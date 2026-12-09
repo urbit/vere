@@ -2595,8 +2595,15 @@ _census(c3_h kel_h)
 ** seed, shaped like what the census found there, and each arm with a
 ** driver is kicked twice, as the families' traps are: with drivers
 ** live, and with that arm's off. The outcomes are judged as theirs.
+**
+** Odd cases are loosely shaped: an atom may become a cell, a list or a
+** tree, and the wrong shapes reach the drivers' checks. Even cases keep
+** the shape, an atom for an atom: a formula mostly exits on a cell
+** where it wants an atom, and an arm whose cases are all loose may never
+** have both sides return, to be compared.
 */
 static c3_d _fuz_rng_d;             //  generator state
+static c3_t _fuz_sha_t;             //  this case keeps the shape
 static c3_i _fuz_pip_i = -1;        //  in a child: the pipe to its parent
 static c3_w _fuz_cap_w;             //  largest atom, in bits
 static c3_d _fuz_cal_d;             //  calls of the driver under test
@@ -2703,6 +2710,16 @@ static u3_noun
 _fuz_noun(u3_noun tem, c3_w dep_w)
 {
   c3_d r_d = _fuz_rand() % 16;
+
+  if ( _fuz_sha_t ) {
+    if ( r_d < 2 ) {
+      return u3k(tem);
+    }
+    if ( c3y == u3du(tem) ) {
+      return u3nc(_fuz_noun(u3h(tem), dep_w), _fuz_noun(u3t(tem), dep_w));
+    }
+    return _fuz_atom();
+  }
 
   if ( r_d == 0 ) {
     return u3k(tem);
@@ -2906,6 +2923,7 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
     c3_d    cal_d = _fuz_cal_d;
 
     _fuz_rng_d = _fuz_seed(nam_c, cas_d);
+    _fuz_sha_t = !(cas_d & 1);
     if ( 0 <= _fuz_pip_i ) {
       if ( 8 != write(_fuz_pip_i, &cas_d, 8) ) _exit(3);
     }
