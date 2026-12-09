@@ -143,15 +143,28 @@
     }
   }
 
-  static u3_atom
+  static u3_weak
   _cqe_blake3_compress(u3_atom cv, u3_atom counter,
                        u3_atom block, u3_atom block_len, u3_atom flags)
   {
-    c3_y cv_y[32], block_y[64], out_y[64];
-    u3r_bytes(0, 32, cv_y, cv);
-    u3r_bytes(0, 64, block_y, block);
-    urcrypt_blake3_compress(cv_y, block_y, block_len, counter, flags, out_y);
-    return u3i_bytes(64, out_y);
+    //  the formula takes 32 bits of the length and of the flags, where
+    //  urcrypt takes 8: punt on more
+    //
+    if ( (u3r_met(3, block_len) > 1) || (u3r_met(3, flags) > 1) ) {
+      return u3_none;
+    }
+    else {
+      //  and 64 bits of the counter, as an atom: not the noun
+      //
+      c3_y cv_y[32], block_y[64], out_y[64];
+      c3_d counter_d = u3r_chub(0, counter);
+
+      u3r_bytes(0, 32, cv_y, cv);
+      u3r_bytes(0, 64, block_y, block);
+      urcrypt_blake3_compress(cv_y, block_y, (c3_y)block_len, counter_d,
+                              (c3_y)flags, out_y);
+      return u3i_bytes(64, out_y);
+    }
   }
 
   u3_noun
