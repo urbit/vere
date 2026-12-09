@@ -34,14 +34,18 @@
 **    [error] is zero or an errno. it is sticky: once set, the input
 **    has ended. check it when the read is finished.
 **
+**    [seek], if set, starts the input again from an offset (see
+**    ur_font_seek()). a backend that can't leaves it unset.
+**
 **    the window never points into the font, so a font can be moved.
 **    a copy of a memory font reads the same bytes on its own. a copy
 **    of a descriptor font shares the descriptor and the buffer: it is
-**    good only until either of the two draws.
+**    good only until either of the two draws or seeks.
 */
 typedef struct ur_font_s ur_font_t;
 
 typedef void (*ur_draw_f)(ur_font_t*);
+typedef int  (*ur_seek_f)(ur_font_t*, uint64_t off);
 
 struct ur_font_s {
   const uint8_t  *start;
@@ -52,8 +56,10 @@ struct ur_font_s {
   int              done;
   int             error;
   ur_draw_f        draw;
+  ur_seek_f        seek;      //  or null
   void             *ptr;      //  the backend's own state
   int                fd;      //  descriptor backend
+  uint64_t          org;      //  descriptor backend: its offset at 0
   uint8_t          *buf;      //  descriptor backend: caller's buffer
   size_t            cap;      //  descriptor backend: its size
 };
@@ -67,6 +73,9 @@ ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt);
 /*
 **  read from a blocking descriptor, through [buf] ([cap] not zero).
 **  reads until the descriptor reports its end.
+**
+**    the font can seek if the descriptor is a regular file: its
+**    input starts at the descriptor's offset when the font is made.
 */
 void
 ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap);
@@ -90,6 +99,16 @@ ur_font_fd_len(ur_font_t *font, int fd, uint8_t *buf, size_t cap,
 */
 void
 ur_font_end(ur_font_t *font);
+
+/*
+**  start the input again, [off] bytes in (no further than its end, if
+**  that is known), as if the bytes before had been read: memory fonts
+**  can, and descriptor fonts on a regular file. returns 0, or an
+**  errno: ESPIPE if the font can't seek, or the [error] of a font
+**  that has failed. a seek that fails fails the font.
+*/
+int
+ur_font_seek(ur_font_t *font, uint64_t off);
 
 /*
 **  the offset of [cursor] in the input.

@@ -220,6 +220,23 @@ ur_bsr_open(ur_bsr_t *bsr, ur_font_t *font)
               : 0;
 }
 
+int
+ur_bsr_restart(ur_bsr_t *bsr)
+{
+  ur_font_t *font = _bsr_font(bsr);
+  int         err = ur_font_seek(font, bsr->from);
+
+  if ( !err ) {
+    bsr->bits   = 0;
+    bsr->buf    = 0;
+    bsr->cnt    = 0;
+    bsr->cursor = font->cursor;
+    bsr->end    = font->end;
+  }
+
+  return err;
+}
+
 ur_bool_t
 ur_bsr_sane(ur_bsr_t *bsr)
 {
