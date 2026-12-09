@@ -73,8 +73,12 @@
       c3_y *dat_y = u3r_bytes_alloc(0, wid_w, dat);
       u3i_slab sab_u;
       u3i_slab_bare(&sab_u, 3, out_w);
+      //  the hash writes [out_w] bytes: zero the rest of the last word,
+      //  or the atom carries whatever the slab held there
+      //
+      sab_u.buf_w[sab_u.len_w - 1] = 0;
       c3_y* out_y = sab_u.buf_y;
-      urcrypt_blake3_hash(wid_w, dat_y, key_y, flags_y, out, out_y);
+      urcrypt_blake3_hash(wid_w, dat_y, key_y, flags_y, out_w, out_y);
       u3a_free(dat_y);
       return u3i_slab_mint(&sab_u);
     }
