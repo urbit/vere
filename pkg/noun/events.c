@@ -1308,11 +1308,11 @@ _ce_meas_op(FILE*       fil_u,
                  (c3_d)u3R->hep.len_w, (c3_d)u3e_dirty());
   fprintf(fil_u, " melt=%" PRIu64 " reclaim=%" PRIu64 " seek=%" PRIu64
                  " rewrite=%" PRIu64 " move=%" PRIu64 " ream=%" PRIu64
-                 " peak=%" PRIu64 "\n",
+                 " emit=%" PRIu64 " peak=%" PRIu64 "\n",
                  u3e_Toil.mel_d / 1000, u3e_Toil.pak_d[0] / 1000,
                  u3e_Toil.pak_d[1] / 1000, u3e_Toil.pak_d[2] / 1000,
                  u3e_Toil.pak_d[3] / 1000, u3e_Toil.pak_d[4] / 1000,
-                 _ce_meas_peak());
+                 u3e_Toil.pak_d[5] / 1000, _ce_meas_peak());
   fflush(fil_u);
 }
 
@@ -2572,8 +2572,7 @@ _ce_patch_apply(u3_ce_patch* pat_u)
   c3_free(buf_y);
 }
 
-#ifndef U3_OS_windows
-/* _ce_pwrite_all(): write [len_z] bytes from [buf_v] to [fid_i] at
+/* u3e_pwrite_all(): write [len_z] bytes from [buf_v] to [fid_i] at
 **                   offset [off_d], all of them or fail.
 **
 **   a short write is retried for the rest, and an interrupted one again:
@@ -2581,8 +2580,8 @@ _ce_patch_apply(u3_ce_patch* pat_u)
 **   on success, else what failed: errno's text, or "no progress" for a
 **   write that took nothing.
 */
-static const c3_c*
-_ce_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d)
+const c3_c*
+u3e_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d)
 {
   const c3_y* buf_y = buf_v;
 
@@ -2605,6 +2604,7 @@ _ce_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d)
   return 0;
 }
 
+#ifndef U3_OS_windows
 /* _ce_fresh_fail(): report a fresh image that could not be written
 **                   ([err_c] is why), and remove what there is of it.
 */
@@ -2614,7 +2614,7 @@ _ce_fresh_fail(const c3_c* cap_c,
                c3_i        fid_i,
                const c3_c* new_c)
 {
-  fprintf(stderr, "loom: fresh image %s: %s; saving with a patch\r\n",
+  fprintf(stderr, "loom: fresh image %s: %s; discarded\r\n",
                   cap_c, err_c);
 
   if ( -1 != fid_i ) {
@@ -2629,63 +2629,22 @@ _ce_fresh_fail(const c3_c* cap_c,
   return c3n;
 }
 
-/* _ce_image_fresh(): write the first [tot_w] pages of the loom to a new
-**                    file, and put it in the image's place.
+/* _ce_fresh_commit(): sync the new file [new_c] of [tot_w] pages, open
+**                     as [fid_i], and put it in the image's place.
 **
-**   free pages are not written: they are holes in the new file, where a
-**   patch leaves what the image had. their contents are never read.
-**
-**   c3n: the new file could not be written, synced or renamed. it is
-**   gone, the image is as it was, and the caller saves with a patch.
-**   after the rename nothing is recoverable here: the image is the new
-**   one, and a directory that can't be synced is fatal, as an image
-**   that can't be synced is after a patch.
+**   c3n: it could not be synced or renamed. it is gone, and the image
+**   is as it was. after the rename nothing is recoverable here: the
+**   image is the new one, and a directory that can't be synced is
+**   fatal, as an image that can't be synced is after a patch.
 */
 static c3_o
-_ce_image_fresh(c3_w tot_w)
+_ce_fresh_commit(c3_i        fid_i,
+                 c3_w        tot_w,
+                 const c3_c* dir_c,
+                 const c3_c* old_c,
+                 const c3_c* new_c)
 {
-  c3_c  dir_c[8193];
-  c3_c  old_c[8193 + 16];
-  c3_c  new_c[8193 + 16];
-  c3_w  off_w = u3R->rut_p >> u3a_page;
-  c3_w  i_w, j_w;
-  c3_i  fid_i, dir_i;
-
-  snprintf(dir_c, sizeof(dir_c), "%s/.urb/chk", u3P.dir_c);
-  snprintf(old_c, sizeof(old_c), "%s/%s.bin", dir_c, u3P.img_u.nam_c);
-  snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
-
-  if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
-    return _ce_fresh_fail("open", strerror(errno), fid_i, new_c);
-  }
-
-  if ( ftruncate(fid_i, (off_t)_ce_len(tot_w)) ) {
-    return _ce_fresh_fail("truncate", strerror(errno), fid_i, new_c);
-  }
-
-  //  write each run of pages that are not free, a batch at most per call
-  //
-  for ( i_w = 0; i_w < tot_w; i_w = j_w ) {
-    const c3_c* err_c;
-    c3_z        len_z;
-
-    if ( _ce_page_free(i_w, off_w) ) {
-      j_w = i_w + 1;
-      continue;
-    }
-
-    for ( j_w = i_w + 1;
-          (j_w < tot_w) && ((j_w - i_w) < _ce_patch_bat)
-                        && !_ce_page_free(j_w, off_w);
-          j_w++ )
-    {}
-
-    len_z = _ce_len(j_w - i_w);
-
-    if ( (err_c = _ce_pwrite_all(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) ) {
-      return _ce_fresh_fail("write", err_c, fid_i, new_c);
-    }
-  }
+  c3_i dir_i;
 
   if ( -1 == c3_sync(fid_i) ) {
     return _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
@@ -2718,6 +2677,67 @@ _ce_image_fresh(c3_w tot_w)
   return c3y;
 }
 
+/* _ce_image_fresh(): write the first [tot_w] pages of the loom to a new
+**                    file, and put it in the image's place.
+**
+**   free pages are not written: they are holes in the new file, where a
+**   patch leaves what the image had. their contents are never read.
+**
+**   c3n: the new file could not be written, synced or renamed. it is
+**   gone, the image is as it was, and the caller saves with a patch.
+**   after the rename nothing is recoverable here: the image is the new
+**   one, and a directory that can't be synced is fatal, as an image
+**   that can't be synced is after a patch.
+*/
+static c3_o
+_ce_image_fresh(c3_w tot_w)
+{
+  c3_c  dir_c[8193];
+  c3_c  old_c[8193 + 16];
+  c3_c  new_c[8193 + 16];
+  c3_w  off_w = u3R->rut_p >> u3a_page;
+  c3_w  i_w, j_w;
+  c3_i  fid_i;
+
+  snprintf(dir_c, sizeof(dir_c), "%s/.urb/chk", u3P.dir_c);
+  snprintf(old_c, sizeof(old_c), "%s/%s.bin", dir_c, u3P.img_u.nam_c);
+  snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
+
+  if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
+    return _ce_fresh_fail("open", strerror(errno), fid_i, new_c);
+  }
+
+  if ( ftruncate(fid_i, (off_t)_ce_len(tot_w)) ) {
+    return _ce_fresh_fail("truncate", strerror(errno), fid_i, new_c);
+  }
+
+  //  write each run of pages that are not free, a batch at most per call
+  //
+  for ( i_w = 0; i_w < tot_w; i_w = j_w ) {
+    const c3_c* err_c;
+    c3_z        len_z;
+
+    if ( _ce_page_free(i_w, off_w) ) {
+      j_w = i_w + 1;
+      continue;
+    }
+
+    for ( j_w = i_w + 1;
+          (j_w < tot_w) && ((j_w - i_w) < _ce_patch_bat)
+                        && !_ce_page_free(j_w, off_w);
+          j_w++ )
+    {}
+
+    len_z = _ce_len(j_w - i_w);
+
+    if ( (err_c = u3e_pwrite_all(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) ) {
+      return _ce_fresh_fail("write", err_c, fid_i, new_c);
+    }
+  }
+
+  return _ce_fresh_commit(fid_i, tot_w, dir_c, old_c, new_c);
+}
+
 /* _ce_fresh_tally(): count the dirty pages of the first [tot_w], as a
 **                    patch would have: [sip_w] gets the free ones, the
 **                    rest go to the measurement.
@@ -2743,6 +2763,67 @@ _ce_fresh_tally(c3_w tot_w, c3_w* sip_w)
       }
     }
   }
+}
+
+static void _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w);
+#ifdef U3_SNAPSHOT_VALIDATION
+static c3_o _ce_loom_track_sane(void);
+static c3_o _ce_loom_fine(void);
+#endif
+
+/* u3e_pack_open(): open a new image for a pack to write; -1 if it
+**                  can't be.
+*/
+c3_i
+u3e_pack_open(void)
+{
+  c3_c new_c[8193 + 16];
+  c3_i fid_i;
+
+  snprintf(new_c, sizeof(new_c), "%s/.urb/chk/%s.bin.new",
+                  u3P.dir_c, u3P.img_u.nam_c);
+
+  if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
+    fprintf(stderr, "loom: pack: open %s: %s\r\n", new_c, strerror(errno));
+  }
+
+  return fid_i;
+}
+
+/* u3e_pack_commit(): sync the new image of [tot_w] pages a pack wrote to
+**                    [fid_i], put it in the image's place, and map it
+**                    over the loom. with no pages, or if it can't be
+**                    synced or renamed, c3n: it is gone, and the image
+**                    and the loom are as they were.
+*/
+c3_o
+u3e_pack_commit(c3_i fid_i, c3_w tot_w)
+{
+  c3_c dir_c[8193];
+  c3_c old_c[8193 + 16];
+  c3_c new_c[8193 + 16];
+  c3_w old_w = u3P.img_u.pgs_w;
+
+  snprintf(dir_c, sizeof(dir_c), "%s/.urb/chk", u3P.dir_c);
+  snprintf(old_c, sizeof(old_c), "%s/%s.bin", dir_c, u3P.img_u.nam_c);
+  snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
+
+  if ( !tot_w ) {
+    return _ce_fresh_fail("write", "the pack failed", fid_i, new_c);
+  }
+
+  if ( c3n == _ce_fresh_commit(fid_i, tot_w, dir_c, old_c, new_c) ) {
+    return c3n;
+  }
+
+  _ce_loom_mapf(fid_i, tot_w, old_w);
+
+#ifdef U3_SNAPSHOT_VALIDATION
+  u3_assert( c3y == _ce_loom_track_sane() );
+  u3_assert( c3y == _ce_loom_fine() );
+#endif
+
+  return c3y;
 }
 #endif /* ifndef U3_OS_windows */
 

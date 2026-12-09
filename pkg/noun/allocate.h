@@ -829,6 +829,30 @@ u3a_pack_alloc(c3_w len_w);
 void
 u3a_pack_done(void);
 
+/* u3a_pack_vis: a visitor of the roots a pack relocates.
+*/
+typedef struct _u3a_pack_vis {
+  void (*non_f)(struct _u3a_pack_vis*, u3_noun*);   //  a noun
+  void (*har_f)(struct _u3a_pack_vis*, u3_post*);   //  a hashtable
+  void*  ptr_v;
+} u3a_pack_vis;
+
+/* u3a_pack_roots_f: visit every root a pack relocates.
+*/
+typedef void (*u3a_pack_roots_f)(u3a_pack_vis*);
+
+/* u3a_pack_image(): write the home road, packed, to [fid_i] (a new
+**                   image), reading the loom only. produces the
+**                   image's pages, or 0 if it couldn't be written.
+*/
+c3_w
+u3a_pack_image(c3_i fid_i, u3a_pack_roots_f rot_f);
+
+/* u3a_pack_image_done(): after the new image is mapped over the loom.
+*/
+void
+u3a_pack_image_done(void);
+
 void*
 u3a_into_fn(u3_post);
 u3_post

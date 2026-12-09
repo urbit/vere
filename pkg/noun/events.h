@@ -291,7 +291,8 @@
         typedef struct {
           c3_w pre_w;        //  home heap pages at its first step
           c3_d mel_d;        //  microseconds: melt
-          c3_d pak_d[5];     //  pack: reclaim, seek, rewrite, move, ream
+          c3_d pak_d[6];     //  pack: reclaim, seek, rewrite, move, ream,
+                             //  emit (a new image: its seek, trace, write)
         } u3e_toil;
 
       extern volatile c3_y u3e_Phase;
@@ -487,6 +488,29 @@
     */
       void
       u3e_save(u3_post low_p, u3_post hig_p);
+
+    /* u3e_pwrite_all(): write [len_z] bytes from [buf_v] to [fid_i] at
+    **                   offset [off_d], retrying a short or interrupted
+    **                   write. 0, or what failed (errno's text, or "no
+    **                   progress" for a write that took nothing).
+    */
+      const c3_c*
+      u3e_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d);
+
+    /* u3e_pack_open(): open a new image for a pack to write; -1 if it
+    **                  can't be. (not on windows, nor u3e_pack_commit())
+    */
+      c3_i
+      u3e_pack_open(void);
+
+    /* u3e_pack_commit(): sync the new image of [tot_w] pages a pack
+    **                    wrote to [fid_i], put it in the image's place,
+    **                    and map it over the loom. c3n (always, with
+    **                    no pages): it is gone, and the image and the
+    **                    loom are as they were.
+    */
+      c3_o
+      u3e_pack_commit(c3_i fid_i, c3_w tot_w);
 
     /* u3e_toss(): discard ephemeral pages.
     */
