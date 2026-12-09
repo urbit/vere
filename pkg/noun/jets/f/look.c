@@ -19,7 +19,7 @@
     else {
       u3_noun n_dab, l_dab, r_dab;
 
-      u3r_trel(dab, &n_dab, &l_dab, &r_dab);
+      u3x_trel(dab, &n_dab, &l_dab, &r_dab);
       if ( c3n == u3du(n_dab) ) {
         // return u3m_bail(c3__fail);
         u3l_log("bad look");
