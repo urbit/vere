@@ -2823,7 +2823,9 @@ _fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
 
   //  siblings along the path to the parent, but the battery, and the
   //  batteries of unregistered cores between them: code the formula
-  //  may call, which the registry doesn't see
+  //  may call, which the registry doesn't see. The arm's own sample is
+  //  always data: its bunt (say [0 0]) can equal a noun the census
+  //  took for a battery
   //
   for ( c3_w a_w = par_w; a_w > 1; a_w >>= 1 ) {
     c3_w    sib_w = a_w ^ 1;
@@ -2833,7 +2835,10 @@ _fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
       continue;
     }
     sib = u3r_at(sib_w, cor);
-    if ( (u3_none != sib) && _fuz_code(sib) ) {
+    if (  !((1 == axe) && (6 == sib_w))
+       && (u3_none != sib)
+       && _fuz_code(sib) )
+    {
       _fuz_cod_d++;
       continue;
     }
