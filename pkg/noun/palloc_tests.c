@@ -412,6 +412,56 @@ _test_jump(void)
   c3_free(pos_p);
 }
 
+/* _test_dir_full(): a run that ends at the directory's last entry is
+**                   counted and freed without reading past it.
+*/
+static void
+_test_dir_full(void)
+{
+  c3_w           pag_w = (c3_w)1 << u3a_page;
+  u3_post        run_p;
+  u3p(u3a_crag) *dir_u;
+  c3_w          *pas_w, sav_w, siz_w;
+
+  _test_heap_fresh();
+
+  //  page 0 is the directory, page 1 the chunks of the free-entry
+  //  cache: the rest of the directory's entries, in one run
+  //
+  run_p = _imalloc((pag_w - 2) << u3a_page);
+  dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+
+  if ( HEAP.len_w != HEAP.siz_w ) {
+    fprintf(stderr, "palloc: dir full: %"PRIc3_w" pages, %"PRIc3_w" entries\r\n",
+                    HEAP.len_w, HEAP.siz_w);
+    exit(1);
+  }
+
+  //  the word past the directory reads as a page of a run
+  //
+  pas_w  = (c3_w*)&(dir_u[HEAP.siz_w]);
+  sav_w  = *pas_w;
+  *pas_w = u3a_rest_pg;
+
+  siz_w = _pages_size(post_to_page(run_p));
+
+  if ( (pag_w - 2) != siz_w ) {
+    fprintf(stderr, "palloc: dir full: run of %"PRIc3_w" pages, size %"PRIc3_w"\r\n",
+                    pag_w - 2, siz_w);
+    exit(1);
+  }
+
+  _ifree(run_p);
+
+  if ( (u3a_rest_pg != *pas_w) || (2 != HEAP.len_w) ) {
+    fprintf(stderr, "palloc: dir full: freed past the directory (%"PRIc3_w" pages left)\r\n",
+                    HEAP.len_w);
+    exit(1);
+  }
+
+  *pas_w = sav_w;
+}
+
 #ifdef VERE64
 static void
 _test_palloc_d(void)
@@ -517,6 +567,9 @@ main(int argc, char* argv[])
 
   _test_realloc();
   fprintf(stderr, "palloc realloc okeedokee\n\n");
+
+  _test_dir_full();
+  fprintf(stderr, "palloc dir full okeedokee\n\n");
 
 #ifdef VERE64
   _test_palloc_d();
