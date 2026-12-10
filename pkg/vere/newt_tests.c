@@ -797,6 +797,355 @@ _test_newt_pieces(void)
   u3_newt_cut_set(0);
 }
 
+/* _file_test: state of the receiving end of _test_newt_file().
+*/
+typedef struct _file_test {
+  c3_w  got_w;                          //  messages delivered
+  c3_w  bad_w;                          //  messages that were wrong
+  c3_w  bal_w;                          //  bails
+  c3_d  len_d[3];                       //  lengths expected, in order
+} _file_test;
+
+static c3_y
+_file_test_byte(c3_d len_d, c3_d i_d)
+{
+  return (c3_y)(i_d * 31 + len_d + 1);
+}
+
+static c3_y*
+_file_test_mess(c3_d len_d)
+{
+  c3_y* byt_y = c3_malloc(len_d);
+
+  for ( c3_d i_d = 0; i_d < len_d; i_d++ ) {
+    byt_y[i_d] = _file_test_byte(len_d, i_d);
+  }
+  return byt_y;
+}
+
+static c3_o
+_file_test_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
+{
+  _file_test* tes_u = ptr_v;
+
+  if ( (3 <= tes_u->got_w) || (len_d != tes_u->len_d[tes_u->got_w]) ) {
+    tes_u->bad_w++;
+  }
+  else {
+    for ( c3_d i_d = 0; i_d < len_d; i_d++ ) {
+      if ( byt_y[i_d] != _file_test_byte(len_d, i_d) ) {
+        tes_u->bad_w++;
+        break;
+      }
+    }
+  }
+
+  tes_u->got_w++;
+  return c3y;
+}
+
+static void
+_file_test_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
+{
+  _file_test* tes_u = ptr_v;
+  tes_u->bal_w++;
+}
+
+/* _test_newt_file(): an opted-in stream sends a message at or above the
+**                    threshold as a file, and a smaller one in a frame.
+*/
+static void
+_test_newt_file(void)
+{
+#ifndef U3_OS_windows
+  c3_c  dir_c[1024];
+  c3_c  pax_c[1100];
+  c3_c* tmp_c = getenv("TMPDIR");
+
+  snprintf(dir_c, sizeof(dir_c), "%s/newt-file-XXXXXX",
+           (tmp_c && *tmp_c) ? tmp_c : "/tmp");
+
+  if ( !mkdtemp(dir_c) ) {
+    fprintf(stderr, "newt file: mkdtemp failed\n");
+    exit(1);
+  }
+
+  u3_newt_file_set(64);
+
+  //  on the wire: a small message is a plain frame, a large one is
+  //  announced by a 17-byte frame once its file is complete
+  //
+  {
+    uv_loop_t   lup_u;
+    uv_file     fid_i[2];
+    u3_mojo     moj_u;
+    _cap_test   tes_u = {0};
+    c3_y        red_y[5 + 63 + 17 + 17];
+    struct stat buf_u;
+
+    uv_loop_init(&lup_u);
+
+    if ( uv_pipe(fid_i, 0, 0) ) {
+      fprintf(stderr, "newt file: pipe failed\n");
+      exit(1);
+    }
+
+    memset(&moj_u, 0, sizeof(moj_u));
+    uv_pipe_init(&lup_u, &moj_u.pyp_u, 0);
+    uv_pipe_open(&moj_u.pyp_u, fid_i[1]);
+    moj_u.ptr_v = &tes_u;
+    moj_u.bal_f = _cap_test_bail;
+    u3_newt_mojo_file(&moj_u, dir_c, "king");
+
+    if (  (c3y != u3_newt_send(&moj_u, 63, _file_test_mess(63)))
+       || (c3y != u3_newt_send(&moj_u, 64, _file_test_mess(64)))
+       || (c3y != u3_newt_send(&moj_u, 1000, _file_test_mess(1000))) )
+    {
+      fprintf(stderr, "newt file: send failed\n");
+      exit(1);
+    }
+
+    //  the files are whole before the loop has written a byte
+    //
+    snprintf(pax_c, sizeof(pax_c), "%s/king-0", dir_c);
+    if ( (0 != stat(pax_c, &buf_u)) || (64 != buf_u.st_size) ) {
+      fprintf(stderr, "newt file: king-0 missing or short\n");
+      exit(1);
+    }
+    snprintf(pax_c, sizeof(pax_c), "%s/king-1", dir_c);
+    if ( (0 != stat(pax_c, &buf_u)) || (1000 != buf_u.st_size) ) {
+      fprintf(stderr, "newt file: king-1 missing or short\n");
+      exit(1);
+    }
+
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    _cap_read(fid_i[0], red_y, sizeof(red_y));
+
+    //  plain frame
+    //
+    if (  (0 != red_y[0]) || (63 != red_y[1])
+       || (0 != red_y[2]) || (0 != red_y[3]) || (0 != red_y[4]) )
+    {
+      fprintf(stderr, "newt file: small message not a plain frame\n");
+      exit(1);
+    }
+    for ( c3_w i_w = 0; i_w < 63; i_w++ ) {
+      if ( red_y[5 + i_w] != _file_test_byte(63, i_w) ) {
+        fprintf(stderr, "newt file: small message byte %u wrong\n",
+                        (unsigned)i_w);
+        exit(1);
+      }
+    }
+
+    //  file frames: tag, length, sequence number
+    //
+    {
+      c3_y* fam_y = red_y + 5 + 63;
+      c3_y  one_y[17] = { 0x1, 64, 0, 0, 0, 0, 0, 0, 0,
+                               0,  0, 0, 0, 0, 0, 0, 0 };
+      c3_y  two_y[17] = { 0x1, 0xe8, 0x3, 0, 0, 0, 0, 0, 0,
+                               1,    0,   0, 0, 0, 0, 0, 0 };
+
+      if (  (0 != memcmp(fam_y, one_y, 17))
+         || (0 != memcmp(fam_y + 17, two_y, 17))
+         || (0 != tes_u.bal_w) )
+      {
+        fprintf(stderr, "newt file: file frame wrong\n");
+        exit(1);
+      }
+    }
+
+    //  the file holds the message
+    //
+    {
+      c3_y  fil_y[1000];
+      c3_i  fil_i = c3_open(pax_c, O_RDONLY, 0);
+
+      if ( 0 > fil_i ) {
+        fprintf(stderr, "newt file: open failed\n");
+        exit(1);
+      }
+      _cap_read(fil_i, fil_y, 1000);
+      close(fil_i);
+
+      for ( c3_w i_w = 0; i_w < 1000; i_w++ ) {
+        if ( fil_y[i_w] != _file_test_byte(1000, i_w) ) {
+          fprintf(stderr, "newt file: file byte %u wrong\n", (unsigned)i_w);
+          exit(1);
+        }
+      }
+    }
+
+    c3_unlink(pax_c);
+    snprintf(pax_c, sizeof(pax_c), "%s/king-0", dir_c);
+    c3_unlink(pax_c);
+
+    uv_close((uv_handle_t*)&moj_u.pyp_u, 0);
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    uv_loop_close(&lup_u);
+    close(fid_i[0]);
+    c3_free(moj_u.fil_c);
+  }
+
+  //  end to end: opted-in mojo to opted-in moat through a pipe
+  //
+  {
+    uv_loop_t   lup_u;
+    uv_file     fid_i[2];
+    u3_mojo     moj_u;
+    u3_moat     mot_u;
+    _file_test  tes_u = { .len_d = { 1000, 10, 64 } };
+    struct stat buf_u;
+
+    uv_loop_init(&lup_u);
+
+    if ( uv_pipe(fid_i, 0, 0) ) {
+      fprintf(stderr, "newt file: pipe failed\n");
+      exit(1);
+    }
+
+    memset(&moj_u, 0, sizeof(moj_u));
+    uv_pipe_init(&lup_u, &moj_u.pyp_u, 0);
+    uv_pipe_open(&moj_u.pyp_u, fid_i[1]);
+    moj_u.ptr_v = &tes_u;
+    moj_u.bal_f = _file_test_bail;
+    u3_newt_mojo_file(&moj_u, dir_c, "serf");
+
+    memset(&mot_u, 0, sizeof(mot_u));
+    uv_timer_init(&lup_u, &mot_u.tim_u);
+    uv_pipe_init(&lup_u, &mot_u.pyp_u, 0);
+    uv_pipe_open(&mot_u.pyp_u, fid_i[0]);
+    mot_u.ptr_v = &tes_u;
+    mot_u.pok_f = _file_test_poke;
+    mot_u.bal_f = _file_test_bail;
+    u3_newt_moat_file(&mot_u, dir_c, "serf");
+    u3_newt_read(&mot_u);
+
+    if (  (c3y != u3_newt_send(&moj_u, 1000, _file_test_mess(1000)))
+       || (c3y != u3_newt_send(&moj_u, 10, _file_test_mess(10)))
+       || (c3y != u3_newt_send(&moj_u, 64, _file_test_mess(64))) )
+    {
+      fprintf(stderr, "newt file: send failed\n");
+      exit(1);
+    }
+
+    while ( (3 > tes_u.got_w) && !tes_u.bal_w ) {
+      uv_run(&lup_u, UV_RUN_ONCE);
+    }
+
+    if ( (3 != tes_u.got_w) || tes_u.bad_w || tes_u.bal_w ) {
+      fprintf(stderr, "newt file: delivery wrong (got %u, bad %u, bail %u)\n",
+                      (unsigned)tes_u.got_w, (unsigned)tes_u.bad_w,
+                      (unsigned)tes_u.bal_w);
+      exit(1);
+    }
+
+    //  both files were sent, and are gone
+    //
+    if ( 2 != moj_u.seq_d ) {
+      fprintf(stderr, "newt file: %u files sent, not 2\n",
+                      (unsigned)moj_u.seq_d);
+      exit(1);
+    }
+    for ( c3_w i_w = 0; i_w < 2; i_w++ ) {
+      snprintf(pax_c, sizeof(pax_c), "%s/serf-%u", dir_c, (unsigned)i_w);
+      if ( (0 == stat(pax_c, &buf_u)) || (ENOENT != errno) ) {
+        fprintf(stderr, "newt file: %s still there\n", pax_c);
+        exit(1);
+      }
+    }
+
+    //  a frame that names a file that is not there fails the decode
+    //
+    {
+      c3_y hed_y[17] = { 0x1, 64, 0, 0, 0, 0, 0, 0, 0,
+                              9,  0, 0, 0, 0, 0, 0, 0 };
+
+      fprintf(stderr, "newt file: expect an open failure:\n");
+      if ( c3n != u3_newt_decode(&mot_u, hed_y, 17) ) {
+        fprintf(stderr, "newt file: missing file accepted\n");
+        exit(1);
+      }
+    }
+
+    uv_read_stop((uv_stream_t*)&mot_u.pyp_u);
+    uv_close((uv_handle_t*)&mot_u.pyp_u, 0);
+    uv_close((uv_handle_t*)&mot_u.tim_u, 0);
+    uv_close((uv_handle_t*)&moj_u.pyp_u, 0);
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    uv_loop_close(&lup_u);
+    c3_free(moj_u.fil_c);
+    c3_free(mot_u.fil_c);
+  }
+
+  //  a stream that has not opted in refuses the file frame
+  //
+  {
+    u3_moat mot_u;
+    c3_y    hed_y[17] = { 0x1, 64, 0, 0, 0, 0, 0, 0, 0,
+                               0,  0, 0, 0, 0, 0, 0, 0 };
+
+    memset(&mot_u, 0, sizeof(mot_u));
+
+    if ( c3n != u3_newt_decode(&mot_u, hed_y, 17) ) {
+      fprintf(stderr, "newt file: file frame accepted without opt-in\n");
+      exit(1);
+    }
+  }
+
+  //  the spool of a pier: made on request, and cleared of stale files
+  //
+  {
+    c3_c* spo_c;
+    c3_i  fil_i;
+
+    snprintf(pax_c, sizeof(pax_c), "%s/.urb", dir_c);
+    c3_mkdir(pax_c, 0700);
+
+    if (  u3_newt_spool(dir_c, c3n)
+       || !(spo_c = u3_newt_spool(dir_c, c3y)) )
+    {
+      fprintf(stderr, "newt file: spool not made on request only\n");
+      exit(1);
+    }
+
+    snprintf(pax_c, sizeof(pax_c), "%s/king-7", spo_c);
+    fil_i = c3_open(pax_c, O_WRONLY | O_CREAT, 0600);
+    close(fil_i);
+    c3_free(spo_c);
+
+    if ( !(spo_c = u3_newt_spool(dir_c, c3n)) || (0 != access(pax_c, F_OK)) ) {
+      fprintf(stderr, "newt file: spool cleared unasked\n");
+      exit(1);
+    }
+    c3_free(spo_c);
+
+    if ( !(spo_c = u3_newt_spool(dir_c, c3y)) || (0 == access(pax_c, F_OK)) ) {
+      fprintf(stderr, "newt file: stale file not cleared\n");
+      exit(1);
+    }
+
+    //  rmdir fails on a directory that is not empty
+    //
+    if ( 0 != c3_rmdir(spo_c) ) {
+      fprintf(stderr, "newt file: spool not empty\n");
+      exit(1);
+    }
+    c3_free(spo_c);
+
+    snprintf(pax_c, sizeof(pax_c), "%s/.urb", dir_c);
+    c3_rmdir(pax_c);
+  }
+
+  if ( 0 != c3_rmdir(dir_c) ) {
+    fprintf(stderr, "newt file: files left in %s\n", dir_c);
+    exit(1);
+  }
+
+  u3_newt_file_set(1ULL << 20);
+#endif
+}
+
 /* main(): run all test cases.
 */
 int
@@ -813,6 +1162,7 @@ main(int argc, char* argv[])
   _test_newt_size_edge();
   _test_newt_cap();
   _test_newt_pieces();
+  _test_newt_file();
 
   //  GC, failing on a leak
   //

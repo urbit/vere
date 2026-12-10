@@ -1427,6 +1427,8 @@ _cw_eval(c3_i argc, c3_c* argv[])
 
     std_u.ptr_v = NULL;
     std_u.bal_f = _cw_king_fail;
+    std_u.fil_c = 0;
+    std_u.seq_d = 0;
   }
 
   //  initialize the Loom and load the Ivory Pill
@@ -3454,6 +3456,19 @@ _cw_work(c3_i argc, c3_c* argv[])
     inn_u.bal_f = _cw_io_fail; // XX cleanup
     out_u.ptr_v = &mar_u;
     out_u.bal_f = _cw_io_fail; // XX cleanup
+
+    //  PROTOTYPE: exchange large messages as files, if the king made
+    //  the spool
+    //
+    {
+      c3_c* spo_c = u3_newt_spool(dir_c, c3n);
+
+      if ( spo_c ) {
+        u3_newt_moat_file(&inn_u, spo_c, "king");
+        u3_newt_mojo_file(&out_u, spo_c, "serf");
+        c3_free(spo_c);
+      }
+    }
   }
 
   //  start reading
