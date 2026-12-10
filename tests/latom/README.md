@@ -26,7 +26,16 @@ tests/latom/latom.py run \
 # compare runs
 tests/latom/latom.py report tests/latom/results/develop-32.jsonl \
                             tests/latom/results/my-branch-32.jsonl
+
+# chart them: limits.svg, time.svg, memory.svg
+tests/latom/latom.py plot --title "my branch against develop" --out tests/latom/results \
+  --series "develop=tests/latom/results/develop-32.jsonl" \
+  --series "my branch=tests/latom/results/my-branch-32.jsonl"
 ```
+
+A series can pool several files (`NAME=a.jsonl,b.jsonl`): repeated runs of a
+cell are drawn at their median with the range, and a cell counts as working
+if any run of it worked. Up to four series.
 
 Useful options:
 
@@ -80,8 +89,10 @@ ascending order on the same ships.
 - **King peak / serf peak** are the highest resident sizes seen during the
   test, sampled every 100 ms, on the ship that receives the payload (`zod`).
   A very short test can finish between samples.
-- **Peak / size** is the growth of both processes over their size at the start
-  of the test, divided by the payload. It is the memory multiplier.
+- **Peak / size** is the peak resident size of both processes, above their
+  size on freshly booted ships, divided by the payload. It is the memory
+  multiplier. (A test's own starting size is not used as the baseline: within
+  a sweep, the ships still hold what earlier sizes left behind.)
 - **Log growth** is the growth of `data.mdb`. The snapshot is not measured:
   it is written on a timer, not by the test.
 - **Time** for `clay-commit` runs from `|commit` to the new revision. For

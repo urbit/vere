@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="858" viewBox="0 0 860 858" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="860" height="858" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">Largest payload that worked — candidates, Linux x86-64, 64-bit, to 256M</text>
+<text x="16.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.</text>
+<circle cx="21.0" cy="62.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"></circle><text x="30.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">develop, --urth-loom 32</text><rect x="190.4" y="58.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"></rect><text x="203.2" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">ml/latom-loom-defaults, no flags</text><path d="M425.0 57.2 L429.6 65.8 L420.4 65.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"></path><text x="434.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">ml/latom-all, no flags</text><path d="M588.2 58.4 L595.4 65.6 M588.2 65.6 L595.4 58.4" stroke="#666666" stroke-width="2.2" stroke-linecap="round"/><text x="600.8" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">first size that did not work</text>
+<line x1="181.1" y1="78" x2="181.1" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="181.1" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<line x1="247.1" y1="78" x2="247.1" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="247.1" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16K</text>
+<line x1="313.1" y1="78" x2="313.1" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="313.1" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<line x1="379.0" y1="78" x2="379.0" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="379.0" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256K</text>
+<line x1="445.0" y1="78" x2="445.0" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="445.0" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<line x1="511.0" y1="78" x2="511.0" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="511.0" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<line x1="576.9" y1="78" x2="576.9" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="576.9" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<line x1="642.9" y1="78" x2="642.9" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="642.9" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<line x1="708.9" y1="78" x2="708.9" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="708.9" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="16.0" y="111.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-upload</text>
+<line x1="445.0" y1="92.0" x2="708.9" y2="92.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="92.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, http-upload: works to 256M</title></circle>
+<text x="717.9" y="95.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="108.0" x2="708.9" y2="108.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="104.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, http-upload: works to 256M</title></rect>
+<text x="717.9" y="111.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="124.0" x2="708.9" y2="124.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 119.2 L713.5 127.8 L704.3 127.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, http-upload: works to 256M</title></path>
+<text x="717.9" y="127.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="173.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-download</text>
+<line x1="445.0" y1="154.0" x2="708.9" y2="154.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="154.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, http-download: works to 256M</title></circle>
+<text x="717.9" y="157.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="170.0" x2="708.9" y2="170.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="166.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, http-download: works to 256M</title></rect>
+<text x="717.9" y="173.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="186.0" x2="708.9" y2="186.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 181.2 L713.5 189.8 L704.3 189.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, http-download: works to 256M</title></path>
+<text x="717.9" y="189.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="235.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-range</text>
+<line x1="576.9" y1="216.0" x2="708.9" y2="216.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="216.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, http-range: works to 256M</title></circle>
+<text x="717.9" y="219.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="576.9" y1="232.0" x2="708.9" y2="232.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="228.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, http-range: works to 256M</title></rect>
+<text x="717.9" y="235.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="576.9" y1="248.0" x2="708.9" y2="248.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 243.2 L713.5 251.8 L704.3 251.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, http-range: works to 256M</title></path>
+<text x="717.9" y="251.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="297.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">iris-fetch</text>
+<line x1="445.0" y1="278.0" x2="708.9" y2="278.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="278.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, iris-fetch: works to 256M</title></circle>
+<text x="717.9" y="281.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="294.0" x2="708.9" y2="294.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="290.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, iris-fetch: works to 256M</title></rect>
+<text x="717.9" y="297.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="310.0" x2="708.9" y2="310.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 305.2 L713.5 313.8 L704.3 313.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, iris-fetch: works to 256M</title></path>
+<text x="717.9" y="313.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="359.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-commit</text>
+<line x1="445.0" y1="340.0" x2="708.9" y2="340.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="340.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, clay-commit: works to 256M</title></circle>
+<text x="717.9" y="343.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="356.0" x2="708.9" y2="356.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="352.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, clay-commit: works to 256M</title></rect>
+<text x="717.9" y="359.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="372.0" x2="708.9" y2="372.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 367.2 L713.5 375.8 L704.3 375.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, clay-commit: works to 256M</title></path>
+<text x="717.9" y="375.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="421.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-mount</text>
+<line x1="445.0" y1="402.0" x2="708.9" y2="402.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="402.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, clay-mount: works to 256M</title></circle>
+<text x="717.9" y="405.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="418.0" x2="708.9" y2="418.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="414.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, clay-mount: works to 256M</title></rect>
+<text x="717.9" y="421.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="445.0" y1="434.0" x2="708.9" y2="434.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 429.2 L713.5 437.8 L704.3 437.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, clay-mount: works to 256M</title></path>
+<text x="717.9" y="437.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="483.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-result</text>
+<line x1="181.1" y1="464.0" x2="313.1" y2="464.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="313.1" cy="464.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, conn-result: works to 64K</title></circle>
+<path d="M441.4 460.4 L448.6 467.6 M441.4 467.6 L448.6 460.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, conn-result: fail at 1M</title></path>
+<text x="453.0" y="467.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">fail at 1M</text>
+<line x1="181.1" y1="480.0" x2="313.1" y2="480.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="309.3" y="476.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, conn-result: works to 64K</title></rect>
+<path d="M441.4 476.4 L448.6 483.6 M441.4 483.6 L448.6 476.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, conn-result: fail at 1M</title></path>
+<text x="453.0" y="483.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">fail at 1M</text>
+<line x1="181.1" y1="496.0" x2="708.9" y2="496.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 491.2 L713.5 499.8 L704.3 499.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, conn-result: works to 256M</title></path>
+<text x="717.9" y="499.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="545.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-arg</text>
+<line x1="181.1" y1="526.0" x2="708.9" y2="526.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="708.9" cy="526.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, conn-arg: works to 256M</title></circle>
+<text x="717.9" y="529.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="181.1" y1="542.0" x2="708.9" y2="542.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="705.1" y="538.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, conn-arg: works to 256M</title></rect>
+<text x="717.9" y="545.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="181.1" y1="558.0" x2="708.9" y2="558.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M708.9 553.2 L713.5 561.8 L704.3 561.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, conn-arg: works to 256M</title></path>
+<text x="717.9" y="561.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="607.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">ames-poke</text>
+<line x1="313.1" y1="588.0" x2="642.9" y2="588.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="642.9" cy="588.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, ames-poke: works to 64M</title></circle>
+<path d="M672.3 584.4 L679.5 591.6 M672.3 591.6 L679.5 584.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, ames-poke: timeout at 128M</title></path>
+<text x="683.9" y="591.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="313.1" y1="604.0" x2="642.9" y2="604.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="639.1" y="600.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, ames-poke: works to 64M</title></rect>
+<path d="M672.3 600.4 L679.5 607.6 M672.3 607.6 L679.5 600.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, ames-poke: timeout at 128M</title></path>
+<text x="683.9" y="607.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="313.1" y1="620.0" x2="642.9" y2="620.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M642.9 615.2 L647.5 623.8 L638.3 623.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, ames-poke: works to 64M</title></path>
+<path d="M672.3 616.4 L679.5 623.6 M672.3 623.6 L679.5 616.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, ames-poke: timeout at 128M</title></path>
+<text x="683.9" y="623.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<text x="16.0" y="669.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">mesa-poke</text>
+<line x1="313.1" y1="650.0" x2="675.9" y2="650.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="675.9" cy="650.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, mesa-poke: works to 128M</title></circle>
+<path d="M705.3 646.4 L712.5 653.6 M705.3 653.6 L712.5 646.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, mesa-poke: timeout at 256M</title></path>
+<text x="716.9" y="653.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="313.1" y1="666.0" x2="675.9" y2="666.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="672.1" y="662.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, mesa-poke: works to 128M</title></rect>
+<path d="M705.3 662.4 L712.5 669.6 M705.3 669.6 L712.5 662.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, mesa-poke: timeout at 256M</title></path>
+<text x="716.9" y="669.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="313.1" y1="682.0" x2="675.9" y2="682.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M675.9 677.2 L680.5 685.8 L671.3 685.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, mesa-poke: works to 128M</title></path>
+<path d="M705.3 678.4 L712.5 685.6 M705.3 685.6 L712.5 678.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, mesa-poke: timeout at 256M</title></path>
+<text x="716.9" y="685.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<text x="16.0" y="731.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-ames</text>
+<line x1="313.1" y1="712.0" x2="642.9" y2="712.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="642.9" cy="712.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, clay-remote-ames: works to 64M</title></circle>
+<path d="M672.3 708.4 L679.5 715.6 M672.3 715.6 L679.5 708.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, clay-remote-ames: timeout at 128M</title></path>
+<text x="683.9" y="715.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="313.1" y1="728.0" x2="642.9" y2="728.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="639.1" y="724.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, clay-remote-ames: works to 64M</title></rect>
+<path d="M672.3 724.4 L679.5 731.6 M672.3 731.6 L679.5 724.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, clay-remote-ames: timeout at 128M</title></path>
+<text x="683.9" y="731.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="313.1" y1="744.0" x2="642.9" y2="744.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M642.9 739.2 L647.5 747.8 L638.3 747.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, clay-remote-ames: works to 64M</title></path>
+<path d="M672.3 740.4 L679.5 747.6 M672.3 747.6 L679.5 740.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, clay-remote-ames: timeout at 128M</title></path>
+<text x="683.9" y="747.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<text x="16.0" y="793.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-mesa</text>
+<line x1="313.1" y1="774.0" x2="675.9" y2="774.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="675.9" cy="774.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, clay-remote-mesa: works to 128M</title></circle>
+<path d="M705.3 770.4 L712.5 777.6 M705.3 777.6 L712.5 770.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, clay-remote-mesa: timeout at 256M</title></path>
+<text x="716.9" y="777.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="313.1" y1="790.0" x2="675.9" y2="790.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="672.1" y="786.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, clay-remote-mesa: works to 128M</title></rect>
+<path d="M705.3 786.4 L712.5 793.6 M705.3 793.6 L712.5 786.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, clay-remote-mesa: timeout at 256M</title></path>
+<text x="716.9" y="793.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="313.1" y1="806.0" x2="675.9" y2="806.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M675.9 801.2 L680.5 809.8 L671.3 809.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, clay-remote-mesa: works to 128M</title></path>
+<path d="M705.3 802.4 L712.5 809.6 M705.3 809.6 L712.5 802.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, clay-remote-mesa: timeout at 256M</title></path>
+<text x="716.9" y="809.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+</svg>

@@ -9,6 +9,7 @@ serf, and the growth of the event log.
 
   latom.py run    --bin URBIT --pill PILL --label NAME [options]
   latom.py report results/A.jsonl [results/B.jsonl ...]
+  latom.py plot   --series NAME=FILE[,FILE] ... --title TEXT --out DIR
   latom.py list
 
 Only the standard library and `curl` are needed. One run at a time: fake
@@ -754,12 +755,30 @@ def run(args):
 # ---------------------------------------------------------------- report
 
 def load(paths):
+    """rows from result files. each gets `base0`: the resident size of king
+    plus serf on freshly booted ships for its scenario, taken as the lowest
+    starting size seen in its file. a test's own starting size is no
+    baseline: within a sweep it still holds what earlier sizes left behind."""
     rows = []
     for p in paths:
+        mine = []
         for line in open(p):
             if line.strip():
-                rows.append(json.loads(line))
+                mine.append(json.loads(line))
+        low = {}
+        for r in mine:
+            if 'king_base' in r:
+                b = r['king_base'] + r.get('serf_base', 0)
+                low[r['scenario']] = min(low.get(r['scenario'], b), b)
+        for r in mine:
+            r['base0'] = low.get(r['scenario'], 0)
+        rows += mine
     return rows
+
+
+def growth(r):
+    """peak resident growth of king plus serf over fresh ships, in bytes"""
+    return max(r.get('king_peak', 0) + r.get('serf_peak', 0) - r.get('base0', 0), 0)
 
 
 def report(args):
@@ -802,11 +821,268 @@ def report(args):
                 n = r['size']
                 secs = r.get('secs', 0)
                 kp, sp = r.get('king_peak', 0), r.get('serf_peak', 0)
-                over = (max(kp - r.get('king_base', 0), 0) + max(sp - r.get('serf_base', 0), 0)) / n if n else 0
+                over = growth(r) / n if n else 0
                 rate = ('%.1f' % (n / MB / secs)) if (r['result'] == 'ok' and secs > 0) else ''
                 print('| `%s` | %s | %s | %.2f s | %s | %.0f MB | %.0f MB | %.1f× | %.0f MB | %s |' % (
                     name, human(n), r['result'], secs, rate, kp / MB, sp / MB, over,
                     r.get('log_delta', 0) / MB, r.get('note', '').replace('|', '/')))
+
+
+
+# ---------------------------------------------------------------- plot
+#
+# three svg charts from result files, drawn by hand so the suite needs
+# nothing but python: limits.svg, time.svg and memory.svg.
+
+INK, INK2, GRID, AXIS, SURF = '#191919', '#666666', '#e7e7e7', '#c2c2c2', '#ffffff'
+HUES = ['#257de0', '#f47230', '#00b894', '#f2a600']      # fixed order, max 4 series
+FONT = 'font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif"'
+SWAP = 2 * GB        # at and above this the reference machines were in swap
+
+
+def _esc(t):
+    return str(t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def _text(x, y, t, size=11, fill=INK2, anchor='start', weight='normal'):
+    return '<text x="%.1f" y="%.1f" font-size="%d" fill="%s" text-anchor="%s" font-weight="%s">%s</text>' % (
+        x, y, size, fill, anchor, weight, _esc(t))
+
+
+def _mark(i, x, y, hollow=False, tip=''):
+    """series i's marker: a shape as well as a hue, with a surface ring"""
+    c = HUES[i]
+    fill = SURF if hollow else c
+    sw = 2 if hollow else 1.5
+    st = 'fill="%s" stroke="%s" stroke-width="%s"' % (fill, c if hollow else SURF, sw)
+    r = 4.2
+    if i == 0:
+        g = '<circle cx="%.1f" cy="%.1f" r="%.1f" %s>' % (x, y, r, st)
+        end = '</circle>'
+    elif i == 1:
+        g = '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" %s>' % (x - r + .4, y - r + .4, 2 * r - .8, 2 * r - .8, st)
+        end = '</rect>'
+    elif i == 2:
+        g = '<path d="M%.1f %.1f L%.1f %.1f L%.1f %.1f Z" %s>' % (x, y - r - .6, x + r + .4, y + r - .4, x - r - .4, y + r - .4, st)
+        end = '</path>'
+    else:
+        g = '<path d="M%.1f %.1f L%.1f %.1f L%.1f %.1f L%.1f %.1f Z" %s>' % (x, y - r - 1, x + r + 1, y, x, y + r + 1, x - r - 1, y, st)
+        end = '</path>'
+    return g + ('<title>%s</title>' % _esc(tip) if tip else '') + end
+
+
+def _cross(i, x, y, tip=''):
+    c, r = HUES[i], 3.6
+    return ('<path d="M%.1f %.1f L%.1f %.1f M%.1f %.1f L%.1f %.1f" stroke="%s" stroke-width="2.2" stroke-linecap="round">'
+            '<title>%s</title></path>') % (x - r, y - r, x + r, y + r, x - r, y + r, x + r, y - r, c, _esc(tip))
+
+
+def _series(defs):
+    """'name=file,file' -> [(name, {(scenario, size): [rows]})]"""
+    out = []
+    for d in defs:
+        name, _, files = d.partition('=')
+        cells = {}
+        for f in files.split(','):
+            for r in load([f]):
+                if r['result'] != 'setup':
+                    cells.setdefault((r['scenario'], r['size']), []).append(r)
+        out.append((name, cells))
+    if len(out) > len(HUES):
+        sys.exit('plot: at most %d series' % len(HUES))
+    return out
+
+
+def _cell(rows):
+    """collapse repeated rows for one (scenario, size): ok wins over failure"""
+    ok = [r for r in rows if r['result'] == 'ok']
+    if not ok:
+        return dict(ok=False, kind=rows[-1]['result'])
+    secs = sorted(r.get('secs', 0) for r in ok)
+    mem = sorted(growth(r) for r in ok)
+    mid = lambda v: v[len(v) // 2]
+    return dict(ok=True, secs=mid(secs), slo=secs[0], shi=secs[-1], mem=mid(mem), mlo=mem[0], mhi=mem[-1], n=len(ok))
+
+
+def _legend(names, x, y, extra):
+    out, cx = [], x
+    for i, n in enumerate(names):
+        out.append(_mark(i, cx + 5, y - 4))
+        out.append(_text(cx + 14, y, n, 11, INK))
+        cx += 26 + 6.4 * len(n)
+    for sym, lab in extra:
+        out.append(sym(cx + 5, y - 4))
+        out.append(_text(cx + 14, y, lab, 11, INK2))
+        cx += 26 + 6.0 * len(lab)
+    return ''.join(out)
+
+
+def _xscale(sizes, x0, x1, fine=False):
+    import math
+    lo, hi = math.log2(min(sizes)), math.log2(max(sizes))
+    if hi == lo:
+        hi = lo + 1
+    pad = 0.04 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+    fx = lambda n: x0 + (math.log2(n) - lo) / (hi - lo) * (x1 - x0)
+    ticks = [t for t in (KB, 4 * KB, 16 * KB, 64 * KB, 256 * KB, MB, 4 * MB, 16 * MB, 64 * MB, 256 * MB, GB, 4 * GB)
+             if lo <= math.log2(t) <= hi]
+    while not fine and len(ticks) > 5:
+        ticks = ticks[::2]
+    if len(ticks) < 2:
+        ticks = sorted(set(sizes))[:: max(1, len(set(sizes)) // 4)]
+    return fx, ticks
+
+
+def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollow_swap=True, minsize=0):
+    import math
+    names = [n for n, _ in series]
+    scen = [sc for sc in SCENARIOS if any(k[0] == sc for _, cells in series for k in cells)]
+    cols = 4 if len(scen) > 6 else 3 if len(scen) > 2 else max(1, len(scen))
+    pw, ph, gx, gy = 250, 196, 26, 44
+    ml, mt = 46, 84
+    rows_n = (len(scen) + cols - 1) // cols
+    W = ml + cols * pw + (cols - 1) * gx + 20
+    H = mt + rows_n * ph + (rows_n - 1) * gy + 40
+    o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" %s>' % (W, H, W, H, FONT),
+         '<rect width="%d" height="%d" fill="%s"/>' % (W, H, SURF),
+         _text(ml - 30, 26, title, 15, INK, weight='600'), _text(ml - 30, 44, sub, 11),
+         _legend(names, ml - 30, 66, legend_extra)]
+    # one y domain for every panel, so panels compare
+    yv = (lambda n, c: yof(c)) if yof else (lambda n, c: c['mem'] / float(n))
+    vals = [yv(n, _cell(rs)) for _, cells in series for (sc, n), rs in cells.items() if n >= minsize and _cell(rs)['ok']]
+    vals = [v for v in vals if v and v > 0]
+    if not vals:
+        return
+    if ylog:
+        ylo, yhi = math.floor(math.log10(min(vals))), math.ceil(math.log10(max(vals)))
+        ylo = max(ylo, -2)
+        yticks = [10 ** e for e in range(ylo, yhi + 1)]
+    else:
+        yhi = max(2, math.ceil(max(vals) / 2.0) * 2)
+        ylo = 0
+        yticks = list(range(0, int(yhi) + 1, 2 if yhi <= 14 else 4))
+    for pi, sc in enumerate(scen):
+        px = ml + (pi % cols) * (pw + gx)
+        py = mt + (pi // cols) * (ph + gy)
+        top = py + 22 + 9 * len(series) + 6     # room for the failure strip
+        bot = py + ph - 18
+        sizes = [n for _, cells in series for (s2, n) in cells if s2 == sc and n >= minsize]
+        if not sizes:
+            continue
+        fx, xt = _xscale(sizes, px + 8, px + pw - 8)
+        if ylog:
+            fy = lambda v: bot - (math.log10(max(v, 10 ** ylo)) - ylo) / (yhi - ylo) * (bot - top)
+        else:
+            fy = lambda v: bot - (min(v, yhi) - ylo) / float(yhi - ylo) * (bot - top)
+        o.append(_text(px, py + 10, sc, 12, INK, weight='600'))
+        for t in yticks:
+            o.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="1"/>' % (px, fy(t), px + pw, fy(t), GRID))
+            if pi % cols == 0:
+                lab = ('%g' % t) + ('' if ylab == 's' else '×')
+                o.append(_text(px - 6, fy(t) + 3.5, lab, 10, INK2, 'end'))
+        o.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="1"/>' % (px, bot, px + pw, bot, AXIS))
+        for t in xt:
+            o.append(_text(fx(t), bot + 13, human(t), 10, INK2, 'middle'))
+        for si, (name, cells) in enumerate(series):
+            pts, fails = [], []
+            for (s2, n), rs in sorted(cells.items(), key=lambda kv: kv[0][1]):
+                if s2 != sc or n < minsize:
+                    continue
+                c = _cell(rs)
+                if c['ok']:
+                    pts.append((n, c))
+                else:
+                    fails.append((n, c['kind']))
+            if pts:
+                val = (lambda n, c: yof(c)) if yof else (lambda n, c: c['mem'] / float(n))
+                d = ' '.join('%s%.1f %.1f' % ('M' if k == 0 else 'L', fx(n), fy(val(n, c))) for k, (n, c) in enumerate(pts))
+                o.append('<path d="%s" fill="none" stroke="%s" stroke-width="2" stroke-linejoin="round"/>' % (d, HUES[si]))
+                for n, c in pts:
+                    lo, hi = (c['slo'], c['shi']) if ylab == 's' else (c['mlo'] / float(n), c['mhi'] / float(n))
+                    if c['n'] > 1 and hi > lo:
+                        o.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="2" stroke-linecap="round" opacity="0.55"/>' % (
+                            fx(n), fy(lo), fx(n), fy(hi), HUES[si]))
+                    v = val(n, c)
+                    tip = '%s, %s: %s' % (name, human(n), ('%.2f s' % v) if ylab == 's' else ('%.1f× the payload' % v))
+                    if c['n'] > 1:
+                        tip += ' (median of %d)' % c['n']
+                    o.append(_mark(si, fx(n), fy(v), hollow=(hollow_swap and n >= SWAP), tip=tip))
+            for n, kind in fails:
+                o.append(_cross(si, fx(n), py + 20 + 9 * si, '%s, %s: %s' % (name, human(n), kind)))
+    o.append('</svg>')
+    open(os.path.join(out, fname), 'w').write('\n'.join(o) + '\n')
+
+
+def _limits(series, title, sub, out):
+    import math
+    names = [n for n, _ in series]
+    scen = [sc for sc in SCENARIOS if any(k[0] == sc for _, cells in series for k in cells)]
+    sizes = [n for _, cells in series for (_, n) in cells]
+    rowh, grp = 16, 14
+    ml, mt = 150, 84
+    W = 860
+    fx, xt = _xscale(sizes, ml + 10, W - 130, fine=True)
+    H = mt + len(scen) * (len(series) * rowh + grp) + 30
+    o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" %s>' % (W, H, W, H, FONT),
+         '<rect width="%d" height="%d" fill="%s"/>' % (W, H, SURF),
+         _text(16, 26, title, 15, INK, weight='600'), _text(16, 44, sub, 11),
+         _legend(names, 16, 66, [(lambda x, y: _cross_ink(x, y), 'first size that did not work')])]
+    for t in xt:
+        o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-width="1"/>' % (fx(t), mt - 6, fx(t), H - 26, GRID))
+        o.append(_text(fx(t), H - 12, human(t), 10, INK2, 'middle'))
+    y = mt
+    for sc in scen:
+        o.append(_text(16, y + (len(series) * rowh) / 2.0 + 3, sc, 12, INK, weight='600'))
+        for si, (name, cells) in enumerate(series):
+            cy = y + si * rowh + rowh / 2.0
+            mine = sorted((n, _cell(rs)) for (s2, n), rs in cells.items() if s2 == sc)
+            if not mine:
+                o.append(_text(ml + 10, cy + 3.5, 'not run', 10, INK2))
+                continue
+            oks = [n for n, c in mine if c['ok']]
+            bad = [(n, c['kind']) for n, c in mine if not c['ok']]
+            x0 = fx(mine[0][0])
+            if oks:
+                x1 = fx(max(oks))
+                o.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="4" stroke-linecap="round"/>' % (
+                    x0, cy, x1, cy, HUES[si]))
+                o.append(_mark(si, x1, cy, tip='%s, %s: works to %s' % (name, sc, human(max(oks)))))
+                lx = x1 + 9
+                lab = human(max(oks))
+            else:
+                lx, lab = x0, ''
+            if bad:
+                n, kind = min(bad)
+                o.append(_cross(si, fx(n), cy, '%s, %s: %s at %s' % (name, sc, kind, human(n))))
+                o.append(_text(fx(n) + 8, cy + 3.5, '%s at %s' % (kind, human(n)), 10, INK2))
+            elif oks:
+                o.append(_text(lx, cy + 3.5, lab + ', largest tried', 10, INK2))
+        y += len(series) * rowh + grp
+    o.append('</svg>')
+    open(os.path.join(out, 'limits.svg'), 'w').write('\n'.join(o) + '\n')
+
+
+def _cross_ink(x, y):
+    r = 3.6
+    return '<path d="M%.1f %.1f L%.1f %.1f M%.1f %.1f L%.1f %.1f" stroke="%s" stroke-width="2.2" stroke-linecap="round"/>' % (
+        x - r, y - r, x + r, y + r, x - r, y + r, x + r, y - r, INK2)
+
+
+def plot(args):
+    series = _series(args.series)
+    os.makedirs(args.out, exist_ok=True)
+    what = args.title
+    hollow = lambda x, y: '<circle cx="%.1f" cy="%.1f" r="4.2" fill="%s" stroke="%s" stroke-width="2"/>' % (x, y, SURF, INK2)
+    extra = [(lambda x, y: _cross_ink(x, y), 'did not work'), (hollow, '2G and up: machine in swap')]
+    _limits(series, 'Largest payload that worked — ' + what,
+            'Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.', args.out)
+    _panels(series, 'Wall time by payload size — ' + what,
+            'Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.',
+            's', lambda c: c['secs'], True, 'time.svg', args.out, extra)
+    _panels(series, 'Peak memory by payload size — ' + what,
+            'Peak resident memory of king plus serf, above freshly booted ships, divided by the payload. 4\u00d7 means four copies\u2019 worth. Sizes from 64M.',
+            'x', None, False, 'memory.svg', args.out, extra, minsize=64 * MB)
 
 
 def main():
@@ -830,6 +1106,11 @@ def main():
     r.add_argument('--keep', action='store_true', help='keep the piers afterwards')
     p = sub.add_parser('report')
     p.add_argument('files', nargs='+')
+    g = sub.add_parser('plot', help='write limits.svg, time.svg and memory.svg')
+    g.add_argument('--series', action='append', required=True, metavar='NAME=FILE[,FILE...]',
+                   help='one line per series, up to 4; rows from several files are pooled')
+    g.add_argument('--title', required=True, help='what is being compared, for the chart titles')
+    g.add_argument('--out', required=True, help='directory for the svg files')
     sub.add_parser('list')
     args = ap.parse_args()
     if args.cmd == 'list':
@@ -837,6 +1118,8 @@ def main():
             print('%-18s %-45s %s' % (k, v[4], v[3]))
     elif args.cmd == 'report':
         report(args)
+    elif args.cmd == 'plot':
+        plot(args)
     else:
         args.bin = os.path.abspath(args.bin)
         args.pill = os.path.abspath(args.pill)

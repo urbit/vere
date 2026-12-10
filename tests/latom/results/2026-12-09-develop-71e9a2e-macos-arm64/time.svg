@@ -1,0 +1,408 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1144" height="800" viewBox="0 0 1144 800" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="1144" height="800" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">Wall time by payload size — develop at 71e9a2e, macOS arm64</text>
+<text x="16.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.</text>
+<circle cx="21.0" cy="62.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"></circle><text x="30.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">32-bit</text><rect x="81.6" y="58.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"></rect><text x="94.4" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">64-bit</text><path d="M149.8 57.2 L154.4 65.8 L145.2 65.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"></path><text x="158.8" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">64-bit, large loom</text><path d="M287.4 58.4 L294.6 65.6 M287.4 65.6 L294.6 58.4" stroke="#666666" stroke-width="2.2" stroke-linecap="round"/><text x="300.0" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">did not work</text><circle cx="389.0" cy="62.0" r="4.2" fill="#ffffff" stroke="#666666" stroke-width="2"/><text x="398.0" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">2G and up: machine in swap</text>
+<text x="46.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-upload</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="265.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="237.4" x2="296" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="240.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="212.8" x2="296" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="216.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="188.2" x2="296" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="191.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="163.6" x2="296" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="167.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="139.0" x2="296" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="142.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="149.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="236.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M62.7 243.1 L149.3 241.3 L192.7 230.4 L214.3 222.5 L236.0 212.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="243.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.06 s</title></circle>
+<circle cx="149.3" cy="241.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.07 s</title></circle>
+<circle cx="192.7" cy="230.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.19 s</title></circle>
+<circle cx="214.3" cy="222.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.40 s</title></circle>
+<circle cx="236.0" cy="212.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 1.02 s</title></circle>
+<path d="M254.1 100.4 L261.3 107.6 M254.1 107.6 L261.3 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M62.7 241.5 L149.3 243.0 L192.7 231.2 L214.3 225.2 L236.0 216.0 L257.7 205.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="237.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.07 s</title></rect>
+<rect x="145.5" y="239.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.06 s</title></rect>
+<rect x="188.9" y="227.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.18 s</title></rect>
+<rect x="210.5" y="221.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.31 s</title></rect>
+<rect x="232.2" y="212.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 0.74 s</title></rect>
+<rect x="253.9" y="201.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 512M: 1.95 s</title></rect>
+<path d="M275.7 109.4 L282.9 116.6 M275.7 116.6 L282.9 109.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 1G: fail</title></path>
+<path d="M62.7 242.7 L149.3 244.3 L192.7 231.8 L214.3 224.7 L236.0 217.8 L257.7 206.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 237.9 L67.3 246.5 L58.1 246.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.06 s</title></path>
+<path d="M149.3 239.5 L153.9 248.1 L144.7 248.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.05 s</title></path>
+<path d="M192.7 227.0 L197.3 235.6 L188.1 235.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.17 s</title></path>
+<path d="M214.3 219.9 L218.9 228.5 L209.7 228.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.33 s</title></path>
+<path d="M236.0 213.0 L240.6 221.6 L231.4 221.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 0.63 s</title></path>
+<path d="M257.7 201.3 L262.3 209.9 L253.1 209.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 1.86 s</title></path>
+<path d="M275.7 118.4 L282.9 125.6 M275.7 125.6 L282.9 118.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 1G: fail</title></path>
+<text x="322.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-download</text>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="237.4" x2="572" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="212.8" x2="572" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="188.2" x2="572" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="163.6" x2="572" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="139.0" x2="572" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="417.5" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="496.2" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 242.2 L417.5 244.3 L456.8 232.8 L476.5 227.5 L496.2 220.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="242.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.06 s</title></circle>
+<circle cx="417.5" cy="244.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.05 s</title></circle>
+<circle cx="456.8" cy="232.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.15 s</title></circle>
+<circle cx="476.5" cy="227.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.25 s</title></circle>
+<circle cx="496.2" cy="220.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 0.51 s</title></circle>
+<path d="M512.3 100.4 L519.5 107.6 M512.3 107.6 L519.5 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M338.7 243.0 L417.5 246.0 L456.8 236.5 L476.5 228.9 L496.2 222.8 L515.9 214.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="239.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.06 s</title></rect>
+<rect x="413.7" y="242.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.04 s</title></rect>
+<rect x="453.0" y="232.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.11 s</title></rect>
+<rect x="472.7" y="225.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.22 s</title></rect>
+<rect x="492.4" y="219.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 0.39 s</title></rect>
+<rect x="512.1" y="211.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 512M: 0.83 s</title></rect>
+<path d="M532.0 109.4 L539.2 116.6 M532.0 116.6 L539.2 109.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 1G: fail</title></path>
+<path d="M338.7 243.8 L417.5 248.3 L456.8 236.2 L476.5 229.5 L496.2 222.9 L515.9 215.9 L535.6 206.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 239.0 L343.3 247.6 L334.1 247.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.05 s</title></path>
+<path d="M417.5 243.5 L422.1 252.1 L412.9 252.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.04 s</title></path>
+<path d="M456.8 231.4 L461.4 240.0 L452.2 240.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.11 s</title></path>
+<path d="M476.5 224.7 L481.1 233.3 L471.9 233.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.21 s</title></path>
+<path d="M496.2 218.1 L500.8 226.7 L491.6 226.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 0.39 s</title></path>
+<path d="M515.9 211.1 L520.5 219.7 L511.3 219.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 0.75 s</title></path>
+<path d="M535.6 201.3 L540.2 209.9 L531.0 209.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 1.87 s</title></path>
+<path d="M551.7 118.4 L558.9 125.6 M551.7 125.6 L558.9 118.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: crash</title></path>
+<text x="598.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-range</text>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="237.4" x2="848" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="212.8" x2="848" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="188.2" x2="848" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="163.6" x2="848" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="139.0" x2="848" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="676.6" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="738.5" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="800.4" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M614.7 241.7 L676.6 258.4 L707.5 254.3 L738.5 255.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="241.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.07 s</title></circle>
+<circle cx="676.6" cy="258.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.01 s</title></circle>
+<circle cx="707.5" cy="254.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.02 s</title></circle>
+<circle cx="738.5" cy="255.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 0.02 s</title></circle>
+<path d="M765.8 100.4 L773.0 107.6 M765.8 107.6 L773.0 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M614.7 242.8 L676.6 257.3 L707.5 252.1 L738.5 255.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="239.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.06 s</title></rect>
+<rect x="672.8" y="253.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.02 s</title></rect>
+<rect x="703.7" y="248.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.03 s</title></rect>
+<rect x="734.7" y="251.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 0.02 s</title></rect>
+<path d="M765.8 109.4 L773.0 116.6 M765.8 116.6 L773.0 109.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 512M: timeout</title></path>
+<path d="M614.7 243.4 L676.6 259.4 L707.5 252.3 L738.5 259.1 L769.4 256.7 L800.4 251.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 238.6 L619.3 247.2 L610.1 247.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.06 s</title></path>
+<path d="M676.6 254.6 L681.2 263.2 L672.0 263.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.01 s</title></path>
+<path d="M707.5 247.5 L712.1 256.1 L702.9 256.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.02 s</title></path>
+<path d="M738.5 254.3 L743.1 262.9 L733.9 262.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 0.01 s</title></path>
+<path d="M769.4 251.9 L774.0 260.5 L764.8 260.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 0.02 s</title></path>
+<path d="M800.4 246.3 L805.0 254.9 L795.8 254.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 0.03 s</title></path>
+<path d="M827.7 118.4 L834.9 125.6 M827.7 125.6 L834.9 118.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: timeout</title></path>
+<text x="874.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">iris-fetch</text>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="237.4" x2="1124" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="212.8" x2="1124" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="188.2" x2="1124" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="163.6" x2="1124" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="139.0" x2="1124" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="969.5" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1048.2" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 239.2 L969.5 241.9 L1008.8 230.2 L1028.5 222.9 L1048.2 214.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="239.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.08 s</title></circle>
+<circle cx="969.5" cy="241.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.07 s</title></circle>
+<circle cx="1008.8" cy="230.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.20 s</title></circle>
+<circle cx="1028.5" cy="222.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.39 s</title></circle>
+<circle cx="1048.2" cy="214.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 0.86 s</title></circle>
+<path d="M1064.3 100.4 L1071.5 107.6 M1064.3 107.6 L1071.5 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M890.7 239.8 L969.5 241.5 L1008.8 230.1 L1028.5 222.3 L1048.2 215.1 L1067.9 207.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="236.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.08 s</title></rect>
+<rect x="965.7" y="237.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.07 s</title></rect>
+<rect x="1005.0" y="226.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.20 s</title></rect>
+<rect x="1024.7" y="218.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.41 s</title></rect>
+<rect x="1044.4" y="211.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 0.80 s</title></rect>
+<rect x="1064.1" y="203.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 512M: 1.64 s</title></rect>
+<path d="M1084.0 109.4 L1091.2 116.6 M1084.0 116.6 L1091.2 109.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 1G: timeout</title></path>
+<path d="M890.7 239.4 L969.5 241.4 L1008.8 231.4 L1028.5 225.0 L1048.2 218.1 L1067.9 211.2 L1087.6 202.4" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 234.6 L895.3 243.2 L886.1 243.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.08 s</title></path>
+<path d="M969.5 236.6 L974.1 245.2 L964.9 245.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.07 s</title></path>
+<path d="M1008.8 226.6 L1013.4 235.2 L1004.2 235.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.18 s</title></path>
+<path d="M1028.5 220.2 L1033.1 228.8 L1023.9 228.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.32 s</title></path>
+<path d="M1048.2 213.3 L1052.8 221.9 L1043.6 221.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 0.61 s</title></path>
+<path d="M1067.9 206.4 L1072.5 215.0 L1063.3 215.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 1.17 s</title></path>
+<path d="M1087.6 197.6 L1092.2 206.2 L1083.0 206.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 2.65 s</title></path>
+<path d="M1103.7 118.4 L1110.9 125.6 M1103.7 125.6 L1110.9 118.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: crash</title></path>
+<text x="46.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-commit</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="505.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="477.4" x2="296" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="480.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="452.8" x2="296" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="456.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="428.2" x2="296" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="431.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="403.6" x2="296" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="407.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="379.0" x2="296" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="382.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="141.5" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="220.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M62.7 442.7 L141.5 442.4 L180.8 441.2 L200.5 439.6 L220.2 436.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="442.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 2.56 s</title></circle>
+<circle cx="141.5" cy="442.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 2.64 s</title></circle>
+<circle cx="180.8" cy="441.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 2.96 s</title></circle>
+<circle cx="200.5" cy="439.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 3.44 s</title></circle>
+<circle cx="220.2" cy="436.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 4.77 s</title></circle>
+<path d="M236.3 340.4 L243.5 347.6 M236.3 347.6 L243.5 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M62.7 443.9 L141.5 443.6 L180.8 442.0 L200.5 440.3 L220.2 437.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="440.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 2.31 s</title></rect>
+<rect x="137.7" y="439.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 2.37 s</title></rect>
+<rect x="177.0" y="438.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 2.74 s</title></rect>
+<rect x="196.7" y="436.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 3.21 s</title></rect>
+<rect x="216.4" y="433.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 4.18 s</title></rect>
+<path d="M236.3 349.4 L243.5 356.6 M236.3 356.6 L243.5 349.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 512M: timeout</title></path>
+<path d="M62.7 443.5 L141.5 443.1 L180.8 441.9 L200.5 440.5 L220.2 437.9 L239.9 434.3 L259.6 426.0" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 438.7 L67.3 447.3 L58.1 447.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 2.38 s</title></path>
+<path d="M141.5 438.3 L146.1 446.9 L136.9 446.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 2.47 s</title></path>
+<path d="M180.8 437.1 L185.4 445.7 L176.2 445.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 2.78 s</title></path>
+<path d="M200.5 435.7 L205.1 444.3 L195.9 444.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 3.17 s</title></path>
+<path d="M220.2 433.1 L224.8 441.7 L215.6 441.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 4.01 s</title></path>
+<path d="M239.9 429.5 L244.5 438.1 L235.3 438.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 5.64 s</title></path>
+<path d="M259.6 421.2 L264.2 429.8 L255.0 429.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 12.34 s</title></path>
+<path d="M275.7 358.4 L282.9 365.6 M275.7 365.6 L282.9 358.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: timeout</title></path>
+<text x="322.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-mount</text>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="477.4" x2="572" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="452.8" x2="572" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="428.2" x2="572" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="403.6" x2="572" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="379.0" x2="572" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="417.5" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="496.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 473.5 L417.5 474.6 L456.8 468.1 L476.5 462.0 L496.2 452.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="473.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.14 s</title></circle>
+<circle cx="417.5" cy="474.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.13 s</title></circle>
+<circle cx="456.8" cy="468.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.24 s</title></circle>
+<circle cx="476.5" cy="462.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.42 s</title></circle>
+<circle cx="496.2" cy="452.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 1.01 s</title></circle>
+<path d="M512.3 340.4 L519.5 347.6 M512.3 347.6 L519.5 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M338.7 481.3 L417.5 478.8 L456.8 470.4 L476.5 462.7 L496.2 453.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="477.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.07 s</title></rect>
+<rect x="413.7" y="475.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.09 s</title></rect>
+<rect x="453.0" y="466.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.19 s</title></rect>
+<rect x="472.7" y="458.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.40 s</title></rect>
+<rect x="492.4" y="449.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 0.93 s</title></rect>
+<path d="M512.3 349.4 L519.5 356.6 M512.3 356.6 L519.5 349.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 512M: timeout</title></path>
+<path d="M338.7 482.0 L417.5 478.8 L456.8 470.4 L476.5 463.1 L496.2 455.6 L515.9 445.8 L535.6 432.9" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 477.2 L343.3 485.8 L334.1 485.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.07 s</title></path>
+<path d="M417.5 474.0 L422.1 482.6 L412.9 482.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.09 s</title></path>
+<path d="M456.8 465.6 L461.4 474.2 L452.2 474.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.19 s</title></path>
+<path d="M476.5 458.3 L481.1 466.9 L471.9 466.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.38 s</title></path>
+<path d="M496.2 450.8 L500.8 459.4 L491.6 459.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 0.77 s</title></path>
+<path d="M515.9 441.0 L520.5 449.6 L511.3 449.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 1.93 s</title></path>
+<path d="M535.6 428.1 L540.2 436.7 L531.0 436.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 6.41 s</title></path>
+<path d="M551.7 358.4 L558.9 365.6 M551.7 365.6 L558.9 358.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: timeout</title></path>
+<text x="598.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-result</text>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="477.4" x2="848" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="452.8" x2="848" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="428.2" x2="848" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="403.6" x2="848" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="379.0" x2="848" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<text x="723.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16K</text>
+<text x="831.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<path d="M614.7 486.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="486.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 4K: 0.04 s</title></circle>
+<path d="M827.7 340.4 L834.9 347.6 M827.7 347.6 L834.9 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 64K: fail</title></path>
+<path d="M614.7 485.3" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="481.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 4K: 0.05 s</title></rect>
+<path d="M827.7 349.4 L834.9 356.6 M827.7 356.6 L834.9 349.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 64K: fail</title></path>
+<path d="M614.7 486.0" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 481.2 L619.3 489.8 L610.1 489.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 4K: 0.04 s</title></path>
+<path d="M827.7 358.4 L834.9 365.6 M827.7 365.6 L834.9 358.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 64K: fail</title></path>
+<text x="874.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-arg</text>
+<line x1="874" y1="502.0" x2="1124" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="477.4" x2="1124" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="452.8" x2="1124" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="428.2" x2="1124" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="403.6" x2="1124" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="379.0" x2="1124" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="502.0" x2="1124" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<text x="936.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="981.9" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="1027.5" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1073.1" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 495.9 L936.3 496.6 L981.9 494.8 L1027.5 479.1 L1050.3 464.4 L1061.7 456.2 L1073.1 449.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="495.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 4K: 0.02 s</title></circle>
+<circle cx="936.3" cy="496.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64K: 0.02 s</title></circle>
+<circle cx="981.9" cy="494.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.02 s</title></circle>
+<circle cx="1027.5" cy="479.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.09 s</title></circle>
+<circle cx="1050.3" cy="464.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 0.34 s</title></circle>
+<circle cx="1061.7" cy="456.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 0.73 s</title></circle>
+<circle cx="1073.1" cy="449.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 1.42 s</title></circle>
+<path d="M1080.9 340.4 L1088.1 347.6 M1080.9 347.6 L1088.1 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 512M: crash</title></path>
+<path d="M890.7 492.4 L936.3 496.6 L981.9 494.2 L1027.5 480.1 L1050.3 464.4 L1061.7 456.8 L1073.1 450.3 L1084.5 441.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="488.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 4K: 0.02 s</title></rect>
+<rect x="932.5" y="492.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64K: 0.02 s</title></rect>
+<rect x="978.1" y="490.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.02 s</title></rect>
+<rect x="1023.7" y="476.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 0.08 s</title></rect>
+<rect x="1046.5" y="460.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 0.34 s</title></rect>
+<rect x="1057.9" y="453.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 0.69 s</title></rect>
+<rect x="1069.3" y="446.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 256M: 1.27 s</title></rect>
+<rect x="1080.7" y="437.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 512M: 2.86 s</title></rect>
+<path d="M890.7 495.3 L936.3 497.0 L981.9 495.8 L1027.5 480.3 L1050.3 465.6 L1061.7 458.5 L1073.1 451.1 L1084.5 444.0 L1095.9 439.5" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 490.5 L895.3 499.1 L886.1 499.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 4K: 0.02 s</title></path>
+<path d="M936.3 492.2 L940.9 500.8 L931.7 500.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64K: 0.02 s</title></path>
+<path d="M981.9 491.0 L986.5 499.6 L977.3 499.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.02 s</title></path>
+<path d="M1027.5 475.5 L1032.1 484.1 L1022.9 484.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.08 s</title></path>
+<path d="M1050.3 460.8 L1054.9 469.4 L1045.7 469.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 0.30 s</title></path>
+<path d="M1061.7 453.7 L1066.3 462.3 L1057.1 462.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 0.59 s</title></path>
+<path d="M1073.1 446.3 L1077.7 454.9 L1068.5 454.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 256M: 1.17 s</title></path>
+<path d="M1084.5 439.2 L1089.1 447.8 L1079.9 447.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 512M: 2.27 s</title></path>
+<path d="M1095.9 434.7 L1100.5 443.3 L1091.3 443.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1G: 3.47 s</title></path>
+<path d="M1103.7 358.4 L1110.9 365.6 M1103.7 365.6 L1110.9 358.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 2G: crash</title></path>
+<text x="46.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">ames-poke</text>
+<line x1="46" y1="742.0" x2="296" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="745.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="717.4" x2="296" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="720.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="692.8" x2="296" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="696.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="668.2" x2="296" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="671.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="643.6" x2="296" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="647.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="619.0" x2="296" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="622.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="742.0" x2="296" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="149.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="236.0" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<path d="M62.7 695.5 L149.3 677.0 L236.0 647.2" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="695.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64K: 0.78 s</title></circle>
+<circle cx="149.3" cy="677.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 4.38 s</title></circle>
+<circle cx="236.0" cy="647.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 71.11 s</title></circle>
+<path d="M275.7 580.4 L282.9 587.6 M275.7 587.6 L282.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 64M: timeout</title></path>
+<path d="M62.7 696.3 L149.3 678.0 L236.0 649.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="692.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64K: 0.72 s</title></rect>
+<rect x="145.5" y="674.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 4.00 s</title></rect>
+<rect x="232.2" y="645.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 57.22 s</title></rect>
+<path d="M275.7 589.4 L282.9 596.6 M275.7 596.6 L282.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 64M: timeout</title></path>
+<path d="M62.7 695.7 L149.3 677.5 L236.0 647.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 690.9 L67.3 699.5 L58.1 699.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64K: 0.76 s</title></path>
+<path d="M149.3 672.7 L153.9 681.3 L144.7 681.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 4.20 s</title></path>
+<path d="M236.0 642.3 L240.6 650.9 L231.4 650.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 71.89 s</title></path>
+<path d="M275.7 598.4 L282.9 605.6 M275.7 605.6 L282.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 64M: timeout</title></path>
+<text x="322.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">mesa-poke</text>
+<line x1="322" y1="742.0" x2="572" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="717.4" x2="572" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="692.8" x2="572" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="668.2" x2="572" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="643.6" x2="572" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="619.0" x2="572" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="742.0" x2="572" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="410.9" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="483.1" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="555.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 709.6 L410.9 718.5 L483.1 692.9 L519.2 682.6 L537.3 642.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="709.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64K: 0.21 s</title></circle>
+<circle cx="410.9" cy="718.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.09 s</title></circle>
+<circle cx="483.1" cy="692.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 0.99 s</title></circle>
+<circle cx="519.2" cy="682.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 2.59 s</title></circle>
+<circle cx="537.3" cy="642.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 108.23 s</title></circle>
+<path d="M551.7 580.4 L558.9 587.6 M551.7 587.6 L558.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 256M: timeout</title></path>
+<path d="M338.7 710.0 L410.9 718.9 L483.1 689.0 L519.2 684.2 L537.3 642.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="706.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64K: 0.20 s</title></rect>
+<rect x="407.1" y="715.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.09 s</title></rect>
+<rect x="479.3" y="685.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 1.43 s</title></rect>
+<rect x="515.4" y="680.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 2.24 s</title></rect>
+<rect x="533.5" y="639.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 108.13 s</title></rect>
+<path d="M551.7 589.4 L558.9 596.6 M551.7 596.6 L558.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 256M: timeout</title></path>
+<path d="M338.7 709.8 L410.9 718.6 L483.1 693.2 L519.2 683.4 L537.3 642.7" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 705.0 L343.3 713.6 L334.1 713.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64K: 0.20 s</title></path>
+<path d="M410.9 713.8 L415.5 722.4 L406.3 722.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.09 s</title></path>
+<path d="M483.1 688.4 L487.7 697.0 L478.5 697.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 0.96 s</title></path>
+<path d="M519.2 678.6 L523.8 687.2 L514.6 687.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 2.42 s</title></path>
+<path d="M537.3 637.9 L541.9 646.5 L532.7 646.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 108.32 s</title></path>
+<path d="M551.7 598.4 L558.9 605.6 M551.7 605.6 L558.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 256M: timeout</title></path>
+<text x="598.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-ames</text>
+<line x1="598" y1="742.0" x2="848" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="717.4" x2="848" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="692.8" x2="848" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="668.2" x2="848" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="643.6" x2="848" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="619.0" x2="848" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="742.0" x2="848" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="701.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="788.0" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<path d="M614.7 684.8 L701.3 679.4 L788.0 648.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="684.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64K: 2.12 s</title></circle>
+<circle cx="701.3" cy="679.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 3.50 s</title></circle>
+<circle cx="788.0" cy="648.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 64.13 s</title></circle>
+<path d="M827.7 580.4 L834.9 587.6 M827.7 587.6 L834.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 64M: timeout</title></path>
+<path d="M614.7 684.2 L701.3 679.2 L788.0 649.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="680.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64K: 2.23 s</title></rect>
+<rect x="697.5" y="675.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 3.58 s</title></rect>
+<rect x="784.2" y="645.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 57.60 s</title></rect>
+<path d="M827.7 589.4 L834.9 596.6 M827.7 596.6 L834.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 64M: timeout</title></path>
+<path d="M614.7 685.1 L701.3 679.2 L788.0 647.8" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 680.3 L619.3 688.9 L610.1 688.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64K: 2.06 s</title></path>
+<path d="M701.3 674.4 L705.9 683.0 L696.7 683.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 3.56 s</title></path>
+<path d="M788.0 643.0 L792.6 651.6 L783.4 651.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 67.81 s</title></path>
+<path d="M827.7 598.4 L834.9 605.6 M827.7 605.6 L834.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 64M: timeout</title></path>
+<text x="874.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-mesa</text>
+<line x1="874" y1="742.0" x2="1124" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="717.4" x2="1124" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="692.8" x2="1124" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="668.2" x2="1124" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="643.6" x2="1124" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="619.0" x2="1124" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="742.0" x2="1124" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="962.9" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="1035.1" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1107.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 689.7 L962.9 715.7 L1035.1 688.3 L1071.2 683.8 L1089.3 676.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="689.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64K: 1.33 s</title></circle>
+<circle cx="962.9" cy="715.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 1M: 0.12 s</title></circle>
+<circle cx="1035.1" cy="688.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 16M: 1.52 s</title></circle>
+<circle cx="1071.2" cy="683.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 2.32 s</title></circle>
+<circle cx="1089.3" cy="676.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 128M: 4.43 s</title></circle>
+<path d="M1103.7 580.4 L1110.9 587.6 M1103.7 587.6 L1110.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 256M: timeout</title></path>
+<path d="M890.7 690.0 L962.9 716.0 L1035.1 692.7 L1071.2 682.5 L1089.3 675.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="686.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64K: 1.30 s</title></rect>
+<rect x="959.1" y="712.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 1M: 0.11 s</title></rect>
+<rect x="1031.3" y="688.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 16M: 1.01 s</title></rect>
+<rect x="1067.4" y="678.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 64M: 2.62 s</title></rect>
+<rect x="1085.5" y="671.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, 128M: 5.08 s</title></rect>
+<path d="M1103.7 589.4 L1110.9 596.6 M1103.7 596.6 L1110.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, 256M: timeout</title></path>
+<path d="M890.7 689.9 L962.9 715.5 L1035.1 692.7 L1071.2 683.2 L1089.3 676.8" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 685.1 L895.3 693.7 L886.1 693.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64K: 1.31 s</title></path>
+<path d="M962.9 710.7 L967.5 719.3 L958.3 719.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 1M: 0.12 s</title></path>
+<path d="M1035.1 687.9 L1039.7 696.5 L1030.5 696.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 16M: 1.01 s</title></path>
+<path d="M1071.2 678.4 L1075.8 687.0 L1066.6 687.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 64M: 2.45 s</title></path>
+<path d="M1089.3 672.0 L1093.9 680.6 L1084.7 680.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, large loom, 128M: 4.49 s</title></path>
+<path d="M1103.7 598.4 L1110.9 605.6 M1103.7 605.6 L1110.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, large loom, 256M: timeout</title></path>
+</svg>

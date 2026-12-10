@@ -18,6 +18,18 @@ Machine: 8 vCPUs of an i7-12700, 7.9 GB, no swap, Debian 13, Linux 6.12. Static 
 - **The network paths are unchanged,** including the delay of about 108 s on a 64 MB Mesa poke.
 - **Not shown here:** any limit above 256 MB, and whether a 2 GB message crosses the king/serf pipe on Linux without the pieces fix. This host cannot hold either test.
 
+## Charts
+
+Drawn by `latom.py plot` from the files in this folder (and, for the candidates, the `develop` baseline folder). Each chart is also an `.svg` here; opened on its own, a marker shows its value on hover.
+
+![Largest payload that worked](limits.svg)
+
+![Wall time by payload size](time.svg)
+
+![Peak memory by payload size](memory.svg)
+
+Reading the memory chart: the multiplier is peak resident memory above freshly booted ships, per byte of payload. Sizes in a sweep run on the same ships, so for scenarios that keep what they are given (`clay-*`), a later size also carries the earlier ones. At 2 GB and up the machine was in swap and resident memory is capped by RAM, so those points read low.
+
 ## Full results: `ml/latom-loom-defaults`, default flags
 
 Binary: `urbit 5.0-0000000 once (64-bit)`

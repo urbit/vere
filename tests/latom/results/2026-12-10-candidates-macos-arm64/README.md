@@ -120,6 +120,18 @@ The transfer ends at the same moment either way, about two minutes after the van
 
 What loses the first attempt was not found. The place to look is the serving side while its whole-message scry is still being computed: requests that arrive in that window are dropped, and nothing in the runtime re-serves them when the scry lands. That would also explain why the threshold is lower on the slower Linux host. This is inference from timing and from reading; no packet trace was taken.
 
+## Charts
+
+Drawn by `latom.py plot` from the files in this folder (and, for the candidates, the `develop` baseline folder). Each chart is also an `.svg` here; opened on its own, a marker shows its value on hover.
+
+![Largest payload that worked](limits.svg)
+
+![Wall time by payload size](time.svg)
+
+![Peak memory by payload size](memory.svg)
+
+Reading the memory chart: the multiplier is peak resident memory above freshly booted ships, per byte of payload. Sizes in a sweep run on the same ships, so for scenarios that keep what they are given (`clay-*`), a later size also carries the earlier ones. At 2 GB and up the machine was in swap and resident memory is capped by RAM, so those points read low.
+
 ## Caveats
 
 - The candidates were written by subagents that could not boot a ship. What is verified is what this suite and the unit tests exercise. In particular: nothing ran over TLS or HTTP/2, no 32-to-64 migration was run with the new loom default, and the failure paths (a write that fails partway, an oversized Iris response by content-length) ran only where a row above says so.

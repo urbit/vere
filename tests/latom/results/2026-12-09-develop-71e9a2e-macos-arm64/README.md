@@ -85,6 +85,18 @@ Every path now has a size that works and a size that does not. "Works at" and "f
 - The 2 GB tests ran with the machine in swap; their times and memory peaks are not meaningful, only their outcomes.
 - `http-range`, `clay-commit` and `clay-mount` at 2 GB each ran to a 30-minute time limit: the ship stays up and never commits.
 
+## Charts
+
+Drawn by `latom.py plot` from the files in this folder (and, for the candidates, the `develop` baseline folder). Each chart is also an `.svg` here; opened on its own, a marker shows its value on hover.
+
+![Largest payload that worked](limits.svg)
+
+![Wall time by payload size](time.svg)
+
+![Peak memory by payload size](memory.svg)
+
+Reading the memory chart: the multiplier is peak resident memory above freshly booted ships, per byte of payload. Sizes in a sweep run on the same ships, so for scenarios that keep what they are given (`clay-*`), a later size also carries the earlier ones. At 2 GB and up the machine was in swap and resident memory is capped by RAM, so those points read low.
+
 ## Full results: 32-bit
 
 Binary: `urbit 5.0-71e9a2e once (32-bit)`

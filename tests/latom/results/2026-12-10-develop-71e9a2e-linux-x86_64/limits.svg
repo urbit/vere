@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="858" viewBox="0 0 860 858" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="860" height="858" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">Largest payload that worked — develop at 71e9a2e, Linux x86-64</text>
+<text x="16.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.</text>
+<circle cx="21.0" cy="62.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"></circle><text x="30.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">32-bit</text><rect x="81.6" y="58.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"></rect><text x="94.4" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">64-bit, --urth-loom 32</text><path d="M252.2 57.2 L256.8 65.8 L247.6 65.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"></path><text x="261.2" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">64-bit, --urth-loom 32 --loom 32</text><path d="M479.4 58.4 L486.6 65.6 M479.4 65.6 L486.6 58.4" stroke="#666666" stroke-width="2.2" stroke-linecap="round"/><text x="492.0" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">first size that did not work</text>
+<line x1="181.1" y1="78" x2="181.1" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="181.1" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<line x1="243.2" y1="78" x2="243.2" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="243.2" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16K</text>
+<line x1="305.3" y1="78" x2="305.3" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="305.3" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<line x1="367.4" y1="78" x2="367.4" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="367.4" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256K</text>
+<line x1="429.5" y1="78" x2="429.5" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="429.5" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<line x1="491.6" y1="78" x2="491.6" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="491.6" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<line x1="553.7" y1="78" x2="553.7" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="553.7" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<line x1="615.8" y1="78" x2="615.8" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="615.8" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<line x1="677.8" y1="78" x2="677.8" y2="832" stroke="#e7e7e7" stroke-width="1"/>
+<text x="677.8" y="846.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="16.0" y="111.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-upload</text>
+<line x1="429.5" y1="92.0" x2="677.8" y2="92.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="92.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, http-upload: works to 256M</title></circle>
+<path d="M705.3 88.4 L712.5 95.6 M705.3 95.6 L712.5 88.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, http-upload: crash at 512M</title></path>
+<text x="716.9" y="95.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="429.5" y1="108.0" x2="677.8" y2="108.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="104.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, http-upload: works to 256M</title></rect>
+<text x="686.8" y="111.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="429.5" y1="124.0" x2="677.8" y2="124.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 119.2 L682.4 127.8 L673.2 127.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, http-upload: works to 256M</title></path>
+<text x="686.8" y="127.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="173.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-download</text>
+<line x1="429.5" y1="154.0" x2="677.8" y2="154.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="154.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, http-download: works to 256M</title></circle>
+<path d="M705.3 150.4 L712.5 157.6 M705.3 157.6 L712.5 150.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, http-download: crash at 512M</title></path>
+<text x="716.9" y="157.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="429.5" y1="170.0" x2="677.8" y2="170.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="166.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, http-download: works to 256M</title></rect>
+<text x="686.8" y="173.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="429.5" y1="186.0" x2="677.8" y2="186.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 181.2 L682.4 189.8 L673.2 189.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, http-download: works to 256M</title></path>
+<text x="686.8" y="189.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="235.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-range</text>
+<line x1="553.7" y1="216.0" x2="677.8" y2="216.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="216.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, http-range: works to 256M</title></circle>
+<path d="M705.3 212.4 L712.5 219.6 M705.3 219.6 L712.5 212.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, http-range: crash at 512M</title></path>
+<text x="716.9" y="219.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="553.7" y1="232.0" x2="677.8" y2="232.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="228.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, http-range: works to 256M</title></rect>
+<text x="686.8" y="235.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="553.7" y1="248.0" x2="677.8" y2="248.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 243.2 L682.4 251.8 L673.2 251.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, http-range: works to 256M</title></path>
+<text x="686.8" y="251.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="297.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">iris-fetch</text>
+<line x1="429.5" y1="278.0" x2="677.8" y2="278.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="278.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, iris-fetch: works to 256M</title></circle>
+<path d="M705.3 274.4 L712.5 281.6 M705.3 281.6 L712.5 274.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, iris-fetch: crash at 512M</title></path>
+<text x="716.9" y="281.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="429.5" y1="294.0" x2="677.8" y2="294.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="290.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, iris-fetch: works to 256M</title></rect>
+<text x="686.8" y="297.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="429.5" y1="310.0" x2="677.8" y2="310.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 305.2 L682.4 313.8 L673.2 313.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, iris-fetch: works to 256M</title></path>
+<text x="686.8" y="313.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="359.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-commit</text>
+<line x1="429.5" y1="340.0" x2="677.8" y2="340.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="340.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, clay-commit: works to 256M</title></circle>
+<path d="M705.3 336.4 L712.5 343.6 M705.3 343.6 L712.5 336.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, clay-commit: crash at 512M</title></path>
+<text x="716.9" y="343.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="429.5" y1="356.0" x2="677.8" y2="356.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="352.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, clay-commit: works to 256M</title></rect>
+<text x="686.8" y="359.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="429.5" y1="372.0" x2="677.8" y2="372.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 367.2 L682.4 375.8 L673.2 375.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, clay-commit: works to 256M</title></path>
+<text x="686.8" y="375.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="421.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-mount</text>
+<line x1="429.5" y1="402.0" x2="677.8" y2="402.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="402.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, clay-mount: works to 256M</title></circle>
+<path d="M705.3 398.4 L712.5 405.6 M705.3 405.6 L712.5 398.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, clay-mount: crash at 512M</title></path>
+<text x="716.9" y="405.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="429.5" y1="418.0" x2="677.8" y2="418.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="414.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, clay-mount: works to 256M</title></rect>
+<text x="686.8" y="421.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="429.5" y1="434.0" x2="677.8" y2="434.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 429.2 L682.4 437.8 L673.2 437.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, clay-mount: works to 256M</title></path>
+<text x="686.8" y="437.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="483.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-result</text>
+<line x1="181.1" y1="464.0" x2="305.3" y2="464.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="305.3" cy="464.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, conn-result: works to 64K</title></circle>
+<path d="M425.9 460.4 L433.1 467.6 M425.9 467.6 L433.1 460.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, conn-result: fail at 1M</title></path>
+<text x="437.5" y="467.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">fail at 1M</text>
+<line x1="181.1" y1="480.0" x2="305.3" y2="480.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="301.5" y="476.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, conn-result: works to 64K</title></rect>
+<path d="M425.9 476.4 L433.1 483.6 M425.9 483.6 L433.1 476.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32, conn-result: fail at 1M</title></path>
+<text x="437.5" y="483.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">fail at 1M</text>
+<line x1="181.1" y1="496.0" x2="305.3" y2="496.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M305.3 491.2 L309.9 499.8 L300.7 499.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, conn-result: works to 64K</title></path>
+<path d="M425.9 492.4 L433.1 499.6 M425.9 499.6 L433.1 492.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32 --loom 32, conn-result: fail at 1M</title></path>
+<text x="437.5" y="499.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">fail at 1M</text>
+<text x="16.0" y="545.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-arg</text>
+<line x1="181.1" y1="526.0" x2="677.8" y2="526.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="677.8" cy="526.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, conn-arg: works to 256M</title></circle>
+<path d="M705.3 522.4 L712.5 529.6 M705.3 529.6 L712.5 522.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, conn-arg: crash at 512M</title></path>
+<text x="716.9" y="529.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">crash at 512M</text>
+<line x1="181.1" y1="542.0" x2="677.8" y2="542.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="674.0" y="538.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, conn-arg: works to 256M</title></rect>
+<text x="686.8" y="545.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<line x1="181.1" y1="558.0" x2="677.8" y2="558.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M677.8 553.2 L682.4 561.8 L673.2 561.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, conn-arg: works to 256M</title></path>
+<text x="686.8" y="561.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">256M, largest tried</text>
+<text x="16.0" y="607.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">ames-poke</text>
+<line x1="305.3" y1="588.0" x2="646.8" y2="588.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="646.8" cy="588.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, ames-poke: works to 128M</title></circle>
+<path d="M674.2 584.4 L681.4 591.6 M674.2 591.6 L681.4 584.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, ames-poke: timeout at 256M</title></path>
+<text x="685.8" y="591.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="305.3" y1="604.0" x2="615.8" y2="604.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="612.0" y="600.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, ames-poke: works to 64M</title></rect>
+<path d="M643.2 600.4 L650.4 607.6 M643.2 607.6 L650.4 600.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32, ames-poke: timeout at 128M</title></path>
+<text x="654.8" y="607.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="305.3" y1="620.0" x2="615.8" y2="620.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M615.8 615.2 L620.4 623.8 L611.2 623.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, ames-poke: works to 64M</title></path>
+<path d="M643.2 616.4 L650.4 623.6 M643.2 623.6 L650.4 616.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32 --loom 32, ames-poke: timeout at 128M</title></path>
+<text x="654.8" y="623.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<text x="16.0" y="669.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">mesa-poke</text>
+<line x1="305.3" y1="650.0" x2="646.8" y2="650.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="646.8" cy="650.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, mesa-poke: works to 128M</title></circle>
+<path d="M674.2 646.4 L681.4 653.6 M674.2 653.6 L681.4 646.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, mesa-poke: timeout at 256M</title></path>
+<text x="685.8" y="653.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="305.3" y1="666.0" x2="646.8" y2="666.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="643.0" y="662.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, mesa-poke: works to 128M</title></rect>
+<path d="M674.2 662.4 L681.4 669.6 M674.2 669.6 L681.4 662.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32, mesa-poke: timeout at 256M</title></path>
+<text x="685.8" y="669.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="305.3" y1="682.0" x2="646.8" y2="682.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M646.8 677.2 L651.4 685.8 L642.2 685.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, mesa-poke: works to 128M</title></path>
+<path d="M674.2 678.4 L681.4 685.6 M674.2 685.6 L681.4 678.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32 --loom 32, mesa-poke: timeout at 256M</title></path>
+<text x="685.8" y="685.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<text x="16.0" y="731.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-ames</text>
+<line x1="305.3" y1="712.0" x2="615.8" y2="712.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="615.8" cy="712.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, clay-remote-ames: works to 64M</title></circle>
+<path d="M643.2 708.4 L650.4 715.6 M643.2 715.6 L650.4 708.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, clay-remote-ames: timeout at 128M</title></path>
+<text x="654.8" y="715.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="305.3" y1="728.0" x2="615.8" y2="728.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="612.0" y="724.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, clay-remote-ames: works to 64M</title></rect>
+<path d="M643.2 724.4 L650.4 731.6 M643.2 731.6 L650.4 724.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32, clay-remote-ames: timeout at 128M</title></path>
+<text x="654.8" y="731.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<line x1="305.3" y1="744.0" x2="615.8" y2="744.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M615.8 739.2 L620.4 747.8 L611.2 747.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, clay-remote-ames: works to 64M</title></path>
+<path d="M643.2 740.4 L650.4 747.6 M643.2 747.6 L650.4 740.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32 --loom 32, clay-remote-ames: timeout at 128M</title></path>
+<text x="654.8" y="747.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 128M</text>
+<text x="16.0" y="793.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-mesa</text>
+<line x1="305.3" y1="774.0" x2="646.8" y2="774.0" stroke="#257de0" stroke-width="4" stroke-linecap="round"/>
+<circle cx="646.8" cy="774.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>32-bit, clay-remote-mesa: works to 128M</title></circle>
+<path d="M674.2 770.4 L681.4 777.6 M674.2 777.6 L681.4 770.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>32-bit, clay-remote-mesa: timeout at 256M</title></path>
+<text x="685.8" y="777.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="305.3" y1="790.0" x2="646.8" y2="790.0" stroke="#f47230" stroke-width="4" stroke-linecap="round"/>
+<rect x="643.0" y="786.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32, clay-remote-mesa: works to 128M</title></rect>
+<path d="M674.2 786.4 L681.4 793.6 M674.2 793.6 L681.4 786.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32, clay-remote-mesa: timeout at 256M</title></path>
+<text x="685.8" y="793.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+<line x1="305.3" y1="806.0" x2="646.8" y2="806.0" stroke="#00b894" stroke-width="4" stroke-linecap="round"/>
+<path d="M646.8 801.2 L651.4 809.8 L642.2 809.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --urth-loom 32 --loom 32, clay-remote-mesa: works to 128M</title></path>
+<path d="M674.2 802.4 L681.4 809.6 M674.2 809.6 L681.4 802.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --urth-loom 32 --loom 32, clay-remote-mesa: timeout at 256M</title></path>
+<text x="685.8" y="809.5" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">timeout at 256M</text>
+</svg>

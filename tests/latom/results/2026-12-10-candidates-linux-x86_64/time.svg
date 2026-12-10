@@ -1,0 +1,395 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1144" height="800" viewBox="0 0 1144 800" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="1144" height="800" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">Wall time by payload size — candidates, Linux x86-64, 64-bit, to 256M</text>
+<text x="16.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.</text>
+<circle cx="21.0" cy="62.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"></circle><text x="30.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">develop, --urth-loom 32</text><rect x="190.4" y="58.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"></rect><text x="203.2" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">ml/latom-loom-defaults, no flags</text><path d="M425.0 57.2 L429.6 65.8 L420.4 65.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"></path><text x="434.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">ml/latom-all, no flags</text><path d="M588.2 58.4 L595.4 65.6 M588.2 65.6 L595.4 58.4" stroke="#666666" stroke-width="2.2" stroke-linecap="round"/><text x="600.8" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">did not work</text><circle cx="689.8" cy="62.0" r="4.2" fill="#ffffff" stroke="#666666" stroke-width="2"/><text x="698.8" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">2G and up: machine in swap</text>
+<text x="46.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-upload</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="265.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="237.4" x2="296" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="240.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="212.8" x2="296" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="216.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="188.2" x2="296" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="191.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="163.6" x2="296" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="167.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="139.0" x2="296" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="142.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="116.8" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<text x="171.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="225.2" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="279.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M62.7 236.3 L171.0 231.9 L225.2 219.0 L252.2 211.5 L279.3 206.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="236.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.11 s</title></circle>
+<circle cx="171.0" cy="231.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.17 s</title></circle>
+<circle cx="225.2" cy="219.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.56 s</title></circle>
+<circle cx="252.2" cy="211.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 1.13 s</title></circle>
+<circle cx="279.3" cy="206.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 1.87 s</title></circle>
+<path d="M62.7 237.6 L171.0 230.0 L225.2 217.3 L252.2 210.7 L279.3 206.2" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="233.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.10 s</title></rect>
+<rect x="167.2" y="226.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.20 s</title></rect>
+<rect x="221.4" y="213.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.66 s</title></rect>
+<rect x="248.5" y="206.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 1.22 s</title></rect>
+<rect x="275.5" y="202.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 1.86 s</title></rect>
+<path d="M62.7 237.9 L171.0 230.4 L225.2 217.3 L252.2 210.1 L279.3 204.9" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 233.1 L67.3 241.7 L58.1 241.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.10 s</title></path>
+<path d="M171.0 225.6 L175.6 234.2 L166.4 234.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.19 s</title></path>
+<path d="M225.2 212.5 L229.8 221.1 L220.6 221.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.65 s</title></path>
+<path d="M252.2 205.3 L256.8 213.9 L247.7 213.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 1.28 s</title></path>
+<path d="M279.3 200.1 L283.9 208.7 L274.7 208.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 2.09 s</title></path>
+<text x="322.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-download</text>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="237.4" x2="572" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="212.8" x2="572" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="188.2" x2="572" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="163.6" x2="572" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="139.0" x2="572" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="392.8" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<text x="447.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="501.2" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="555.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 239.9 L447.0 240.3 L501.2 229.3 L528.2 221.1 L555.3 213.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="239.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.08 s</title></circle>
+<circle cx="447.0" cy="240.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.08 s</title></circle>
+<circle cx="501.2" cy="229.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.21 s</title></circle>
+<circle cx="528.2" cy="221.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 0.46 s</title></circle>
+<circle cx="555.3" cy="213.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 0.90 s</title></circle>
+<path d="M338.7 238.9 L447.0 239.8 L501.2 227.5 L528.2 220.4 L555.3 215.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="235.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.09 s</title></rect>
+<rect x="443.2" y="236.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.08 s</title></rect>
+<rect x="497.4" y="223.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.25 s</title></rect>
+<rect x="524.4" y="216.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 0.49 s</title></rect>
+<rect x="551.5" y="211.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 0.81 s</title></rect>
+<path d="M338.7 240.2 L447.0 238.8 L501.2 227.2 L528.2 220.8 L555.3 214.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 235.4 L343.3 244.0 L334.1 244.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.08 s</title></path>
+<path d="M447.0 234.0 L451.6 242.6 L442.4 242.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.09 s</title></path>
+<path d="M501.2 222.4 L505.8 231.0 L496.6 231.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.26 s</title></path>
+<path d="M528.2 216.0 L532.9 224.6 L523.6 224.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 0.47 s</title></path>
+<path d="M555.3 209.3 L559.9 217.9 L550.7 217.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 0.89 s</title></path>
+<text x="598.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-range</text>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="237.4" x2="848" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="212.8" x2="848" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="188.2" x2="848" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="163.6" x2="848" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="139.0" x2="848" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="723.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="831.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M614.7 236.5 L723.0 248.5 L777.2 255.3 L831.3 246.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="236.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.11 s</title></circle>
+<circle cx="723.0" cy="248.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.04 s</title></circle>
+<circle cx="777.2" cy="255.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 0.02 s</title></circle>
+<circle cx="831.3" cy="246.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 0.04 s</title></circle>
+<path d="M614.7 235.3 L723.0 248.8 L777.2 244.4 L831.3 244.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="231.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.12 s</title></rect>
+<rect x="719.2" y="245.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.03 s</title></rect>
+<rect x="773.4" y="240.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 0.05 s</title></rect>
+<rect x="827.5" y="240.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 0.05 s</title></rect>
+<path d="M614.7 235.2 L723.0 242.0 L777.2 243.6 L831.3 240.5" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 230.4 L619.3 239.0 L610.1 239.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.12 s</title></path>
+<path d="M723.0 237.2 L727.6 245.8 L718.4 245.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.06 s</title></path>
+<path d="M777.2 238.8 L781.8 247.4 L772.6 247.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 0.06 s</title></path>
+<path d="M831.3 235.7 L835.9 244.3 L826.7 244.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 0.08 s</title></path>
+<text x="874.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">iris-fetch</text>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="237.4" x2="1124" y2="237.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="212.8" x2="1124" y2="212.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="188.2" x2="1124" y2="188.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="163.6" x2="1124" y2="163.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="139.0" x2="1124" y2="139.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="944.8" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<text x="999.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1053.2" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="1107.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 238.2 L999.0 234.5 L1053.2 219.8 L1080.2 214.9 L1107.3 207.2" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="238.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.09 s</title></circle>
+<circle cx="999.0" cy="234.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.13 s</title></circle>
+<circle cx="1053.2" cy="219.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.52 s</title></circle>
+<circle cx="1080.2" cy="214.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 0.82 s</title></circle>
+<circle cx="1107.3" cy="207.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 1.68 s</title></circle>
+<path d="M890.7 235.7 L999.0 230.6 L1053.2 218.9 L1080.2 211.9 L1107.3 205.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="231.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.12 s</title></rect>
+<rect x="995.2" y="226.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.19 s</title></rect>
+<rect x="1049.4" y="215.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.56 s</title></rect>
+<rect x="1076.5" y="208.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 1.09 s</title></rect>
+<rect x="1103.5" y="201.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 2.00 s</title></rect>
+<path d="M890.7 235.2 L999.0 233.3 L1053.2 221.0 L1080.2 214.6 L1107.3 205.2" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 230.4 L895.3 239.0 L886.1 239.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.12 s</title></path>
+<path d="M999.0 228.5 L1003.6 237.1 L994.4 237.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.15 s</title></path>
+<path d="M1053.2 216.2 L1057.8 224.8 L1048.6 224.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.46 s</title></path>
+<path d="M1080.2 209.8 L1084.9 218.4 L1075.6 218.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 0.84 s</title></path>
+<path d="M1107.3 200.4 L1111.9 209.0 L1102.7 209.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 2.03 s</title></path>
+<text x="46.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-commit</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="505.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="477.4" x2="296" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="480.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="452.8" x2="296" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="456.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="428.2" x2="296" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="431.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="403.6" x2="296" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="407.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="379.0" x2="296" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="382.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="116.8" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<text x="171.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="225.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="279.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M62.7 438.1 L171.0 438.2 L225.2 436.3 L252.2 434.7 L279.3 431.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="438.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 3.95 s</title></circle>
+<circle cx="171.0" cy="438.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 3.94 s</title></circle>
+<circle cx="225.2" cy="436.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 4.68 s</title></circle>
+<circle cx="252.2" cy="434.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 5.42 s</title></circle>
+<circle cx="279.3" cy="431.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 7.51 s</title></circle>
+<path d="M62.7 437.8 L171.0 437.9 L225.2 438.1 L252.2 436.0 L279.3 430.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="434.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 4.07 s</title></rect>
+<rect x="167.2" y="434.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 4.04 s</title></rect>
+<rect x="221.4" y="434.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 3.97 s</title></rect>
+<rect x="248.5" y="432.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 4.81 s</title></rect>
+<rect x="275.5" y="426.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 8.14 s</title></rect>
+<path d="M62.7 438.5 L171.0 437.5 L225.2 436.2 L252.2 435.4 L279.3 430.6" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 433.7 L67.3 442.3 L58.1 442.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 3.82 s</title></path>
+<path d="M171.0 432.7 L175.6 441.3 L166.4 441.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 4.17 s</title></path>
+<path d="M225.2 431.4 L229.8 440.0 L220.6 440.0 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 4.74 s</title></path>
+<path d="M252.2 430.6 L256.8 439.2 L247.7 439.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 5.11 s</title></path>
+<path d="M279.3 425.8 L283.9 434.4 L274.7 434.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 8.02 s</title></path>
+<text x="322.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-mount</text>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="477.4" x2="572" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="452.8" x2="572" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="428.2" x2="572" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="403.6" x2="572" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="379.0" x2="572" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="392.8" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4M</text>
+<text x="447.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="501.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="555.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 480.0 L447.0 472.5 L501.2 464.9 L528.2 457.5 L555.3 448.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="480.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.08 s</title></circle>
+<circle cx="447.0" cy="472.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.16 s</title></circle>
+<circle cx="501.2" cy="464.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.32 s</title></circle>
+<circle cx="528.2" cy="457.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 0.64 s</title></circle>
+<circle cx="555.3" cy="448.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 1.44 s</title></circle>
+<path d="M338.7 480.8 L447.0 476.7 L501.2 465.7 L528.2 457.8 L555.3 449.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="477.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.07 s</title></rect>
+<rect x="443.2" y="472.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.11 s</title></rect>
+<rect x="497.4" y="461.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.30 s</title></rect>
+<rect x="524.4" y="454.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 0.62 s</title></rect>
+<rect x="551.5" y="445.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 1.36 s</title></rect>
+<path d="M338.7 475.7 L447.0 474.7 L501.2 465.4 L528.2 457.9 L555.3 449.7" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 470.9 L343.3 479.5 L334.1 479.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.12 s</title></path>
+<path d="M447.0 469.9 L451.6 478.5 L442.4 478.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.13 s</title></path>
+<path d="M501.2 460.6 L505.8 469.2 L496.6 469.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.31 s</title></path>
+<path d="M528.2 453.1 L532.9 461.7 L523.6 461.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 0.62 s</title></path>
+<path d="M555.3 444.9 L559.9 453.5 L550.7 453.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 1.33 s</title></path>
+<text x="598.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-result</text>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="477.4" x2="848" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="452.8" x2="848" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="428.2" x2="848" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="403.6" x2="848" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="379.0" x2="848" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<text x="668.8" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="723.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="777.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="831.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M614.7 482.3 L668.8 488.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="482.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 4K: 0.06 s</title></circle>
+<circle cx="668.8" cy="488.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 0.03 s</title></circle>
+<path d="M719.4 340.4 L726.6 347.6 M719.4 347.6 L726.6 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, 1M: fail</title></path>
+<path d="M614.7 483.8 L668.8 496.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="480.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 4K: 0.05 s</title></rect>
+<rect x="665.0" y="492.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 0.02 s</title></rect>
+<path d="M719.4 349.4 L726.6 356.6 M719.4 356.6 L726.6 349.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, 1M: fail</title></path>
+<path d="M614.7 478.0 L668.8 494.0 L723.0 487.7 L777.2 478.1 L804.2 464.7 L817.8 459.5 L831.3 451.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 473.2 L619.3 481.8 L610.1 481.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 4K: 0.09 s</title></path>
+<path d="M668.8 489.2 L673.4 497.8 L664.2 497.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 0.02 s</title></path>
+<path d="M723.0 482.9 L727.6 491.5 L718.4 491.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.04 s</title></path>
+<path d="M777.2 473.3 L781.8 481.9 L772.6 481.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.09 s</title></path>
+<path d="M804.2 459.9 L808.9 468.5 L799.6 468.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.33 s</title></path>
+<path d="M817.8 454.7 L822.4 463.3 L813.2 463.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 0.53 s</title></path>
+<path d="M831.3 446.3 L835.9 454.9 L826.7 454.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 1.17 s</title></path>
+<text x="874.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-arg</text>
+<line x1="874" y1="502.0" x2="1124" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="477.4" x2="1124" y2="477.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="452.8" x2="1124" y2="452.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="428.2" x2="1124" y2="428.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="403.6" x2="1124" y2="403.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="379.0" x2="1124" y2="379.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="502.0" x2="1124" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">4K</text>
+<text x="944.8" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="999.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="1053.2" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1107.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 495.3 L944.8 495.5 L999.0 486.8 L1053.2 473.3 L1080.2 458.5 L1093.8 451.0 L1107.3 444.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="495.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 4K: 0.02 s</title></circle>
+<circle cx="944.8" cy="495.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 0.02 s</title></circle>
+<circle cx="999.0" cy="486.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.04 s</title></circle>
+<circle cx="1053.2" cy="473.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 0.15 s</title></circle>
+<circle cx="1080.2" cy="458.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 0.59 s</title></circle>
+<circle cx="1093.8" cy="451.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 1.18 s</title></circle>
+<circle cx="1107.3" cy="444.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 256M: 2.10 s</title></circle>
+<path d="M890.7 487.0 L944.8 494.6 L999.0 487.7 L1053.2 473.9 L1080.2 459.1 L1093.8 452.7 L1107.3 445.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="483.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 4K: 0.04 s</title></rect>
+<rect x="941.0" y="490.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 0.02 s</title></rect>
+<rect x="995.2" y="483.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.04 s</title></rect>
+<rect x="1049.4" y="470.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 0.14 s</title></rect>
+<rect x="1076.5" y="455.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 0.55 s</title></rect>
+<rect x="1090.0" y="448.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 1.01 s</title></rect>
+<rect x="1103.5" y="441.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 256M: 1.94 s</title></rect>
+<path d="M890.7 487.8 L944.8 491.1 L999.0 487.7 L1053.2 472.8 L1080.2 460.3 L1093.8 452.6 L1107.3 445.4" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 483.0 L895.3 491.6 L886.1 491.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 4K: 0.04 s</title></path>
+<path d="M944.8 486.3 L949.4 494.9 L940.2 494.9 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 0.03 s</title></path>
+<path d="M999.0 482.9 L1003.6 491.5 L994.4 491.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.04 s</title></path>
+<path d="M1053.2 468.0 L1057.8 476.6 L1048.6 476.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 0.15 s</title></path>
+<path d="M1080.2 455.5 L1084.9 464.1 L1075.6 464.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 0.50 s</title></path>
+<path d="M1093.8 447.8 L1098.4 456.4 L1089.2 456.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 1.02 s</title></path>
+<path d="M1107.3 440.6 L1111.9 449.2 L1102.7 449.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 256M: 2.00 s</title></path>
+<text x="46.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">ames-poke</text>
+<line x1="46" y1="742.0" x2="296" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="745.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.01</text>
+<line x1="46" y1="717.4" x2="296" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="720.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0.1</text>
+<line x1="46" y1="692.8" x2="296" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="696.3" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1</text>
+<line x1="46" y1="668.2" x2="296" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="671.7" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10</text>
+<line x1="46" y1="643.6" x2="296" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="647.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">100</text>
+<line x1="46" y1="619.0" x2="296" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="622.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">1000</text>
+<line x1="46" y1="742.0" x2="296" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="141.5" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="220.2" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<path d="M62.7 692.6 L141.5 679.4 L220.2 653.1 L259.6 638.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="62.7" cy="692.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 1.02 s</title></circle>
+<circle cx="141.5" cy="679.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 3.50 s</title></circle>
+<circle cx="220.2" cy="653.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 41.21 s</title></circle>
+<circle cx="259.6" cy="638.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 167.13 s</title></circle>
+<path d="M275.7 580.4 L282.9 587.6 M275.7 587.6 L282.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, 128M: timeout</title></path>
+<path d="M62.7 692.4 L141.5 681.1 L220.2 653.1 L259.6 638.1" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="688.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 1.04 s</title></rect>
+<rect x="137.7" y="677.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 3.00 s</title></rect>
+<rect x="216.4" y="649.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 41.28 s</title></rect>
+<rect x="255.8" y="634.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 167.36 s</title></rect>
+<path d="M275.7 589.4 L282.9 596.6 M275.7 596.6 L282.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, 128M: timeout</title></path>
+<path d="M62.7 692.9 L141.5 680.0 L220.2 653.0 L259.6 637.9" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M62.7 688.1 L67.3 696.7 L58.1 696.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 0.99 s</title></path>
+<path d="M141.5 675.2 L146.1 683.8 L136.9 683.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 3.30 s</title></path>
+<path d="M220.2 648.2 L224.8 656.8 L215.6 656.8 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 41.64 s</title></path>
+<path d="M259.6 633.1 L264.2 641.7 L255.0 641.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 170.08 s</title></path>
+<path d="M275.7 598.4 L282.9 605.6 M275.7 605.6 L282.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, 128M: timeout</title></path>
+<text x="322.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">mesa-poke</text>
+<line x1="322" y1="742.0" x2="572" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="717.4" x2="572" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="692.8" x2="572" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="668.2" x2="572" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="643.6" x2="572" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="619.0" x2="572" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="742.0" x2="572" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="410.9" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="483.1" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="555.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M338.7 704.8 L410.9 703.1 L483.1 689.0 L519.2 642.8 L537.3 641.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="338.7" cy="704.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 0.33 s</title></circle>
+<circle cx="410.9" cy="703.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.38 s</title></circle>
+<circle cx="483.1" cy="689.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 1.42 s</title></circle>
+<circle cx="519.2" cy="642.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 107.85 s</title></circle>
+<circle cx="537.3" cy="641.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 120.88 s</title></circle>
+<path d="M551.7 580.4 L558.9 587.6 M551.7 587.6 L558.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, 256M: timeout</title></path>
+<path d="M338.7 704.2 L410.9 702.6 L483.1 689.3 L519.2 642.8 L537.3 641.6" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="700.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 0.35 s</title></rect>
+<rect x="407.1" y="698.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.40 s</title></rect>
+<rect x="479.3" y="685.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 1.38 s</title></rect>
+<rect x="515.4" y="639.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 107.89 s</title></rect>
+<rect x="533.5" y="637.8" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 121.07 s</title></rect>
+<path d="M551.7 589.4 L558.9 596.6 M551.7 596.6 L558.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, 256M: timeout</title></path>
+<path d="M338.7 704.3 L410.9 702.7 L483.1 689.4 L519.2 642.8 L537.3 641.6" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M338.7 699.5 L343.3 708.1 L334.1 708.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 0.34 s</title></path>
+<path d="M410.9 697.9 L415.5 706.5 L406.3 706.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.40 s</title></path>
+<path d="M483.1 684.6 L487.7 693.2 L478.5 693.2 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 1.38 s</title></path>
+<path d="M519.2 638.0 L523.8 646.6 L514.6 646.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 108.14 s</title></path>
+<path d="M537.3 636.8 L541.9 645.4 L532.7 645.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 120.95 s</title></path>
+<path d="M551.7 598.4 L558.9 605.6 M551.7 605.6 L558.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, 256M: timeout</title></path>
+<text x="598.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-ames</text>
+<line x1="598" y1="742.0" x2="848" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="717.4" x2="848" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="692.8" x2="848" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="668.2" x2="848" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="643.6" x2="848" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="619.0" x2="848" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="742.0" x2="848" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="693.5" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="772.2" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<path d="M614.7 682.8 L693.5 680.7 L772.2 652.7 L811.6 637.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="614.7" cy="682.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 2.56 s</title></circle>
+<circle cx="693.5" cy="680.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 3.09 s</title></circle>
+<circle cx="772.2" cy="652.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 42.84 s</title></circle>
+<circle cx="811.6" cy="637.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 171.96 s</title></circle>
+<path d="M827.7 580.4 L834.9 587.6 M827.7 587.6 L834.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, 128M: timeout</title></path>
+<path d="M614.7 683.3 L693.5 681.9 L772.2 652.8 L811.6 637.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="679.5" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 2.42 s</title></rect>
+<rect x="689.7" y="678.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 2.78 s</title></rect>
+<rect x="768.4" y="649.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 42.24 s</title></rect>
+<rect x="807.8" y="634.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 170.28 s</title></rect>
+<path d="M827.7 589.4 L834.9 596.6 M827.7 596.6 L834.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, 128M: timeout</title></path>
+<path d="M614.7 683.3 L693.5 682.8 L772.2 652.7 L811.6 637.9" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M614.7 678.5 L619.3 687.1 L610.1 687.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 2.44 s</title></path>
+<path d="M693.5 678.0 L698.1 686.6 L688.9 686.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 2.56 s</title></path>
+<path d="M772.2 647.9 L776.8 656.5 L767.6 656.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 42.54 s</title></path>
+<path d="M811.6 633.1 L816.2 641.7 L807.0 641.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 170.82 s</title></path>
+<path d="M827.7 598.4 L834.9 605.6 M827.7 605.6 L834.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, 128M: timeout</title></path>
+<text x="874.0" y="574.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-remote-mesa</text>
+<line x1="874" y1="742.0" x2="1124" y2="742.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="717.4" x2="1124" y2="717.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="692.8" x2="1124" y2="692.8" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="668.2" x2="1124" y2="668.2" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="643.6" x2="1124" y2="643.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="619.0" x2="1124" y2="619.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="742.0" x2="1124" y2="742.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64K</text>
+<text x="962.9" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1M</text>
+<text x="1035.1" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">16M</text>
+<text x="1107.3" y="755.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M890.7 688.7 L962.9 698.6 L1035.1 690.0 L1071.2 678.1 L1089.3 645.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="890.7" cy="688.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64K: 1.46 s</title></circle>
+<circle cx="962.9" cy="698.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 1M: 0.58 s</title></circle>
+<circle cx="1035.1" cy="690.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 16M: 1.30 s</title></circle>
+<circle cx="1071.2" cy="678.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 64M: 3.96 s</title></circle>
+<circle cx="1089.3" cy="645.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>develop, --urth-loom 32, 128M: 82.84 s</title></circle>
+<path d="M1103.7 580.4 L1110.9 587.6 M1103.7 587.6 L1110.9 580.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>develop, --urth-loom 32, 256M: timeout</title></path>
+<path d="M890.7 688.1 L962.9 697.9 L1035.1 690.5 L1071.2 677.2 L1089.3 645.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="684.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64K: 1.55 s</title></rect>
+<rect x="959.1" y="694.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 1M: 0.62 s</title></rect>
+<rect x="1031.3" y="686.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 16M: 1.24 s</title></rect>
+<rect x="1067.4" y="673.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 64M: 4.29 s</title></rect>
+<rect x="1085.5" y="641.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-loom-defaults, no flags, 128M: 81.90 s</title></rect>
+<path d="M1103.7 589.4 L1110.9 596.6 M1103.7 596.6 L1110.9 589.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-loom-defaults, no flags, 256M: timeout</title></path>
+<path d="M890.7 688.8 L962.9 703.3 L1035.1 690.6 L1071.2 678.5 L1089.3 645.6" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<path d="M890.7 684.0 L895.3 692.6 L886.1 692.6 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64K: 1.46 s</title></path>
+<path d="M962.9 698.5 L967.5 707.1 L958.3 707.1 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 1M: 0.38 s</title></path>
+<path d="M1035.1 685.8 L1039.7 694.4 L1030.5 694.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 16M: 1.23 s</title></path>
+<path d="M1071.2 673.7 L1075.8 682.3 L1066.6 682.3 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 64M: 3.82 s</title></path>
+<path d="M1089.3 640.8 L1093.9 649.4 L1084.7 649.4 Z" fill="#00b894" stroke="#ffffff" stroke-width="1.5"><title>ml/latom-all, no flags, 128M: 82.95 s</title></path>
+<path d="M1103.7 598.4 L1110.9 605.6 M1103.7 605.6 L1110.9 598.4" stroke="#00b894" stroke-width="2.2" stroke-linecap="round"><title>ml/latom-all, no flags, 256M: timeout</title></path>
+</svg>
