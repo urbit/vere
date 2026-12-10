@@ -101,13 +101,22 @@ About 2.3 s less on a 1 GB commit; nothing measurable at 256 MB or 512 MB. Peaks
 | `ml/latom-hash-in-place` (`hash-64-loom34`) | 1 GB commit 11.8 s to 11.1 s, one run each. Serf peak down one payload at 256 MB; no clear change at 1 GB |
 | `ml/latom-prs` (`prs-64-loom36`) | commit, range, conn argument and conn result reach 3 GB (largest tried); mount 2 GB; 2 GB download still fails without `ml/latom-http-large` |
 
-## The Mesa delay: probably the kernel's two-minute retry
+## The Mesa delay: the kernel's two-minute retry
 
 Large Mesa transfers sometimes take about 108 to 121 s where the same size otherwise takes seconds (128 MB poke on macOS; 64 MB poke and 128 MB remote read on Linux). Not fixed, but there is now a likely cause.
 
 - `ames.hoon` has `retry-timer ~m2`, "only used in /mesa/retry and /dead-flow timers", started when the vane initializes.
 - The slow transfers finish about two minutes after the ships boot, whatever their size: the delay plus the ship's uptime when the transfer starts comes to roughly 120 s each time.
 - So the first attempt at a large transfer is being lost, and the transfer completes when `/mesa/retry` next fires. Smaller transfers complete on the first attempt.
+
+A direct test agrees. The same 128 MB poke on `develop`, started at two different points after launching the ships:
+
+| Started after launch | Took | Finished after launch |
+|---|---|---|
+| 25 s | 112.2 s | 137 s |
+| 95 s | 42.6 s | 138 s |
+
+The transfer ends at the same moment either way, about two minutes after the vane started, not a fixed time after the poke.
 
 What loses the first attempt was not found. The place to look is the serving side while its whole-message scry is still being computed: requests that arrive in that window are dropped, and nothing in the runtime re-serves them when the scry lands. That would also explain why the threshold is lower on the slower Linux host. This is inference from timing and from reading; no packet trace was taken.
 
