@@ -33,6 +33,11 @@
 **  then it shuts down its own write side, after every response
 **  has been written, and closes the connection.
 **
+**  the exception is a %fyrd's %avow, which ends the connection
+**  as a client's EOF does: the driver reads no further requests,
+**  finishes what it owes, and closes. clients have always been
+**  able to read a thread's result until the connection closes.
+**
 **  %fyrd is a request to run a thread. its arguments are
 **  described in the ++khan section of sys/lull.hoon. to
 **  summarize:
@@ -126,7 +131,7 @@
     struct _u3_moor   mor_u;            //  message handler
     c3_h              coq_h;            //  connection number
     c3_o              liv_o;            //  connection live
-    c3_o              eof_o;            //  client sent EOF
+    c3_o              eof_o;            //  no more requests (EOF, %avow)
     c3_o              sut_o;            //  shutting down
     c3_w              fyr_w;            //  %fyrd responses owed
     uv_shutdown_t     sut_u;            //  shutdown request
@@ -1008,6 +1013,13 @@ _conn_ef_handle(u3_conn*  con_u,
     if ( can_u->fyr_w ) {
       can_u->fyr_w--;
     }
+
+    //  an %avow has always closed its connection, and clients may read
+    //  until it does: take no more requests, as after the client's EOF.
+    //  requests already queued are still answered.
+    //
+    uv_read_stop((uv_stream_t*)&can_u->mor_u.pyp_u);
+    can_u->eof_o = c3y;
     _conn_chan_done(can_u, 0);
   }
   else {
