@@ -301,6 +301,29 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
         void
         u3m_crib_report(void);
 
+      /* u3m_map_lazy: mmap() flag for a private mapping that is only
+      **   address space until it's touched.
+      **
+      **   linux charges a writable private mapping against its commit
+      **   limit when it's made, and in the default (heuristic) overcommit
+      **   mode refuses one larger than RAM plus swap outright -- whatever
+      **   it would actually come to use. MAP_NORESERVE opts the mapping
+      **   out of that, so a loom costs what is touched, not what is
+      **   addressable. the flag stays with the mapping across mprotect(),
+      **   but not across a mmap(MAP_FIXED) over it: every anonymous
+      **   remapping of loom pages must pass it again.
+      **
+      **   it changes nothing under vm.overcommit_memory=2, where linux
+      **   ignores it, or on macOS, which never reserves. it is absent on
+      **   some BSDs, and on windows, where the loom is reserved by
+      **   u3_wnd_loom_init() instead.
+      */
+#       ifdef MAP_NORESERVE
+#         define u3m_map_lazy  MAP_NORESERVE
+#       else
+#         define u3m_map_lazy  0
+#       endif
+
       /* u3m_yard_size(): reserve the runtime's yards (see crib.h):
       **                  [wok_i] bytes of scratch and [res_i] for results
       **                  (0 for the usual: a quarter of the loom, and an

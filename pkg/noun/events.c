@@ -2698,10 +2698,13 @@ _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
       }
     }
     else {
+      //  NB: a fresh mapping, which must opt out of reservation again
+      //
       if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
                               _ce_len(dif_w),
                               (PROT_READ | PROT_WRITE),
-                              (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                              (MAP_ANON | MAP_FIXED | MAP_PRIVATE
+                               | u3m_map_lazy),
                               -1, 0) )
       {
         fprintf(stderr, "loom: anonymous mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
