@@ -78,6 +78,23 @@ _test_print_pages(c3_w max_w)
   }
 }
 
+/* _test_heap_fresh(): start the test heap over, empty, at the road's
+**                     base. the heap that was there is dropped as a
+**                     road's exit drops one: under ASan, u3a_drop_heap()
+**                     unpoisons the pages it freed, which the new
+**                     directory and allocations are written over.
+*/
+static void
+_test_heap_fresh(void)
+{
+  u3a_drop_heap(u3R->rut_p, u3R->hat_p);
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+}
+
 void
 u3m_fall(void);
 void
@@ -90,10 +107,7 @@ _test_palloc(void)
   u3_post pos_p, sop_p;
   struct heap tmp_u;
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(4);
 
@@ -120,10 +134,7 @@ _test_palloc(void)
 
   fprintf(stderr, "palloc_tests: post-leap: hat=0x%"PRIxc3_w" cap=0x%"PRIxc3_w"\n", u3R->hat_p, u3R->cap_p);
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(4);
 
@@ -196,10 +207,7 @@ _test_realloc(void)
     { 0,               0 }
   };
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;
-  HEAP.rut_p = u3R->rut_p;
-  _init_heap();
+  _test_heap_fresh();
 
   for ( i_w = 0; i_w < 9; i_w++ ) {
     c3_w len_w = cas_w[i_w][0];
@@ -353,10 +361,7 @@ _test_jump(void)
   c3_d       ran_d = 0x9e3779b97f4a7c15ULL;
   c3_w       rnd_w, i_w, j_w, inv_w = 0;
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;
-  HEAP.rut_p = u3R->rut_p;
-  _init_heap();
+  _test_heap_fresh();
   _jump_reset();
 
 #define _RAND() ( ran_d ^= ran_d << 13, ran_d ^= ran_d >> 7, \
@@ -416,10 +421,7 @@ _test_palloc_d(void)
   struct heap tmp_u;
   c3_w siz_w = (1ULL << 33) - ((1ULL << 33) / (1ULL << 10));  // just under 64GiB in words
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(siz_w);
 
@@ -446,10 +448,7 @@ _test_palloc_d(void)
 
   fprintf(stderr, "palloc_tests_d: post-leap: hat=0x%"PRIxc3_w" cap=0x%"PRIxc3_w"\n", u3R->hat_p, u3R->cap_p);
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(siz_w);
 
