@@ -39,6 +39,8 @@ Every path now has a size that works and a size that does not. "Works at" and "f
 
 **The 2 GB file limit.** A file of 2 GB in the mount is skipped with a line on the terminal, and `|commit` reports nothing. The ship stays up. This is the single `read()` in `unix.c`; #1229 replaces it with a loop.
 
+**Correction, 2026-12-10: the 1 GB commit figure is for a file added to an existing directory.** A first commit of a 1 GB file into a directory new to the mount crashes the ship on this source: files in a new directory are read twice, the event is 2 GB, and the pipe write is rejected. In these runs smaller files had always created the directory first. The first size of every `clay-commit`, `clay-mount`, `http-range` and `clay-remote-*` row here also carries double the king memory for the same reason. See `../2026-12-10-candidates-macos-arm64/`.
+
 **Still not a limit:** Ames. At 0.25 MB/s, finding where it fails rather than where the test gives up would take hours per size.
 
 ## What the run shows

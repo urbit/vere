@@ -12,7 +12,8 @@ Run 2026-12-10. Raw rows are in the `.jsonl` files beside this one; the tables a
 | File | Configuration | Sweep |
 |---|---|---|
 | `develop-32.jsonl` | default (32-bit) build | every scenario, to 512 MB |
-| `develop-64-urth32.jsonl` | 64-bit, `--urth-loom 32` | every scenario, to 256 MB. Incomplete: the last row, `clay-remote-mesa` at 256 MB, had not finished when this was written |
+| `develop-64-urth32.jsonl` | 64-bit, `--urth-loom 32` | every scenario, to 256 MB |
+| `develop-64-urth32-loom32.jsonl` | 64-bit, `--urth-loom 32 --loom 32` | every scenario, to 256 MB; same outcomes as the row above |
 
 **This machine cannot find limits above 256 MB on 64-bit.** A 512 MB payload needs more memory than it has. "Largest tried" in the 64-bit column means exactly that.
 
@@ -42,7 +43,7 @@ see https://docs.urbit.org/user-manual/running/cloud-hosting for adding swap spa
 | `ames-poke` | 128M in 300 s (time limit at 256M) | 64M in 167 s (time limit at 128M) |
 | `mesa-poke` | 128M (never at 256M) | 128M (never at 256M) |
 | `clay-remote-ames` | 64M in 166 s (time limit at 128M) | 64M in 172 s (time limit at 128M) |
-| `clay-remote-mesa` | 128M (never at 256M) | 128M (256M not finished) |
+| `clay-remote-mesa` | 128M (never at 256M) | 128M (never at 256M) |
 
 ## Compared with the macOS run
 

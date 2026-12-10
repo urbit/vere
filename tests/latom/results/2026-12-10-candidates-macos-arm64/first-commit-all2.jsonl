@@ -1,0 +1,1 @@
+{"scenario": "clay-commit", "size": 1073741824, "result": "ok", "secs": 9.605055093765259, "note": "", "king_base": 243187712, "king_peak": 3472130048, "serf_base": 452788224, "serf_peak": 5736202240, "log_delta": 1090519040, "label": "first-commit-all2", "version": "urbit 5.0-0000000 once (64-bit)", "when": 1796888012}
