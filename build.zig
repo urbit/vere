@@ -838,7 +838,13 @@ fn buildBinary(
             .{
                 .name = "jets-test",
                 .file = "pkg/noun/jets_tests.c",
-                .deps = noun_test_deps,
+                //  the hash vectors are checked against urcrypt directly
+                .deps = &.{
+                    pkg_noun.artifact("noun"),
+                    pkg_c3.artifact("c3"),
+                    gmp.artifact("gmp"),
+                    urcrypt.artifact("urcrypt"),
+                },
             },
             .{
                 .name = "nock-test",

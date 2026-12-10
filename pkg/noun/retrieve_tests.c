@@ -1904,6 +1904,77 @@ _test_chubs_span(void)
   return ret_i;
 }
 
+/* _test_bytes_peek(): u3r_bytes_peek() agrees with u3r_bytes(), and only
+**                     allocates when padding past the atom's storage.
+*/
+static c3_i
+_test_bytes_peek(void)
+{
+  c3_i    ret_i = 1;
+  c3_y    src_y[40];
+  c3_w    met_w, len_w;
+
+  for ( met_w = 0; met_w < 40; met_w++ ) {
+    src_y[met_w] = (c3_y)(met_w + 1);
+  }
+
+  for ( met_w = 0; met_w <= 40; met_w++ ) {
+    u3_atom a = u3i_bytes(met_w, src_y);
+    //  bytes readable in place: one word if direct, else whole words
+    //
+    c3_w  hav_w = ( c3y == u3a_is_cat(a) )
+                ? sizeof(c3_w)
+                : (((met_w + sizeof(c3_w) - 1) / sizeof(c3_w)) * sizeof(c3_w));
+
+    for ( len_w = 0; len_w <= 48; len_w++ ) {
+      c3_y        wan_y[48];
+      c3_w        tmp_w;
+      c3_y*       fre_y = (c3_y*)1;
+      const c3_y* out_y = u3r_bytes_peek(len_w, a, &tmp_w, &fre_y);
+
+      u3r_bytes(0, len_w, wan_y, a);
+
+      if ( len_w && !_check("bytes_peek", out_y, wan_y, len_w) ) {
+        fprintf(stderr, "  bytes_peek: met %u len %u\r\n",
+                        (c3_h)met_w, (c3_h)len_w);
+        ret_i = 0;
+      }
+
+      if ( (len_w <= hav_w) != (0 == fre_y) ) {
+        fprintf(stderr, "bytes_peek: met %u len %u: %s\r\n",
+                        (c3_h)met_w, (c3_h)len_w,
+                        fre_y ? "copied" : "not copied");
+        ret_i = 0;
+      }
+
+      if ( fre_y ) {
+        if ( fre_y != out_y ) {
+          fprintf(stderr, "bytes_peek: met %u len %u: stray allocation\r\n",
+                          (c3_h)met_w, (c3_h)len_w);
+          ret_i = 0;
+        }
+        u3a_free(fre_y);
+      }
+      else if ( c3y == u3a_is_cat(a) ) {
+        if ( out_y != (const c3_y*)&tmp_w ) {
+          fprintf(stderr, "bytes_peek: met %u len %u: not in scratch\r\n",
+                          (c3_h)met_w, (c3_h)len_w);
+          ret_i = 0;
+        }
+      }
+      else if ( out_y != (const c3_y*)((u3a_atom*)u3a_to_ptr(a))->buf_w ) {
+        fprintf(stderr, "bytes_peek: met %u len %u: not in place\r\n",
+                        (c3_h)met_w, (c3_h)len_w);
+        ret_i = 0;
+      }
+    }
+
+    u3z(a);
+  }
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -1932,6 +2003,11 @@ main(int argc, char* argv[])
   }
   if ( !_test_chubs_span() ) {
     fprintf(stderr, "test_chubs_span: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_bytes_peek() ) {
+    fprintf(stderr, "test_bytes_peek: failed\r\n");
     exit(1);
   }
 

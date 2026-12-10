@@ -3,6 +3,7 @@
 #include "noun.h"
 
 #include "jets/w.h"
+#include "urcrypt.h"
 
 /* _setup(): prepare for tests.
 */
@@ -1145,6 +1146,287 @@ _tree_is(const c3_c* cap_c, u3_noun pro, u3_noun exp)
   return ret_i;
 }
 
+/* _hash_is(): check that (pro) is exactly the (len_w) bytes at (wan_y).
+**             loses (pro).
+*/
+static c3_i
+_hash_is(const c3_c* nam_c,
+         c3_w        met_w,
+         c3_w        wid_w,
+         u3_weak     pro,
+         const c3_y* wan_y,
+         c3_w        len_w)
+{
+  c3_i ret_i = 1;
+  c3_y hav_y[64];
+
+  if (  (u3_none == pro)
+     || (c3n == u3ud(pro))
+     || (u3r_met(3, pro) > len_w) )
+  {
+    ret_i = 0;
+  }
+  else {
+    u3r_bytes(0, len_w, hav_y, pro);
+    ret_i = ( 0 == memcmp(hav_y, wan_y, len_w) );
+  }
+
+  if ( !ret_i ) {
+    fprintf(stderr, "hash: %s: fail (%u bytes as %u)\r\n",
+                    nam_c, (c3_h)met_w, (c3_h)wid_w);
+  }
+
+  if ( u3_none != pro ) {
+    u3z(pro);
+  }
+  return ret_i;
+}
+
+/* _hash_hex(): parse (len_w) bytes of hex.
+*/
+static void
+_hash_hex(const c3_c* hex_c, c3_y* out_y, c3_w len_w)
+{
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < len_w; i_w++ ) {
+    c3_h byt_h;
+    sscanf(hex_c + (2 * i_w), "%2x", &byt_h);
+    out_y[i_w] = (c3_y)byt_h;
+  }
+}
+
+/* _hash_wid(): a jet core with sample [wid dat].
+*/
+static u3_noun
+_hash_wid(c3_w wid_w, u3_atom dat)
+{
+  return u3nt(0, u3nc(u3i_word(wid_w), u3k(dat)), 0);
+}
+
+/* _test_hash_one(): hash the low (met_w) bytes of the test message as a
+**                   (wid_w)-byte input, against urcrypt on a plain buffer.
+*/
+static c3_i
+_test_hash_one(c3_w met_w, c3_w wid_w)
+{
+  c3_i    ret_i = 1;
+  c3_y    msg_y[64], ref_y[64], wan_y[64];
+  c3_w    i_w;
+  u3_atom dat;
+  u3_noun cor;
+
+  //  no zero bytes, so [met_w] is the atom's exact byte-width
+  //
+  for ( i_w = 0; i_w < 64; i_w++ ) {
+    msg_y[i_w] = (c3_y)(i_w + 1);
+  }
+
+  dat = u3i_bytes(met_w, msg_y);
+
+  //  the input as the jets must see it: truncated or zero-padded
+  //
+  memset(ref_y, 0, sizeof(ref_y));
+  memcpy(ref_y, msg_y, c3_min(met_w, wid_w));
+
+  cor = _hash_wid(wid_w, dat);
+
+  urcrypt_shay(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("shay", met_w, wid_w, u3we_shay(cor), wan_y, 32);
+
+  urcrypt_shal(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("shal", met_w, wid_w, u3we_shal(cor), wan_y, 64);
+
+  urcrypt_keccak_224(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("kecc224", met_w, wid_w, u3we_kecc224(cor), wan_y, 28);
+
+  urcrypt_keccak_256(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("kecc256", met_w, wid_w, u3we_kecc256(cor), wan_y, 32);
+
+  urcrypt_keccak_384(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("kecc384", met_w, wid_w, u3we_kecc384(cor), wan_y, 48);
+
+  urcrypt_keccak_512(ref_y, wid_w, wan_y);
+  ret_i &= _hash_is("kecc512", met_w, wid_w, u3we_kecc512(cor), wan_y, 64);
+
+  u3z(cor);
+
+  //  +shax and +shas take the atom's own width
+  //
+  if ( met_w == wid_w ) {
+    c3_y    sal_y[40];
+    u3_atom sal;
+
+    cor = u3nt(0, u3k(dat), 0);
+    urcrypt_shay(ref_y, wid_w, wan_y);
+    ret_i &= _hash_is("shax", met_w, wid_w, u3we_shax(cor), wan_y, 32);
+    u3z(cor);
+
+    //  short salt (mixed into the digest) and long salt (written to)
+    //
+    for ( i_w = 5; i_w <= 40; i_w += 35 ) {
+      memset(sal_y, 0xa5, sizeof(sal_y));
+      sal = u3i_bytes(i_w, sal_y);
+      cor = u3nt(0, u3nc(u3k(sal), u3k(dat)), 0);
+
+      urcrypt_shas(sal_y, i_w, ref_y, wid_w, wan_y);
+      ret_i &= _hash_is("shas", met_w, wid_w, u3we_shas(cor), wan_y, 32);
+
+      //  the salt atom must be untouched
+      //
+      memset(sal_y, 0xa5, sizeof(sal_y));
+      {
+        u3_atom las = u3i_bytes(i_w, sal_y);
+        if ( c3n == u3r_sing(las, sal) ) {
+          fprintf(stderr, "hash: shas: salt modified\r\n");
+          ret_i = 0;
+        }
+        u3z(las);
+      }
+
+      u3z(cor); u3z(sal);
+    }
+  }
+
+  //  blake3
+  //
+  {
+    c3_y    key_y[32], cv_y[32], blk_y[64], len_y, fag_y;
+    c3_d    cnt_d = 7;
+    u3_atom key;
+    u3_noun con, pro, wan;
+
+    for ( i_w = 0; i_w < 32; i_w++ ) {
+      key_y[i_w] = (c3_y)(0xc0 + i_w);
+    }
+    key = u3i_bytes(32, key_y);
+    con = u3nt(0, u3nc(u3k(key), 0), 0);
+
+    cor = u3nt(0, u3nt(32, u3i_word(wid_w), u3k(dat)), u3k(con));
+    urcrypt_blake3_hash(wid_w, ref_y, key_y, 0, 32, wan_y);
+    ret_i &= _hash_is("blake3_hash", met_w, wid_w,
+                      u3we_blake3_hash(cor), wan_y, 32);
+    u3z(cor);
+
+    cor = u3nt(0, u3nt(7, u3i_word(wid_w), u3k(dat)), u3k(con));
+    pro = u3we_blake3_chunk_output(cor);
+
+    memcpy(cv_y, key_y, 32);
+    fag_y = 0;
+    urcrypt_blake3_chunk_output(wid_w, ref_y, cv_y, blk_y,
+                                &len_y, &cnt_d, &fag_y);
+    wan = u3nc(u3i_bytes(32, cv_y),
+               u3nq(7, u3i_bytes(64, blk_y), len_y, fag_y));
+
+    if ( (u3_none == pro) || (c3n == u3r_sing(wan, pro)) ) {
+      fprintf(stderr, "hash: blake3_chunk_output: fail (%u bytes as %u)\r\n",
+                      (c3_h)met_w, (c3_h)wid_w);
+      ret_i = 0;
+    }
+    if ( u3_none != pro ) {
+      u3z(pro);
+    }
+    u3z(wan); u3z(cor); u3z(con); u3z(key);
+  }
+
+  //  the input atom must be untouched
+  //
+  {
+    u3_atom tad = u3i_bytes(met_w, msg_y);
+    if ( c3n == u3r_sing(tad, dat) ) {
+      fprintf(stderr, "hash: input modified (%u bytes as %u)\r\n",
+                      (c3_h)met_w, (c3_h)wid_w);
+      ret_i = 0;
+    }
+    u3z(tad);
+  }
+
+  u3z(dat);
+  return ret_i;
+}
+
+/* _test_hash_kat(): known answers for sha-256 and sha-512.
+*/
+static c3_i
+_test_hash_kat(void)
+{
+  static const struct {
+    const c3_c* nam_c;
+    c3_w        wid_w;   //  explicit byte-width of "abc"
+    const c3_c* hex_c;
+    c3_w        len_w;
+  } kat_u[] = {
+    { "sha-256 empty", 0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", 32 },
+    { "sha-256 abc", 3,
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 32 },
+    { "sha-256 abc, padded to 8", 8,
+      "ce3172860f253e5bfdc1556198b48076f408dd224a83bbb75bd97a5f80374efd", 32 },
+    { "sha-512 abc", 3,
+      "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+      "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", 64 },
+    { "sha-512 abc, padded to 13", 13,
+      "7eea9744920000bc32deaf3450a439f722563c744eb9b52f5b35362de76ce234"
+      "02be38559bf8feadcc1c5c3c07cbdc068c0652f0605f5256434defb14ee0e474", 64 },
+  };
+
+  c3_i    ret_i = 1;
+  c3_w    i_w;
+  u3_atom abc = u3i_string("abc");
+
+  for ( i_w = 0; i_w < (sizeof(kat_u) / sizeof(kat_u[0])); i_w++ ) {
+    c3_y    wan_y[64];
+    u3_atom dat = kat_u[i_w].wid_w ? abc : 0;
+    u3_noun cor = _hash_wid(kat_u[i_w].wid_w, dat);
+
+    _hash_hex(kat_u[i_w].hex_c, wan_y, kat_u[i_w].len_w);
+
+    ret_i &= _hash_is(kat_u[i_w].nam_c, 3, kat_u[i_w].wid_w,
+                      ( 32 == kat_u[i_w].len_w ) ? u3we_shay(cor)
+                                                 : u3we_shal(cor),
+                      wan_y, kat_u[i_w].len_w);
+    u3z(cor);
+
+    if ( (32 == kat_u[i_w].len_w) && (kat_u[i_w].wid_w <= 3) ) {
+      cor = u3nt(0, u3k(dat), 0);
+      ret_i &= _hash_is("shax", 3, kat_u[i_w].wid_w,
+                        u3we_shax(cor), wan_y, 32);
+      u3z(cor);
+    }
+  }
+
+  u3z(abc);
+  return ret_i;
+}
+
+/* _test_hash(): hash jets that read their input in place.
+*/
+static c3_i
+_test_hash(void)
+{
+  //  [atom bytes, requested bytes]: direct and indirect atoms; exact,
+  //  truncated, padded within the atom's last word, and padded past it
+  //
+  static const c3_w cas_w[][2] = {
+    {  0,  0 }, {  0,  1 }, {  0, 24 },
+    {  3,  3 }, {  3,  2 }, {  3,  4 }, {  3,  8 }, {  3,  9 }, {  3, 20 },
+    {  7,  7 }, {  7,  8 }, {  7, 33 },
+    { 20, 20 }, { 20,  7 }, { 20, 21 }, { 20, 24 }, { 20, 25 }, { 20, 64 },
+    { 32, 32 }, { 32, 33 }, { 40, 40 }, { 64, 64 }, { 64, 63 }
+  };
+
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  ret_i &= _test_hash_kat();
+
+  for ( i_w = 0; i_w < (sizeof(cas_w) / sizeof(cas_w[0])); i_w++ ) {
+    ret_i &= _test_hash_one(cas_w[i_w][0], cas_w[i_w][1]);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_tree(void)
 {
@@ -1311,6 +1593,11 @@ _test_jets(void)
 
   if ( !_test_tree() ) {
     fprintf(stderr, "test jets: tree: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_hash() ) {
+    fprintf(stderr, "test jets: hash: failed\r\n");
     ret_i = 0;
   }
 
