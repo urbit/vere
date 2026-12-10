@@ -21,6 +21,7 @@
   typedef struct _u3_cres {
     c3_w             sas_w;             //  status code
     u3_noun          hed;               //  headers
+    c3_d             len_d;             //  body bytes queued
     u3_hbod*         bod_u;             //  exit of body queue
     u3_hbod*         dob_u;             //  entry of body queue
   } u3_cres;
@@ -119,46 +120,112 @@ _cttp_bod_from_hed(u3_hhed* hed_u)
   return bod_u;
 }
 
-/* _cttp_bods_to_octs: translate body buffer into octet-stream noun.
+/* _cttp_body_max(): the largest response body this build can deliver.
+**
+**   a response is one atom in one event, and the event is one newt
+**   frame: the body has to leave room in the frame for the rest of the
+**   event. the length of an atom in bits also has to fit in a c3_w
+**   (u3r_met() bails past that, and jam measures every atom in bits),
+**   which is the limit that binds in a 32-bit build, at just under
+**   512 MiB.
+*/
+#define _CTTP_ROOM  (1ULL << 20)        //  frame bytes kept for the event
+
+static c3_d
+_cttp_body_max(void)
+{
+  c3_d fam_d = u3_newt_max();
+  c3_d max_d = ( fam_d > _CTTP_ROOM ) ? (fam_d - _CTTP_ROOM) : 0;
+  c3_d bit_d = (((c3_d)c3_w_max - u3a_word_bits) >> 3) & ~(c3_d)7;
+
+  return c3_min(max_d, bit_d);
+}
+
+/* _cttp_body_fits(): yes if a body of [len_d] bytes can take [add_d] more.
+*/
+static c3_o
+_cttp_body_fits(c3_d len_d, c3_d add_d)
+{
+  c3_d max_d = _cttp_body_max();
+
+  return __( (len_d <= max_d) && (add_d <= (max_d - len_d)) );
+}
+
+/* _cttp_loom_fits(): yes if the loom has room for an atom of [len_d] bytes.
+**
+**   an allocation that fails in the king bails, and a bail in the king
+**   is fatal, so the room is measured first, the way the allocator will
+**   look for it: a run of free pages in the heap, or else open space
+**   past it. the margin on the open space is for the allocator's page
+**   directory, which is one word per page of heap and moves to the end
+**   of the heap when it grows. an atom of less than a page is not
+**   measured: the rest of the event needs as much.
+*/
+static c3_o
+_cttp_loom_fits(c3_d len_d)
+{
+  c3_d wor_d = (len_d / u3a_word_bytes) + 1 + c3_wiseof(u3a_atom);
+  c3_d pag_d = (wor_d + (1ULL << u3a_page) - 1) >> u3a_page;
+
+  if ( 1 >= pag_d ) {
+    return c3y;
+  }
+
+  {
+    u3a_dell* fre_u = u3tn(u3a_dell, u3R->hep.fre_p);
+
+    while ( fre_u ) {
+      if ( fre_u->siz_w >= pag_d ) {
+        return c3y;
+      }
+      fre_u = u3tn(u3a_dell, fre_u->nex_p);
+    }
+  }
+
+  {
+    c3_d dir_d = ((c3_d)u3a_full(u3R) + wor_d) >> (u3a_page - 1);
+    c3_d pad_d = 16ULL << u3a_page;
+
+    return __( (wor_d + dir_d + pad_d) <= (c3_d)u3a_open(u3R) );
+  }
+}
+
+/* _cttp_bods_to_octs: translate body buffer of [len_d] bytes into
+**                     octet-stream noun, freeing the buffer.
+**
+**   the caller has checked [len_d] with _cttp_body_fits() and
+**   _cttp_loom_fits(), so the allocation can't bail.
+**
+**   the bytes are copied once, straight into the atom, and each piece
+**   is freed as soon as it is copied: the body is never held more than
+**   twice, and by the end only once.
 */
 static u3_noun
-_cttp_bods_to_octs(u3_hbod* bod_u)
+_cttp_bods_to_octs(u3_hbod* bod_u, c3_d len_d)
 {
-  c3_w    len_w;
-  c3_y*   buf_y;
-  u3_noun cos;
+  u3i_slab sab_u;
+  c3_y*    ptr_y;
 
-  {
-    u3_hbod* bid_u = bod_u;
+  u3i_slab_bare(&sab_u, 3, len_d);
 
-    //  sum in 64 bits and reject totals past the 2 GB cat limit; a 32-bit
-    //  len_w would wrap and undersize the malloc below
-    //
-    c3_d tot_d = 0;
-    while ( bid_u ) {
-      tot_d += bid_u->len_w;
-      bid_u = bid_u->nex_u;
-    }
-    if ( tot_d > 0x7fffffffULL ) {
-      return u3m_bail(c3__fail);
-    }
-    len_w = (c3_w)tot_d;
+  //  the body can end short of the last word
+  //
+  sab_u.buf_w[sab_u.len_w - 1] = 0;
+  ptr_y = sab_u.buf_y;
+
+  while ( bod_u ) {
+    u3_hbod* nex_u = bod_u->nex_u;
+
+    memcpy(ptr_y, bod_u->hun_y, bod_u->len_w);
+    ptr_y += bod_u->len_w;
+
+    c3_free(bod_u);
+    bod_u = nex_u;
   }
-  buf_y = c3_malloc(1 + len_w);
-  buf_y[len_w] = 0;
 
-  {
-    c3_y* ptr_y = buf_y;
+  u3_assert( (c3_d)(ptr_y - sab_u.buf_y) == len_d );
 
-    while ( bod_u ) {
-      memcpy(ptr_y, bod_u->hun_y, bod_u->len_w);
-      ptr_y += bod_u->len_w;
-      bod_u = bod_u->nex_u;
-    }
-  }
-  cos = u3i_bytes(len_w, buf_y);
-  c3_free(buf_y);
-  return u3nc(len_w, cos);
+  return u3nc(u3i_chub(len_d), u3i_slab_mint_bytes(&sab_u));
 }
 
 /* _cttp_bod_from_octs(): translate octet-stream noun into body.
@@ -331,6 +398,8 @@ static void
 _cttp_cres_fire_body(u3_cres* res_u, u3_hbod* bod_u)
 {
   u3_assert(!bod_u->nex_u);
+
+  res_u->len_d += bod_u->len_w;
 
   if ( !(res_u->bod_u) ) {
     res_u->bod_u = res_u->dob_u = bod_u;
@@ -750,16 +819,57 @@ _cttp_creq_fail(u3_creq* ceq_u, const c3_c* err_c)
   _cttp_creq_free(ceq_u);
 }
 
+/* _cttp_creq_big(): fail a request whose response we can't deliver.
+**
+**   [len_d] is the size we know of: what the server declared, or what
+**   has arrived. the request ends here, with the same error response
+**   as any other failure, and what was received is dropped.
+*/
+static void
+_cttp_creq_big(u3_creq* ceq_u, c3_d len_d, c3_o lom_o)
+{
+  c3_c err_c[160];
+
+  if ( c3y == lom_o ) {
+    snprintf(err_c, sizeof(err_c),
+             "response body too large: %" PRIc3_d " bytes,"
+             " no room in the king's loom (--urth-loom)", len_d);
+  }
+  else {
+    snprintf(err_c, sizeof(err_c),
+             "response body too large: %" PRIc3_d " bytes,"
+             " past the limit of %" PRIc3_d, len_d, _cttp_body_max());
+  }
+
+  //  the headers are ours until the response is dispatched
+  //
+  if ( ceq_u->res_u ) {
+    u3z(ceq_u->res_u->hed);
+    ceq_u->res_u->hed = u3_nul;
+  }
+
+  _cttp_creq_fail(ceq_u, err_c);
+}
+
 /* _cttp_creq_respond(): dispatch response
+**
+**   the caller has checked the body with _cttp_loom_fits().
 */
 static void
 _cttp_creq_respond(u3_creq* ceq_u)
 {
   u3_cres* res_u = ceq_u->res_u;
 
-  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
-             ( !res_u->bod_u ) ? u3_nul :
-             u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u)));
+  u3_noun    bod = u3_nul;
+
+  //  the conversion frees the body queue
+  //
+  if ( res_u->bod_u ) {
+    bod = u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u, res_u->len_d));
+    res_u->bod_u = res_u->dob_u = 0;
+  }
+
+  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed, bod);
 
   _cttp_creq_free(ceq_u);
 }
@@ -780,21 +890,27 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
   h2o_buffer_t* buf_u = cli_u->sock->input;
 
   if ( buf_u->size ) {
-    //  buf_u->size is a size_t; _cttp_bod_new takes a c3_w, so reject a
-    //  >2 GB chunk rather than silently truncating
+    u3_cres* res_u = ceq_u->res_u;
+
+    //  stop as soon as the body is past what we can deliver, and before
+    //  buffering it. buf_u->size is a size_t and _cttp_bod_new() takes a
+    //  c3_w: a chunk that fits the body fits a c3_w in either build
     //
-    if ( buf_u->size > 0x7fffffffULL ) {
-      _cttp_creq_fail(ceq_u, "response body chunk too large");
+    if ( c3n == _cttp_body_fits(res_u->len_d, buf_u->size) ) {
+      _cttp_creq_big(ceq_u, res_u->len_d + buf_u->size, c3n);
       return -1;
     }
-    _cttp_cres_fire_body(ceq_u->res_u,
-                         _cttp_bod_new(buf_u->size, buf_u->bytes));
+    _cttp_cres_fire_body(res_u, _cttp_bod_new(buf_u->size, buf_u->bytes));
     h2o_buffer_consume(&cli_u->sock->input, buf_u->size);
   }
 
   // We're using the end of stream thing here to queue event to urbit. we'll
   // need to separate this into our own timer for partial progress sends.
   if ( h2o_http1client_error_is_eos == err_c ) {
+    if ( c3n == _cttp_loom_fits(ceq_u->res_u->len_d) ) {
+      _cttp_creq_big(ceq_u, ceq_u->res_u->len_d, c3y);
+      return -1;
+    }
     _cttp_creq_respond(ceq_u);
   }
 
@@ -821,6 +937,23 @@ _cttp_creq_on_head(h2o_http1client_t* cli_u, const c3_c* err_c, c3_i ver_i,
   if ( h2o_http1client_error_is_eos == err_c ) {
     _cttp_creq_respond(ceq_u);
     return 0;
+  }
+
+  //  a body is coming: if the server says how long it is and that is
+  //  more than we can deliver, don't download it
+  //
+  for ( size_t i_t = 0; i_t < hed_t; i_t++ ) {
+    if ( &H2O_TOKEN_CONTENT_LENGTH->buf == hed_u[i_t].name ) {
+      size_t len_t = h2o_strtosize(hed_u[i_t].value.base,
+                                   hed_u[i_t].value.len);
+
+      if (  (SIZE_MAX != len_t)
+         && (c3n == _cttp_body_fits(0, len_t)) )
+      {
+        _cttp_creq_big(ceq_u, len_t, c3n);
+        return 0;
+      }
+    }
   }
 
   return _cttp_creq_on_body;
