@@ -9,8 +9,9 @@
 static void
 _setup(void)
 {
-  u3m_init(1 << 20);
-  u3m_pave(c3y);
+  //  u3m_soft() needs the guard page, and room for its pad
+  //
+  u3m_boot_lite(1 << 26);
 }
 
 static inline c3_i
@@ -985,6 +986,80 @@ _test_json_de_array(void)
   return ret_i;
 }
 
+/* _json_en_double(): [%a ~[a a]] [n] times over, from [a]: a noun of
+** 3n cells more than [a], whose json is 2^n copies of [a]'s.
+*/
+static u3_noun
+_json_en_double(u3_noun a, c3_w n_w)
+{
+  while ( n_w-- ) {
+    a = u3nc(c3__a, u3nt(u3k(a), a, u3_nul));
+  }
+  return a;
+}
+
+/* _json_en_meme(): [a]'s json is larger than the loom: the jet bails
+** %meme, as the arm does when it runs out of memory.
+*/
+static c3_i
+_json_en_meme(const c3_c* cap_c, u3_noun a)
+{
+  u3_noun pro = u3m_soft(0, u3qe_json_en, a);
+  c3_i  ret_i = 1;
+
+  if ( c3__meme != u3h(pro) ) {
+    fprintf(stderr, "json_en: %s: expected %%meme\r\n", cap_c);
+    u3m_p("got", u3h(pro));
+    ret_i = 0;
+  }
+
+  u3z(pro);
+  return ret_i;
+}
+
+/* _test_json_en_size(): the output's length is measured without
+** wrapping, and the measure stops once it passes the loom (it costs
+** the output's size, not the noun's, since subtrees can be shared).
+*/
+static c3_i
+_test_json_en_size(void)
+{
+  c3_i ret_i = 1;
+
+  //  a 64 KB number 2^16 times: 2^32 + 3 * (2^16 - 1) bytes, which a
+  //  32-bit length wraps to 196,605
+  //
+  {
+    u3i_slab sab_u;
+    u3i_slab_bare(&sab_u, 3, 1 << 16);
+    memset(sab_u.buf_y, '1', 1 << 16);
+
+    u3_noun num = u3nc(c3__n, u3i_slab_mint_bytes(&sab_u));
+    ret_i &= _json_en_meme("wrap", _json_en_double(num, 16));
+  }
+
+  //  2^100 copies of "1": nothing could ever measure it all
+  //
+  ret_i &= _json_en_meme("deep", _json_en_double(u3nc(c3__n, '1'), 100));
+
+  //  small outputs are unchanged
+  //
+  {
+    u3_noun a   = _json_en_double(u3nc(c3__s, u3i_string("a\"")), 2);
+    u3_noun pro = u3qe_json_en(a);
+    u3_noun exp = u3i_string("[[\"a\\\"\",\"a\\\"\"],[\"a\\\"\",\"a\\\"\"]]");
+
+    if ( c3n == u3r_sing(exp, pro) ) {
+      fprintf(stderr, "json_en: small output differs\r\n");
+      u3m_p("got", pro);
+      ret_i = 0;
+    }
+    u3z(a); u3z(pro); u3z(exp);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _cut_check(c3_g a_g, u3_atom b, u3_atom c, u3_atom d,
            u3_atom exp, const c3_c* cas_c)
@@ -1254,7 +1329,12 @@ _test_jets(void)
     fprintf(stderr, "test jets: json_de_array: failed\r\n");
     ret_i = 0;
   }
-  
+
+  if ( !_test_json_en_size() ) {
+    fprintf(stderr, "test jets: json_en_size: failed\r\n");
+    ret_i = 0;
+  }
+
   if ( !_test_cut() ) {
     fprintf(stderr, "test jets: cut: failed\r\n");
     ret_i = 0;

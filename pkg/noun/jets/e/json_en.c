@@ -12,7 +12,7 @@
 
 typedef struct _json_buffer {
   c3_y *buf_y;
-  c3_w  len_w;
+  c3_z  len_z;
 } json_buffer;
 
 /*
@@ -65,7 +65,7 @@ const c3_y *_JSON_UNICODES[] = {
 ** forward declarations
 */
 
-static c3_w
+static c3_z
 _measure(u3_noun a);
 
 static void
@@ -78,17 +78,39 @@ serialize(json_buffer*, u3_noun);
 static void
 _append_char(json_buffer *buf_u, c3_y c_y)
 {
-  buf_u->buf_y[(buf_u->len_w)++] = c_y;
+  buf_u->buf_y[(buf_u->len_z)++] = c_y;
 }
 
 static void
 _append_text(json_buffer *buf_u, const c3_y *buf_y, c3_w len_w)
 {
-  memcpy(&(buf_u->buf_y[buf_u->len_w]), buf_y, len_w);
-  buf_u->len_w += len_w;
+  memcpy(&(buf_u->buf_y[buf_u->len_z]), buf_y, len_w);
+  buf_u->len_z += len_w;
 }
 
-static c3_w
+/* _measure_add(): [siz_z] + [add_z], bailing %meme past the loom's size.
+**
+**   an output that large could never be allocated, and subtrees can be
+**   shared, so a walk over the output's whole size could take as long
+**   as the output is large: stop it there. [add_z] is a measure already
+**   checked here, or a leaf's, which is within a small multiple of the
+**   loom, so the sum can't wrap.
+*/
+static c3_z
+_measure_add(c3_z siz_z, c3_z add_z)
+{
+  c3_z max_z = u3C.wor_i << u3a_word_bytes_shift;
+
+  siz_z += add_z;
+
+  if ( siz_z > max_z ) {
+    u3m_bail(c3__meme);
+  }
+
+  return siz_z;
+}
+
+static c3_z
 _measure_loobean(u3_noun a)
 {
   switch ( a ) {
@@ -108,7 +130,7 @@ _serialize_loobean(json_buffer *buf_u, u3_noun a)
   }
 }
 
-static c3_w
+static c3_z
 _measure_number(u3_noun a)
 {
   if ( _(u3du(a)) ) {
@@ -136,7 +158,7 @@ _serialize_number(json_buffer *buf_u, u3_noun a)
   _append_text(buf_u, byt_y, u3r_met(3, a));
 }
 
-static c3_w
+static c3_z
 _measure_string(u3_noun a)
 {
   if ( _(u3du(a)) ) {
@@ -144,7 +166,7 @@ _measure_string(u3_noun a)
   }
 
   c3_w len_w = u3r_met(3, a);
-  c3_w siz_w = 0;
+  c3_z siz_z = 0;
 
   for (c3_w i = 0; i < len_w; ++i) {
     c3_y c_y = u3r_byte(i, a);
@@ -152,33 +174,33 @@ _measure_string(u3_noun a)
     switch ( c_y ) {
       case 0 ... 9:
       case 11 ... 31: {
-        siz_w += 6;
+        siz_z += 6;
       } break;
 
       case 10: {
-        siz_w += sizeof(_JSON_NEWLINE) - 1;
+        siz_z += sizeof(_JSON_NEWLINE) - 1;
       } break;
 
       case 34: {
-        siz_w += sizeof(_JSON_DOQ) - 1;
+        siz_z += sizeof(_JSON_DOQ) - 1;
       } break;
 
       case 92: {
-        siz_w += sizeof(_JSON_BAS) - 1;
+        siz_z += sizeof(_JSON_BAS) - 1;
       } break;
 
       case 127: {
-        siz_w += sizeof(_JSON_DEL) - 1;
+        siz_z += sizeof(_JSON_DEL) - 1;
       } break;
 
       default: {
-        siz_w += 1;
+        siz_z += 1;
       } break;
     }
   }
 
   // surrounding double quotes
-  return (siz_w + 2);
+  return (siz_z + 2);
 }
 
 static void
@@ -220,22 +242,21 @@ _serialize_string(json_buffer *buf_u, u3_noun a)
   _append_char(buf_u, '"');
 }
 
-static c3_w
+static c3_z
 _measure_array(u3_noun a)
 {
   if ( u3_nul != a ) {
     u3_noun i, t = a;
     // array open brace
-    c3_w    siz_w = 1;
+    c3_z    siz_z = 1;
 
     while ( u3_nul != t ) {
       u3x_cell(t, &i, &t);
-      siz_w += _measure(i);
-      // comma or array close brace
-      siz_w += 1;
+      // the element, and a comma or array close brace
+      siz_z = _measure_add(siz_z, _measure(i) + 1);
     }
 
-    return siz_w;
+    return siz_z;
   }
   else {
     // empty array
@@ -258,16 +279,16 @@ _serialize_array(json_buffer *buf_u, u3_noun a)
     }
 
     // Remove trailing comma from array contents
-    --buf_u->len_w;
+    --buf_u->len_z;
   }
 
   _append_char(buf_u, ']');
 }
 
-static c3_w
+static c3_z
 _measure_object_helper(u3_noun a)
 {
-  c3_w siz_w = 0;
+  c3_z siz_z = 0;
 
   if ( u3_nul != a ) {
     u3_noun n_a, l_a, r_a;
@@ -275,17 +296,15 @@ _measure_object_helper(u3_noun a)
     u3x_trel(a, &n_a, &l_a, &r_a);
     u3x_cell(n_a, &pn_a, &qn_a);
 
-    siz_w += _measure_object_helper(r_a);
-    siz_w += _measure_object_helper(l_a);
+    siz_z = _measure_add(siz_z, _measure_object_helper(r_a));
+    siz_z = _measure_add(siz_z, _measure_object_helper(l_a));
 
-    siz_w += _measure_string(pn_a);
-    siz_w += _measure(qn_a);
-
-    // colon and comma (or closing brace)
-    siz_w += 2;
+    // the key, colon and comma (or closing brace)
+    siz_z = _measure_add(siz_z, _measure_string(pn_a) + 2);
+    siz_z = _measure_add(siz_z, _measure(qn_a));
   }
 
-  return siz_w;
+  return siz_z;
 }
 
 static void
@@ -309,7 +328,7 @@ _serialize_object_helper(json_buffer *buf_u, u3_noun a)
   }
 }
 
-static c3_w
+static c3_z
 _measure_object(u3_noun a)
 {
   if ( u3_nul != a ) {
@@ -331,13 +350,13 @@ _serialize_object(json_buffer *buf_u, u3_noun a)
     _serialize_object_helper(buf_u, a);
 
     // Remove trailing comma from object contents
-    --buf_u->len_w;
+    --buf_u->len_z;
   }
 
   _append_char(buf_u, '}');
 }
 
-static c3_w
+static c3_z
 _measure(u3_noun a)
 {
   if ( u3_nul == a ) {
@@ -389,11 +408,11 @@ u3qe_json_en(u3_noun a)
   u3i_slab     sab_u;
   json_buffer  bof_u;
   json_buffer *buf_u = &bof_u;
-  c3_w         siz_w = _measure(a);
+  c3_z         siz_z = _measure_add(0, _measure(a));
 
-  u3i_slab_init(&sab_u, 3, siz_w);
+  u3i_slab_init(&sab_u, 3, siz_z);
   buf_u->buf_y = sab_u.buf_y;
-  buf_u->len_w = 0;
+  buf_u->len_z = 0;
 
   // note that it's structurally integral to call measure before serialize
   serialize(buf_u, a);
