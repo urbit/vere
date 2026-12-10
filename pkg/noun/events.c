@@ -3320,6 +3320,14 @@ u3e_ward(u3_post low_p, u3_post hig_p)
   c3_w sop_w = hig_p >> u3a_page;
   c3_w pag_w = u3P.gar_w;
 
+  //  an unposted guard stays so: u3m_boot_lite() paves, and allocates,
+  //  before u3e_init(), and a loom paved bare (u3m_init(), u3m_pave(),
+  //  as some tests do) has no guard and no dirty bitmap at all
+  //
+  if ( !pag_w ) {
+    return;
+  }
+
   if ( !((pag_w > nop_w) && (pag_w < sop_w)) ) {
     u3_assert( !_ce_ward_post(nop_w, sop_w) );
     u3_assert( !_ce_flaw_mprotect(pag_w) );

@@ -968,10 +968,31 @@ u3a_post_info(u3_post);
           void*
           u3a_wealloc(void* lag_v, c3_w old_w, c3_w len_w);
 
-        /* u3a_pile_prep(): initialize stack control.
+        /* u3a_pile_prep(): initialize stack control, for frames of
+        **                  [len_w] bytes, a constant.
+        **
+        **   the stack has no check against the hat: it relies on the
+        **   guard page, which a push can step over only by leaving a
+        **   page of it unwritten. so each frame pushed must write at
+        **   least one word, and be at most half a page: then what goes
+        **   unwritten between two writes (the tail of one frame, the
+        **   head of the next, the alignment) is less than a page. the
+        **   bound is checked here when compiling: a pile with larger
+        **   frames needs a push that keeps the guard ahead of the cap,
+        **   as _extend_heap() does for the hat.
+        */
+#         define u3a_pile_frame_max  ((((c3_w)1 << u3a_page) * u3a_word_bytes) / 2)
+#         define u3a_pile_prep(pil_u, len_w, alg_w)                      \
+            ({ _Static_assert((len_w) <= u3a_pile_frame_max,             \
+                              "u3a_pile_prep: frame over half a page");  \
+               u3a_pile_prep_raw((pil_u), (len_w), (alg_w)); })
+
+        /* u3a_pile_prep_raw(): initialize stack control, unchecked: for a
+        **                      frame size known only when running, which
+        **                      the caller keeps within u3a_pile_frame_max.
         */
           void
-          u3a_pile_prep(u3a_pile* pil_u, c3_w len_w, c3_w alg_w);
+          u3a_pile_prep_raw(u3a_pile* pil_u, c3_w len_w, c3_w alg_w);
 
       /* C-style aligned allocation - *not* compatible with above.
       */

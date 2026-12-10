@@ -971,7 +971,7 @@ u3r_bytes_fit(c3_w len_w, c3_y *buf_y, u3_atom a)
     return 0;
   }
   else {
-    return len_w - met_w;
+    return met_w - len_w;
   }
 }
 
@@ -1595,7 +1595,7 @@ u3r_mug_both(c3_m lef_l, c3_m rit_l)
 */
 c3_m
 u3r_mug_bytes(const c3_y *buf_y,
-              c3_h        len_h)
+              c3_d        len_d)
 {
   c3_h syd_h = 0xcafebabe;
   c3_h   i_h = 0;
@@ -1604,7 +1604,10 @@ u3r_mug_bytes(const c3_y *buf_y,
     c3_h haz_h;
     c3_m ham_m;
 
-    MurmurHash3_x86_32(buf_y, len_h, syd_h, &haz_h);
+    //  the whole length, not its low 32 bits: +muk hashes every block
+    //  and only folds (end 5 len) into the final mix, as murmur3 does
+    //
+    MurmurHash3_x86_32(buf_y, (size_t)len_d, syd_h, &haz_h);
     ham_m = (haz_h >> 31) ^ (haz_h & 0x7fffffff);
 
     if ( 0 == ham_m ) {
@@ -1651,7 +1654,7 @@ u3r_mug_chub(c3_d num_d)
 c3_m
 u3r_mug_halfs(const c3_h* key_h, c3_w len_w)
 {
-  c3_h byt_h;
+  c3_d byt_d;
 
   //  ignore trailing zeros
   //
@@ -1659,21 +1662,22 @@ u3r_mug_halfs(const c3_h* key_h, c3_w len_w)
     len_w--;
   }
 
-  //  calculate byte-width a la u3r_met(3, ...)
+  //  calculate byte-width a la u3r_met(3, ...), in 64 bits: 2^30 halfs
+  //  or more are 4GiB or more
   //
   if ( !len_w ) {
-    byt_h = 0;
+    byt_d = 0;
   }
   else {
-    c3_h gal_h = len_w - 1;
-    c3_h daz_h = key_h[gal_h];
+    c3_d gal_d = len_w - 1;
+    c3_h daz_h = key_h[gal_d];
 
-    byt_h = (gal_h << 2) + ((c3_bits_half(daz_h) + 7) >> 3);
+    byt_d = (gal_d << 2) + ((c3_bits_half(daz_h) + 7) >> 3);
   }
 
   //  XX: assumes little-endian
   //
-  return u3r_mug_bytes((c3_y*)key_h, byt_h);
+  return u3r_mug_bytes((c3_y*)key_h, byt_d);
 }
 
 /* u3r_mug_chubs(): 31-bit nonzero MurmurHash3 on raw chubs.
