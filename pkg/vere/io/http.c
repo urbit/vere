@@ -1233,13 +1233,12 @@ _http_req_dispatch(u3_hreq* req_u)
 
       u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
 
-      //REVIEW  proceeding here even in %drop cases is more permissive than
-      //        eyre's handling of this request would be.
-      //        eyre itself 403s on requests that aren't locally authenticated,
-      //        and it always scries with the gang=[~ ~].
-      //        the situation should be evaluated for security properties:
-      //        requests without any auth lack a scope we can check scry
-      //        permissions for.
+      //NOTE  we proceed with request handling even in the %drop auth case,
+      //      where we can't tell eyre about request provenance.
+      //      in that scenario, permission checking falls exclusively on the
+      //      gang, which will indicate it's for "public access".
+      //      this is considered safe from a security/leakage perspective,
+      //      as long as scry handlers throughout the system respect the gang.
 
       u3_noun gang = _( req_u->peq_u->lat_o )
                    ? u3nc(u3_nul, u3_nul)
@@ -1267,10 +1266,8 @@ _http_req_dispatch(u3_hreq* req_u)
         spur = u3nq(u3i_string("range"), beg, end, u3k(bem.pur));
       }
 
-      //REVIEW  potentially fraught, see bigger REVIEW comment above
       if ( c3y == u3r_sing_c("have", auth) ) {
         //  /desk/[provenance]/rest-of-spur
-        //TODO  update eyre-side
         u3_noun scope = u3t(identity);
         if ( u3_nul == scope ) {
           spur = u3nt(u3i_string("desk"), u3_nul, spur);
