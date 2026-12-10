@@ -1518,6 +1518,154 @@ _test_full_bail(void)
   return ret_i;
 }
 
+/* _unwind_deep(): u3m_soft_run() test fn, two roads below the event's:
+**   saves in the persistent memo cache what its parent has no room to
+**   take, then is interrupted. [aga] is c3y for a list, whose take
+**   faults on the guard page, c3n for one atom, whose take fails the
+**   heap's check and bails.
+*/
+static u3_noun
+_unwind_deep(u3_noun aga, u3_noun agb)
+{
+  u3t_mean(u3i_string("deep"));
+
+  if ( c3y == aga ) {
+    u3z(_take_big(u3_nul));
+  }
+  else {
+    //  one atom of 3/4 of this road's room, in words: its parent
+    //  can't hold it
+    //
+    u3i_slab sab_u;
+    c3_w     len_w = (u3a_open(u3R) / 4) * 3;
+    u3_noun  big;
+
+    u3i_slab_init(&sab_u, u3a_word_bits_log, len_w);
+    sab_u.buf_w[len_w - 1] = 1;
+    big = u3i_slab_mint(&sab_u);
+    u3z_save(u3z_memo_keep, u3nc(c3__test, 0), big);
+    u3z(big);
+  }
+
+  u3m_signal(c3__intr);
+  return u3_nul;
+}
+
+/* _unwind_mid(): u3m_soft_run() test fn: _unwind_deep(), a road down.
+*/
+static u3_noun
+_unwind_mid(u3_noun aga, u3_noun agb)
+{
+  u3t_mean(u3i_string("mid"));
+  return u3m_soft_run(u3_nul, _unwind_deep, aga, u3_nul);
+}
+
+/* _unwind_top(): u3m_soft_top() test fn: _unwind_mid(), a road down.
+*/
+static u3_noun
+_unwind_top(u3_noun arg)
+{
+  u3t_mean(u3i_string("top"));
+  return u3m_soft_run(u3_nul, _unwind_mid, arg, u3_nul);
+}
+
+/* _unwind_has(): whether trace [tax] has [%mean roc], for cord [roc_c].
+*/
+static c3_t
+_unwind_has(u3_noun tax, const c3_c* roc_c)
+{
+  u3_noun mon = u3nc(c3__mean, u3i_string(roc_c));
+  c3_t    has_t = 0;
+
+  while ( !has_t && (u3_nul != tax) ) {
+    has_t = _(u3r_sing(mon, u3h(tax)));
+    tax   = u3t(tax);
+  }
+
+  u3z(mon);
+  return has_t;
+}
+
+/* _test_unwind_bail_one(): a signal two roads below the event's, whose
+**   unwind runs out of room taking the innermost road's memo cache into
+**   its parent, by a bail ([lis] c3n) or on the guard page (c3y).
+**
+**   the bail used to escape to the parent's trap, set by a u3m_soft_run()
+**   frame that the signal's jump had discarded. now both come back to the
+**   recovery, which goes on from the road that ran out: the event fails
+**   with %meme, and the innermost road's trace, which that exit had
+**   taken and not yet handed on, is lost with it.
+*/
+static c3_i
+_test_unwind_bail_one(u3_noun lis)
+{
+  const c3_c* cas_c = ( c3y == lis ) ? "guard" : "bail";
+  c3_i        ret_i = 1;
+  c3_d        ver_d = *((c3_d*)u3_Loom);
+  c3_d        pam_d = *((c3_d*)u3_Loom + 1);
+  u3_noun     gon   = u3m_soft_top(0, (1 << 18), _unwind_top, lis, 0);
+
+  if (  (3 != u3h(gon))
+     || (c3__meme != u3h(u3t(gon))) )
+  {
+    u3m_p("unwind bail: unexpected result", u3h(gon));
+    fprintf(stderr, "unwind bail (%s): not a %%meme\r\n", cas_c);
+    ret_i = 0;
+  }
+  else {
+    u3_noun tax = u3t(u3t(gon));
+
+    if (  !_unwind_has(tax, "top")
+       || !_unwind_has(tax, "mid")
+       ||  _unwind_has(tax, "deep") )
+    {
+      fprintf(stderr, "unwind bail (%s): trace top %d mid %d deep %d\r\n",
+                      cas_c,
+                      _unwind_has(tax, "top"),
+                      _unwind_has(tax, "mid"),
+                      _unwind_has(tax, "deep"));
+      ret_i = 0;
+    }
+  }
+  u3z(gon);
+
+  if ( u3m_Hold_w || u3m_Held_m ) {
+    fprintf(stderr, "unwind bail (%s): signals held after\r\n", cas_c);
+    ret_i = 0;
+  }
+  if ( u3a_Take_home_t || u3a_Take_open_t ) {
+    fprintf(stderr, "unwind bail (%s): takes marked under way after\r\n", cas_c);
+    ret_i = 0;
+  }
+  if (  (ver_d != *((c3_d*)u3_Loom))
+     || (pam_d != *((c3_d*)u3_Loom + 1)) )
+  {
+    fprintf(stderr, "unwind bail (%s): loom header changed\r\n", cas_c);
+    ret_i = 0;
+  }
+
+  //  the next event's inner roads exit as they did
+  //
+  gon = u3m_soft(0, _reap_top, 7);
+
+  if ( (0 != u3h(gon)) || (7 != u3t(gon)) ) {
+    u3m_p("unwind bail: next event", gon);
+    ret_i = 0;
+  }
+
+  u3z(gon);
+  return ret_i;
+}
+
+/* _test_unwind_bail(): both ways of running out in a signal's unwind.
+*/
+static c3_i
+_test_unwind_bail(void)
+{
+  return _test_unwind_bail_one(c3n)
+       & _test_unwind_bail_one(c3y);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -1624,6 +1772,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test wide bail: ok\r\n");
+
+  if ( !_test_unwind_bail() ) {
+    fprintf(stderr, "test unwind bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test unwind bail: ok\r\n");
 
   //  GC, failing on a leak
   //
