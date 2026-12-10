@@ -37,6 +37,12 @@
     a = u3h(u3h(u3t(cor)));
     b = u3t(u3h(u3t(cor)));
 
+    //  the formula's first test: either atom 0
+    //
+    if ( (0 == a) || (0 == b) ) {
+      return 0;
+    }
+
     if ( (c3n == u3ud(a)) ||
          (c3n == u3ud(b)) )
     {
