@@ -784,6 +784,39 @@ _test_jam_same(const c3_c* cap_c, u3_noun a)
     ret_i = 0;
   }
 
+  //  to a sink, after four bytes of the caller's (as the event log
+  //  writes a mug): the same bytes, and the same length in bits
+  //
+  {
+    ur_sink_t sik_u;
+    c3_d      sin_d, len_d;
+    c3_y*     sin_y;
+
+    ur_sink_mem(&sik_u, 0);
+    memcpy(sik_u.cursor, "\xde\xad\xbe\xef", 4);
+    sik_u.cursor += 4;
+
+    sin_d = u3s_jam_sink(a, &sik_u);
+    ur_sink_mem_done(&sik_u, &len_d, &sin_y);
+
+    if (  (sin_d != bit_d)
+       || (len_d != (4 + out_d))
+       || memcmp(sin_y, "\xde\xad\xbe\xef", 4)
+       || memcmp(sin_y + 4, out_y, out_d) )
+    {
+      fprintf(stderr, "\033[31mjam sink %s: %" PRIu64 " bytes against %"
+                      PRIu64 "\033[0m\r\n",
+              cap_c, len_d, 4 + out_d);
+      ret_i = 0;
+    }
+    if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+      fprintf(stderr, "\033[31mjam sink %s: yards in use\033[0m\r\n", cap_c);
+      ret_i = 0;
+    }
+
+    free(sin_y);
+  }
+
   free(out_y);
   u3i_slab_free(&sab_u);
   return ret_i;
