@@ -82,6 +82,79 @@ def jam(n):
     return out.to_bytes((pos + 7) // 8, 'little')
 
 
+class Ones:
+    """an atom of n 0xff bytes, as the last leaf of a noun to send. its jam
+    is written without building the atom: shifted ones are still ones."""
+
+    def __init__(self, n):
+        self.n = n
+
+
+class Big:
+    """a received atom too large to be worth building: only its size"""
+
+    def __init__(self, bits):
+        self.bits = bits
+
+    def bit_length(self):
+        return self.bits
+
+
+def jam_chunks(n):
+    """jam a noun whose last leaf may be Ones(n), as (total length, chunks)"""
+    big = None
+    pre = []             # (bit length, int) before the large payload
+
+    def go(n):
+        nonlocal big
+        if isinstance(n, Ones):
+            assert big is None
+            big = n
+            b = 8 * n.n
+            c = b.bit_length()
+            # tag 0, then mat's header: c zeros, a one, the low c-1 bits of b
+            pre.append((1, 0))
+            pre.append((c + c, (1 << c) | ((b & ((1 << (c - 1)) - 1)) << (c + 1))))
+        elif isinstance(n, int):
+            assert big is None, 'the large atom must be the last leaf'
+            l, v = _mat(n)
+            pre.append((l + 1, v << 1))
+        else:
+            assert big is None, 'the large atom must be the last leaf'
+            pre.append((2, 1))
+            go(n[0])
+            go(n[1])
+    go(n)
+    out, pos = 0, 0
+    for l, v in pre:
+        out |= v << pos
+        pos += l
+    if big is None:
+        byt = out.to_bytes((pos + 7) // 8, 'little')
+        return len(byt), [byt]
+    ones = 8 * big.n
+    total = (pos + ones + 7) // 8
+    full, part = pos >> 3, pos & 7
+    head = bytearray(out.to_bytes((pos + 7) // 8, 'little'))
+    if part:
+        take = min(8 - part, ones)
+        head[full] |= ((1 << take) - 1) << part
+        ones -= take
+    mid, last = ones >> 3, ones & 7
+
+    def gen():
+        yield bytes(head)
+        blk = b'\xff' * MB
+        left = mid
+        while left > 0:
+            k = min(left, MB)
+            yield blk[:k]
+            left -= k
+        if last:
+            yield bytes([(1 << last) - 1])
+    return total, gen()
+
+
 def cue(buf):
     """cue bytes to a noun. reads windows of the buffer, so a large atom
     costs one slice, not a shift of the whole message per bit."""
@@ -101,6 +174,8 @@ def cue(buf):
         if c == 0:
             return (1, 0)
         b = (1 << (c - 1)) | bits(pos + c + 1, c - 1)
+        if b > (8 * MB):
+            return (c + c + b, Big(b))
         return (c + c + b, bits(pos + c + c, b))
 
     # iterative, to survive long lists
@@ -244,9 +319,13 @@ class Ship:
         finally:
             os.chdir(cwd)
         try:
-            msg = jam((7, (cord('fyrd'), (cord('base'), (cord(thread),
-                      (cord('noun'), (cord('noun'), arg)))))))
-            s.sendall(b'\x00' + len(msg).to_bytes(4, 'little') + msg)
+            tot, chunks = jam_chunks((7, (cord('fyrd'), (cord('base'), (cord(thread),
+                                      (cord('noun'), (cord('noun'), arg)))))))
+            if tot >= (1 << 32):
+                raise OverflowError('a %d-byte message does not fit the 32-bit frame length' % tot)
+            s.sendall(b'\x00' + tot.to_bytes(4, 'little'))
+            for chunk in chunks:
+                s.sendall(chunk)
 
             def rd(k):
                 d = bytearray()
@@ -257,7 +336,17 @@ class Ship:
                     d += x
                 return bytes(d)
             hed = rd(5)
-            r = cue(rd(int.from_bytes(hed[1:], 'little')))
+            lef = int.from_bytes(hed[1:], 'little')
+            # keep the front of the reply, count the rest: a large product
+            # is the last thing in it, and only its length is wanted
+            fro = rd(min(lef, 4 * MB))
+            lef -= len(fro)
+            while lef > 0:
+                x = s.recv(min(lef, 4 * MB))
+                if not x:
+                    raise EOFError('conn closed')
+                lef -= len(x)
+            r = cue(fro)
         finally:
             s.close()
         if r[0] == 0 or r[1][0] != cord('avow'):
@@ -551,9 +640,8 @@ def s_conn_result(c, n, t):
 
 
 def s_conn_arg(c, n, t):
-    arg = int.from_bytes(b'a' * n, 'little')
     t0 = time.time()
-    got = c.zod.khan('latom-len', arg, timeout=t)
+    got = c.zod.khan('latom-len', Ones(n), timeout=t)
     dt = time.time() - t0
     if got != n:
         raise RuntimeError('got %r' % (got,))
@@ -570,8 +658,8 @@ SCENARIOS = {
     'iris-fetch':        (s_iris_fetch,    False, False, BIG, 'iris GET from a local origin'),
     'clay-commit':       (s_clay_commit,   False, False, BIG, 'mount file -> |commit'),
     'clay-mount':        (s_clay_mount,    False, False, BIG, 'clay file -> |mount (%ergo)'),
-    'conn-result':       (s_conn_result,   False, False, '4K 64K 1M 16M 64M 128M 256M 512M', 'thread product -> conn socket'),
-    'conn-arg':          (s_conn_arg,      False, False, '4K 64K 1M 16M 64M 128M 256M 512M', 'conn socket -> thread argument'),
+    'conn-result':       (s_conn_result,   False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'thread product -> conn socket'),
+    'conn-arg':          (s_conn_arg,      False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'conn socket -> thread argument'),
     'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),
     'mesa-poke':         (s_poke,          True,  True,  NET, 'poke nec -> zod over mesa'),
     'clay-remote-ames':  (s_clay_remote,   True,  False, NET, 'nec reads a zod file over ames'),

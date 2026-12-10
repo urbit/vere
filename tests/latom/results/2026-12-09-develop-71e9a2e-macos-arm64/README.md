@@ -1,31 +1,45 @@
-# Large-atom benchmarks: `develop` at `71e9a2e`, 2026-12-09
+# Large-atom benchmarks: `develop` at `71e9a2e`, macOS arm64
 
-First full run of the suite. Raw rows are in the three `.jsonl` files beside this one; the tables below are `latom.py report` over them, followed by notes.
+Run 2026-12-09 and 2026-12-10. Raw rows are in the `.jsonl` files beside this one; the tables at the end are `latom.py report` over them.
 
 | | |
 |---|---|
 | Source | `origin/develop` at `71e9a2eda8`, ReleaseFast |
 | Machine | Apple M4 Pro, 24 GB, macOS 27.2.1 |
 | Pill | `urbit/urbit` `bin/brass.pill` at `88c6173048` |
-| Sweep | each scenario's default sizes, capped at 1 GB |
-| Configurations | `develop-32` (default build), `develop-64` (`-Dvere64=true`), `develop-64-loom34` (64-bit, `--loom 34`, a 16 GB loom) |
 
-## Largest size that worked
+| File | Configuration | Sweep |
+|---|---|---|
+| `develop-32.jsonl` | default (32-bit) build | every scenario, to 1 GB |
+| `develop-64.jsonl` | `-Dvere64=true` | every scenario, to 1 GB |
+| `develop-64-loom34.jsonl` | 64-bit, `--loom 34` (16 GB) | every scenario, to 1 GB |
+| `develop-64-loom36.jsonl` | 64-bit, `--loom 36` (64 GB) | the local paths that passed 1 GB, at 2 GB and up; `conn-arg` from 1 GB |
+| `conn-fix-64-loom36.jsonl` | `ml/conn-reply-flush` (#1248), 64-bit, `--loom 36` | `conn-result` only, to 2 GB |
 
-| Scenario | 32-bit | 64-bit | 64-bit, 16 GB loom |
-|---|---|---|---|
-| `http-upload` | 256M (crash at 512M) | 512M (refused at 1G) | 512M (refused at 1G) |
-| `http-download` | 256M (crash at 512M) | 512M (500 at 1G) | 1G (largest tried) |
-| `http-range` | 256M (crash at 512M) | 256M (hang at 512M) | 1G (largest tried) |
-| `iris-fetch` | 256M (crash at 512M) | 512M (hang at 1G) | 1G (largest tried) |
-| `clay-commit` | 256M (crash at 512M) | 256M (hang at 512M) | 1G (largest tried) |
-| `clay-mount` | 256M (crash at 512M) | 256M (hang at 512M) | 1G (largest tried) |
-| `conn-result` | 4K (truncated at 64K) | 4K (truncated at 64K) | 4K (truncated at 64K) |
-| `conn-arg` | 256M (crash at 512M) | 512M (largest tried) | 512M (largest tried) |
-| `ames-poke` | 16M (time limit at 64M) | 16M (time limit at 64M) | 16M (time limit at 64M) |
-| `mesa-poke` | 128M (never at 256M) | 128M (never at 256M) | 128M (never at 256M) |
-| `clay-remote-ames` | 16M (time limit at 64M) | 16M (time limit at 64M) | 16M (time limit at 64M) |
-| `clay-remote-mesa` | 128M (never at 256M) | 128M (never at 256M) | 128M (never at 256M) |
+## Limits
+
+Every path now has a size that works and a size that does not. "Works at" and "fails at" are adjacent sizes in the sweep; the boundary between them was not bisected.
+
+| Scenario | 32-bit | 64-bit, default loom | 64-bit, large loom | What stops it at the large-loom limit |
+|---|---|---|---|---|
+| `http-upload` | 256M, crash at 512M | 512M, refused at 1G | 512M, refused at 1G | h2o's 512 MiB request cap: 413 or reset |
+| `http-download` | 256M, crash at 512M | 512M, 500 at 1G | 1G, crash at 2G | `mars: ipc error: invalid argument`: the serf's write to the king is rejected |
+| `http-range` | 256M, crash at 512M | 256M, hang at 512M | 1G, hang at 2G | the 2 GB file cannot be committed first |
+| `iris-fetch` | 256M, crash at 512M | 512M, hang at 1G | 1G, crash at 2G | the king dies on receipt |
+| `clay-commit` | 256M, crash at 512M | 256M, hang at 512M | 1G, hang at 2G | `error reading file …: Invalid argument`; nothing is committed and no error reaches the user |
+| `clay-mount` | 256M, crash at 512M | 256M, hang at 512M | 1G, hang at 2G | the 2 GB file cannot be committed first |
+| `conn-result` | 4K, truncated at 64K | 4K, truncated at 64K | 4K, truncated at 64K | the close-before-write bug; with #1248: 1G, crash at 2G (`mars: ipc error: invalid argument`) |
+| `conn-arg` | 256M, crash at 512M | 512M (not run higher) | 1G, crash at 2G | `newt: write failed invalid argument`: the king's write to the serf is rejected |
+| `ames-poke` | 16M in 57 to 72 s | same | same | not a size limit: about 0.25 MB/s, and the suite's time limit at 64M |
+| `mesa-poke` | 128M, never at 256M | same | same | one jumbo frame is 2^31 bits |
+| `clay-remote-ames` | 16M in 58 to 68 s | same | same | not a size limit: the suite's time limit at 64M |
+| `clay-remote-mesa` | 128M, never at 256M | same | same | one jumbo frame is 2^31 bits |
+
+**The 2 GB wall.** On macOS, nothing of 2 GB or more crosses the pipe between king and serf, in either direction: the write is rejected with `EINVAL` and the ship goes down. This is below the 4 GB frame cap, so the cap never gets to refuse the message cleanly. `http-download`, `conn-arg` and `conn-result` all end here, and `iris-fetch` ends at the same size with the king dying. macOS rejects a single write above `INT_MAX` bytes; Linux takes part of it and continues, so the same tests may pass there. That was not tested: the Linux host used for these benchmarks has 7 GB.
+
+**The 2 GB file limit.** A file of 2 GB in the mount is skipped with a line on the terminal, and `|commit` reports nothing. The ship stays up. This is the single `read()` in `unix.c`; #1229 replaces it with a loop.
+
+**Still not a limit:** Ames. At 0.25 MB/s, finding where it fails rather than where the test gives up would take hours per size.
 
 ## What the run shows
 
@@ -33,10 +47,11 @@ First full run of the suite. Raw rows are in the three `.jsonl` files beside thi
 
 - **32-bit: the ship crashes at 512 MB on every local path.** The king or serf dies; the ship has to be restarted. 256 MB works everywhere.
 - **64-bit with the default 2 GB loom: 512 MB hangs.** Commit, mount and range never complete; the ship stays up. A re-run with the ship log kept shows `bail: meme`: the loom is exhausted and the event is dropped, with nothing reported to the user. The serf's default loom is 2 GB on 64-bit as well as 32-bit.
-- **64-bit with a 16 GB loom: every local path reaches 1 GB,** except HTTP upload.
+- **64-bit with a 16 GB loom: every local path reaches 1 GB,** except HTTP upload. With a 64 GB loom, every one of them then fails at 2 GB; see the table above.
 - **HTTP upload stops at 512 MB on every build.** That is h2o's `max_request_entity_size`. The client sees a 413 or a reset connection.
 - **Thread results over the conn socket are truncated above the socket buffer** (8 KB here). This is a bug, fixed in #1248; with the fix, results of 64 KB to 256 MB arrive whole.
 - **256 MB never crosses Mesa.** That is the size of one jumbo frame (2^31 bits).
+- **Above 1 GB, two more limits appear at 2 GB:** the pipe write and the file read, described above.
 
 **Memory.** Peak resident size grows by several times the payload in each process. At 1 GB on the 16 GB loom:
 
@@ -65,7 +80,8 @@ First full run of the suite. Raw rows are in the three `.jsonl` files beside thi
 - Memory is sampled every 100 ms and can miss the peak of a sub-second test.
 - The snapshot is not measured; it is written on a timer after the test.
 - Payloads are synthetic: `0xff` bytes from the ship's side, a repeating pattern from the host's side.
-- Sizes above 1 GB were not run: a 1 GB payload already needs about 12 GB across the two processes.
+- The 2 GB tests ran with the machine in swap; their times and memory peaks are not meaningful, only their outcomes.
+- `http-range`, `clay-commit` and `clay-mount` at 2 GB each ran to a 30-minute time limit: the ship stays up and never commits.
 
 ## Full results: 32-bit
 
@@ -291,3 +307,29 @@ Binary: `urbit 5.0-71e9a2e once (64-bit)`
 | `clay-remote-mesa` | 64M | ok | 2.45 s | 26.1 | 678 MB | 953 MB | 13.2× | 63 MB |  |
 | `clay-remote-mesa` | 128M | ok | 4.49 s | 28.5 | 1205 MB | 1491 MB | 8.3× | 128 MB |  |
 | `clay-remote-mesa` | 256M | timeout | 508.72 s |  | 1842 MB | 2812 MB | 7.8× | 256 MB | timed out |
+
+## Full results: 64-bit, 64 GB loom (2 GB and up)
+
+Binary: `urbit 5.0-71e9a2e once (64-bit)`
+
+| Scenario | Size | Result | Time | MB/s | King peak | Serf peak | Peak / size | Log growth | Note |
+|---|---|---|---|---|---|---|---|---|---|
+| `http-download` | 2G | crash | 2.42 s |  | 216 MB | 2250 MB | 0.9× | 0 MB | zod died: mars: ipc error: invalid argument / pier: serf unexpectedly shut down |
+| `http-range` | 2G | timeout | 1801.84 s |  | 232 MB | 482 MB | 0.0× | 2 MB | timed out after 1800s / zod log: error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument / error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument |
+| `iris-fetch` | 2G | crash | 0.95 s |  | 2331 MB | 476 MB | 1.0× | 0 MB | zod died: 9   urbit-64                            0x00000001050902c8 main + 3664 / 10  dyld                                0x0000000197fc4d7c start + 6652 |
+| `clay-commit` | 2G | timeout | 1800.77 s |  | 230 MB | 482 MB | 0.0× | 2 MB | timed out after 1800s / zod log: error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument / error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument |
+| `clay-mount` | 2G | timeout | 1800.78 s |  | 235 MB | 480 MB | 0.0× | 2 MB | timed out after 1800s / zod log: error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument / error reading file /private/tmp/claude-501/s/800585781119/scratchpad/latom-work/zod/base/latom/f2147483648.atom: Invalid argument |
+| `conn-arg` | 1G | ok | 3.47 s | 294.9 | 2258 MB | 3429 MB | 4.9× | 1040 MB |  |
+| `conn-arg` | 2G | crash | 3.42 s |  | 1660 MB | 2698 MB | 0.3× | 0 MB | zod died: mdns: fake-zod registered on all interfaces / newt: write failed invalid argument / pier: serf error: invalid argument |
+
+## Full results: #1248 fix, 64-bit, 64 GB loom
+
+Binary: `urbit 5.0-0000000 once (64-bit)`
+
+| Scenario | Size | Result | Time | MB/s | King peak | Serf peak | Peak / size | Log growth | Note |
+|---|---|---|---|---|---|---|---|---|---|
+| `conn-result` | 64K | ok | 0.04 s | 1.4 | 133 MB | 458 MB | 0.0× | 0 MB |  |
+| `conn-result` | 256M | ok | 0.76 s | 334.8 | 879 MB | 1351 MB | 6.5× | 0 MB |  |
+| `conn-result` | 512M | ok | 1.63 s | 314.7 | 1710 MB | 2568 MB | 4.0× | 0 MB |  |
+| `conn-result` | 1G | ok | 3.77 s | 271.4 | 2851 MB | 4264 MB | 3.5× | 0 MB |  |
+| `conn-result` | 2G | crash | 2.86 s |  | 2391 MB | 4192 MB | 0.8× | 0 MB | zod died: mars: ipc error: invalid argument / pier: serf unexpectedly shut down |
