@@ -13,6 +13,58 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifndef U3_OS_windows
+/* _tw_u: a pwrite() for events.c that the tests can shorten or fail.
+**   off, it is pwrite().
+*/
+static struct {
+  c3_t on_t;   //  on
+  c3_z max_z;  //  most bytes one call writes
+  c3_w int_w;  //  every [int_w]th call fails with EINTR first (0: none)
+  c3_t lim_t;  //  stop after [lef_z] more bytes:
+  c3_z lef_z;  //
+  c3_i err_i;  //  then fail with [err_i], or (0) write nothing
+  c3_w cal_w;  //  calls made
+} _tw_u;
+
+static ssize_t
+_test_pwrite(c3_i fid_i, const void* buf_v, size_t len_z, off_t off_o)
+{
+  if ( !_tw_u.on_t ) {
+    return pwrite(fid_i, buf_v, len_z, off_o);
+  }
+
+  _tw_u.cal_w++;
+
+  if ( _tw_u.int_w && !(_tw_u.cal_w % _tw_u.int_w) ) {
+    errno = EINTR;
+    return -1;
+  }
+
+  if ( _tw_u.max_z && (len_z > _tw_u.max_z) ) {
+    len_z = _tw_u.max_z;
+  }
+
+  if ( _tw_u.lim_t ) {
+    if ( !_tw_u.lef_z ) {
+      if ( _tw_u.err_i ) {
+        errno = _tw_u.err_i;
+        return -1;
+      }
+      return 0;
+    }
+    if ( len_z > _tw_u.lef_z ) {
+      len_z = _tw_u.lef_z;
+    }
+    _tw_u.lef_z -= len_z;
+  }
+
+  return pwrite(fid_i, buf_v, len_z, off_o);
+}
+
+#define pwrite _test_pwrite
+#endif
+
 #include "./events.c"
 
 /* _tmpdir(): mkdtemp wrapper, aborts on failure.  caller frees.
@@ -562,6 +614,74 @@ _test_patch_apply_roundtrip(void)
 }
 
 #ifndef U3_OS_windows
+/* _test_pwrite_all(): _ce_pwrite_all() finishes a write that pwrite()
+**   takes in short pieces and between interruptions, and says why when
+**   a write fails or takes nothing.
+*/
+static void
+_test_pwrite_all(void)
+{
+  c3_c*       dir_c = _tmpdir();
+  c3_c        pax_c[8192];
+  c3_z        len_z = 3 * _ce_page;
+  c3_y*       buf_y = c3_malloc(len_z);
+  c3_y*       chk_y = c3_malloc(len_z);
+  const c3_c* err_c;
+  c3_i        fid_i;
+
+  for ( c3_z i_z = 0; i_z < len_z; i_z++ ) {
+    buf_y[i_z] = (c3_y)(i_z * 7 + (i_z >> 8));
+  }
+
+  snprintf(pax_c, sizeof(pax_c), "%s/file", dir_c);
+  fid_i = c3_open(pax_c, O_RDWR | O_CREAT | O_EXCL, 0600);
+  u3_assert( -1 != fid_i );
+
+  //  short pieces, every third call interrupted, at an offset
+  //
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  _tw_u.on_t  = 1;
+  _tw_u.max_z = 1000;
+  _tw_u.int_w = 3;
+
+  u3_assert( 0 == _ce_pwrite_all(fid_i, buf_y, len_z, _ce_page) );
+  u3_assert( _tw_u.cal_w > (len_z / 1000) );
+
+  _tw_u.on_t = 0;
+  u3_assert( (c3_zs)len_z == pread(fid_i, chk_y, len_z, _ce_page) );
+  u3_assert( 0 == memcmp(chk_y, buf_y, len_z) );
+
+  //  a failure after a short write: errno's text
+  //
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  _tw_u.on_t  = 1;
+  _tw_u.lim_t = 1;
+  _tw_u.lef_z = 5000;
+  _tw_u.err_i = ENOSPC;
+
+  err_c = _ce_pwrite_all(fid_i, buf_y, len_z, 0);
+  u3_assert( err_c && !strcmp(err_c, strerror(ENOSPC)) );
+  u3_assert( 2 == _tw_u.cal_w );
+
+  //  a write that takes nothing
+  //
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  _tw_u.on_t  = 1;
+  _tw_u.lim_t = 1;
+  _tw_u.lef_z = 5000;
+
+  err_c = _ce_pwrite_all(fid_i, buf_y, len_z, 0);
+  u3_assert( err_c && !strcmp(err_c, "no progress") );
+
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  close(fid_i);
+  c3_free(buf_y);
+  c3_free(chk_y);
+  _rmtree(dir_c);
+  c3_free(dir_c);
+  fprintf(stderr, "test_pwrite_all: ok\r\n");
+}
+
 /* _test_image_fresh(): _ce_image_fresh() replaces the image with the
 **   loom's pages, leaves free pages as holes, and leaves no other file;
 **   when the new file can't be made, the image is untouched.
@@ -622,6 +742,18 @@ _test_image_fresh(void)
   u3_assert( c3n == _ce_image_fresh(tot_w) );
   u3_assert( 0 == rmdir(new_c) );
 
+  //  a write fails partway: nothing changes, and the new file is gone
+  //
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  _tw_u.on_t  = 1;
+  _tw_u.lim_t = 1;
+  _tw_u.lef_z = _ce_page + 100;
+  _tw_u.err_i = ENOSPC;
+
+  u3_assert( c3n == _ce_image_fresh(tot_w) );
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  u3_assert( -1 == stat(new_c, &buf_u) );
+
   u3_assert( fid_i == u3P.img_u.fid_i );
   u3_assert( (tot_w + 3) == u3P.img_u.pgs_w );
   u3_assert( 0 == fstat(fid_i, &buf_u) );
@@ -642,7 +774,16 @@ _test_image_fresh(void)
     close(lef_i);
   }
 
+  //  the image's writes come in short pieces, some interrupted
+  //
+  memset(&_tw_u, 0, sizeof(_tw_u));
+  _tw_u.on_t  = 1;
+  _tw_u.max_z = 7000;
+  _tw_u.int_w = 2;
+
   u3_assert( c3y == _ce_image_fresh(tot_w) );
+  u3_assert( _tw_u.cal_w > 3 );
+  memset(&_tw_u, 0, sizeof(_tw_u));
 
   u3_assert( tot_w == u3P.img_u.pgs_w );
   u3_assert( -1 == stat(new_c, &buf_u) );
@@ -737,6 +878,7 @@ main(int argc, char* argv[])
   _test_patch_verify_truncated_control();
   _test_patch_apply_roundtrip();
 #ifndef U3_OS_windows
+  _test_pwrite_all();
   _test_image_fresh();
 #endif
   _test_save_dryrun();
