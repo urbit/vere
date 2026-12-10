@@ -1710,7 +1710,7 @@ _disk_load_stale_loom(c3_c* dir_c, c3_z len_z)
 #endif
                        len_z,
                        (PROT_READ | PROT_WRITE),
-                       (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                       (MAP_ANON | MAP_FIXED | MAP_PRIVATE | u3m_map_lazy),
                        -1, 0);
 
     if ( -1 == (c3_ps)map_v ) {

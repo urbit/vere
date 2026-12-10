@@ -3163,10 +3163,12 @@ u3m_init(size_t len_i)
       map_v = (void *)u3_Loom;
     }
 #else
+    //  address space only: see u3m_map_lazy
+    //
     map_v = mmap((void *)u3_Loom,
                  len_i,
                  (PROT_READ | PROT_WRITE),
-                 (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                 (MAP_ANON | MAP_FIXED | MAP_PRIVATE | u3m_map_lazy),
                  -1, 0);
 #endif
 
@@ -3184,7 +3186,11 @@ u3m_init(size_t len_i)
       u3l_log("the whole loom must fit in RAM plus the paging file:"
               " boot with a smaller --loom, or grow the paging file");
 #else
-      u3l_log("see https://docs.urbit.org/user-manual/running/cloud-hosting"
+      //  the mapping is not reserved (u3m_map_lazy), so this is a shortage
+      //  of address space, or of commit under strict overcommit, not of RAM
+      //
+      u3l_log("boot with a smaller --loom (or --urth-loom), or see"
+              " https://docs.urbit.org/user-manual/running/cloud-hosting"
               " for adding swap space");
 #endif
       if ( -1 != (c3_ps)map_v ) {

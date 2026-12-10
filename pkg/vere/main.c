@@ -221,7 +221,17 @@ _main_init(void)
 #else
   u3_Host.ops_u.lut_y = 31;     /* aka  2G */
 #endif
-  u3_Host.ops_u.lom_y = 31;
+  //  the 64-bit loom is address space until touched (u3m_map_lazy), so its
+  //  default is sized for what a ship may come to hold, not for the host.
+  //
+  //    NB: not on windows, where a loom that cannot be had as a placeholder
+  //    (--no-demand) is charged to commit in full.
+  //
+#if defined(VERE64) && !defined(U3_OS_windows)
+  u3_Host.ops_u.lom_y = 34;     /* aka 16G */
+#else
+  u3_Host.ops_u.lom_y = 31;     /* aka  2G */
+#endif
   u3_Host.ops_u.jum_y = 23;     /* aka 1MB */
 
   u3_Host.ops_u.siz_i =
