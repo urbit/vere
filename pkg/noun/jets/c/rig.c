@@ -73,6 +73,13 @@ u3wc_rig(u3_noun cor)
       return 0;
     }
 
+    //  the formula returns the step when the bloqs are the same noun,
+    //  before it reads any of the three as an atom
+    //
+    if ( c3y == u3r_sing(u3h(bit), u3t(sam)) ) {
+      return u3k(u3t(bit));
+    }
+
     boq = u3x_atom(u3h(bit));
     sep = u3x_atom(u3t(bit));
     vat = u3x_atom(u3t(sam));
