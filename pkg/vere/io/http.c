@@ -8,6 +8,31 @@
 #include "openssl/ssl.h"
 #include "version.h"
 
+/* U3_HTTP_REQ_MAX: largest request body accepted, in bytes.
+**
+**   h2o buffers the whole body (past 32 MiB, in an mmap'd temp file),
+**   and it becomes one atom in one %request event. the bounds:
+**
+**   - 32-bit: the serf cannot take an event near the size of its loom;
+**     512 MiB already fails downstream. the cap stays there.
+**   - 64-bit: the jammed event must fit in a newt frame, which carries
+**     at most 0xffffffff bytes. 16 MiB short of 4 GiB leaves room for
+**     the rest of the event (h2o bounds http/1 headers at 418 KiB), and
+**     keeps h2o's power-of-two input buffer from doubling to 8 GiB.
+**   - 64-bit, not linux: h2o offers libuv the whole free part of its
+**     input buffer, and libuv reads into it with one read(). once the
+**     buffer doubles to 4 GiB the free part is 2 GiB or more, and macOS
+**     fails a read() of more than INT_MAX bytes with EINVAL. 16 MiB
+**     short of 2 GiB keeps the buffer at 2 GiB.
+*/
+#ifndef VERE64
+#  define U3_HTTP_REQ_MAX  ((size_t)512 << 20)
+#elif defined(U3_OS_linux)
+#  define U3_HTTP_REQ_MAX  (((size_t)4 << 30) - ((size_t)16 << 20))
+#else
+#  define U3_HTTP_REQ_MAX  (((size_t)2 << 30) - ((size_t)16 << 20))
+#endif
+
 /** Global variables.
 **/
 typedef struct _u3_h2o_serv {
@@ -2177,9 +2202,9 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
   h2o_u->fig_u.server_name = h2o_iovec_init(
                                H2O_STRLIT("urbit/vere-" URBIT_VERSION));
 
-  //  set maximum request size to 512 MiB
+  //  set maximum request size (see U3_HTTP_REQ_MAX)
   //
-  h2o_u->fig_u.max_request_entity_size = 512 * 1024 * 1024;
+  h2o_u->fig_u.max_request_entity_size = U3_HTTP_REQ_MAX;
 
   // XX default pending vhost/custom-domain design
   // XX revisit the effect of specifying the port
