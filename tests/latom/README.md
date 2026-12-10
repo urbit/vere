@@ -46,6 +46,7 @@ Useful options:
 | `--max-size 4G` | upper bound for the sweep; the default is `1G` |
 | `--urbit-arg=--loom --urbit-arg=34` | extra arguments for `urbit`, repeatable |
 | `--work DIR` | scratch directory for piers (default `/tmp/latom-work`) |
+| `--fresh` | boot fresh ships for every size, not once per scenario |
 | `--timeout-base`, `--timeout-per-mb`, `--timeout-max` | per-test time limit |
 
 Requirements: Python 3 (standard library only) and `curl`. Only one run at a
@@ -74,7 +75,12 @@ only on a machine that has the room.
 
 Every scenario starts from freshly booted ships, so memory figures are not
 carried over from one scenario to the next. Within a scenario, sizes run in
-ascending order on the same ships.
+ascending order on the same ships, unless `--fresh` is given.
+
+**Use `--fresh` when the memory numbers matter.** Without it, a size's peak
+includes whatever the earlier sizes left resident, and for scenarios that keep
+what they are given (`clay-*`) it includes the earlier payloads themselves.
+With it, every size boots its own ships, at about a minute each.
 
 ## What gets installed on the ships
 

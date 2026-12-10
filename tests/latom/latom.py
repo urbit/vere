@@ -707,13 +707,19 @@ def run(args):
             except Exception as e:
                 emit(dict(scenario=name, size=0, result='setup', note=str(e)[:200]))
                 continue
-            for n in todo:
+            for k, n in enumerate(todo):
+                if args.fresh and k:
+                    try:
+                        c.up(two, mesa)
+                    except Exception as e:
+                        emit(dict(scenario=name, size=n, result='setup', note=str(e)[:200]))
+                        break
                 t = timeout_for(n, args)
                 ships = c.ships(two)
                 sam = Sampler(ships)
                 sam.start()
                 log0 = c.zod.log_bytes()
-                row = dict(scenario=name, size=n)
+                row = dict(scenario=name, size=n, fresh=bool(args.fresh))
                 t0 = time.time()
                 try:
                     secs, note = fn(c, n, t)
@@ -1104,6 +1110,9 @@ def main():
     r.add_argument('--timeout-max', type=float, default=900)
     r.add_argument('--urbit-arg', action='append', default=[], help='extra argument for urbit, repeatable')
     r.add_argument('--keep', action='store_true', help='keep the piers afterwards')
+    r.add_argument('--fresh', action='store_true',
+                   help='boot fresh ships for every size, not once per scenario: slower, but a size\'s '
+                        'memory peak then owes nothing to the sizes before it')
     p = sub.add_parser('report')
     p.add_argument('files', nargs='+')
     g = sub.add_parser('plot', help='write limits.svg, time.svg and memory.svg')
