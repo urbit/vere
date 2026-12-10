@@ -1252,6 +1252,7 @@ _test_jets(void)
 
   if ( !_test_json_de_array() ) {
     fprintf(stderr, "test jets: json_de_array: failed\r\n");
+    ret_i = 0;
   }
   
   if ( !_test_cut() ) {
