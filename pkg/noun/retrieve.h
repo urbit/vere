@@ -478,6 +478,20 @@
         u3r_bytes_all(c3_w*   len_w,
                       u3_atom a);
 
+      /* u3r_bytes_peek():
+      **
+      **  Lend a read-only pointer to bytes 0 through (len_w - 1) of (a),
+      **  copying only if (len_w) exceeds the atom's storage. A direct
+      **  atom is read through the scratch word (tmp_w). (*fre_y) is set
+      **  to the fallback allocation, which the caller must u3a_free(),
+      **  or to NULL if there is none.
+      */
+        const c3_y*
+        u3r_bytes_peek(c3_w    len_w,
+                       u3_atom a,
+                       c3_w*   tmp_w,
+                       c3_y**  fre_y);
+
       /* u3r_chop_bits():
       **
       **   XOR `wid_d` bits from`src_w` at `bif_g` to `dst_w` at `bif_g`

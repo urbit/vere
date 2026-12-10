@@ -1001,6 +1001,55 @@ u3r_bytes_all(c3_w* len_w, u3_atom a)
   return u3r_bytes_alloc(0, met_w, a);
 }
 
+/* u3r_bytes_peek():
+**
+**  Lend a read-only pointer to bytes 0 through (len_w - 1) of (a),
+**  without copying when the atom's own storage spans them.
+**
+**  A direct atom is copied into the caller's scratch word (tmp_w), and
+**  the result points there. An indirect atom is read in place, in the
+**  loom. Only when (len_w) exceeds the atom's storage (zero padding is
+**  needed) is a fresh, padded copy allocated.
+**
+**  (*fre_y) is set to that allocation, or to NULL when there is none;
+**  the caller must u3a_free() it if non-NULL. The result is valid while
+**  (a) is retained and (tmp_w) is in scope, and must never be written.
+**
+**  XX: assumes little-endian
+*/
+const c3_y*
+u3r_bytes_peek(c3_w    len_w,
+               u3_atom a,
+               c3_w*   tmp_w,
+               c3_y**  fre_y)
+{
+  u3_assert(u3_none != a);
+  u3_assert(_(u3a_is_atom(a)));
+
+  STATIC_ASSERT(c3_endian == c3_endian_little, "");
+
+  *fre_y = 0;
+
+  if ( _(u3a_is_cat(a)) ) {
+    if ( len_w <= sizeof(c3_w) ) {
+      *tmp_w = a;
+      return (const c3_y*)tmp_w;
+    }
+  }
+  else {
+    u3a_atom* a_u = u3a_to_ptr(a);
+
+    //  the high bytes of the last word are zero, so the whole
+    //  word-aligned buffer is readable as bytes of the atom
+    //
+    if ( len_w <= (a_u->len_w * sizeof(c3_w)) ) {
+      return (const c3_y*)a_u->buf_w;
+    }
+  }
+
+  return *fre_y = u3r_bytes_alloc(0, len_w, a);
+}
+
 /* _mpz_init_set_word():
 **
 **   Initialize (a_mp) from a single word (b_w).
