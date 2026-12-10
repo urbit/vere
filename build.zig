@@ -843,7 +843,13 @@ fn buildBinary(
             .{
                 .name = "serial-test",
                 .file = "pkg/noun/serial_tests.c",
-                .deps = noun_test_deps,
+                //  the cue from a font needs ur's streams
+                .deps = &.{
+                    pkg_noun.artifact("noun"),
+                    pkg_ur.artifact("ur"),
+                    pkg_c3.artifact("c3"),
+                    gmp.artifact("gmp"),
+                },
             },
             // pkg_vere
             .{
@@ -947,7 +953,7 @@ fn buildBinary(
                 if (cfg.ubsan) test_exe.linkSystemLibrary("clang_rt.ubsan_osx_dynamic");
             }
 
-            test_exe.stack_size = 0;
+            test_exe.stack_size = if (t.os.tag == .windows) 67108864 else 0;
             test_exe.linkLibC();
             for (tst.deps) |dep| {
                 test_exe.linkLibrary(dep);

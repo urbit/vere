@@ -219,6 +219,11 @@ static struct {
   c3_d   hol_d[4];              //  effects this interval: events released,
                                 //  microseconds held, the longest hold,
                                 //  times any were released
+  c3_d   com_d[5];              //  log commits this interval: commits,
+                                //  events, bytes, microseconds writing,
+                                //  the longest write
+  c3_d   bat_d[8];              //  commits by events in the batch: 1, 2,
+                                //  3-4, 5-8, 9-16, 17-32, 33-64, more
   c3_d   las_d;                 //  the last event computed, microseconds
   c3_d   van_d[27][3];          //  [vane a-z, other] events this interval,
                                 //  their microseconds, the longest
@@ -611,6 +616,21 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
                  _ce_meas.hol_d[0], _ce_meas.hol_d[1],
                  _ce_meas.hol_d[2], _ce_meas.hol_d[3]);
 
+  //  l: commits to the event log. how many, the events and the bytes
+  //  of their entries, the microseconds in the write (on the disk
+  //  thread: the transaction and its syncs) and the longest such; then
+  //  the commits by the number of events in the batch: 1, 2, 3-4, 5-8,
+  //  9-16, 17-32, 33-64 and more
+  //
+  fprintf(fil_u, "l %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64,
+                 _ce_meas.com_d[0], _ce_meas.com_d[1], _ce_meas.com_d[2],
+                 _ce_meas.com_d[3], _ce_meas.com_d[4]);
+  for ( i_w = 0; i_w < 8; i_w++ ) {
+    fprintf(fil_u, " %" PRIu64, _ce_meas.bat_d[i_w]);
+  }
+  fprintf(fil_u, "\n");
+
   //  v: events computed, by the vane their wire names (- for none,
   //  as on a %crud): how many, their microseconds, the longest, and
   //  the longest's card tag
@@ -899,6 +919,8 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
   memset(_ce_meas.wai_d, 0, sizeof(_ce_meas.wai_d));
   memset(_ce_meas.cru_d, 0, sizeof(_ce_meas.cru_d));
   memset(_ce_meas.hol_d, 0, sizeof(_ce_meas.hol_d));
+  memset(_ce_meas.com_d, 0, sizeof(_ce_meas.com_d));
+  memset(_ce_meas.bat_d, 0, sizeof(_ce_meas.bat_d));
   memset(_ce_meas.van_d, 0, sizeof(_ce_meas.van_d));
   memset(_ce_meas.vat_d, 0, sizeof(_ce_meas.vat_d));
   _ce_meas.lon_d = 0;
@@ -913,7 +935,8 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
 **                       count the home nouns its effects [fec]
 **                       reference from cells on this road. the take
 **                       gains these too, and u3e_measure_align() walks
-**                       only the state.
+**                       only the state. a noun in this road's sand
+**                       zone reads as senior, but is on this road.
 */
 void
 u3e_measure_effect(u3_noun fec)
@@ -934,7 +957,9 @@ u3e_measure_effect(u3_noun fec)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       u3e_Meter.fec_d++;
       if ( c3n == u3a_is_cell(n) ) u3e_Meter.fea_d++;
       continue;
@@ -1000,7 +1025,12 @@ u3e_measure_align(u3_noun new, u3_noun old)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    //  a noun in this road's sand zone reads as senior, but is on
+    //  this road: the take copies it
+    //
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       c3_t atm_t = ( c3n == u3a_is_cell(n) );
 
       u3e_Meter.aln_all_d++;
@@ -1347,6 +1377,31 @@ u3e_measure_hold(c3_d use_d, c3_o fir_o)
     if ( c3y == fir_o ) {
       _ce_meas.hol_d[3]++;
     }
+  }
+}
+
+/* u3e_measure_commit(): a batch was committed to the event log.
+*/
+void
+u3e_measure_commit(c3_d len_d, c3_d byt_d, c3_d use_d)
+{
+  if ( _ce_meas.on_t && len_d ) {
+    c3_w buc_w = 0;
+
+    //  the bucket is the bit-width of [len_d - 1], at most 7
+    //
+    for ( c3_d rem_d = len_d - 1; rem_d && (buc_w < 7); rem_d >>= 1 ) {
+      buc_w++;
+    }
+
+    _ce_meas.com_d[0]++;
+    _ce_meas.com_d[1] += len_d;
+    _ce_meas.com_d[2] += byt_d;
+    _ce_meas.com_d[3] += use_d;
+    if ( use_d > _ce_meas.com_d[4] ) {
+      _ce_meas.com_d[4] = use_d;
+    }
+    _ce_meas.bat_d[buc_w]++;
   }
 }
 
@@ -2066,6 +2121,24 @@ _ce_patch_open(void)
 
   snprintf(ful_c, 8192, "%s/.urb/chk/control.bin", u3P.dir_c);
   if ( -1 == (ctl_i = c3_open(ful_c, O_RDWR)) ) {
+    //  no control file, no patch. but _ce_patch_delete() unlinks the
+    //  control file first: a crash between its two unlinks (or a
+    //  filesystem that only persisted the first) leaves the memory file
+    //  behind. it's useless without its control file, and it would fail
+    //  the exclusive create of the next patch, so remove it.
+    //
+    if ( ENOENT == errno ) {
+      snprintf(ful_c, 8192, "%s/.urb/chk/memory.bin", u3P.dir_c);
+
+      if ( !unlink(ful_c) ) {
+        fprintf(stderr, "loom: removed orphaned memory.bin\r\n");
+      }
+      else if ( ENOENT != errno ) {
+        fprintf(stderr, "loom: failed to remove orphaned memory.bin: %s\r\n",
+                        strerror(errno));
+      }
+    }
+
     return 0;
   }
 
@@ -3246,6 +3319,14 @@ u3e_ward(u3_post low_p, u3_post hig_p)
   c3_w nop_w = low_p >> u3a_page;
   c3_w sop_w = hig_p >> u3a_page;
   c3_w pag_w = u3P.gar_w;
+
+  //  an unposted guard stays so: u3m_boot_lite() paves, and allocates,
+  //  before u3e_init(), and a loom paved bare (u3m_init(), u3m_pave(),
+  //  as some tests do) has no guard and no dirty bitmap at all
+  //
+  if ( !pag_w ) {
+    return;
+  }
 
   if ( !((pag_w > nop_w) && (pag_w < sop_w)) ) {
     u3_assert( !_ce_ward_post(nop_w, sop_w) );

@@ -8,22 +8,6 @@
 
 
   u3_noun
-  u3qf_forq(u3_noun hoz,
-            u3_noun bur)
-  {
-    if ( c3y == u3r_sing(hoz, bur) ) {
-      return u3k(hoz);
-    }
-    else if ( c3__void == bur ) {
-      return u3k(hoz);
-    }
-    else if ( c3__void == hoz ) {
-      return u3k(bur);
-    }
-    else return u3kf_fork(u3nt(u3k(hoz), u3k(bur), u3_nul));
-  }
-
-  u3_noun
   u3qf_fork(u3_noun yed)
   {
     u3_noun lez = u3_nul;

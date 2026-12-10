@@ -2481,7 +2481,6 @@ static u3j_core _138_two__by_d[] =
     {}
   };
 
-static u3j_harm _138_two_mate_a[] = {{".2", u3wb_mate, c3y}, {}};
 
 static u3j_harm _138_two_aor_a[] = {{".2", u3wc_aor, c3y}, {}};
 
@@ -2495,7 +2494,6 @@ static u3j_core _138_two_d[] =
   { "lien", 7, _140_two_lien_a, 0, no_hashes },
   { "murn", 7, _140_two_murn_a, 0, no_hashes },
   { "need", 7, _140_two_need_a, 0, no_hashes },
-  { "mate", 7, _138_two_mate_a, 0, no_hashes },
   { "reap", 7, _140_two_reap_a, 0, no_hashes },
   { "reel", 7, _140_two_reel_a, 0, no_hashes },
   { "roll", 7, _140_two_roll_a, 0, no_hashes },
