@@ -22,9 +22,6 @@
 
   /** Tier 2.
   **/
-    u3_noun u3wb_bind(u3_noun);
-    u3_noun u3wb_clap(u3_noun);
-    u3_noun u3wb_drop(u3_noun);
     u3_noun u3wb_find(u3_noun);
     u3_noun u3wb_flop(u3_noun);
     u3_noun u3wb_lent(u3_noun);
@@ -32,7 +29,6 @@
     u3_noun u3wb_lien(u3_noun);
     u3_noun u3wb_murn(u3_noun);
     u3_noun u3wb_need(u3_noun);
-    u3_noun u3wb_mate(u3_noun);
     u3_noun u3wb_reap(u3_noun);
     u3_noun u3wb_reel(u3_noun);
     u3_noun u3wb_roll(u3_noun);
@@ -145,8 +141,6 @@
     u3_noun u3we_mole(u3_noun);
     u3_noun u3we_monk(u3_noun);
     u3_noun u3we_mule(u3_noun);
-    u3_noun u3we_repg(u3_noun);
-    u3_noun u3we_rexp(u3_noun);
     u3_noun u3we_trip(u3_noun);
 
     u3_noun u3we_scow(u3_noun);
@@ -178,9 +172,6 @@
     u3_noun u3wea_sivb_de(u3_noun);
     u3_noun u3wea_sivc_en(u3_noun);
     u3_noun u3wea_sivc_de(u3_noun);
-
-    u3_noun u3wea_de(u3_noun);
-    u3_noun u3wea_en(u3_noun);
 
     u3_noun u3wes_hsh(u3_noun);
     u3_noun u3wes_hsl(u3_noun);
@@ -356,46 +347,26 @@
     //+|  %bitstream
     u3_noun u3we_bytestream_need_bits(u3_noun);
     u3_noun u3we_bytestream_drop_bits(u3_noun);
-    // u3_noun u3we_bytestream_skip_bits(u3_noun);
     u3_noun u3we_bytestream_peek_bits(u3_noun);
     u3_noun u3we_bytestream_read_bits(u3_noun);
-    // u3_noun u3we_bytestream_read_need_bits(u3_noun);
     u3_noun u3we_bytestream_byte_bits(u3_noun);
 
   /** Tier 6.
   **/
-    u3_noun u3wf_bull(u3_noun);
     u3_noun u3wf_cell(u3_noun);
     u3_noun u3wf_comb(u3_noun);
     u3_noun u3wf_cons(u3_noun);
     u3_noun u3wf_core(u3_noun);
-    u3_noun u3wf_cube(u3_noun);
     u3_noun u3wf_face(u3_noun);
-    u3_noun u3wf_fine(u3_noun);
     u3_noun u3wf_fitz(u3_noun);
     u3_noun u3wf_flan_139(u3_noun);
-    u3_noun u3wf_flay(u3_noun);
     u3_noun u3wf_flip_139(u3_noun);
     u3_noun u3wf_flor_139(u3_noun);
-    u3_noun u3wf_forq(u3_noun);
     u3_noun u3wf_fork(u3_noun);
-    u3_noun u3wf_hint(u3_noun);
-    u3_noun u3wf_hike(u3_noun);
     u3_noun u3wf_look(u3_noun);
     u3_noun u3wf_loot(u3_noun);
 
-    u3_noun u3wfl_bunt(u3_noun);
-    u3_noun u3wfl_whip(u3_noun);
-
-    u3_noun u3wfp_hack(u3_noun);
-    u3_noun u3wfp_late(u3_noun);
-    u3_noun u3wfp_open(u3_noun);
-    u3_noun u3wfp_rake(u3_noun);
-
-    u3_noun u3wfu_busk(u3_noun);
     u3_noun u3wfu_crop(u3_noun);
-    u3_noun u3wfu_find(u3_noun);
-    u3_noun u3wfu_fond(u3_noun);
     u3_noun u3wfu_fish(u3_noun);
     u3_noun u3wfu_fuse(u3_noun);
     u3_noun u3wfu_redo(u3_noun);
@@ -403,9 +374,6 @@
     u3_noun u3wfu_mull(u3_noun);
     u3_noun u3wfu_nest_dext1(u3_noun);
     u3_noun u3wfu_nest_dext2(u3_noun);
-    u3_noun u3wfu_peek(u3_noun);
-    u3_noun u3wfu_play(u3_noun);
-    u3_noun u3wfu_repo(u3_noun);
     u3_noun u3wfu_rest(u3_noun);
 
   /** Tier 7.

@@ -14,19 +14,19 @@ u3qc_end(u3_atom a,
   if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
     return u3m_bail(c3__fail);
   }
-  else if ( !_(u3a_is_cat(b)) ) {
-    return u3k(c);
-  }
   else {
     c3_g a_g   = a;
-    c3_w b_w   = b;
     c3_w len_w = u3r_met(a_g, c);
+    c3_w b_w;
 
-    if ( 0 == b_w ) {
-      return 0;
-    }
-    else if ( b_w >= len_w ) {
+    //  .len_w fits a word (or u3r_met() bailed): a step that doesn't
+    //  runs past the end of .c. a step that does need not be direct
+    //
+    if ( !_(u3r_safe_word(b, &b_w)) || (b_w >= len_w) ) {
       return u3k(c);
+    }
+    else if ( 0 == b_w ) {
+      return 0;
     }
     else {
       u3i_slab sab_u;

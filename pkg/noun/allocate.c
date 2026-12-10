@@ -1127,17 +1127,9 @@ _ca_take_atom(u3a_atom* old_u)
                                    new_u);
 #endif
 
-  //  XX use memcpy?
-  //
   new_u->mug_w = old_u->mug_w;
   new_u->len_w = old_u->len_w;
-  {
-    c3_w i_w;
-
-    for ( i_w=0; i_w < old_u->len_w; i_w++ ) {
-      new_u->buf_w[i_w] = old_u->buf_w[i_w];
-    }
-  }
+  memcpy(new_u->buf_w, old_u->buf_w, (size_t)old_u->len_w * sizeof(c3_w));
 
   //  borrow mug slot to record new destination in [old_u]
   //

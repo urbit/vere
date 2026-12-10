@@ -23,16 +23,12 @@
 
   /** Tier 2.
   **/
-    u3_noun u3qb_bind(u3_noun, u3_noun);
-    u3_noun u3qb_clap(u3_noun, u3_noun, u3_noun);
-    u3_noun u3qb_drop(u3_noun);
     u3_noun u3qb_flop(u3_noun);
     u3_noun u3qb_lent(u3_noun);
     u3_noun u3qb_levy(u3_noun, u3_noun);
     u3_noun u3qb_lien(u3_noun, u3_noun);
     u3_noun u3qb_murn(u3_noun, u3_noun);
     u3_noun u3qb_need(u3_noun);
-    u3_noun u3qb_mate(u3_noun, u3_noun);
     u3_noun u3qb_reap(u3_atom, u3_noun);
     u3_noun u3qb_reel(u3_noun, u3_noun);
     u3_noun u3qb_roll(u3_noun, u3_noun);
@@ -134,29 +130,10 @@
     u3_noun u3qe_lore(u3_atom);
     u3_noun u3qe_loss(u3_noun, u3_noun);
     u3_noun u3qe_lune(u3_atom);
-    u3_noun u3qe_repg(u3_noun, u3_noun, u3_noun);
-    u3_noun u3qe_rexp(u3_noun, u3_noun);
     u3_noun u3qe_trip(u3_atom);
 
     u3_atom u3qe_scot(u3_atom, u3_atom);
     u3_atom u3qe_scow(u3_atom, u3_atom);
-
-    u3_noun u3qea_ecba_en(u3_atom, u3_atom);
-    u3_noun u3qea_ecba_de(u3_atom, u3_atom);
-    u3_noun u3qea_ecbb_en(u3_atom, u3_atom);
-    u3_noun u3qea_ecbb_de(u3_atom, u3_atom);
-    u3_noun u3qea_ecbc_en(u3_atom, u3_atom);
-    u3_noun u3qea_ecbc_de(u3_atom, u3_atom);
-
-    u3_noun u3qea_cbca_en(u3_atom, u3_atom, u3_atom);
-    u3_noun u3qea_cbca_de(u3_atom, u3_atom, u3_atom);
-    u3_noun u3qea_cbcb_en(u3_atom, u3_atom, u3_atom);
-    u3_noun u3qea_cbcb_de(u3_atom, u3_atom, u3_atom);
-    u3_noun u3qea_cbcc_en(u3_atom, u3_atom, u3_atom);
-    u3_noun u3qea_cbcc_de(u3_atom, u3_atom, u3_atom);
-
-    u3_noun u3qea_de(u3_atom, u3_atom);
-    u3_noun u3qea_en(u3_atom, u3_atom);
 
     u3_noun u3qee_recs(u3_atom);
 
@@ -243,36 +220,15 @@
 
   /** Tier 6.
   **/
-    u3_noun u3qf_bull(u3_noun, u3_noun);
     u3_noun u3qf_cell(u3_noun, u3_noun);
     u3_noun u3qf_comb(u3_noun, u3_noun);
     u3_noun u3qf_cons(u3_noun, u3_noun);
     u3_noun u3qf_core(u3_noun, u3_noun);
-    u3_noun u3qf_cube(u3_noun, u3_noun);
     u3_noun u3qf_face(u3_noun, u3_noun);
-    u3_noun u3qf_fine(u3_noun, u3_noun, u3_noun);
     u3_noun u3qf_fitz(u3_noun, u3_noun);
-    u3_noun u3qf_flay(u3_noun);
-    u3_noun u3qf_forq(u3_noun, u3_noun);
     u3_noun u3qf_fork(u3_noun);
-    u3_noun u3qf_grof(u3_noun);
-    u3_noun u3qf_hint(u3_noun, u3_noun);
-    u3_noun u3qf_hike(u3_noun, u3_noun);
     u3_noun u3qf_look(u3_noun, u3_noun);
     u3_noun u3qf_loot(u3_noun, u3_noun);
-    u3_noun u3qf_slot(u3_atom, u3_noun);
-    u3_noun u3qf_type(u3_noun);
-
-    u3_noun u3qfl_bunt(u3_noun, u3_noun);
-    u3_noun u3qfl_whip(u3_noun, u3_noun, u3_noun);
-
-    u3_noun u3qfr_fish(u3_noun, u3_noun, u3_noun, u3_noun);
-
-    u3_noun u3qfp_hack(u3_noun, u3_noun);
-    u3_noun u3qfp_late(u3_noun);
-    u3_noun u3qfp_open(u3_noun, u3_noun, u3_noun);
-    u3_noun u3qfp_nepo(u3_noun, u3_noun);
-    u3_noun u3qfp_rake(u3_noun);
 
     u3_noun u3qi_la_add_i754(u3_noun, u3_noun, u3_noun, u3_noun);
     u3_noun u3qi_la_sub_i754(u3_noun, u3_noun, u3_noun, u3_noun);
@@ -308,7 +264,6 @@
 #   define u3qfu_van_vet  59
 
     void u3qf_test(const c3_c*, u3_noun);
-
 
   /** Tier 6.
   **/
