@@ -333,6 +333,54 @@ _conn_close_chan(u3_shan* san_u, u3_chan* can_u)
   u3_newt_moat_stop((u3_moat*)&can_u->mor_u, _conn_moat_free);
 }
 
+/* _conn_flush_cb(): the last reply is written; close the channel.
+*/
+static void
+_conn_flush_cb(uv_shutdown_t* req_u, c3_i sas_i)
+{
+  u3_chan* can_u = req_u->data;
+
+  c3_free(req_u);
+
+  //  canceled means the channel was closed under us (an error on the
+  //  stream): it is already being torn down, and freed after this
+  //
+  if ( UV_ECANCELED != sas_i ) {
+    _conn_close_chan(can_u->san_u, can_u);
+  }
+}
+
+/* _conn_flush_chan(): close a channel once its queued writes are done.
+**
+**   closing the handle outright cancels whatever the socket buffer did
+**   not take at once, which truncates any reply larger than that buffer.
+*/
+static void
+_conn_flush_chan(u3_chan* can_u)
+{
+  uv_shutdown_t* req_u;
+
+  if (  uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u)
+     || !_(can_u->liv_o) )
+  {
+    return;
+  }
+
+  //  no further replies on this channel
+  //
+  can_u->liv_o = c3n;
+
+  req_u = c3_malloc(sizeof(*req_u));
+  req_u->data = can_u;
+
+  if ( 0 != uv_shutdown(req_u, (uv_stream_t*)&can_u->mor_u.pyp_u,
+                        _conn_flush_cb) )
+  {
+    c3_free(req_u);
+    _conn_close_chan(can_u->san_u, can_u);
+  }
+}
+
 /* _conn_moor_bail(): error callback for u3_moor.
 */
 static void
@@ -883,6 +931,13 @@ _conn_ef_handle(u3_conn*  con_u,
   u3_chan* can_u;
 
   if ( 0 != (can_u = _conn_find_chan(con_u, sev_l, coq_l)) ) {
+    //  a channel that is flushing its reply takes no more
+    //
+    if ( !_(can_u->liv_o) ) {
+      u3z(rid); u3z(tag); u3z(dat);
+      return;
+    }
+
     if ( c3__avow == tag ) {
       _conn_send_noun(can_u, u3nt(u3k(rid), c3__avow, u3k(dat)));
     }
@@ -891,8 +946,13 @@ _conn_ef_handle(u3_conn*  con_u,
       u3_king_bail();
     }
 
+    //  XX this tests the listening pipe, which is never readable, so the
+    //  channel is closed after every reply. that is the behaviour clients
+    //  have had since it was written, and is kept; only the close now
+    //  waits for the reply
+    //
     if ( !uv_is_readable((uv_stream_t*)&con_u->san_u->pyp_u) ) {
-      _conn_close_chan(con_u->san_u, can_u);
+      _conn_flush_chan(can_u);
     }
   }
   else {
