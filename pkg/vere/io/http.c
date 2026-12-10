@@ -425,8 +425,8 @@ _http_req_new_auth(u3_hreq* req_u, u3_noun pathowner, u3_noun* identity)
     u3_noun bem = u3k(fig_u.bem);
 
     //TODO  could %have non-local identity!
-    u3_noun res = u3v_do( "read-auth-vere:eyre-util",
-                          u3nq(our, now, dom, u3nt(bem, req, ses)) );
+    u3_noun res = u3do( "extract-easy:auth:eyre-util",
+                        u3nq(our, now, dom, u3nt(bem, req, ses)) );
     tag = u3k(u3h(u3t(res)));
 
     //  if caller cares to know the scope, and we %have auth,
@@ -1025,7 +1025,7 @@ _http_redirect_domain(h2o_req_t* rec_u, u3_noun root, u3_weak desk)
 
   h2o_iovec_t host;
   {
-    u3_noun hos = u3do("host-string:eyre-util", u3k(root));
+    u3_noun hos = u3do("host-string:host-util:eyre-util", u3k(root));
     c3_w len_w = u3r_met(3, hos);
 
     host = h2o_iovec_init(
