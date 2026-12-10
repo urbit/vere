@@ -1240,6 +1240,11 @@
         c3_d
         u3_newt_max(void);
 
+      /* u3_newt_cut_set(): lower the size of a written piece (tests); 0 resets.
+      */
+        void
+        u3_newt_cut_set(c3_d cut_d);
+
       /* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
       */
         void
