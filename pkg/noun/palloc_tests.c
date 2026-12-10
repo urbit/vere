@@ -462,6 +462,114 @@ _test_dir_full(void)
   *pas_w = sav_w;
 }
 
+/* _test_north_zero(): once the directory has moved, its old page (0)
+**                     is allocated again.
+*/
+static void
+_test_north_zero(void)
+{
+  c3_w    pag_w = (c3_w)1 << u3a_page;
+  u3_post one_p;
+
+  _test_heap_fresh();
+
+  (void)_imalloc((pag_w - 1) << u3a_page);    //  moves the directory
+
+  if ( u3a_free_pg != (u3to(u3p(u3a_crag), HEAP.pag_p))[0] ) {
+    fprintf(stderr, "palloc: north zero: page 0 not free\r\n");
+    exit(1);
+  }
+
+  one_p = _imalloc(pag_w);
+
+  if ( 0 != post_to_page(one_p) ) {
+    fprintf(stderr, "palloc: north zero: page %"PRIc3_w", not 0\r\n",
+                    post_to_page(one_p));
+    exit(1);
+  }
+}
+
+/* _test_south_zero(): on a south road a run's head is its highest page,
+**                     and a run that holds page 0 ends there: it is
+**                     counted and freed without reading the directory
+**                     below page 0.
+**
+**   the word below the directory is planted as a page of a run: where
+**   a walk past page 0 reads at 64 bits; at 32 it reads far outside
+**   the loom.
+*/
+static void
+_test_south_zero(void)
+{
+  c3_w           pag_w = (c3_w)1 << u3a_page;
+  u3_post        one_p, big_p, two_p;
+  u3p(u3a_crag) *dir_u;
+  c3_w          *bel_w, sav_w, siz_w;
+
+  u3m_leap(pag_w);
+  _test_heap_fresh();
+
+  if ( 1 == HEAP.dir_ws ) {
+    fprintf(stderr, "palloc: south zero: road is north\r\n");
+    exit(1);
+  }
+
+  //  the cached entry's chunk goes back, and its page: the directory,
+  //  page 0, is the heap
+  //
+  _ifree(HEAP.cac_p);
+  HEAP.cac_p = 0;
+  u3_assert( 1 == HEAP.len_w );
+
+  one_p = _imalloc(pag_w);                       //  page 1
+  big_p = _imalloc((pag_w - 1) << u3a_page);     //  moves the directory
+  dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+
+  if ( (u3a_free_pg != dir_u[0]) || (1 != post_to_page(one_p)) ) {
+    fprintf(stderr, "palloc: south zero: page 0 not free\r\n");
+    exit(1);
+  }
+
+  _ifree(one_p);                                 //  pages 0 and 1, free
+  two_p = _imalloc(pag_w << 1);
+
+  if ( (1 != post_to_page(two_p)) || (u3a_rest_pg != dir_u[0]) ) {
+    fprintf(stderr, "palloc: south zero: pages from %"PRIc3_w", not 1 and 0\r\n",
+                    post_to_page(two_p));
+    exit(1);
+  }
+
+  bel_w  = (c3_w*)dir_u - 1;
+  ASAN_UNPOISON_MEMORY_REGION(bel_w, sizeof(c3_w));
+  sav_w  = *bel_w;
+  *bel_w = u3a_rest_pg;
+
+  siz_w = _pages_size(1);
+
+  if ( 2 != siz_w ) {
+    fprintf(stderr, "palloc: south zero: size %"PRIc3_w"\r\n", siz_w);
+    exit(1);
+  }
+
+  _ifree(two_p);
+
+  if (  (u3a_rest_pg != *bel_w)
+     || (u3a_free_pg != dir_u[0])
+     || (u3a_free_pg != dir_u[1]) )
+  {
+    fprintf(stderr, "palloc: south zero: freed below page 0\r\n");
+    exit(1);
+  }
+
+  *bel_w = sav_w;
+  _ifree(big_p);
+
+  //  drop the heap, as the road's exit would
+  //
+  u3a_drop_heap(u3R->rut_p, u3R->hat_p);
+  u3m_fall();
+}
+
 #ifdef VERE64
 static void
 _test_palloc_d(void)
@@ -570,6 +678,12 @@ main(int argc, char* argv[])
 
   _test_dir_full();
   fprintf(stderr, "palloc dir full okeedokee\n\n");
+
+  _test_north_zero();
+  fprintf(stderr, "palloc north zero okeedokee\n\n");
+
+  _test_south_zero();
+  fprintf(stderr, "palloc south zero okeedokee\n\n");
 
 #ifdef VERE64
   _test_palloc_d();

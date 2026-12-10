@@ -415,7 +415,9 @@ _alloc_pages(c3_w siz_w)  // num pages
 
   u3_post pag_p;
 
-  if ( pag_w ) {
+  //  NB: found by the entry, not the page: page 0 is a page
+  //
+  if ( fre_u ) {
     _box_count( -(c3_ws)(siz_w << u3a_page) );
 
     //  XX groace
