@@ -1115,11 +1115,11 @@ static u3j_core _135_tri_d[] =
     {}
   };
 
-static u3j_harm _135_two_clz_a[] = {{".2", u3wc_clz, c3n}, {}};
-static u3j_harm _135_two_ctz_a[] = {{".2", u3wc_ctz, c3n}, {}};
-static u3j_harm _135_two_ham_a[] = {{".2", u3wc_ham, c3n}, {}};
+static u3j_harm _135_two_clz_a[] = {{".2", u3wc_clz}, {}};
+static u3j_harm _135_two_ctz_a[] = {{".2", u3wc_ctz}, {}};
+static u3j_harm _135_two_ham_a[] = {{".2", u3wc_ham}, {}};
 
-static u3j_harm _135_two__hew_fun_a[] = {{".2", u3wc_hew, c3n}, {}};
+static u3j_harm _135_two__hew_fun_a[] = {{".2", u3wc_hew}, {}};
 static u3j_core _135_two__hew_d[] =
   { { "fun", 15, _135_two__hew_fun_a, 0, no_hashes },
     {}
@@ -1170,7 +1170,7 @@ static u3j_core _135_two__in_d[] =
     {}
   };
 
-static u3j_harm _135_two_rig_a[] = {{".2", u3wc_rig, c3n}, {}};
+static u3j_harm _135_two_rig_a[] = {{".2", u3wc_rig}, {}};
 
 static u3j_harm _135_two_mate_a[] = {{".2", u3wb_mate, c3y}, {}};
 static u3j_harm _135_two_sew_a[]  = {{".2", u3wc_sew, c3y}, {}};
