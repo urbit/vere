@@ -25,6 +25,15 @@
 **     fails a read() of more than INT_MAX bytes with EINVAL. 16 MiB
 **     short of 2 GiB keeps the buffer at 2 GiB.
 */
+/* U3_HTTP_BOD_MAX: largest part of a response body sent at once.
+**
+**   h2o passes what it is given to one uv_write(), and libuv tries it
+**   with one writev(). macOS fails a writev() of more than INT_MAX bytes
+**   in all with EINVAL, and h2o then closes the connection. 1 GiB leaves
+**   room for the headers that go out with the first part.
+*/
+#define U3_HTTP_BOD_MAX  ((size_t)1 << 30)
+
 #ifndef VERE64
 #  define U3_HTTP_REQ_MAX  ((size_t)512 << 20)
 #elif defined(U3_OS_linux)
@@ -221,58 +230,83 @@ _cttp_bods_free(u3_hbod* bod_u)
 }
 
 /* _cttp_bod_from_octs(): translate octet-stream noun into body.
+**
+**   a body past U3_HTTP_BOD_MAX becomes a list of blocks of at most
+**   that size, so that no one write to the socket is too large.
 */
 static u3_hbod*
 _cttp_bod_from_octs(u3_noun oct)
 {
   c3_w len_w;
 
-  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max
+  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max (32-bit)
     u3m_bail(c3__fail); return 0;
   }
   len_w = u3h(oct);
 
   {
-    u3_hbod* bod_u = c3_malloc(1 + len_w + sizeof(*bod_u));
-    bod_u->hun_y[len_w] = 0;
-    bod_u->len_w = len_w;
-    u3r_bytes(0, len_w, bod_u->hun_y, u3t(oct));
+    u3_hbod*  hed_u = 0;
+    u3_hbod** nex_u = &hed_u;
+    c3_w      pos_w = 0;
 
-    bod_u->nex_u = 0;
+    do {
+      c3_w     pic_w = c3_min(len_w - pos_w, (c3_w)U3_HTTP_BOD_MAX);
+      u3_hbod* bod_u = c3_malloc(1 + (size_t)pic_w + sizeof(*bod_u));
+
+      bod_u->hun_y[pic_w] = 0;
+      bod_u->len_w = pic_w;
+      u3r_bytes(pos_w, pic_w, bod_u->hun_y, u3t(oct));
+
+      bod_u->nex_u = 0;
+      *nex_u = bod_u;
+      nex_u  = &bod_u->nex_u;
+      pos_w += pic_w;
+    }
+    while ( pos_w < len_w );
 
     u3z(oct);
-    return bod_u;
+    return hed_u;
   }
 }
 
 /* _cttp_bods_to_vec(): translate body buffers to array of h2o_iovec_t
+**
+**   takes blocks from the front of [bod_u] while they total at most
+**   U3_HTTP_BOD_MAX bytes (and always the first). [*las_u] is set to
+**   the last block taken, or 0 if there are none.
 */
 static h2o_iovec_t*
-_cttp_bods_to_vec(u3_hbod* bod_u, c3_w* tot_w)
+_cttp_bods_to_vec(u3_hbod* bod_u, c3_w* tot_w, u3_hbod** las_u)
 {
   h2o_iovec_t* vec_u;
   c3_w len_w;
 
   {
     u3_hbod* bid_u = bod_u;
+    size_t   siz_i = 0;
     len_w = 0;
 
-    while( bid_u ) {
+    while (  bid_u
+          && (  !len_w
+             || (bid_u->len_w <= ((size_t)U3_HTTP_BOD_MAX - siz_i)) ) )
+    {
+      siz_i += bid_u->len_w;
       len_w++;
       bid_u = bid_u->nex_u;
     }
   }
 
-  vec_u = c3_malloc(sizeof(h2o_iovec_t) * len_w);
-  len_w = 0;
+  vec_u  = c3_malloc(sizeof(h2o_iovec_t) * len_w);
+  *tot_w = len_w;
+  *las_u = 0;
+  len_w  = 0;
 
-  while( bod_u ) {
+  while ( len_w < *tot_w ) {
     vec_u[len_w] = h2o_iovec_init(bod_u->hun_y, bod_u->len_w);
     len_w++;
-    bod_u = bod_u->nex_u;
+    *las_u = bod_u;
+    bod_u  = bod_u->nex_u;
   }
-
-  *tot_w = len_w;
 
   return vec_u;
 }
@@ -1300,6 +1334,9 @@ _http_hgen_dispose(void* ptr_v)
 }
 
 /* _http_hgen_send(): send (some/more of a) response.
+**
+**   sends at most U3_HTTP_BOD_MAX bytes of the pending body (or one
+**   block); the rest waits for _http_hgen_proceed().
 */
 static void
 _http_hgen_send(u3_hgen* gen_u)
@@ -1307,18 +1344,44 @@ _http_hgen_send(u3_hgen* gen_u)
   u3_hreq*     req_u = gen_u->req_u;
   h2o_req_t*   rec_u = req_u->rec_u;
   c3_w         len_w;
-  h2o_iovec_t* vec_u = _cttp_bods_to_vec(gen_u->bod_u, &len_w);
+  u3_hbod*     las_u;
+  h2o_iovec_t* vec_u = _cttp_bods_to_vec(gen_u->bod_u, &len_w, &las_u);
 
   //  not ready again until _proceed
   //
   u3_assert( c3y == gen_u->red );
   gen_u->red = c3n;
 
-  //  stash [bod_u] to free later
+  //  stash the blocks being sent to free later, keep the rest pending
   //
   _cttp_bods_free(gen_u->nud_u);
   gen_u->nud_u = gen_u->bod_u;
-  gen_u->bod_u = 0;
+
+  if ( las_u ) {
+    gen_u->bod_u = las_u->nex_u;
+    las_u->nex_u = 0;
+  }
+
+  //  on failure, nothing more is sent
+  //
+  if ( u3_hgen_fail == gen_u->sat_e ) {
+    _cttp_bods_free(gen_u->bod_u);
+    gen_u->bod_u = 0;
+  }
+
+  //  more of the body is pending: the response isn't finished,
+  //  whatever the state
+  //
+  if ( gen_u->bod_u ) {
+    h2o_send(rec_u, vec_u, len_w, H2O_SEND_STATE_IN_PROGRESS);
+
+    if ( u3_hgen_wait == gen_u->sat_e ) {
+      uv_timer_start(req_u->tim_u, _http_req_timer_cb, 45 * 1000, 0);
+    }
+
+    c3_free(vec_u);
+    return;
+  }
 
   switch ( gen_u->sat_e ) {
     case u3_hgen_wait: {
@@ -1457,8 +1520,15 @@ _http_start_respond(u3_hreq* req_u,
   //  transfer-encoding: chunked
   //
   if ( 1 == has_len_i ) {
-    rec_u->res.content_length = ( 0 == gen_u->bod_u ) ?
-                                0 : gen_u->bod_u->len_w;
+    size_t   siz_i = 0;
+    u3_hbod* bod_u = gen_u->bod_u;
+
+    while ( bod_u ) {
+      siz_i += bod_u->len_w;
+      bod_u  = bod_u->nex_u;
+    }
+
+    rec_u->res.content_length = siz_i;
   }
 
   req_u->gen_u = gen_u;
