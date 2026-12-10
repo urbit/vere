@@ -5120,8 +5120,7 @@ static struct {
   c3_t  arm_t;          //  a compilation is in progress
   c3_d  cur_d;          //    what to decline if it fails
   c3_d  bel_d;          //    and its bell, if it is a callee
-  c3_w  dep_w;          //  u3nc_nock_on() in progress
-  c3_d  top_d;          //    the key of the outermost
+  c3_d  top_d;          //  the key of the outermost u3nc_nock_on() (u3nc_Dep)
   c3_d  dec_d[1024];    //  declined: formula mug << 32 | battery mug
   c3_w  dec_w;
   c3_d  bad_d[256];     //  declined bells of callees: 1 << 32 | mug
@@ -5130,6 +5129,7 @@ static struct {
 
 c3_t u3nc_Off  = 0;
 c3_t u3nc_Redo = 1;
+c3_w u3nc_Dep  = 0;
 
 static void
 _nc_dec_cb(u3_noun kev, void* ptr_v)
@@ -5193,18 +5193,25 @@ _nc_declined(u3_noun sub, u3_noun fol)
 **               fails, bel_d its bell if it is a callee (the key is then
 **               the outermost entry's).  Produces whether it is the one
 **               to lay a failure to, for _nc_dec_out(): not one inside
-**               another, nor one of the SKA core's own code.
+**               another, nor one of the SKA core's own code.  A callee
+**               whose compilation has failed before fails at once, armed,
+**               so that the entry that reached it is declined with it.
 */
 static c3_t
 _nc_dec_in(c3_d key_d, c3_d bel_d)
 {
-  if ( _nc_decl.arm_t || u3a_ska_depth(u3R->how.fag_w) ) {
-    return 0;
+  c3_t arm_t = 0;
+
+  if ( !_nc_decl.arm_t && !u3a_ska_depth(u3R->how.fag_w) ) {
+    _nc_decl.arm_t = 1;
+    _nc_decl.cur_d = key_d;
+    _nc_decl.bel_d = bel_d;
+    arm_t = 1;
   }
-  _nc_decl.arm_t = 1;
-  _nc_decl.cur_d = key_d;
-  _nc_decl.bel_d = bel_d;
-  return 1;
+  if ( bel_d && _nc_dec_has(_nc_decl.bad_d, _nc_decl.bad_w, bel_d) ) {
+    u3m_bail(c3__fail);
+  }
+  return arm_t;
 }
 
 static void
@@ -5215,18 +5222,12 @@ _nc_dec_out(c3_t arm_t)
   }
 }
 
-/* _nc_dec_bell(): the bell of a callee as _nc_decl.bad_d holds it; fails at
-**                 once if its compilation has failed before.  RETAINS.
+/* _nc_dec_bell(): the bell of a callee as _nc_decl.bad_d holds it.  RETAINS.
 */
-static c3_d
+static inline c3_d
 _nc_dec_bell(u3_noun bell)
 {
-  c3_d bel_d = 0x100000000ULL | u3r_mug(bell);
-
-  if ( _nc_dec_has(_nc_decl.bad_d, _nc_decl.bad_w, bel_d) ) {
-    u3m_bail(c3__fail);
-  }
-  return bel_d;
+  return 0x100000000ULL | u3r_mug(bell);
 }
 
 /* u3nc_event(): a top-level computation begins (u3m_soft_with()).
@@ -5236,7 +5237,7 @@ u3nc_event(void)
 {
   _nc_decl.run_t = 0;
   _nc_decl.arm_t = 0;
-  _nc_decl.dep_w = 0;
+  u3nc_Dep = 0;
   _nc_decl.top_d = 0;
   u3nc_Gop = 0;
 }
@@ -6262,7 +6263,7 @@ u3nc_gop_nock(u3_noun bus, u3_noun fol)
 u3_noun
 u3nc_miss_nock(u3_noun bus, u3_noun fol)
 {
-  if ( !_nc_decl.dep_w ) {
+  if ( !u3nc_Dep ) {
     return u3n_nock_on(bus, fol);
   }
   return u3nc_nock_on(bus, fol);
@@ -6368,7 +6369,7 @@ u3nc_nock_on(u3_noun bus, u3_noun fol)
   if ( _nc_declined(bus, fol) ) {
     return u3n_nock_on(bus, fol);
   }
-  if ( !_nc_decl.dep_w ) {
+  if ( !u3nc_Dep ) {
     _nc_decl.top_d = _nc_dec_key(bus, fol);
   }
 
@@ -6376,9 +6377,9 @@ u3nc_nock_on(u3_noun bus, u3_noun fol)
     return u3n_nock_on(bus, fol);
   }
   u3z(fol);
-  _nc_decl.dep_w++;
+  u3nc_Dep++;
   pro = _nc_burn_out(pog_u, &bus, 1);
-  _nc_decl.dep_w--;
+  u3nc_Dep--;
 
   if ( _nc_verb_t ) {
     fprintf(stderr, "u3nc: %" PRIu64 " entries, %" PRIu64 " compiled, "

@@ -2182,6 +2182,7 @@ u3m_soft_cax(u3_funq fun_f,
   u3_noun   cax = u3_nul;
   u3_noun   why = 0;
   _cm_yards yar_u = _cm_yards_here();
+  c3_w      dep_w = u3nc_Dep;
 
   /* Record the cap, and leap.
   */
@@ -2229,9 +2230,11 @@ u3m_soft_cax(u3_funq fun_f,
   else {
     u3t_init();
 
-    //  what the failed computation took from the yards goes back
+    //  what the failed computation took from the yards goes back, and
+    //  so does the count of compiled runs in progress
     //
     _cm_yards_back(yar_u);
+    u3nc_Dep = dep_w;
 
     /* Produce - or fall again.
     */
@@ -2282,6 +2285,7 @@ u3m_soft_run(u3_noun gul,
   u3_noun   pro;
   u3_noun   why = 0;
   _cm_yards yar_u = _cm_yards_here();
+  c3_w      dep_w = u3nc_Dep;
 
   /* Record the cap, and leap.
   */
@@ -2331,9 +2335,11 @@ u3m_soft_run(u3_noun gul,
   else {
     u3t_init();
 
-    //  what the failed computation took from the yards goes back
+    //  what the failed computation took from the yards goes back, and
+    //  so does the count of compiled runs in progress
     //
     _cm_yards_back(yar_u);
+    u3nc_Dep = dep_w;
 
     /* Produce - or fall again.
     */
@@ -2391,6 +2397,7 @@ u3m_soft_esc(u3_noun ref, u3_noun sam)
   u3_noun   gul, pro;
   u3_noun   why = 0;
   _cm_yards yar_u = _cm_yards_here();
+  c3_w      dep_w = u3nc_Dep;
 
   /* Assert preconditions.
   */
@@ -2423,9 +2430,11 @@ u3m_soft_esc(u3_noun ref, u3_noun sam)
   else {
     u3t_init();
 
-    //  what the failed computation took from the yards goes back
+    //  what the failed computation took from the yards goes back, and
+    //  so does the count of compiled runs in progress
     //
     _cm_yards_back(yar_u);
+    u3nc_Dep = dep_w;
 
     /* Push the error back up to the calling context - not the run we
     ** are in, but the caller of the run, matching pure nock semantics.

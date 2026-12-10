@@ -186,6 +186,11 @@
       extern c3_t u3nc_Off;
       extern c3_t u3nc_Redo;
 
+    /* u3nc_Dep: runs of compiled nock in progress (u3nc_nock_on()); a trap
+    **           that catches a failure of one puts it back (u3m_soft_run()).
+    */
+      extern c3_w u3nc_Dep;
+
     /* u3nc_event(): a top-level computation begins.
     ** u3nc_fail():  it failed, with the mote mot_m: what it was compiling,
     **               if anything, is declined, to run in u3n from now on;
