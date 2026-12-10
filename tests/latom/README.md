@@ -33,6 +33,12 @@ tests/latom/latom.py plot --title "my branch against develop" --out tests/latom/
   --series "my branch=tests/latom/results/my-branch-32.jsonl"
 ```
 
+Each chart says how a test's time limit is set (by default 120 s plus 1.5 s
+per MB of payload, capped at 900 s; see `--timeout-base`, `--timeout-per-mb`
+and `--timeout-max`), taking the numbers from the result rows where they
+record them. A timeout is drawn on the time chart at the time the test waited,
+and labelled with it on the limits chart.
+
 A series can pool several files (`NAME=a.jsonl,b.jsonl`): repeated runs of a
 cell are drawn at their median with the range, and a cell counts as working
 if any run of it worked. Up to four series.

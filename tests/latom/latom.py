@@ -719,7 +719,8 @@ def run(args):
                 sam = Sampler(ships)
                 sam.start()
                 log0 = c.zod.log_bytes()
-                row = dict(scenario=name, size=n, fresh=bool(args.fresh))
+                row = dict(scenario=name, size=n, fresh=bool(args.fresh), limit=t,
+                           timeout=[args.timeout_base, args.timeout_per_mb, args.timeout_max])
                 t0 = time.time()
                 try:
                     secs, note = fn(c, n, t)
@@ -903,11 +904,32 @@ def _cell(rows):
     """collapse repeated rows for one (scenario, size): ok wins over failure"""
     ok = [r for r in rows if r['result'] == 'ok']
     if not ok:
-        return dict(ok=False, kind=rows[-1]['result'])
+        r = rows[-1]
+        return dict(ok=False, kind=r['result'], secs=r.get('secs', 0), limit=r.get('limit'))
     secs = sorted(r.get('secs', 0) for r in ok)
     mem = sorted(growth(r) for r in ok)
     mid = lambda v: v[len(v) // 2]
     return dict(ok=True, secs=mid(secs), slo=secs[0], shi=secs[-1], mem=mid(mem), mlo=mem[0], mhi=mem[-1], n=len(ok))
+
+
+def _limit_note(series):
+    """one line on how a test's time limit is set. new rows carry the
+    parameters; older ones don't, and ran with the defaults unless the
+    summary beside them says otherwise."""
+    seen = set()
+    for _, cells in series:
+        for rs in cells.values():
+            for r in rs:
+                seen.add(tuple(r['timeout']) if r.get('timeout') else None)
+    form = lambda b, m, c: '%g s + %g s per MB of payload, capped at %g s' % (b, m, c)
+    if len(seen) == 1 and None not in seen:
+        return 'Timeout: no result within the test\u2019s time limit, which is ' + form(*seen.pop()) + '.'
+    known = sorted(x for x in seen if x)
+    if not known:
+        return ('Timeout: no result within the test\u2019s time limit. By default that is ' + form(120, 1.5, 900) +
+                '; some runs raised the cap.')
+    return ('Timeout: no result within the test\u2019s time limit: a base plus a rate per MB of payload, capped. '
+            'It varied between these runs (cap %g to %g s).' % (min(k[2] for k in known), max(k[2] for k in known)))
 
 
 def _legend(names, x, y, extra):
@@ -940,13 +962,13 @@ def _xscale(sizes, x0, x1, fine=False):
     return fx, ticks
 
 
-def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollow_swap=True, minsize=0):
+def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollow_swap=True, minsize=0, note=''):
     import math
     names = [n for n, _ in series]
     scen = [sc for sc in SCENARIOS if any(k[0] == sc for _, cells in series for k in cells)]
     cols = 4 if len(scen) > 6 else 3 if len(scen) > 2 else max(1, len(scen))
     pw, ph, gx, gy = 250, 196, 26, 44
-    ml, mt = 46, 84
+    ml, mt = 46, 84 + (16 if note else 0)
     rows_n = (len(scen) + cols - 1) // cols
     W = ml + cols * pw + (cols - 1) * gx + 20
     H = mt + rows_n * ph + (rows_n - 1) * gy + 40
@@ -954,12 +976,18 @@ def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollo
          '<rect width="%d" height="%d" fill="%s"/>' % (W, H, SURF),
          _text(ml - 30, 26, title, 15, INK, weight='600'), _text(ml - 30, 44, sub, 11),
          _legend(names, ml - 30, 66, legend_extra)]
+    if note:
+        o.append(_text(ml - 30, 84, note, 11))
+    on_plot = (ylab == 's')               # a timeout has a place on a time axis
     # one y domain for every panel, so panels compare
     yv = (lambda n, c: yof(c)) if yof else (lambda n, c: c['mem'] / float(n))
     vals = [yv(n, _cell(rs)) for _, cells in series for (sc, n), rs in cells.items() if n >= minsize and _cell(rs)['ok']]
     vals = [v for v in vals if v and v > 0]
     if not vals:
         return
+    if on_plot:
+        vals += [_cell(rs)['secs'] for _, cells in series for rs in cells.values()
+                 if not _cell(rs)['ok'] and _cell(rs)['kind'] == 'timeout' and _cell(rs)['secs'] > 0]
     if ylog:
         ylo, yhi = math.floor(math.log10(min(vals))), math.ceil(math.log10(max(vals)))
         ylo = max(ylo, -2)
@@ -999,7 +1027,7 @@ def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollo
                 if c['ok']:
                     pts.append((n, c))
                 else:
-                    fails.append((n, c['kind']))
+                    fails.append((n, c))
             if pts:
                 val = (lambda n, c: yof(c)) if yof else (lambda n, c: c['mem'] / float(n))
                 d = ' '.join('%s%.1f %.1f' % ('M' if k == 0 else 'L', fx(n), fy(val(n, c))) for k, (n, c) in enumerate(pts))
@@ -1014,8 +1042,12 @@ def _panels(series, title, sub, ylab, yof, ylog, fname, out, legend_extra, hollo
                     if c['n'] > 1:
                         tip += ' (median of %d)' % c['n']
                     o.append(_mark(si, fx(n), fy(v), hollow=(hollow_swap and n >= SWAP), tip=tip))
-            for n, kind in fails:
-                o.append(_cross(si, fx(n), py + 20 + 9 * si, '%s, %s: %s' % (name, human(n), kind)))
+            for n, c in fails:
+                if on_plot and c['kind'] == 'timeout' and c['secs'] > 0:
+                    o.append(_cross(si, fx(n), fy(c['secs']), '%s, %s: gave up after %.0f s' % (name, human(n), c['secs'])))
+                    o.append(_text(fx(n) - 7, fy(c['secs']) + 3.5, '%.0f s' % c['secs'], 9, INK2, 'end'))
+                else:
+                    o.append(_cross(si, fx(n), py + 20 + 9 * si, '%s, %s: %s' % (name, human(n), c['kind'])))
     o.append('</svg>')
     open(os.path.join(out, fname), 'w').write('\n'.join(o) + '\n')
 
@@ -1026,14 +1058,16 @@ def _limits(series, title, sub, out):
     scen = [sc for sc in SCENARIOS if any(k[0] == sc for _, cells in series for k in cells)]
     sizes = [n for _, cells in series for (_, n) in cells]
     rowh, grp = 16, 14
-    ml, mt = 150, 84
-    W = 860
+    ml, mt = 150, 122
+    W = 940
     fx, xt = _xscale(sizes, ml + 10, W - 130, fine=True)
     H = mt + len(scen) * (len(series) * rowh + grp) + 30
     o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" %s>' % (W, H, W, H, FONT),
          '<rect width="%d" height="%d" fill="%s"/>' % (W, H, SURF),
          _text(16, 26, title, 15, INK, weight='600'), _text(16, 44, sub, 11),
-         _legend(names, 16, 66, [(lambda x, y: _cross_ink(x, y), 'first size that did not work')])]
+         _legend(names, 16, 66, [(lambda x, y: _cross_ink(x, y), 'first size that did not work')]),
+         _text(16, 84, _limit_note(series), 11),
+         _text(16, 100, 'The seconds beside a timeout are how long that test waited before giving up.', 11)]
     for t in xt:
         o.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="%s" stroke-width="1"/>' % (fx(t), mt - 6, fx(t), H - 26, GRID))
         o.append(_text(fx(t), H - 12, human(t), 10, INK2, 'middle'))
@@ -1047,7 +1081,7 @@ def _limits(series, title, sub, out):
                 o.append(_text(ml + 10, cy + 3.5, 'not run', 10, INK2))
                 continue
             oks = [n for n, c in mine if c['ok']]
-            bad = [(n, c['kind']) for n, c in mine if not c['ok']]
+            bad = [(n, c['kind'], c) for n, c in mine if not c['ok']]
             x0 = fx(mine[0][0])
             if oks:
                 x1 = fx(max(oks))
@@ -1059,9 +1093,12 @@ def _limits(series, title, sub, out):
             else:
                 lx, lab = x0, ''
             if bad:
-                n, kind = min(bad)
-                o.append(_cross(si, fx(n), cy, '%s, %s: %s at %s' % (name, sc, kind, human(n))))
-                o.append(_text(fx(n) + 8, cy + 3.5, '%s at %s' % (kind, human(n)), 10, INK2))
+                n, kind, c = min(bad, key=lambda b: b[0])
+                lab = '%s at %s' % (kind, human(n))
+                if kind == 'timeout' and c['secs'] > 0:
+                    lab += ' (%.0f s)' % c['secs']
+                o.append(_cross(si, fx(n), cy, '%s, %s: %s' % (name, sc, lab)))
+                o.append(_text(fx(n) + 8, cy + 3.5, lab, 10, INK2))
             elif oks:
                 o.append(_text(lx, cy + 3.5, lab + ', largest tried', 10, INK2))
         y += len(series) * rowh + grp
@@ -1080,15 +1117,19 @@ def plot(args):
     os.makedirs(args.out, exist_ok=True)
     what = args.title
     hollow = lambda x, y: '<circle cx="%.1f" cy="%.1f" r="4.2" fill="%s" stroke="%s" stroke-width="2"/>' % (x, y, SURF, INK2)
-    extra = [(lambda x, y: _cross_ink(x, y), 'did not work'), (hollow, '2G and up: machine in swap')]
-    _limits(series, 'Largest payload that worked — ' + what,
+    swap = (hollow, '2G and up: machine in swap')
+    note = _limit_note(series)
+    _limits(series, 'Largest payload that worked \u2014 ' + what,
             'Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.', args.out)
-    _panels(series, 'Wall time by payload size — ' + what,
+    _panels(series, 'Wall time by payload size \u2014 ' + what,
             'Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.',
-            's', lambda c: c['secs'], True, 'time.svg', args.out, extra)
-    _panels(series, 'Peak memory by payload size — ' + what,
+            's', lambda c: c['secs'], True, 'time.svg', args.out,
+            [(lambda x, y: _cross_ink(x, y), 'on the plot: timed out after that long; above it: crashed or failed'), swap],
+            note=note)
+    _panels(series, 'Peak memory by payload size \u2014 ' + what,
             'Peak resident memory of king plus serf, above freshly booted ships, divided by the payload. 4\u00d7 means four copies\u2019 worth. Sizes from 64M.',
-            'x', None, False, 'memory.svg', args.out, extra, minsize=64 * MB)
+            'x', None, False, 'memory.svg', args.out,
+            [(lambda x, y: _cross_ink(x, y), 'did not work'), swap], minsize=64 * MB)
 
 
 def main():
