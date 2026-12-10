@@ -54,6 +54,10 @@ _test_octs_one(const c3_y* byt_y, c3_d len_d, c3_d siz_d)
     ret_i = 0;
   }
 
+  //  the conversion freed the buffers
+  //
+  res_u->bod_u = res_u->dob_u = 0;
+
   u3z(oct); u3z(cos);
   _cttp_cres_free(res_u);
 

@@ -191,32 +191,41 @@ _cttp_loom_fits(c3_d len_d)
 }
 
 /* _cttp_bods_to_octs: translate body buffer of [len_d] bytes into
-**                     octet-stream noun.
+**                     octet-stream noun, freeing the buffer.
 **
 **   the caller has checked [len_d] with _cttp_body_fits() and
-**   _cttp_loom_fits(); nothing here can fail short of the host
-**   running out of memory.
+**   _cttp_loom_fits(), so the allocation can't bail.
+**
+**   the bytes are copied once, straight into the atom, and each piece
+**   is freed as soon as it is copied: the body is never held more than
+**   twice, and by the end only once.
 */
 static u3_noun
 _cttp_bods_to_octs(u3_hbod* bod_u, c3_d len_d)
 {
-  c3_y*   buf_y = c3_malloc(1 + len_d);
-  c3_y*   ptr_y = buf_y;
-  u3_noun cos;
+  u3i_slab sab_u;
+  c3_y*    ptr_y;
 
-  buf_y[len_d] = 0;
+  u3i_slab_bare(&sab_u, 3, len_d);
+
+  //  the body can end short of the last word
+  //
+  sab_u.buf_w[sab_u.len_w - 1] = 0;
+  ptr_y = sab_u.buf_y;
 
   while ( bod_u ) {
+    u3_hbod* nex_u = bod_u->nex_u;
+
     memcpy(ptr_y, bod_u->hun_y, bod_u->len_w);
     ptr_y += bod_u->len_w;
-    bod_u = bod_u->nex_u;
+
+    c3_free(bod_u);
+    bod_u = nex_u;
   }
 
-  u3_assert( (c3_d)(ptr_y - buf_y) == len_d );
+  u3_assert( (c3_d)(ptr_y - sab_u.buf_y) == len_d );
 
-  cos = u3i_bytes(len_d, buf_y);
-  c3_free(buf_y);
-  return u3nc(u3i_chub(len_d), cos);
+  return u3nc(u3i_chub(len_d), u3i_slab_mint_bytes(&sab_u));
 }
 
 /* _cttp_bod_from_octs(): translate octet-stream noun into body.
@@ -851,9 +860,16 @@ _cttp_creq_respond(u3_creq* ceq_u)
 {
   u3_cres* res_u = ceq_u->res_u;
 
-  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
-             ( !res_u->bod_u ) ? u3_nul :
-             u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u, res_u->len_d)));
+  u3_noun    bod = u3_nul;
+
+  //  the conversion frees the body queue
+  //
+  if ( res_u->bod_u ) {
+    bod = u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u, res_u->len_d));
+    res_u->bod_u = res_u->dob_u = 0;
+  }
+
+  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed, bod);
 
   _cttp_creq_free(ceq_u);
 }
