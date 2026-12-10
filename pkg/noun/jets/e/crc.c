@@ -54,6 +54,12 @@ u3we_crc32(u3_noun cor)
 {
   u3_noun a = u3r_at(u3x_sam, cor);
 
+  //  the arm's first test: no length, no data
+  //
+  if ( (u3_none != a) && (c3y == u3du(a)) && (0 == u3h(a)) ) {
+    return 0;
+  }
+
   if ( (u3_none != a)
   && (u3du(a) == c3y)
   && (u3ud(u3h(a)) == c3y)
