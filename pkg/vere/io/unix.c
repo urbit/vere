@@ -1219,8 +1219,11 @@ _unix_update_dir(u3_unix* unx_u, u3_udir* dir_u)
           }
           else {
             u3_udir* dis_u = c3_malloc(sizeof(u3_udir));
+            //  the new directory is now a kid of .dir_u, and is updated
+            //  with the others below. updating it here as well read every
+            //  file in it twice, and put each in the %into event twice
+            //
             _unix_watch_dir(dis_u, dir_u, pax_c);
-            can = u3kb_weld(_unix_update_dir(unx_u, dis_u), can); // XXX unnecessary?
           }
         }
       }
