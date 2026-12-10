@@ -279,6 +279,48 @@ _mars_fact(u3_mars* mar_u,
   }
 }
 
+/* _mars_gift_over(): stand-in for a response too large to send.
+**
+**   a failed event keeps its motes, each with one line for its trace;
+**   a peek fails. none for anything else: the stream then bails.
+*/
+static u3_weak
+_mars_gift_over(u3_noun pro, c3_d len_d)
+{
+  u3_noun tag, dat, lud;
+
+  if ( c3n == u3r_cell(pro, &tag, &dat) ) {
+    return u3_none;
+  }
+
+  if ( (c3__poke == tag) && (c3y == u3r_p(dat, c3n, &lud)) ) {
+    u3_noun gof = u3_newt_goof("error trace", len_d);
+    u3_noun nud = u3_nul;
+
+    fprintf(stderr, "mars: failed event's error trace too large to send"
+                    " (%" PRIc3_d " bytes): sent without it\r\n", len_d);
+
+    while ( c3y == u3du(lud) ) {
+      u3_noun dud = u3h(lud);
+      u3_noun mot = ( c3y == u3du(dud) ) ? u3h(dud) : c3__exit;
+
+      nud = u3nc(u3nc(u3k(mot), u3k(u3t(gof))), nud);
+      lud = u3t(lud);
+    }
+
+    u3z(gof);
+    return u3nt(c3__poke, c3n, u3kb_flop(nud));
+  }
+
+  if ( c3__peek == tag ) {
+    fprintf(stderr, "mars: peek result too large to send"
+                    " (%" PRIc3_d " bytes): failed\r\n", len_d);
+    return u3nt(c3__peek, c3n, u3_newt_goof("peek result", len_d));
+  }
+
+  return u3_none;
+}
+
 /* _mars_gift(): enqueue response message.
 */
 static void
@@ -296,6 +338,17 @@ _mars_gift(u3_mars* mar_u, u3_noun pro)
 
     u3e_Phase = pek_t ? u3e_pha_jam_pek : u3e_pha_jam;
     u3s_ram_xeno(pro, &gif_u->len_d, &gif_u->hun_y);
+
+    if ( c3n == u3_newt_fits(gif_u->len_d) ) {
+      u3_weak ovr = _mars_gift_over(pro, gif_u->len_d);
+
+      if ( u3_none != ovr ) {
+        c3_free(gif_u->hun_y);
+        u3s_ram_xeno(ovr, &gif_u->len_d, &gif_u->hun_y);
+        u3z(ovr);
+      }
+    }
+
     u3e_Phase = pek_t ? u3e_pha_free_pek : u3e_pha_io_free;
     u3z(pro);
   }
@@ -645,6 +698,22 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         u3s_ram_xeno(pro, &len_d, &hun_y);
         u3e_Phase = u3e_pha_io_free;
         u3z(pro);
+
+        //  effects too large to send are dropped, loudly: the event
+        //  stands, as after a crash between its commit and its effects
+        //
+        if ( c3n == u3_newt_fits(len_d) ) {
+          u3_noun nul = u3nt(c3__poke, c3y, u3_nul);
+
+          fprintf(stderr, "mars: event %" PRIc3_d ": effects too large to"
+                          " send (%" PRIc3_d " bytes, past the cap of %"
+                          PRIc3_d "): dropped\r\n",
+                          mar_u->dun_d, len_d, u3_newt_max());
+          c3_free(hun_y);
+          u3s_ram_xeno(nul, &len_d, &hun_y);
+          u3z(nul);
+        }
+
         u3a_defer_close();
 
         u3e_Phase = u3e_pha_mug_roc;
