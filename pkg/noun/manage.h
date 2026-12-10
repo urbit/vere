@@ -98,6 +98,13 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
         void
         u3m_signal(c3_m sig_m);
 
+      /* u3m_home_trap(): run [fun_f] on the home road with u3m_signal()'s
+      **                  trap set: produce 0, or the signal's mote. after
+      **                  a signal the loom is unusable: the caller exits.
+      */
+        c3_m
+        u3m_home_trap(void (*fun_f)(void*), void* ptr_v);
+
       /* u3m_file(): load file, as atom, or bail.
       */
         u3_noun
