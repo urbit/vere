@@ -5,6 +5,7 @@
 #include "vere.h"
 #include "version.h"
 #include "db/lmdb.h"
+#include "ur/ur.h"
 #include <types.h>
 #include "../noun/migrate.h"
 
@@ -142,41 +143,35 @@ u3_disk_etch(u3_disk* log_u,
              c3_h     mug_h,
              c3_y**   out_y)
 {
-  size_t len_i;
-  c3_y*  dat_y;
+  ur_sink_t sik_u;
+  c3_d      len_d;
+  c3_y*     dat_y;
 #ifdef DISK_TRACE_JAM
   u3t_event_trace("disk etch", 'B');
 #endif
 
   //  XX check version number in log_u
-  //  XX needs api redesign to limit allocations
   //
-  //    the deterministic jam: the same event, the same bytes
+  //    the mug, then the deterministic jam (the same event, the same
+  //    bytes), written once: straight into the buffer lmdb is given
   //
-  {
-    c3_d  len_d;
-    c3_y* mat_y;
+  ur_sink_mem(&sik_u, ur_fib12);
 
-    u3s_jam_xeno(eve, &len_d, &mat_y);
+  sik_u.cursor[0] = mug_h & 0xff;
+  sik_u.cursor[1] = (mug_h >> 8) & 0xff;
+  sik_u.cursor[2] = (mug_h >> 16) & 0xff;
+  sik_u.cursor[3] = (mug_h >> 24) & 0xff;
+  sik_u.cursor   += 4;
 
-    len_i = 4 + len_d;
-    dat_y = c3_malloc(len_i);
-
-    dat_y[0] = mug_h & 0xff;
-    dat_y[1] = (mug_h >> 8) & 0xff;
-    dat_y[2] = (mug_h >> 16) & 0xff;
-    dat_y[3] = (mug_h >> 24) & 0xff;
-    memcpy(dat_y + 4, mat_y, len_d);
-
-    c3_free(mat_y);
-  }
+  u3s_jam_sink(eve, &sik_u);
+  ur_sink_mem_done(&sik_u, &len_d, &dat_y);
 
 #ifdef DISK_TRACE_JAM
   u3t_event_trace("disk etch", 'E');
 #endif
 
   *out_y = dat_y;
-  return len_i;
+  return (size_t)len_d;
 }
 
 /* _disk_batch(): create a write batch

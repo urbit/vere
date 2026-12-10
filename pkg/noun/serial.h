@@ -40,6 +40,16 @@
         c3_d
         u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
 
+      /* u3s_jam_sink(): jam to a sink (see ur/stream.h), from its cursor
+      **                 on: u3s_jam_xeno()'s bytes, after whatever the
+      **                 caller wrote there first. returns the length in
+      **                 bits; check the sink's [error] when it can fail.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_sink(u3_noun a, struct ur_sink_s* sik_u);
+
       /* u3s_ram_xeno(): jam by pointer, with off-loom buffer
       **                 (re-)allocation: equal nouns apart in memory are
       **                 each written out, so the bytes depend on the

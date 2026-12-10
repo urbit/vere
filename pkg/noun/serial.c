@@ -363,6 +363,27 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
   }
 }
 
+/* _cs_jam_xeno_walk(): jam [a] by value to the writer in [jam_u].
+*/
+static void
+_cs_jam_xeno_walk(_cs_jam_back* jam_u, u3_noun a)
+{
+  //  a road of its own, for what its comparisons unify (see above), and
+  //  nothing else: the jam takes no memory from it. no trap: a bail
+  //  goes on to the road that called it (u3m_bail())
+  //
+  u3m_hate(0);
+
+  jam_u->val_t = 1;
+  jam_u->cap_w = _CS_JAM_SLOTS;
+  jam_u->tab_u = c3_calloc((size_t)jam_u->cap_w * sizeof(_cs_jam_slot));
+
+  _cs_jam_walk(jam_u, a);
+
+  c3_free(jam_u->tab_u);
+  u3m_love(u3_nul);
+}
+
 /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
 */
 c3_d
@@ -370,23 +391,23 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 {
   _cs_jam_back jam_u = {0};
 
-  //  a road of its own, for what its comparisons unify (see above), and
-  //  nothing else: the jam takes no memory from it. no trap: a bail
-  //  goes on to the road that called it (u3m_bail())
-  //
-  u3m_hate(0);
-
-  jam_u.val_t = 1;
-  jam_u.cap_w = _CS_JAM_SLOTS;
-  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
   ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
-
-  _cs_jam_walk(&jam_u, a);
-
-  c3_free(jam_u.tab_u);
-  u3m_love(u3_nul);
+  _cs_jam_xeno_walk(&jam_u, a);
 
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* u3s_jam_sink(): jam to a sink, from its cursor on.
+*/
+c3_d
+u3s_jam_sink(u3_noun a, ur_sink_t* sik_u)
+{
+  _cs_jam_back jam_u = {0};
+
+  ur_bsw_open(&jam_u.rit_u, sik_u);
+  _cs_jam_xeno_walk(&jam_u, a);
+
+  return ur_bsw_shut(&jam_u.rit_u);
 }
 
 /* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
