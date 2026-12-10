@@ -67,6 +67,11 @@ struct _u3_ufil;
     c3_d              siz_d;            //  size when last read as .gum_w
     c3_d              mod_d;            //  mtime when last read as .gum_w
     c3_d              ino_d;            //  inode when last read as .gum_w
+    c3_o              sen_o;            //  c3y if the fields below are valid
+    c3_m              sen_h;            //  mug of the content last sent in %into
+    c3_d              sez_d;            //  size when that content was read
+    c3_d              sem_d;            //  mtime when that content was read
+    c3_d              sei_d;            //  inode when that content was read
   } u3_ufil;
 
 /* u3_ufil: synchronized directory.
@@ -589,6 +594,42 @@ _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
     }
   }
 
+  //  clay answers a commit by sending the committed files back. if this
+  //  is the content we just read from this file and sent, and the file
+  //  has not been touched since, there is nothing to write and no need
+  //  to read it again to find that out
+  //
+  if ( c3y == fil_u->sen_o ) {
+    fil_u->sen_o = c3n;
+
+    if (  (fil_u->sez_d == (c3_d)buf_u.st_size)
+       && (fil_u->sem_d == (c3_d)buf_u.st_mtime)
+       && (fil_u->sei_d == (c3_d)buf_u.st_ino)
+       && (fil_u->sen_h == u3r_mug(u3t(u3t(mim)))) )
+    {
+      time_t now_t = time(0);
+
+      close(fid_i);
+      fil_u->gum_w = fil_u->sen_h;
+
+      //  as in _unix_update_file(): only trust the stat next time if a
+      //  later write could not have landed on the same mtime
+      //
+      if ( (buf_u.st_mtime < now_t) && ((now_t - buf_u.st_mtime) >= 2) ) {
+        fil_u->siz_d = fil_u->sez_d;
+        fil_u->mod_d = fil_u->sem_d;
+        fil_u->ino_d = fil_u->sei_d;
+        fil_u->sat_o = c3y;
+      }
+      else {
+        fil_u->sat_o = c3n;
+      }
+
+      u3z(mim);
+      return;
+    }
+  }
+
   len_ds = buf_u.st_size;
   red_ds = _unix_slurp(fid_i, len_ds, &old_y);
 
@@ -928,6 +969,7 @@ _unix_watch_file(u3_unix* unx_u, u3_ufil* fil_u, u3_udir* par_u, c3_c* pax_c)
   fil_u->nex_u = NULL;
   fil_u->gum_w = 0;
   fil_u->sat_o = c3n;
+  fil_u->sen_o = c3n;
 
   if ( par_u ) {
     fil_u->nex_u = par_u->kid_u;
@@ -1070,6 +1112,14 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
     }
     else {
       fil_u->sat_o = c3n;
+
+      //  remember what is about to be sent, for the echo
+      //
+      fil_u->sen_h = mug_h;
+      fil_u->sez_d = (c3_d)buf_u.st_size;
+      fil_u->sem_d = (c3_d)buf_u.st_mtime;
+      fil_u->sei_d = (c3_d)buf_u.st_ino;
+      fil_u->sen_o = c3y;
 
       u3_noun pax = _unix_string_to_path(unx_u, fil_u->pax_c);
       u3_noun mim = u3nt(c3__text, u3i_string("plain"), u3_nul);
