@@ -10,6 +10,28 @@ typedef int (*urcrypt_siv)(c3_y*, size_t,
                            urcrypt_aes_siv_data*, size_t,
                            c3_y*, c3_y[16], c3_y*);
 
+// Keep the old hint's event-abort behavior for kernels without +need-auth.
+u3_noun
+u3wea_siva_de(u3_noun cor)
+{
+  u3_noun ret = u3wea_siva_de_unit(cor);
+  return (u3_nul == ret) ? u3m_bail(c3__evil) : ret;
+}
+
+u3_noun
+u3wea_sivb_de(u3_noun cor)
+{
+  u3_noun ret = u3wea_sivb_de_unit(cor);
+  return (u3_nul == ret) ? u3m_bail(c3__evil) : ret;
+}
+
+u3_noun
+u3wea_sivc_de(u3_noun cor)
+{
+  u3_noun ret = u3wea_sivc_de_unit(cor);
+  return (u3_nul == ret) ? u3m_bail(c3__evil) : ret;
+}
+
 
 // soc_w = number of items
 // mat_w = size in bytes of assoc array
@@ -151,11 +173,11 @@ _cqea_siv_de(c3_y*   key_y,
     txt_y = u3r_bytes_alloc(0, txt_w, txt);
     out_y = u3a_malloc(txt_w);
 
-    if ( 0 != (*low_f)(txt_y, txt_w, dat_u, soc_w, key_y, iv_y, out_y) ) {
-      return u3m_bail(c3__evil);
-    }
-
-    ret = u3nc(0, u3i_bytes(txt_w, out_y));
+    // Authentication failure is a unit, not a punt or an event failure.
+    // Other library errors still punt; they aren't invalid authentication.
+    int err_i = (*low_f)(txt_y, txt_w, dat_u, soc_w, key_y, iv_y, out_y);
+    ret = (0 == err_i) ? u3nc(0, u3i_bytes(txt_w, out_y))
+                      : ((-2 == err_i) ? u3_nul : u3_none);
 
     u3a_free(txt_y);
     u3a_free(out_y);
@@ -219,7 +241,7 @@ _cqea_siva_de(u3_atom key,
 }
 
 u3_noun
-u3wea_siva_de(u3_noun cor)
+u3wea_siva_de_unit(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 
@@ -288,7 +310,7 @@ _cqea_sivb_de(u3_atom key,
 }
 
 u3_noun
-u3wea_sivb_de(u3_noun cor)
+u3wea_sivb_de_unit(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 
@@ -356,7 +378,7 @@ _cqea_sivc_de(u3_atom key,
 }
 
 u3_noun
-u3wea_sivc_de(u3_noun cor)
+u3wea_sivc_de_unit(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 

@@ -171,6 +171,10 @@
     u3_noun u3wea_cbcc_de(u3_noun);
 
     u3_noun u3wea_siva_en(u3_noun);
+    u3_noun u3we_need_auth(u3_noun);
+    u3_noun u3wea_siva_de_unit(u3_noun);
+    u3_noun u3wea_sivb_de_unit(u3_noun);
+    u3_noun u3wea_sivc_de_unit(u3_noun);
     u3_noun u3wea_siva_de(u3_noun);
     u3_noun u3wea_sivb_en(u3_noun);
     u3_noun u3wea_sivb_de(u3_noun);

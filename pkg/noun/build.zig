@@ -344,6 +344,7 @@ const c_source_files = [_][]const u8{
     "jets/e/aes_cbc.c",
     "jets/e/aes_ecb.c",
     "jets/e/aes_siv.c",
+    "jets/e/need_auth.c",
     "jets/e/argon2.c",
     "jets/e/base.c",
     "jets/e/blake.c",

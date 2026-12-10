@@ -67,25 +67,31 @@ static u3j_core _135_hex_aes_cbcc_d[] =
 
 static u3j_harm _135_hex_aes_siva_en_a[] = {{".2", u3wea_siva_en}, {}};
 static u3j_harm _135_hex_aes_siva_de_a[] = {{".2", u3wea_siva_de}, {}};
+static u3j_harm _135_hex_aes_siva_de_unit_a[] = {{".2", u3wea_siva_de_unit}, {}};
 static u3j_core _135_hex_aes_siva_d[] =
   { { "en", 7, _135_hex_aes_siva_en_a, 0, no_hashes },
     { "de", 7, _135_hex_aes_siva_de_a, 0, no_hashes },
+    { "de-unit", 7, _135_hex_aes_siva_de_unit_a, 0, no_hashes },
     {}
   };
 
 static u3j_harm _135_hex_aes_sivb_en_a[] = {{".2", u3wea_sivb_en}, {}};
 static u3j_harm _135_hex_aes_sivb_de_a[] = {{".2", u3wea_sivb_de}, {}};
+static u3j_harm _135_hex_aes_sivb_de_unit_a[] = {{".2", u3wea_sivb_de_unit}, {}};
 static u3j_core _135_hex_aes_sivb_d[] =
   { { "en", 7, _135_hex_aes_sivb_en_a, 0, no_hashes },
     { "de", 7, _135_hex_aes_sivb_de_a, 0, no_hashes },
+    { "de-unit", 7, _135_hex_aes_sivb_de_unit_a, 0, no_hashes },
     {}
   };
 
 static u3j_harm _135_hex_aes_sivc_en_a[] = {{".2", u3wea_sivc_en}, {}};
 static u3j_harm _135_hex_aes_sivc_de_a[] = {{".2", u3wea_sivc_de}, {}};
+static u3j_harm _135_hex_aes_sivc_de_unit_a[] = {{".2", u3wea_sivc_de_unit}, {}};
 static u3j_core _135_hex_aes_sivc_d[] =
   { { "en", 7, _135_hex_aes_sivc_en_a, 0, no_hashes },
     { "de", 7, _135_hex_aes_sivc_de_a, 0, no_hashes },
+    { "de-unit", 7, _135_hex_aes_sivc_de_unit_a, 0, no_hashes },
     {}
   };
 static u3j_core _135_hex_aes_d[] =
@@ -1004,6 +1010,8 @@ static u3j_core _135_hex_wasm_sur_d[] = {
   {}
 };
 
+static u3j_harm _135_hex_need_auth_a[] = {{".2", u3we_need_auth}, {}};
+
 static u3j_core _135_hex_d[] =
   { { "non", 7, 0, _135_non_d, no_hashes },
 
@@ -1019,6 +1027,7 @@ static u3j_core _135_hex_d[] =
 
     { "coed", 63, 0, _135_hex_coed_d, no_hashes },
     { "aes",  31, 0, _135_hex_aes_d,  no_hashes },
+    { "need-auth", 63, _135_hex_need_auth_a, 0, no_hashes },
 
     { "hmac",   63, 0, _135_hex_hmac_d,   no_hashes },
     { "argon",  31, 0, _135_hex_argon_d,  no_hashes },
