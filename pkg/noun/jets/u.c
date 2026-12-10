@@ -90,7 +90,6 @@ const u3u_harm u3u_Harm[] = {
   U3U_BINARY(b_find),
   U3U_UNARY(b_flop),
   U3U_UNARY(b_lent),
-  U3U_BINARY(b_mate),
   U3U_UNARY(b_need),
   U3U_BINARY(b_reap),
   U3U_BINARY(b_scag),
