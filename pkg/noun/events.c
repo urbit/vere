@@ -80,7 +80,7 @@
 //!       but once patch application begins it must succeed.
 //!     - may require integration into the overall signal-handling regime.
 //!   - any errors are handled with assertions; error messages are poor;
-//!     failed/partial writes are not retried.
+//!     failed/partial writes are not retried, except a fresh image's.
 //!
 //! ### enhancements
 //!
@@ -2510,6 +2510,38 @@ _ce_patch_apply(u3_ce_patch* pat_u)
 }
 
 #ifndef U3_OS_windows
+/* _ce_pwrite_all(): write [len_z] bytes from [buf_v] to [fid_i] at
+**                   offset [off_d], all of them or fail.
+**
+**   a short write is retried for the rest, and an interrupted one again:
+**   if nothing more can be written, the next call says why. returns 0
+**   on success, else what failed: errno's text, or "no progress" for a
+**   write that took nothing.
+*/
+static const c3_c*
+_ce_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d)
+{
+  const c3_y* buf_y = buf_v;
+
+  while ( len_z ) {
+    c3_zs ret_zs = pwrite(fid_i, buf_y, len_z, (off_t)off_d);
+
+    if ( 0 < ret_zs ) {
+      buf_y += ret_zs;
+      off_d += ret_zs;
+      len_z -= ret_zs;
+    }
+    else if ( ret_zs && (EINTR == errno) ) {
+      continue;
+    }
+    else {
+      return ret_zs ? strerror(errno) : "no progress";
+    }
+  }
+
+  return 0;
+}
+
 /* _ce_fresh_fail(): report a fresh image that could not be written
 **                   ([err_c] is why), and remove what there is of it.
 */
@@ -2555,7 +2587,6 @@ _ce_image_fresh(c3_w tot_w)
   c3_w  off_w = u3R->rut_p >> u3a_page;
   c3_w  i_w, j_w;
   c3_i  fid_i, dir_i;
-  c3_zs ret_zs;
 
   snprintf(dir_c, sizeof(dir_c), "%s/.urb/chk", u3P.dir_c);
   snprintf(old_c, sizeof(old_c), "%s/%s.bin", dir_c, u3P.img_u.nam_c);
@@ -2572,7 +2603,8 @@ _ce_image_fresh(c3_w tot_w)
   //  write each run of pages that are not free, a batch at most per call
   //
   for ( i_w = 0; i_w < tot_w; i_w = j_w ) {
-    c3_z len_z;
+    const c3_c* err_c;
+    c3_z        len_z;
 
     if ( _ce_page_free(i_w, off_w) ) {
       j_w = i_w + 1;
@@ -2587,12 +2619,8 @@ _ce_image_fresh(c3_w tot_w)
 
     len_z = _ce_len(j_w - i_w);
 
-    if ( (c3_zs)len_z !=
-         (ret_zs = pwrite(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) )
-    {
-      return _ce_fresh_fail("write",
-                            (0 <= ret_zs) ? "partial" : strerror(errno),
-                            fid_i, new_c);
+    if ( (err_c = _ce_pwrite_all(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) ) {
+      return _ce_fresh_fail("write", err_c, fid_i, new_c);
     }
   }
 
