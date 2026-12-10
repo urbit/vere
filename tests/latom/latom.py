@@ -635,6 +635,8 @@ def run(args):
                     note = str(e)[:200]
                     if dead:
                         note = '%s died: %s' % (dead[0].name, dead[0].tail())
+                    else:
+                        note += ' | zod log: ' + c.zod.tail(2)
                     row.update(result=kind, secs=time.time() - t0, note=note)
                 base, peak = sam.finish()
                 # the busier ship: zod receives in every scenario
