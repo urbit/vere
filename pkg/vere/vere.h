@@ -63,6 +63,8 @@
       typedef struct _u3_meat {
         struct _u3_meat* nex_u;
         c3_d             len_d;
+        c3_y*            byt_y;             //  bytes: hun_y, or a mapped file
+        c3_o             map_o;             //  yes if byt_y is a mapping
         c3_y             hun_y[0];
       } u3_meat;
 
@@ -79,7 +81,7 @@
         u3_mess_type     sat_e;             //  msg type
         union {                             //
           struct {                          //  awaiting header:
-            c3_y         hed_y[5];          //    header bytes
+            c3_y         hed_y[17];         //    header bytes (5, or 17)
             c3_y         has_y;             //    length
           } hed_u;                          //
           struct {                          //  awaiting body
@@ -96,6 +98,8 @@
         u3_moor_bail     bal_f;             //  error response function
         c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
+        c3_c*            fil_c;             //  spool file prefix, if opted in
+        c3_d             seq_d;             //  next spool file number (mojo)
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
         uv_timer_t       tim_u;             //  queue timer
@@ -110,6 +114,8 @@
         u3_moor_bail     bal_f;             //  error response function
         c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
+        c3_c*            fil_c;             //  spool file prefix, if opted in
+        c3_d             seq_d;             //  next spool file number (mojo)
       } u3_mojo;
 
     /* u3_moor: two-way message stream, linked list */
@@ -118,6 +124,8 @@
         u3_moor_bail     bal_f;             //  error response function
         c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
+        c3_c*            fil_c;             //  spool file prefix, if opted in
+        c3_d             seq_d;             //  next spool file number (mojo)
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
         uv_timer_t       tim_u;             //  queue timer
@@ -1244,6 +1252,28 @@
       */
         void
         u3_newt_cut_set(c3_d cut_d);
+
+      /* u3_newt_file_set(): set the size at which an opted-in stream
+      **                     sends a file (tests); 0 disables.
+      */
+        void
+        u3_newt_file_set(c3_d fil_d);
+
+      /* u3_newt_spool(): path of the spool directory in a pier, or 0.
+      **                  [new_o]: create it, and remove what is in it.
+      */
+        c3_c*
+        u3_newt_spool(const c3_c* pax_c, c3_o new_o);
+
+      /* u3_newt_mojo_file(): send large messages as files [dir_c]/[nam_c]-N.
+      */
+        void
+        u3_newt_mojo_file(u3_mojo* moj_u, const c3_c* dir_c, const c3_c* nam_c);
+
+      /* u3_newt_moat_file(): accept messages sent as files [dir_c]/[nam_c]-N.
+      */
+        void
+        u3_newt_moat_file(u3_moat* mot_u, const c3_c* dir_c, const c3_c* nam_c);
 
       /* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
       */

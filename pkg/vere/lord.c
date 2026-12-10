@@ -59,6 +59,8 @@ _lord_stop_cb(void*       ptr_v,
   void* exit_v = god_u->cb_u.ptr_v;
 
   u3s_cue_xeno_done(god_u->sil_u);
+  c3_free(god_u->inn_u.fil_c);
+  c3_free(god_u->out_u.fil_c);
   c3_free(god_u);
 
   if ( exit_f ) {
@@ -1044,6 +1046,20 @@ u3_lord_init(c3_c* pax_c, c3_h wag_h, c3_d key_d[4], u3_lord_cb cb_u)
   god_u->wag_h = wag_h;
   god_u->bin_c = u3_Host.wrk_c; //  XX strcopy
   god_u->pax_c = pax_c;  //  XX strcopy
+
+  //  PROTOTYPE: exchange large messages as files in a spool that is
+  //  made, and cleared, before the serf starts; the serf opts in if
+  //  it finds it
+  //
+  {
+    c3_c* spo_c = u3_newt_spool(pax_c, c3y);
+
+    if ( spo_c ) {
+      u3_newt_mojo_file(&god_u->inn_u, spo_c, "king");
+      u3_newt_moat_file(&god_u->out_u, spo_c, "serf");
+      c3_free(spo_c);
+    }
+  }
   god_u->cb_u  = cb_u;
 
   //  spawn new process and connect to it
