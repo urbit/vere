@@ -167,22 +167,20 @@ _extend_directory(c3_w siz_w)  // num pages
     nex_w &= ~((((c3_w)1) << u3a_page) - 1);
     dif_w = nex_w >> u3a_page; // new pages
   } while ( dif_w != pif_w );
-  HEAP.pag_p  = u3R->hat_p;
-  HEAP.pag_p += HEAP.off_ws * (c3_ws)nex_w;
-  u3R->hat_p += HEAP.dir_ws * (c3_ws)nex_w; //  XX overflow
-
+  //  the hat moves only if the directory fits, as in _extend_heap().
+  //  the room is measured first: a hat moved past either end of the
+  //  loom wraps, and a comparison with the cap made after the move
+  //  passes
+  //
   //  XX depend on the guard page for these?
   //
-  if ( 1 == HEAP.dir_ws ) {
-    if ( u3R->hat_p >= u3R->cap_p ) {
-      u3m_bail(c3__meme); return;
-    }
+  if ( nex_w >= u3a_open(u3R) ) {
+    u3m_bail(c3__meme); return;
   }
-  else {
-    if ( u3R->hat_p <= u3R->cap_p ) {
-      u3m_bail(c3__meme); return;
-    }
-  }
+
+  HEAP.pag_p  = u3R->hat_p;
+  HEAP.pag_p += HEAP.off_ws * (c3_ws)nex_w;
+  u3R->hat_p += HEAP.dir_ws * (c3_ws)nex_w;
 
   dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
   pag_w = post_to_page(HEAP.pag_p);
@@ -273,8 +271,8 @@ _init_cells(void)
 static u3_post
 _extend_heap(c3_w siz_w)  // num pages
 {
-  u3_post pag_p;
-  c3_w    wor_w = siz_w << u3a_page;  //  XX guard
+  u3_post pag_p, hat_p;
+  c3_w    wor_w = siz_w << u3a_page;
 
 #ifdef SANITY
   assert( HEAP.siz_w >= HEAP.len_w );
@@ -307,14 +305,14 @@ _extend_heap(c3_w siz_w)  // num pages
   //  the hat moves only if the pages fit: a road that bails here keeps
   //  the room it had, for the bail and for the exit that reads the hat
   //
-  //  XX depend on the guard page for the cap?
-  //
   if ( 1 == HEAP.dir_ws ) {
     if (  ((u3R->hat_p + wor_w) < u3R->hat_p)  //  overflow
        || ((u3R->hat_p + wor_w) >= u3R->cap_p) )
     {
       return u3m_bail(c3__meme);
     }
+
+    hat_p = u3R->hat_p + wor_w;
   }
   else {
     if (  (wor_w >= u3R->hat_p)                //  underflow (zero reserved)
@@ -322,11 +320,45 @@ _extend_heap(c3_w siz_w)  // num pages
     {
       return u3m_bail(c3__meme);
     }
+
+    hat_p = u3R->hat_p - wor_w;
   }
+
+#ifdef U3_GUARD_PAGE
+  //  nothing here writes the new pages, nor need their user: the hat
+  //  can pass the guard page without a fault, and leave the stack with
+  //  no guard (u3a_push() doesn't check the hat), to grow into the heap.
+  //  so the hat moves only if it leaves a page for the guard between it
+  //  and the cap, and the guard is put there first if the hat would pass
+  //  it.
+  //
+  //    [low_p] and [hig_p] are the watermarks with the hat moved, as
+  //    u3m_water() gives them.
+  //
+  {
+    u3_post low_p, hig_p;
+
+    if ( 1 == HEAP.dir_ws ) {
+      low_p = hat_p - 1;
+      hig_p = u3R->cap_p;
+    }
+    else {
+      low_p = u3R->cap_p - 1;
+      hig_p = hat_p;
+    }
+
+    if ( ((hig_p >> u3a_page) - (low_p >> u3a_page)) < 2 ) {
+      return u3m_bail(c3__meme);
+    }
+
+    u3e_ward(low_p, hig_p);
+  }
+#endif
+
   pag_p  = u3R->hat_p;
   pag_p += HEAP.off_ws * (c3_ws)(siz_w << u3a_page);
 
-  u3R->hat_p += HEAP.dir_ws * (c3_ws)(siz_w << u3a_page);
+  u3R->hat_p = hat_p;
 
   HEAP.len_w += siz_w;
 
@@ -683,10 +715,20 @@ static u3_post
 _imalloc(c3_w len_w)
 {
   if ( len_w > (((c3_w)1) << (u3a_page - 1)) ) {
-    len_w  += (((c3_w)1) << u3a_page) - 1;
-    len_w >>= u3a_page;
+    //  rounded up without wrapping: within a page of the most a word
+    //  counts, adding the round wrapped to a few pages or none, and
+    //  the caller wrote its whole length over them
+    //
+    c3_w pag_w = (len_w >> u3a_page)
+               + !!(len_w & (((c3_w)1 << u3a_page) - 1));
+
+    //  nor may the pages' length in words wrap (see _extend_heap())
+    //
+    if ( pag_w > (c3_w_max >> u3a_page) ) {
+      return u3m_bail(c3__meme);
+    }
     //  XX poison suffix
-    return _alloc_pages(len_w);
+    return _alloc_pages(pag_w);
   }
 
   return _alloc_words(c3_max(len_w, u3a_minimum));

@@ -1086,7 +1086,6 @@ static u3j_core _137_two__in_d[] =
 
 static u3j_harm _137_two_rig_a[] = {{".2", u3wc_rig, c3n}, {}};
 
-static u3j_harm _137_two_mate_a[] = {{".2", u3wb_mate, c3y}, {}};
 static u3j_harm _137_two_sew_a[]  = {{".2", u3wc_sew, c3y}, {}};
 
 static u3j_core _137_two_d[] =
@@ -1099,7 +1098,6 @@ static u3j_core _137_two_d[] =
     { "lien", 7, _137_two_lien_a, 0, no_hashes },
     { "murn", 7, _137_two_murn_a, 0, no_hashes },
     { "need", 7, _137_two_need_a, 0, no_hashes },
-    { "mate", 7, _137_two_mate_a, 0, no_hashes },
     { "reap", 7, _137_two_reap_a, 0, no_hashes },
     { "reel", 7, _137_two_reel_a, 0, no_hashes },
     { "roll", 7, _137_two_roll_a, 0, no_hashes },

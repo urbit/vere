@@ -1054,9 +1054,9 @@
                      void*    ptr_v,
                      void (*qiz_f)(c3_m, void*, u3_noun));
 
-      /* u3_lord_work(): attempt work.
+      /* u3_lord_work(): attempt work; no if the event is too large to send.
       */
-        void
+        c3_o
         u3_lord_work(u3_lord* god_u, u3_ovum* egg_u, u3_noun job);
 
       /* u3_lord_peek(): read namespace, injecting what's missing.
@@ -1235,9 +1235,29 @@
         c3_o
         u3_newt_decode(u3_moat* mot_u, c3_y* buf_y, c3_d len_d);
 
-      /* u3_newt_send(): write buffer to stream.
+      /* u3_newt_max(): the largest message a frame carries.
+      */
+        c3_d
+        u3_newt_max(void);
+
+      /* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
       */
         void
+        u3_newt_max_set(c3_d max_d);
+
+      /* u3_newt_fits(): yes if a frame can carry [len_d] bytes.
+      */
+        c3_o
+        u3_newt_fits(c3_d len_d);
+
+      /* u3_newt_goof(): a goof for a message too large to send.
+      */
+        u3_noun
+        u3_newt_goof(const c3_c* wat_c, c3_d len_d);
+
+      /* u3_newt_send(): write buffer to stream, yes if queued.
+      */
+        c3_o
         u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y);
 
       /* u3_newt_read(): activate reading on input stream.

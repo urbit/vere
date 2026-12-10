@@ -441,10 +441,10 @@ u3a_wealloc(void* lag_v, c3_w old_w, c3_w len_w)
   return u3a_into(_irealloc(u3a_outa(lag_v), len_w));
 }
 
-/* u3a_pile_prep(): initialize stack control.
+/* u3a_pile_prep_raw(): initialize stack control, unchecked.
 */
 void
-u3a_pile_prep(u3a_pile* pil_u, c3_w len_w, c3_w alg_w)
+u3a_pile_prep_raw(u3a_pile* pil_u, c3_w len_w, c3_w alg_w)
 {
   //  frame size, in words
   //
