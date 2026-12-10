@@ -570,6 +570,135 @@ _test_south_zero(void)
   u3m_fall();
 }
 
+/* _test_sweep_dell(): a free-list entry that a sweep allocates (when it
+**                     frees a leaked run) is not then swept as a leak.
+*/
+static void
+_test_sweep_dell(void)
+{
+  c3_w     pag_w = (c3_w)1 << u3a_page;
+  c3_w     max_w = pag_w + 1;
+  u3_post* hun_p = c3_calloc(sizeof(u3_post) * max_w);
+  c3_w     hav_w = 0, len_w, siz_w, i_w;
+  u3_post  keb_p, kec_p;
+
+  _test_heap_fresh();
+
+  //  pages 2 and 4 leak, 3 and 5 are kept: two runs to free, apart
+  //
+  (void)_imalloc(pag_w);
+  keb_p = _imalloc(pag_w);
+  (void)_imalloc(pag_w);
+  kec_p = _imalloc(pag_w);
+
+  //  fill page 1 with kept chunks of a free-list entry's size, and
+  //  start a new page (6) with one: the only page of that class with
+  //  room, past the leaks
+  //
+  do {
+    u3_assert( hav_w < max_w );
+    hun_p[hav_w] = _imalloc(c3_wiseof(u3a_dell));
+  } while ( 1 == post_to_page(hun_p[hav_w++]) );
+
+  if ( 6 != post_to_page(hun_p[hav_w - 1]) ) {
+    fprintf(stderr, "palloc: sweep dell: new chunk page %"PRIc3_w"\r\n",
+                    post_to_page(hun_p[hav_w - 1]));
+    exit(1);
+  }
+
+  //  and page 7 leaks, at the heap's end
+  //
+  (void)_imalloc(pag_w);
+
+  //  mark what is kept: the heap's own (the directory, the cached
+  //  entry; no free list) and the kept pages and chunks
+  //
+  len_w = u3R->hep.len_w;
+  siz_w = u3R->hep.siz_w;
+  u3R->hep.len_w = HEAP.len_w;
+  u3R->hep.siz_w = HEAP.siz_w;
+
+  u3a_mark_init();
+  _mark_post(HEAP.pag_p);
+  _mark_post(HEAP.cac_p);
+  _mark_post(keb_p);
+  _mark_post(kec_p);
+
+  for ( i_w = 0; i_w < hav_w; i_w++ ) {
+    _mark_post(hun_p[i_w]);
+  }
+
+  _sweep_qui_t = 1;
+  (void)_sweep_directory();
+  _sweep_qui_t = 0;
+
+  u3R->hep.len_w = len_w;
+  u3R->hep.siz_w = siz_w;
+
+  //  every free-list entry is an allocated chunk
+  //
+  {
+    u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    u3_post        fre_p = HEAP.fre_p;
+    c3_w           num_w = 0;
+
+    while ( fre_p ) {
+      u3_post   dir_p = dir_u[post_to_page(fre_p)];
+      u3a_crag* pag_u;
+      c3_w      pos_w;
+
+      if ( dir_p <= u3a_rest_pg ) {
+        fprintf(stderr, "palloc: sweep dell: entry 0x%"PRIxc3_w" not in a chunk page\r\n",
+                        fre_p);
+        exit(1);
+      }
+
+      pag_u = u3to(u3a_crag, dir_p);
+      pos_w = (fre_p & (pag_w - 1)) >> pag_u->log_s;
+
+      if ( pag_u->map_h[pos_w >> 5] & ((c3_h)1 << (pos_w & 31)) ) {
+        fprintf(stderr, "palloc: sweep dell: entry 0x%"PRIxc3_w" is a free chunk\r\n",
+                        fre_p);
+        exit(1);
+      }
+
+      num_w++;
+      fre_p = u3to(u3a_dell, fre_p)->nex_p;
+    }
+
+    if ( 2 != num_w ) {
+      fprintf(stderr, "palloc: sweep dell: %"PRIc3_w" entries\r\n", num_w);
+      exit(1);
+    }
+  }
+
+  //  the list holds the directory's free pages, and the heap ends at
+  //  the last kept page
+  //
+  {
+    u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    u3a_dell*      fre_u = u3tn(u3a_dell, HEAP.fre_p);
+    c3_w           lis_w = 0, fre_w = 0;
+
+    while ( fre_u ) {
+      lis_w += fre_u->siz_w;
+      fre_u  = u3tn(u3a_dell, fre_u->nex_p);
+    }
+
+    for ( i_w = 0; i_w < HEAP.len_w; i_w++ ) {
+      fre_w += ( u3a_free_pg == dir_u[i_w] );
+    }
+
+    if ( (lis_w != fre_w) || (7 != HEAP.len_w) ) {
+      fprintf(stderr, "palloc: sweep dell: %"PRIc3_w" pages listed, %"PRIc3_w" free, %"PRIc3_w" in the heap\r\n",
+                      lis_w, fre_w, HEAP.len_w);
+      exit(1);
+    }
+  }
+
+  c3_free(hun_p);
+}
+
 #ifdef VERE64
 static void
 _test_palloc_d(void)
@@ -678,6 +807,9 @@ main(int argc, char* argv[])
 
   _test_dir_full();
   fprintf(stderr, "palloc dir full okeedokee\n\n");
+
+  _test_sweep_dell();
+  fprintf(stderr, "palloc sweep dell okeedokee\n\n");
 
   _test_north_zero();
   fprintf(stderr, "palloc north zero okeedokee\n\n");
