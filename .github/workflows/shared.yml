@@ -308,6 +308,10 @@ jobs:
 
     env:
       VERE_BINARY: "dist/${{ matrix.bits }}/x86_64-linux-musl/urbit"
+      #  64-bit: a loom of 16 GB, for the memo cache's million entries
+      #  (the default 2 GB runs out at event 15)
+      #
+      VERE_LOOM: ${{ matrix.bits == 64 && '34' || '' }}
 
     steps:
       - uses: actions/checkout@v7
