@@ -772,6 +772,21 @@ fn buildBinary(
             natpmp.artifact("natpmp"),
             zlib.artifact("z"),
         };
+        //  cttp_tests.c includes io/cttp.c, which needs these headers
+        const vere_cttp_test_deps = &.{
+            pkg_vere.artifact("vere"),
+            pkg_noun.artifact("noun"),
+            pkg_ur.artifact("ur"),
+            pkg_ent.artifact("ent"),
+            pkg_c3.artifact("c3"),
+            gmp.artifact("gmp"),
+            libuv.artifact("libuv"),
+            lmdb.artifact("lmdb"),
+            natpmp.artifact("natpmp"),
+            zlib.artifact("z"),
+            h2o.artifact("h2o"),
+            openssl.artifact("ssl"),
+        };
         const tests = [_]struct {
             name: []const u8,
             file: []const u8,
@@ -856,6 +871,11 @@ fn buildBinary(
                 .name = "ames-test",
                 .file = "pkg/vere/ames_tests.c",
                 .deps = vere_test_deps,
+            },
+            .{
+                .name = "cttp-test",
+                .file = "pkg/vere/cttp_tests.c",
+                .deps = vere_cttp_test_deps,
             },
             .{
                 .name = "mesa-test",
