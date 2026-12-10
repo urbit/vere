@@ -695,16 +695,12 @@ static const c3_c _float_gen_c[] =
   "++  case\n"
   "  |=  s=@  ^-  [* (list (trap *))]\n"
   "  =/  m=?(%n %u %d %z)  (snag (r [s %m] 4) `(list ?(%n %u %d %z))`~[%n %u %d %z])\n"
-  "  ::  XX  where a result overflows in a directed mode, the jets round to\n"
-  "  ::  the largest number, as IEEE 754 has it, and +fl's arms to infinity.\n"
-  "  ::  until they agree, those modes get operands that can't overflow:\n"
-  "  ::  none near the largest, and no subnormal divisor. and in every\n"
-  "  ::  mode +fma gets no subnormal: a sum that rounds to zero has the\n"
+  "  ::  XX  +fma gets no subnormal: a sum that rounds to zero has the\n"
   "  ::  exact sum's sign from the jets, and is positive from +fl\n"
   "  ::\n"
-  "  =/  k  ?:(=(%n m) 0 1)\n"
-  "  =/  j  ?:(=(%n m) 0 2)\n"
-  "  =/  f  ?:(=(%n m) 3 2)\n"
+  "  =/  k  0\n"
+  "  =/  j  0\n"
+  "  =/  f  3\n"
   "  =/  ha  (real [s %ha] 5 10 k)\n"
   "  =/  hb  (near [s %hb] ha 5 10 j)\n"
   "  =/  hc  (near [s %hc] hb 5 10 j)\n"
@@ -733,7 +729,7 @@ static const c3_c _float_gen_c[] =
   "    =/  a  (real [s %qf] 15 112 f)\n"
   "    =/  b  (near [s %qg] a 15 112 f)\n"
   "    [a b (near [s %qh] b 15 112 f)]\n"
-  "  =/  u  ?:(=(%n m) (big [s %u]) (r [s %u] 2.000))\n"
+  "  =/  u  (big [s %u])\n"
   "  ::  +drg at quad precision takes 13 ms unjetted: one case in ten\n"
   "  ::\n"
   "  =/  slo  =(0 (r [s %slo] 10))\n"
@@ -810,7 +806,7 @@ static const c3_c _float_gen_c[] =
 */
 static const c3_c* _text_cor_c[] = {
   "qua/scot", "qua/scow", "qua/slaw", "qua/trip", "qua/po", "hex/leer",
-  "hex/lune", "hex/loss", "hex/mimes/base16", "hex/crc", "hex/json",
+  "hex/lune", "hex/loss", "hex/mimes/base16", "hex/checksum/crc", "hex/json",
   0
 };
 
@@ -943,8 +939,8 @@ static const c3_c _text_gen_c[] =
   "      |.((en:base16:mimes:html [n a]))\n"
   "      |.((de:base16:mimes:html hx))\n"
   "      |.((de:base16:mimes:html (bent [s 5] hx)))\n"
-  "      |.((crc32:crc [(add (met 3 a) (r [s %cn] 3)) a]))\n"
-  "      |.((crc32:crc [n a]))\n"
+  "      |.((crc32:crc:checksum [(add (met 3 a) (r [s %cn] 3)) a]))\n"
+  "      |.((crc32:crc:checksum [n a]))\n"
   "      |.((en:json:html j))\n"
   "      |.((de:json:html jt))\n"
   "      |.((de:json:html (bent [s 6] jt)))\n"
@@ -1130,7 +1126,7 @@ static const c3_c _parse_gen_c[] =
 static const c3_c* _past_cor_c[] = {
   "two/by/all", "two/by/any", "two/rep", "two/sew", "two/lsh", "two/muk",
   "one/peg", "two/clz", "two/rig", "two/met", "two/cat", "two/slag",
-  "two/zing", "hex/json/de", "hex/crc", "qua/slaw",
+  "two/zing", "hex/json/de", "hex/checksum/crc", "qua/slaw",
   0
 };
 
@@ -1149,7 +1145,7 @@ static const c3_c* _past_off_c[] = {
   "two/sew", "two/sew", "two/lsh", "two/muk", "two/muk", "two/muk",
   "one/peg", "one/peg", "two/clz", "two/rig", "two/met", "two/cat",
   "two/met", "two/met", "two/lsh", "two/slag", "two/zing", "hex/json",
-  "hex/json", "hex/json", "hex/json", "hex/crc", "qua/slaw", "qua/slaw",
+  "hex/json", "hex/json", "hex/json", "hex/checksum/crc", "qua/slaw", "qua/slaw",
   "qua/slaw",
   0
 };
@@ -1190,7 +1186,7 @@ static const c3_c _past_gen_c[] =
   "      |.((de:json:html `@t`0x20.ff20))\n"
   "      |.((de:json:html '\"a\\\\u0000b\"'))\n"
   "      |.((de:json:html '{\"\\\\u0000k\\\\u0000\":\"\\\\u0000\"}'))\n"
-  "      |.((crc32:crc [0 1]))\n"
+  "      |.((crc32:crc:checksum [0 1]))\n"
   "      |.((slaw %tas `@t`0x71.0078))\n"
   "      |.((slaw %p `@t`(cat 3 '~zod' 0x71.0000)))\n"
   "      |.((slaw %da `@t`(cat 3 '~2000.1.1' 0x71.0000)))\n"
