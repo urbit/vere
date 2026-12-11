@@ -209,6 +209,16 @@ u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
     else {
       _ci_slab_init(sab_u, wor_w);
     }
+
+#ifdef U3_MEMORY_DEBUG
+    //  a writer that leaves a gap shows
+    //
+    memset(sab_u->buf_y, 0xa5, (size_t)sab_u->len_w * u3a_word_bytes);
+#endif
+
+    //  bits above the length asked for are zero; so is a slab of none
+    //
+    sab_u->buf_w[sab_u->len_w - 1] = 0;
   }
   u3t_off(mal_o);
 }
@@ -267,8 +277,24 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
 void
 u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
 {
+  c3_w old_w = sab_u->len_w;
+
   u3t_on(mal_o);
-  _ci_slab_fit(sab_u, _ci_slab_size(met_g, len_d));
+  {
+    c3_w wor_w = _ci_slab_size(met_g, len_d);
+
+    _ci_slab_fit(sab_u, wor_w);
+
+    if ( wor_w > old_w ) {
+#ifdef U3_MEMORY_DEBUG
+      memset(sab_u->buf_w + old_w, 0xa5, (size_t)(wor_w - old_w) * u3a_word_bytes);
+#endif
+
+      //  bits above the length asked for are zero
+      //
+      sab_u->buf_w[wor_w - 1] = 0;
+    }
+  }
   u3t_off(mal_o);
 }
 

@@ -31,7 +31,8 @@
           void
           u3i_slab_init(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_bare(): configure bloq-length slab, uninitialized.
+        /* u3i_slab_bare(): configure bloq-length slab, uninitialized
+        **                  but for its last word, which is zero.
         */
           void
           u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
@@ -46,7 +47,8 @@
           void
           u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_grow_bare(): resize slab, new space uninitialized.
+        /* u3i_slab_grow_bare(): resize slab, new space uninitialized
+        **                       but for a new last word, which is zero.
         */
           void
           u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);

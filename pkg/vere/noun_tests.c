@@ -612,6 +612,75 @@ _test_chop_rand(void)
   return ret_i;
 }
 
+/* _test_slab_bare(): a bare slab written bloq by bloq mints the atom of
+**                    those bloqs, whatever its memory held before.
+*/
+static c3_i
+_test_slab_bare(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0x2545f4914f6cdd1dULL;
+  c3_w src_w[4];
+  c3_g met_g;
+  c3_w len_w, i_w;
+
+  for ( i_w = 0; i_w < 4; i_w++ ) {
+    src_w[i_w] = (c3_w)_test_chop_rng(&sed_d) | ((c3_w)1 << (u3a_word_bits - 1));
+  }
+
+  u3_atom src = u3i_words(4, src_w);
+
+  for ( met_g = 0; met_g <= u3a_word_bits_log + 1; met_g++ ) {
+    c3_w max_w = ( met_g <= u3a_word_bits_log )
+                 ? (4 << (u3a_word_bits_log - met_g))
+                 : 2;
+
+    for ( len_w = 0; len_w <= max_w; len_w++ ) {
+      c3_w     exp_w[4] = {0};
+      c3_d     bit_d = (c3_d)len_w << met_g;
+      u3i_slab sab_u;
+      u3_atom  pro, exp;
+      c3_d     j_d;
+
+      //  leave garbage where the slab will be
+      //
+      {
+        u3i_slab dir_u;
+        u3i_slab_init(&dir_u, u3a_word_bits_log, 8);
+        memset(dir_u.buf_w, 0xff, 8 * sizeof(c3_w));
+        u3i_slab_free(&dir_u);
+      }
+
+      u3i_slab_bare(&sab_u, met_g, len_w);
+
+      for ( j_d = 0; j_d < len_w; j_d++ ) {
+        u3r_chop(met_g, j_d, 1, j_d, sab_u.buf_w, src);
+      }
+
+      pro = u3i_slab_mint(&sab_u);
+
+      for ( j_d = 0; j_d < bit_d; j_d++ ) {
+        exp_w[j_d >> u3a_word_bits_log] |=
+          _test_chop_bit(src_w, 4, j_d) << (j_d & (u3a_word_bits - 1));
+      }
+
+      exp = u3i_words(4, exp_w);
+
+      if ( c3n == u3r_sing(exp, pro) ) {
+        fprintf(stderr, "test: slab bare: met_g=%u len_w=%" PRIc3_w "\r\n",
+                        met_g, len_w);
+        ret_i = 0;
+      }
+
+      u3z(pro);
+      u3z(exp);
+    }
+  }
+
+  u3z(src);
+  return ret_i;
+}
+
 /* _test_chop(): bit slices
 */
 static c3_i
@@ -619,6 +688,7 @@ _test_chop()
 {
   return _test_u3r_chop()
        & _test_chop_rand()
+       & _test_slab_bare()
        & _test_chop_smol("chop smol zeros", 0x0)
        & _test_chop_smol("chop smol ones", 0xff)
        & _test_chop_smol("chop smol alt 1", 0xaa)
