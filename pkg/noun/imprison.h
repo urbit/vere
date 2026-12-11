@@ -127,10 +127,30 @@
           u3_atom
           u3i_vint(u3_noun a);
 
-        /* u3i_cell(): Produce the cell `[a b]`.
+        /* u3i_cell_cold(): u3i_cell() out of line: the home road, an
+        **                  empty cell cache, the profiling build.
         */
           u3_noun
-          u3i_cell(u3_noun a, u3_noun b);
+          u3i_cell_cold(u3_noun a, u3_noun b);
+
+        /* u3i_cell(): Produce the cell `[a b]`.
+        */
+          static inline u3_noun
+          u3i_cell(u3_noun a, u3_noun b)
+          {
+            u3a_cell* nov_u = (void *)u3a_celloc_try();
+
+            if ( c3_unlikely(!nov_u) ) {
+              return u3i_cell_cold(a, b);
+            }
+
+            nov_u->use_w = 1;
+            nov_u->mug_w = 0;
+            nov_u->hed = a;
+            nov_u->tel = b;
+
+            return u3a_to_pom(u3a_outa(nov_u));
+          }
 #         define u3nc(a, b) u3i_cell(a, b)
 
         /* u3i_defcons(): allocate cell for deferred construction.
