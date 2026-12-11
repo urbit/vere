@@ -1477,6 +1477,7 @@ _pier_mark_pico(u3_pico* pic_u)
   c3_w siz_w = 0;
 
   while ( pic_u ) {
+    siz_w += u3a_mark_noun(pic_u->gan);
 
     switch ( pic_u->typ_e ) {
       case u3_pico_once: {
@@ -1516,6 +1517,12 @@ u3_pier_mark(u3_pier* pir_u, c3_w *out_w)
   all_u[2] = c3_malloc(sizeof(**all_u));
   all_u[2]->nam_c = strdup("peeks");
   all_u[2]->siz_w = 4 * _pier_mark_pico(pir_u->pec_u.ext_u);
+
+  //  the rift from boot, held for the pier's life
+  //
+  if ( u3_none != pir_u->ryf ) {
+    all_u[2]->siz_w += 4 * u3a_mark_noun(pir_u->ryf);
+  }
   all_u[2]->qua_u = 0;
 
   all_u[3] = 0;
