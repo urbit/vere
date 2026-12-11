@@ -1906,10 +1906,11 @@ _sort_is(const c3_c* cas_c, u3_noun pro, u3_noun exp)
   return ret_i;
 }
 
-/* _test_sort(): +sort's answers, including tie order, without a pill.
+/* _test_sort_with(): +sort's answers, including tie order, without a pill;
+**   [eq_pro]: the product under the equality gate, where the two jets differ.
 */
 static c3_i
-_test_sort(void)
+_test_sort_with(u3_noun (*sor_f)(u3_noun, u3_noun), u3_noun eq_pro)
 {
   c3_i    ret_i = 1;
   u3_noun yes   = _sort_gate(u3nc(1, 0));
@@ -1918,11 +1919,11 @@ _test_sort(void)
   u3_noun lth   = _sort_ord(c3n);
   u3_noun lte   = _sort_ord(c3y);
 
-  ret_i &= _sort_is("nul", u3qb_sort(u3_nul, no), u3_nul);
+  ret_i &= _sort_is("nul", sor_f(u3_nul, no), u3_nul);
 
-  //  every item goes right of the pivot: the list as it was;
-  //  every item goes left: reversed. Either way one partition
-  //  per item, as deep as the list is long.
+  //  every item goes after the one before it: the list as it was;
+  //  every item goes before: reversed. The quicksort makes one
+  //  partition per item, as deep as the list is long.
   //
   {
     const c3_w len_w = 3000;
@@ -1933,17 +1934,16 @@ _test_sort(void)
       rev = u3nc(len_w - 1 - i_w, rev);
     }
 
-    ret_i &= _sort_is("always no", u3qb_sort(lis, no), u3k(lis));
-    ret_i &= _sort_is("always yes", u3qb_sort(lis, yes), rev);
+    ret_i &= _sort_is("always no", sor_f(lis, no), u3k(lis));
+    ret_i &= _sort_is("always yes", sor_f(lis, yes), rev);
     u3z(lis);
   }
 
-  //  equality as the comparator: each pivot gathers its equals
+  //  equality is no order: the answer is the algorithm's
   //
   {
     u3_noun lis = u3nc(1, u3nq(2, 1, 3, u3nt(2, 1, u3_nul)));
-    u3_noun exp = u3nq(1, 1, 1, u3nq(2, 2, 3, u3_nul));
-    ret_i &= _sort_is("equality", u3qb_sort(lis, eq), exp);
+    ret_i &= _sort_is("equality", sor_f(lis, eq), eq_pro);
     u3z(lis);
   }
 
@@ -1971,12 +1971,37 @@ _test_sort(void)
       }
     }
 
-    ret_i &= _sort_is("lth", u3qb_sort(lis, lth), lt);
-    ret_i &= _sort_is("lte", u3qb_sort(lis, lte), le);
+    ret_i &= _sort_is("lth", sor_f(lis, lth), lt);
+    ret_i &= _sort_is("lte", sor_f(lis, lte), le);
     u3z(lis);
   }
 
   u3z(yes); u3z(no); u3z(eq); u3z(lth); u3z(lte);
+  return ret_i;
+}
+
+/* _test_sort(): the merge sort and the quicksort of 135 and before.
+*/
+static c3_i
+_test_sort(void)
+{
+  c3_i ret_i = 1;
+
+  //  [1 2 1 3 2 1]: the merge sort finds one run, as no item goes
+  //  before the one ahead of it; the quicksort gathers each pivot's equals
+  //
+  if ( !_test_sort_with(u3qb_sort,
+                        u3nc(1, u3nq(2, 1, 3, u3nt(2, 1, u3_nul)))) )
+  {
+    fprintf(stderr, "sort: merge: failed\r\n");
+    ret_i = 0;
+  }
+  if ( !_test_sort_with(u3qb_sort_135,
+                        u3nq(1, 1, 1, u3nq(2, 2, 3, u3_nul))) )
+  {
+    fprintf(stderr, "sort: 135: failed\r\n");
+    ret_i = 0;
+  }
   return ret_i;
 }
 
