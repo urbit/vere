@@ -423,10 +423,10 @@ u3i_half(c3_h dat_h)
 #endif
 }
 
-/* u3i_chub(): construct u3_atom from c3_d.
+/* u3i_chub_atom(): u3i_chub() out of line.
 */
 u3_atom
-u3i_chub(c3_d dat_d)
+u3i_chub_atom(c3_d dat_d)
 {
 #ifndef VERE64
   if ( c3y == u3a_is_cat(dat_d) ) {
@@ -572,16 +572,6 @@ u3i_chubs(c3_w        a_w,
 
     return u3i_slab_mint(&sab_u);
   }
-}
-
-u3_atom
-u3i_word(c3_w dat_w) {
-  return
-#ifndef VERE64
-    u3i_half(dat_w);
-#else
-    u3i_chub(dat_w);
-#endif
 }
 
 u3_atom
