@@ -6,6 +6,34 @@
 
 #include "noun.h"
 
+#ifndef VERE64
+/* _mul_word(): [a] times the direct atom [d_w], neither 0, a word at a
+**              time into a bare slab: no copies, one allocation.
+*/
+static u3_atom
+_mul_word(u3_atom a, c3_w d_w)
+{
+  u3a_atom*   a_u   = u3a_to_ptr(a);
+  const c3_w* a_buf_w = a_u->buf_w;
+  c3_w        a_len_w = a_u->len_w;
+  c3_d        car_d = 0;
+  u3i_slab    sab_u;
+
+  u3i_slab_bare(&sab_u, u3a_word_bits_log, (c3_d)a_len_w + 1);
+
+  for ( c3_w i_w = 0; i_w < a_len_w; i_w++ ) {
+    c3_d pro_d = ((c3_d)a_buf_w[i_w] * d_w) + car_d;
+
+    sab_u.buf_w[i_w] = (c3_w)pro_d;
+    car_d = pro_d >> u3a_word_bits;
+  }
+
+  sab_u.buf_w[a_len_w] = (c3_w)car_d;
+
+  return u3i_slab_mint(&sab_u);
+}
+#endif
+
 #ifdef VERE64
 _Static_assert(sizeof(mp_limb_t) == sizeof(c3_w),
                "an atom's words are GMP limbs");
@@ -76,6 +104,15 @@ u3qa_mul(u3_atom a,
     gmp_mul:
     return _mul_mpn(a, b);
 #else
+    //  one operand direct: a word at a time
+    //
+    if ( _(u3a_is_cat(b)) ) {
+      return _mul_word(a, b);
+    }
+    else if ( _(u3a_is_cat(a)) ) {
+      return _mul_word(b, a);
+    }
+
     mpz_t a_mp, b_mp;
 
     u3r_mp(a_mp, a);
