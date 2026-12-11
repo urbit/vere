@@ -167,6 +167,13 @@ u3qc_rip(u3_atom a,
     return u3m_bail(c3__fail);
   }
 
+  //  a step of 0 cuts nothing off a nonzero atom: the formula never
+  //  ends. below, the list's length would divide by it
+  //
+  if ( 0 == b ) {
+    return u3m_bail(c3__fail);
+  }
+
   if ( 1 == b ) {
     return _block_rip(a, c);
   }
