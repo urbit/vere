@@ -331,9 +331,27 @@ u3_newt_moat_slog(u3_moat* mot_u)
 typedef struct _n_req {
   uv_write_t wri_u;
   u3_mojo*   moj_u;
-  c3_y*      buf_y;
+  c3_y*      buf_y;         //  message, on its last piece only (else 0)
   c3_y       hed_y[5];
 } n_req;
+
+/* the most bytes handed to the stream in one write.
+**
+**   one write of 2GB or more fails outright on macos (EINVAL), and
+**   is cut short on linux, so a larger message goes out in pieces.
+**   u3_newt_cut_set() lowers it, to test that without a 2GB message.
+*/
+#define NEWT_CUT  (1ULL << 30)
+
+static c3_d _newt_cut_d = NEWT_CUT;
+
+/* u3_newt_cut_set(): lower the size of a written piece (tests); 0 resets.
+*/
+void
+u3_newt_cut_set(c3_d cut_d)
+{
+  _newt_cut_d = ( cut_d && (cut_d < NEWT_CUT) ) ? cut_d : NEWT_CUT;
+}
 
 /* _newt_write_cb(): generic write callback.
 */
@@ -472,37 +490,65 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
     return c3n;
   }
 
-  req_u = c3_malloc(sizeof(*req_u));
-  req_u->moj_u = moj_u;
-  req_u->buf_y = byt_y;
-
-  //  write header
+  //  write the header with the first piece, and each further piece in a
+  //  write of its own. the stream sends them in order. the message is
+  //  freed by the callback of the last piece queued: on a failure, later
+  //  pieces are canceled, and theirs still runs
   //
-  req_u->hed_y[0] = 0x0;
-  req_u->hed_y[1] = ( len_d        & 0xff);
-  req_u->hed_y[2] = ((len_d >>  8) & 0xff);
-  req_u->hed_y[3] = ((len_d >> 16) & 0xff);
-  req_u->hed_y[4] = ((len_d >> 24) & 0xff);
-
   {
-    uv_buf_t buf_u[2] = {
-      uv_buf_init((c3_c*)req_u->hed_y, sizeof(req_u->hed_y)),
-      uv_buf_init((c3_c*)req_u->buf_y, len_d)
-    };
+    n_req* las_u = 0;
+    c3_d   off_d = 0;
 
-    c3_i     sas_i;
+    do {
+      c3_d     cut_d = c3_min(len_d - off_d, _newt_cut_d);
+      uv_buf_t buf_u[2];
+      c3_h     num_h = 0;
+      c3_i     sas_i;
 
-    if ( 0 != (sas_i = uv_write(&req_u->wri_u,
-                                (uv_stream_t*)&moj_u->pyp_u,
-                                buf_u, 2,
-                                _newt_write_cb)) )
-    {
-      c3_free(req_u->buf_y);
-      c3_free(req_u);
-      fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
-      moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
-      return c3n;
+      req_u = c3_malloc(sizeof(*req_u));
+      req_u->moj_u = moj_u;
+      req_u->buf_y = 0;
+
+      if ( !las_u ) {
+        req_u->hed_y[0] = 0x0;
+        req_u->hed_y[1] = ( len_d        & 0xff);
+        req_u->hed_y[2] = ((len_d >>  8) & 0xff);
+        req_u->hed_y[3] = ((len_d >> 16) & 0xff);
+        req_u->hed_y[4] = ((len_d >> 24) & 0xff);
+
+        buf_u[num_h++] = uv_buf_init((c3_c*)req_u->hed_y,
+                                     sizeof(req_u->hed_y));
+      }
+
+      buf_u[num_h++] = uv_buf_init((c3_c*)byt_y + off_d, cut_d);
+
+      if ( 0 != (sas_i = uv_write(&req_u->wri_u,
+                                  (uv_stream_t*)&moj_u->pyp_u,
+                                  buf_u, num_h,
+                                  _newt_write_cb)) )
+      {
+        c3_free(req_u);
+
+        //  pieces already queued still point into the message
+        //
+        if ( las_u ) {
+          las_u->buf_y = byt_y;
+        }
+        else {
+          c3_free(byt_y);
+        }
+
+        fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
+        moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
+        return c3n;
+      }
+
+      las_u  = req_u;
+      off_d += cut_d;
     }
+    while ( off_d < len_d );
+
+    las_u->buf_y = byt_y;
   }
 
   return c3y;
