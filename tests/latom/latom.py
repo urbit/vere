@@ -1080,15 +1080,17 @@ def plot(args):
     os.makedirs(args.out, exist_ok=True)
     what = args.title
     hollow = lambda x, y: '<circle cx="%.1f" cy="%.1f" r="4.2" fill="%s" stroke="%s" stroke-width="2"/>' % (x, y, SURF, INK2)
-    extra = [(lambda x, y: _cross_ink(x, y), 'did not work'), (hollow, '2G and up: machine in swap')]
+    extra = [(lambda x, y: _cross_ink(x, y), 'did not work')]
+    if not args.no_swap:
+        extra.append((hollow, '2G and up: machine in swap'))
     _limits(series, 'Largest payload that worked — ' + what,
             'Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.', args.out)
     _panels(series, 'Wall time by payload size — ' + what,
             'Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.',
-            's', lambda c: c['secs'], True, 'time.svg', args.out, extra)
+            's', lambda c: c['secs'], True, 'time.svg', args.out, extra, hollow_swap=not args.no_swap)
     _panels(series, 'Peak memory by payload size — ' + what,
             'Peak resident memory of king plus serf, above freshly booted ships, divided by the payload. 4\u00d7 means four copies\u2019 worth. Sizes from 64M.',
-            'x', None, False, 'memory.svg', args.out, extra, minsize=64 * MB)
+            'x', None, False, 'memory.svg', args.out, extra, hollow_swap=not args.no_swap, minsize=64 * MB)
 
 
 def main():
@@ -1120,6 +1122,8 @@ def main():
                    help='one line per series, up to 4; rows from several files are pooled')
     g.add_argument('--title', required=True, help='what is being compared, for the chart titles')
     g.add_argument('--out', required=True, help='directory for the svg files')
+    g.add_argument('--no-swap', action='store_true',
+                   help='the machine did not swap: draw 2G and up as ordinary points')
     sub.add_parser('list')
     args = ap.parse_args()
     if args.cmd == 'list':
