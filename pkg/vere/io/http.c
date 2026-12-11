@@ -48,6 +48,8 @@ typedef struct _u3_h2o_serv {
       struct _u3_httd* htd_u;           //  device backpointer
       u3_noun          pax;             //  partial scry path
       c3_o             las_o;           //  was scry at now
+      struct _u3_preq* pre_u;           //  prev in device's list
+      struct _u3_preq* nex_u;           //  next in device's list
     } u3_preq;
 
 /* u3_hcon: incoming http connection.
@@ -115,6 +117,7 @@ typedef struct _u3_httd {
   u3p(u3h_root)      sax_p;             //  url->scry cache
   u3p(u3h_root)      nax_p;             //  scry->noun cache
   u3t_spin*          stk_u;             //  spin stack 
+  u3_preq*           peq_u;             //  scry-backed requests in flight
 } u3_httd;
 
 static u3_weak _http_rec_to_httq(h2o_req_t* rec_u);
@@ -805,6 +808,50 @@ _get_range(h2o_headers_t req_headers, byte_range* rng_u)
   return c3y;
 }
 
+/* _http_preq_new(): scry-backed request, listed on its device so that
+**                   its path is marked while its scry is in flight.
+*/
+static u3_preq*
+_http_preq_new(u3_httd* htd_u, u3_hreq* req_u, u3_noun pax)
+{
+  u3_preq* peq_u = c3_calloc(sizeof(*peq_u));
+
+  peq_u->req_u = req_u;
+  peq_u->htd_u = htd_u;
+  peq_u->pax   = pax;
+  peq_u->las_o = c3n;
+
+  peq_u->nex_u = htd_u->peq_u;
+  if ( htd_u->peq_u ) {
+    htd_u->peq_u->pre_u = peq_u;
+  }
+  htd_u->peq_u = peq_u;
+
+  return peq_u;
+}
+
+/* _http_preq_free(): unlist and free a scry-backed request.
+*/
+static void
+_http_preq_free(u3_preq* peq_u)
+{
+  u3_httd* htd_u = peq_u->htd_u;
+
+  if ( peq_u->pre_u ) {
+    peq_u->pre_u->nex_u = peq_u->nex_u;
+  }
+  else {
+    htd_u->peq_u = peq_u->nex_u;
+  }
+
+  if ( peq_u->nex_u ) {
+    peq_u->nex_u->pre_u = peq_u->pre_u;
+  }
+
+  u3z(peq_u->pax);
+  c3_free(peq_u);
+}
+
 /* _http_scry_cb(): respond and maybe cache scry result
 */
 static void
@@ -834,8 +881,7 @@ _http_scry_cb(void* vod_p, u3_noun nun)
     u3z(nun);
   }
 
-  u3z(peq_u->pax);
-  c3_free(peq_u);
+  _http_preq_free(peq_u);
 }
 
 /* _beam: ship desk case spur
@@ -1054,13 +1100,9 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
         return;
       }
 
-      req_u->peq_u    = c3_malloc(sizeof(*req_u->peq_u));
-
-      req_u->peq_u->req_u = req_u;
-      req_u->peq_u->htd_u = htd_u;
+      req_u->peq_u = _http_preq_new(htd_u, req_u, u3_nul);
       req_u->peq_u->las_o = las_o;
       req_u->sat_e = u3_rsat_peek;
-      req_u->peq_u->pax = u3_nul;
 
       u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
       h2o_req_t* rec_u = req_u->rec_u;
@@ -1092,8 +1134,7 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
       }
 
       if ( c3n == _http_peek_dispatch(req_u, &bem, gang, spur) ) {
-        u3z(req_u->peq_u->pax);
-        c3_free(req_u->peq_u);
+        _http_preq_free(req_u->peq_u);
         req_u->peq_u = NULL;
       }
       u3z(gang);
@@ -1214,8 +1255,7 @@ _http_cache_scry_cb(void* vod_p, u3_noun nun)
   }
 
   u3h_put(htd_u->nax_p, peq_u->pax, nun);
-  u3z(peq_u->pax);
-  c3_free(peq_u);
+  _http_preq_free(peq_u);
 }
 
 /* _http_req_cache(): attempt to serve http request from cache
@@ -1243,10 +1283,7 @@ _http_req_cache(u3_hreq* req_u)
   u3_weak nac = u3h_get(htd_u->nax_p, sac);
   if ( u3_none == nac ) {
     // noun not in cache; scry it
-    req_u->peq_u        = c3_malloc(sizeof(*req_u->peq_u));
-    req_u->peq_u->req_u = req_u;
-    req_u->peq_u->htd_u = htd_u;
-    req_u->peq_u->pax   = u3k(sac);
+    req_u->peq_u = _http_preq_new(htd_u, req_u, u3k(sac));
 
     req_u->sat_e = u3_rsat_peek;
 
@@ -3092,7 +3129,7 @@ _http_io_kick(u3_auto* car_u, u3_noun wir, u3_noun cad)
 static u3m_quac**
 _http_io_mark(u3_auto* car_u, c3_w *out_w)
 {
-  u3m_quac** all_u = c3_malloc(4 * sizeof(*all_u));
+  u3m_quac** all_u = c3_malloc(5 * sizeof(*all_u));
   u3_httd*   htd_u = (u3_httd*)car_u;
 
   all_u[0] = c3_malloc(sizeof(**all_u));
@@ -3111,9 +3148,19 @@ _http_io_mark(u3_auto* car_u, c3_w *out_w)
   all_u[2]->siz_w = 4 * u3h_mark_tot(htd_u->nax_p);
   all_u[2]->qua_u = 0;
 
-  all_u[3] = 0;
+  all_u[3] = c3_malloc(sizeof(**all_u));
+  all_u[3]->nam_c = strdup("scries in flight");
+  all_u[3]->siz_w = 0;
+  all_u[3]->qua_u = 0;
 
-  *out_w = all_u[0]->siz_w + all_u[1]->siz_w + all_u[2]->siz_w;
+  for ( u3_preq* peq_u = htd_u->peq_u; peq_u; peq_u = peq_u->nex_u ) {
+    all_u[3]->siz_w += 4 * u3a_mark_noun(peq_u->pax);
+  }
+
+  all_u[4] = 0;
+
+  *out_w = all_u[0]->siz_w + all_u[1]->siz_w + all_u[2]->siz_w
+         + all_u[3]->siz_w;
 
   return all_u;
 }
