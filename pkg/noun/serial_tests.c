@@ -1166,6 +1166,309 @@ _test_ram_roads(void)
   return ret_i;
 }
 
+/* _test_sink_pair(): both jams of [a] into one memory sink, after
+**   [pre_w] bytes (no more than its first window) that are not theirs:
+**   the bytes and lengths of u3s_jam_xeno() and u3s_ram_xeno(), each
+**   from the sink's cursor, and the bytes before them as they were.
+*/
+static c3_i
+_test_sink_pair(const c3_c* cap_c, u3_noun a, c3_w pre_w)
+{
+  c3_i      ret_i = 1;
+  c3_d      jam_d, ram_d, out_d, bit_d, bat_d, bot_d, but_d;
+  c3_y*     jam_y;
+  c3_y*     ram_y;
+  c3_y*     out_y;
+  ur_sink_t sik_u;
+
+  bit_d = u3s_jam_xeno(a, &jam_d, &jam_y);
+  bat_d = u3s_ram_xeno(a, &ram_d, &ram_y);
+
+  ur_sink_mem(&sik_u, ur_sink_min);
+  memset(sik_u.cursor, 0xa5, pre_w);
+  sik_u.cursor += pre_w;
+
+  bot_d = u3s_jam_xeno_sink(a, &sik_u);
+
+  if ( (pre_w + jam_d) != ur_sink_tell(&sik_u) ) {
+    fprintf(stderr, "\033[31msink %s: after %" PRIc3_w ": jam at %" PRIu64
+                    "\033[0m\r\n", cap_c, pre_w, ur_sink_tell(&sik_u));
+    ret_i = 0;
+  }
+
+  but_d = u3s_ram_xeno_sink(a, &sik_u);
+
+  if ( ur_sink_sync(&sik_u) ) {
+    fprintf(stderr, "\033[31msink %s: error\033[0m\r\n", cap_c);
+    ret_i = 0;
+  }
+
+  ur_sink_mem_done(&sik_u, &out_d, &out_y);
+
+  if (  (bot_d != bit_d) || (but_d != bat_d)
+     || (out_d != (pre_w + jam_d + ram_d))
+     || memcmp(out_y + pre_w, jam_y, jam_d)
+     || memcmp(out_y + pre_w + jam_d, ram_y, ram_d) )
+  {
+    fprintf(stderr, "\033[31msink %s: after %" PRIc3_w ": %" PRIu64
+                    " bytes against %" PRIu64 " and %" PRIu64 "\033[0m\r\n",
+            cap_c, pre_w, out_d, jam_d, ram_d);
+    ret_i = 0;
+  }
+  else {
+    c3_w i_w;
+
+    for ( i_w = 0; i_w < pre_w; i_w++ ) {
+      if ( 0xa5 != out_y[i_w] ) {
+        fprintf(stderr, "\033[31msink %s: byte %" PRIc3_w " of %" PRIc3_w
+                        " before the jam\033[0m\r\n", cap_c, i_w, pre_w);
+        ret_i = 0;
+        break;
+      }
+    }
+  }
+
+  if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31msink %s: yards in use\033[0m\r\n", cap_c);
+    ret_i = 0;
+  }
+
+  free(out_y);
+  free(ram_y);
+  free(jam_y);
+  return ret_i;
+}
+
+/* _test_sink_over(): both jams of [a] into a sink that fails part way
+**   (a ceiling of half the jam): each runs to its end and returns its
+**   length, and the sink says why it holds nothing.
+*/
+static c3_i
+_test_sink_over(const c3_c* cap_c, u3_noun a)
+{
+  c3_i      ret_i = 1;
+  c3_d      jam_d, ram_d, out_d, bit_d, bat_d, bot_d;
+  c3_y*     jam_y;
+  c3_y*     ram_y;
+  c3_y*     out_y;
+  ur_sink_t sik_u;
+
+  bit_d = u3s_jam_xeno(a, &jam_d, &jam_y);
+  bat_d = u3s_ram_xeno(a, &ram_d, &ram_y);
+
+  ur_sink_mem_max(&sik_u, ur_sink_min, jam_d >> 1);
+  bot_d = u3s_jam_xeno_sink(a, &sik_u);
+
+  if ( (bot_d != bit_d) || (EFBIG != ur_sink_sync(&sik_u)) ) {
+    fprintf(stderr, "\033[31msink %s: jam over: %" PRIu64 " bits against %"
+                    PRIu64 ", error %d\033[0m\r\n",
+            cap_c, bot_d, bit_d, sik_u.error);
+    ret_i = 0;
+  }
+
+  //  into the failed sink, and into a new one
+  //
+  bot_d = u3s_ram_xeno_sink(a, &sik_u);
+  ur_sink_mem_done(&sik_u, &out_d, &out_y);
+
+  if ( (bot_d != bat_d) || out_d || out_y ) {
+    fprintf(stderr, "\033[31msink %s: ram failed: %" PRIu64 " bits against %"
+                    PRIu64 "\033[0m\r\n", cap_c, bot_d, bat_d);
+    ret_i = 0;
+  }
+
+  ur_sink_mem_max(&sik_u, ur_sink_min, ram_d >> 1);
+  bot_d = u3s_ram_xeno_sink(a, &sik_u);
+
+  if ( (bot_d != bat_d) || (EFBIG != ur_sink_sync(&sik_u)) ) {
+    fprintf(stderr, "\033[31msink %s: ram over: %" PRIu64 " bits against %"
+                    PRIu64 ", error %d\033[0m\r\n",
+            cap_c, bot_d, bat_d, sik_u.error);
+    ret_i = 0;
+  }
+
+  ur_sink_mem_done(&sik_u, &out_d, &out_y);
+
+  if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31msink %s: over: yards in use\033[0m\r\n", cap_c);
+    ret_i = 0;
+  }
+
+  free(ram_y);
+  free(jam_y);
+  return ret_i;
+}
+
+#if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+
+/* _test_sink_file(): both jams of [a] to a file, through a descriptor
+**   sink with the smallest window, after bytes that are not theirs.
+*/
+static c3_i
+_test_sink_file(const c3_c* cap_c, u3_noun a)
+{
+  c3_i      ret_i = 1;
+  FILE*     fil_u = tmpfile();
+  c3_d      jam_d, ram_d, bit_d, bat_d, bot_d, but_d;
+  c3_y*     jam_y;
+  c3_y*     ram_y;
+  c3_y*     out_y;
+  c3_y      buf_y[ur_sink_min];
+  ur_sink_t sik_u;
+  c3_i      fid_i;
+
+  if ( !fil_u ) {
+    fprintf(stderr, "sink %s: tmpfile failed; skipping\r\n", cap_c);
+    return 1;
+  }
+
+  fid_i = fileno(fil_u);
+  bit_d = u3s_jam_xeno(a, &jam_d, &jam_y);
+  bat_d = u3s_ram_xeno(a, &ram_d, &ram_y);
+  out_y = c3_malloc(3 + jam_d + ram_d);
+
+  ur_sink_fd(&sik_u, fid_i, buf_y, sizeof(buf_y));
+  memset(sik_u.cursor, 0xa5, 3);
+  sik_u.cursor += 3;
+
+  bot_d = u3s_jam_xeno_sink(a, &sik_u);
+  but_d = u3s_ram_xeno_sink(a, &sik_u);
+
+  if (  ur_sink_sync(&sik_u)
+     || (bot_d != bit_d) || (but_d != bat_d)
+     || ((3 + jam_d + ram_d) != ur_sink_tell(&sik_u))
+     || ((ssize_t)(3 + jam_d + ram_d)
+         != pread(fid_i, out_y, 3 + jam_d + ram_d, 0))
+     || (0xa5 != out_y[0]) || (0xa5 != out_y[2])
+     || memcmp(out_y + 3, jam_y, jam_d)
+     || memcmp(out_y + 3 + jam_d, ram_y, ram_d) )
+  {
+    fprintf(stderr, "\033[31msink %s: file: %" PRIu64 " bytes against %"
+                    PRIu64 " and %" PRIu64 ", error %d\033[0m\r\n",
+            cap_c, ur_sink_tell(&sik_u), jam_d, ram_d, sik_u.error);
+    ret_i = 0;
+  }
+
+  fclose(fil_u);
+  free(out_y);
+  free(ram_y);
+  free(jam_y);
+  return ret_i;
+}
+
+#else
+
+static c3_i
+_test_sink_file(const c3_c* cap_c, u3_noun a)
+{
+  return 1;
+}
+
+#endif
+
+//  _test_sink_road(): both jams into a sink from an inner road
+//
+static ur_sink_t* _test_sink_u;
+static c3_d       _test_sink_d[2];
+
+static u3_noun
+_test_sink_road(u3_noun a)
+{
+  _test_sink_d[0] = u3s_jam_xeno_sink(a, _test_sink_u);
+  _test_sink_d[1] = u3s_ram_xeno_sink(a, _test_sink_u);
+  u3z(a);
+  return u3_nul;
+}
+
+/* _test_jam_sink(): u3s_jam_xeno_sink() and u3s_ram_xeno_sink() write
+**   what u3s_jam_xeno() and u3s_ram_xeno() produce, wherever the
+**   sink's cursor is and however its window moves, and whether or not
+**   the sink fails.
+*/
+static c3_i
+_test_jam_sink(void)
+{
+  c3_i ret_i = 1;
+  //  an atom alone, one that fills the window, a table that grows
+  //  with backreferences past the first window, and equal nouns
+  //  built apart
+  //
+  u3_noun nun[5] = {
+    0,
+    u3i_string("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
+               "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"),
+    u3nc(_test_jam_list(2000), _test_jam_dag(48)),
+    u3nc(_test_jam_deep(64), _test_jam_list(1000)),
+    u3nc(_test_jam_apart(0), _test_jam_list(300))
+  };
+  const c3_c* cap_c[5] = { "zero", "atom", "list dag", "deep list", "apart" };
+  //  nothing before the jam; an odd byte; a window with less room
+  //  than a write wants; a window with none
+  //
+  c3_w pre_w[5] = { 0, 1, ur_sink_min - 8, ur_sink_min - 1, ur_sink_min };
+  c3_w i_w, j_w;
+
+  for ( i_w = 0; i_w < 5; i_w++ ) {
+    for ( j_w = 0; j_w < 5; j_w++ ) {
+      ret_i &= _test_sink_pair(cap_c[i_w], nun[i_w], pre_w[j_w]);
+    }
+
+    ret_i &= _test_sink_file(cap_c[i_w], nun[i_w]);
+  }
+
+  //  a ceiling under the jam
+  //
+  for ( i_w = 2; i_w < 5; i_w++ ) {
+    ret_i &= _test_sink_over(cap_c[i_w], nun[i_w]);
+  }
+
+  //  from an inner road, into a sink made outside it
+  //
+  {
+    ur_sink_t sik_u;
+    c3_d      jam_d, ram_d, out_d, bit_d, bat_d;
+    c3_y*     jam_y;
+    c3_y*     ram_y;
+    c3_y*     out_y;
+    u3_noun     pro;
+
+    bit_d = u3s_jam_xeno(nun[2], &jam_d, &jam_y);
+    bat_d = u3s_ram_xeno(nun[2], &ram_d, &ram_y);
+
+    ur_sink_mem(&sik_u, ur_sink_min);
+    _test_sink_u = &sik_u;
+    pro = u3m_soft(0, _test_sink_road, u3k(nun[2]));
+    ur_sink_mem_done(&sik_u, &out_d, &out_y);
+
+    if (  (u3_blip != u3h(pro))
+       || (_test_sink_d[0] != bit_d) || (_test_sink_d[1] != bat_d)
+       || (out_d != (jam_d + ram_d))
+       || memcmp(out_y, jam_y, jam_d)
+       || memcmp(out_y + jam_d, ram_y, ram_d) )
+    {
+      fprintf(stderr, "\033[31msink inner road: %" PRIu64 " bytes against %"
+                      PRIu64 " and %" PRIu64 "\033[0m\r\n",
+              out_d, jam_d, ram_d);
+      ret_i = 0;
+    }
+    if ( u3a_Yard_res.use_i || u3a_Yard_wok.use_i ) {
+      fprintf(stderr, "\033[31msink inner road: yards in use\033[0m\r\n");
+      ret_i = 0;
+    }
+
+    u3z(pro);
+    free(out_y);
+    free(ram_y);
+    free(jam_y);
+  }
+
+  for ( i_w = 0; i_w < 5; i_w++ ) {
+    u3z(nun[i_w]);
+  }
+
+  return ret_i;
+}
+
 /* _test_slab_trim(): on the home road and an inner one, and on an
 **                    inner one with a sand zone.
 */
@@ -1245,6 +1548,11 @@ main(int argc, char* argv[])
 
   if ( !_test_ram_roads() ) {
     fprintf(stderr, "test ram: yards failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_sink() ) {
+    fprintf(stderr, "test jam: sink failed\r\n");
     exit(1);
   }
 
