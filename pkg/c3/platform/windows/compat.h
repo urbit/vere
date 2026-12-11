@@ -18,6 +18,13 @@ uint32_t getppid();
 ssize_t pread(int fd, void *buf, size_t count, off_t offset);
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset);
 
+struct iovec {
+  void  *iov_base;
+  size_t iov_len;
+};
+
+ssize_t pwritev(int fd, const struct iovec *iov, int iovcnt, off_t offset);
+
 #ifndef timersub
 #define timersub(a, b, res)                             \
   do {                                                  \

@@ -109,6 +109,7 @@
 
 #ifndef U3_OS_windows
 #include <stdlib.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #endif
 
@@ -130,6 +131,12 @@
 #define _ce_len_words(i)  ((size_t)(i) << u3a_page)
 #define _ce_page          _ce_len(1)
 #define _ce_ptr(i)        ((void *)((c3_c*)u3_Loom + _ce_len(i)))
+
+/* _ce_patch_bat: most pages in one read or write of a patch. it bounds
+**                the buffers below and the i/o vector, and keeps a
+**                transfer far under the most the host takes in one call.
+*/
+#define _ce_patch_bat     256
 
 /// Snapshotting system.
 u3e_pool u3e_Pool;
@@ -2030,7 +2037,7 @@ _ce_patch_verify(u3_ce_patch* pat_u)
 {
   c3_w  pag_w;
   c3_h  has_h;
-  c3_y  buf_y[_ce_page];
+  c3_y* buf_y;
   c3_zs ret_zs;
 
   if ( U3P_VERLAT != pat_u->con_u->ver_h ) {
@@ -2055,14 +2062,18 @@ _ce_patch_verify(u3_ce_patch* pat_u)
     }
   }
 
+  buf_y = c3_malloc(_ce_len(_ce_patch_bat));
+
   //  XX check for sorted page numbers?
   //
-  for ( c3_z i_z = 0; i_z < pat_u->con_u->pgs_w; i_z++ ) {
-    pag_w = pat_u->con_u->mem_u[i_z].pag_w;
-    has_h = pat_u->con_u->mem_u[i_z].has_h;
+  //    read the patch a batch of pages at a time
+  //
+  for ( c3_z i_z = 0; i_z < pat_u->con_u->pgs_w; i_z += _ce_patch_bat ) {
+    c3_z num_z = c3_min(_ce_patch_bat, pat_u->con_u->pgs_w - i_z);
+    c3_z len_z = _ce_len(num_z);
 
-    if ( _ce_page !=
-         (ret_zs = pread(pat_u->mem_i, buf_y, _ce_page, _ce_len(i_z))) )
+    if ( (c3_zs)len_z !=
+         (ret_zs = pread(pat_u->mem_i, buf_y, len_z, _ce_len(i_z))) )
     {
       if ( 0 < ret_zs ) {
         fprintf(stderr, "loom: patch partial read: %"PRIc3_zs"\r\n", ret_zs);
@@ -2070,26 +2081,33 @@ _ce_patch_verify(u3_ce_patch* pat_u)
       else {
         fprintf(stderr, "loom: patch read: fail %s\r\n", strerror(errno));
       }
+      c3_free(buf_y);
       return c3n;
     }
 
-    {
-      c3_h nas_h = _ce_muk_page(buf_y);
+    for ( c3_z j_z = 0; j_z < num_z; j_z++ ) {
+      c3_h nas_h = _ce_muk_page(buf_y + _ce_len(j_z));
+
+      pag_w = pat_u->con_u->mem_u[i_z + j_z].pag_w;
+      has_h = pat_u->con_u->mem_u[i_z + j_z].has_h;
 
       if ( has_h != nas_h ) {
         fprintf(stderr, "loom: patch page (%"PRIc3_w") checksum fail: "
                         "have=0x%"PRIxc3_h", need=0x%"PRIxc3_h"\r\n",
                         pag_w, nas_h, has_h);
+        c3_free(buf_y);
         return c3n;
       }
 #if 0
       else {
-        u3l_log("verify: patch %"PRIc3_w"/%"PRIc3_z", %"PRIxc3_h"\r\n", pag_w, i_z, has_h);
+        u3l_log("verify: patch %"PRIc3_w"/%"PRIc3_z", %"PRIxc3_h"\r\n",
+                pag_w, i_z + j_z, has_h);
       }
 #endif
     }
   }
 
+  c3_free(buf_y);
   return c3y;
 }
 
@@ -2170,17 +2188,19 @@ _ce_patch_open(void)
   return pat_u;
 }
 
-/* _ce_patch_write_page(): write a page of patch memory.
+/* _ce_patch_write_pages(): write [num_w] gathered pages of patch memory,
+**                           the first of them patch page [pgc_w].
 */
 static void
-_ce_patch_write_page(u3_ce_patch* pat_u,
-                     c3_w         pgc_w,
-                     c3_w*        mem_w)
+_ce_patch_write_pages(u3_ce_patch*  pat_u,
+                      c3_w          pgc_w,
+                      struct iovec* vec_u,
+                      c3_w          num_w)
 {
   c3_zs ret_zs;
 
-  if ( _ce_page !=
-       (ret_zs = pwrite(pat_u->mem_i, mem_w, _ce_page, _ce_len(pgc_w))) )
+  if ( (c3_zs)_ce_len(num_w) !=
+       (ret_zs = pwritev(pat_u->mem_i, vec_u, num_w, _ce_len(pgc_w))) )
   {
     if ( 0 < ret_zs ) {
       fprintf(stderr, "loom: patch partial write: %"PRIc3_zs"\r\n", ret_zs);
@@ -2215,12 +2235,16 @@ _ce_patch_count_page(c3_w pag_w,
 }
 
 /* _ce_patch_save_page(): save a page, producing new page counter.
+**
+**   patch page [n] waits in vec_u[n % _ce_patch_bat]; a full vector is
+**   written here, and the caller writes what is left.
 */
 static c3_w
-_ce_patch_save_page(u3_ce_patch* pat_u,
-                    c3_w         pag_w,
-                    c3_w         off_w,
-                    c3_w         pgc_w)
+_ce_patch_save_page(u3_ce_patch*  pat_u,
+                    c3_w          pag_w,
+                    c3_w          off_w,
+                    c3_w          pgc_w,
+                    struct iovec* vec_u)
 {
   c3_w  blk_w = (pag_w >> u3a_chub_bits_log);
   c3_w  bit_w = (pag_w & (u3a_chub_bits-1));
@@ -2246,9 +2270,15 @@ _ce_patch_save_page(u3_ce_patch* pat_u,
     fprintf(stderr, "loom: save page %"PRIc3_w" %"PRIxc3_h"\r\n",
                     pag_w, pat_u->con_u->mem_u[pgc_w].has_h);
 #endif
-    _ce_patch_write_page(pat_u, pgc_w, mem_w);
+    vec_u[pgc_w % _ce_patch_bat].iov_base = mem_w;
+    vec_u[pgc_w % _ce_patch_bat].iov_len  = _ce_page;
 
     pgc_w += 1;
+
+    if ( !(pgc_w % _ce_patch_bat) ) {
+      _ce_patch_write_pages(pat_u, pgc_w - _ce_patch_bat,
+                            vec_u, _ce_patch_bat);
+    }
   }
   return pgc_w;
 }
@@ -2276,6 +2306,7 @@ _ce_patch_compose(c3_w max_w)
   }
   else {
     u3_ce_patch* pat_u = c3_malloc(sizeof(u3_ce_patch));
+    struct iovec vec_u[_ce_patch_bat];
     c3_w i_w, pgc_w;
     c3_z len_z;
 
@@ -2288,10 +2319,15 @@ _ce_patch_compose(c3_w max_w)
     pgc_w = 0;
 
     for ( i_w = 0; i_w < max_w; i_w++ ) {
-      pgc_w = _ce_patch_save_page(pat_u, i_w, off_w, pgc_w);
+      pgc_w = _ce_patch_save_page(pat_u, i_w, off_w, pgc_w, vec_u);
     }
 
     u3_assert( pgc_w == pgs_w );
+
+    if ( pgc_w % _ce_patch_bat ) {
+      _ce_patch_write_pages(pat_u, pgc_w - (pgc_w % _ce_patch_bat),
+                            vec_u, pgc_w % _ce_patch_bat);
+    }
 
     pat_u->con_u->tot_w = max_w;
     pat_u->con_u->pgs_w = pgc_w;
@@ -2376,6 +2412,7 @@ _ce_image_resize(u3e_image* img_u, c3_w pgs_w)
 static void
 _ce_patch_apply(u3_ce_patch* pat_u)
 {
+  c3_y* buf_y = c3_malloc(_ce_len(_ce_patch_bat));
   c3_zs ret_zs;
   c3_w     i_w;
 
@@ -2392,14 +2429,17 @@ _ce_patch_apply(u3_ce_patch* pat_u)
 
   c3_i fid_i = u3P.img_u.fid_i;
 
-  //  write patch pages into the appropriate image
+  //  write patch pages into the appropriate image: read the patch a
+  //  batch of pages at a time, and write each run of consecutive pages
+  //  in a batch with one call
   //
-  for ( i_w = 0; i_w < pat_u->con_u->pgs_w; i_w++ ) {
-    c3_w pag_w = pat_u->con_u->mem_u[i_w].pag_w;
-    c3_y buf_y[_ce_page];
-    c3_z off_z = _ce_len(pag_w);
+  for ( i_w = 0; i_w < pat_u->con_u->pgs_w; i_w += _ce_patch_bat ) {
+    u3e_line* lin_u = pat_u->con_u->mem_u + i_w;
+    c3_w      num_w = c3_min(_ce_patch_bat, pat_u->con_u->pgs_w - i_w);
+    c3_z      len_z = _ce_len(num_w);
+    c3_w  j_w, k_w;
 
-    if ( _ce_page != (ret_zs = read(pat_u->mem_i, buf_y, _ce_page)) ) {
+    if ( (c3_zs)len_z != (ret_zs = read(pat_u->mem_i, buf_y, len_z)) ) {
       if ( 0 < ret_zs ) {
         fprintf(stderr, "loom: patch apply partial read: %"PRIc3_zs"\r\n",
                         ret_zs);
@@ -2409,9 +2449,20 @@ _ce_patch_apply(u3_ce_patch* pat_u)
       }
       u3_assert(0);
     }
-    else {
-      if ( _ce_page !=
-           (ret_zs = pwrite(fid_i, buf_y, _ce_page, off_z)) )
+
+    for ( j_w = 0; j_w < num_w; j_w = k_w ) {
+      c3_w pag_w = lin_u[j_w].pag_w;
+
+      k_w = j_w + 1;
+
+      while ( (k_w < num_w) && (lin_u[k_w].pag_w == (pag_w + (k_w - j_w))) ) {
+        k_w++;
+      }
+
+      len_z = _ce_len(k_w - j_w);
+
+      if ( (c3_zs)len_z !=
+           (ret_zs = pwrite(fid_i, buf_y + _ce_len(j_w), len_z, _ce_len(pag_w))) )
       {
         if ( 0 < ret_zs ) {
           fprintf(stderr, "loom: patch apply partial write: %"PRIc3_zs"\r\n",
@@ -2423,11 +2474,13 @@ _ce_patch_apply(u3_ce_patch* pat_u)
         fprintf(stderr, "info: you probably have insufficient disk space");
         u3_assert(0);
       }
-    }
 #if 0
-    u3l_log("apply: %"PRIc3_w", %"PRIxc3_w"", pag_w, _ce_muk_page(buf_y));
+      u3l_log("apply: %"PRIc3_w"..%"PRIc3_w, pag_w, pag_w + (k_w - j_w) - 1);
 #endif
+    }
   }
+
+  c3_free(buf_y);
 }
 
 /* _ce_loom_track_sane(): quiescent page state invariants.
