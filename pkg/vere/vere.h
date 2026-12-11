@@ -1455,6 +1455,13 @@
         void
         u3_king_grab(void* ptr_v);
 
+      /* u3_king_ivory(): cue an ivory pill: the file at [pax_c], or the
+      **                  one in the binary if [pax_c] is null. exits on
+      **                  failure.
+      */
+        u3_noun
+        u3_king_ivory(c3_c* pax_c);
+
       /* u3_king_next(): get next vere version string, if it exists.
       **         return: 0 is success, -1 is no-op (same version), -2 is error
       */
