@@ -10,11 +10,19 @@
   _cqe_chacha_crypt(u3_atom rounds, u3_atom key, u3_atom nonce, u3_atom counter, u3_atom wid, u3_atom dat)
   {
     c3_w rounds_w, wid_w;
-    c3_d counter_d;
-    if ( !u3r_word_fit(&rounds_w, rounds) || !u3r_word_fit(&wid_w, wid) || c3n == u3r_safe_chub(counter, &counter_d) ) {
+    if ( !u3r_word_fit(&rounds_w, rounds) || !u3r_word_fit(&wid_w, wid) ) {
       return u3m_bail(c3__fail);
     }
+    //  the formula takes two rounds at a time, and exits past zero,
+    //  once a block: an empty message has none
+    //
+    else if ( (rounds_w & 1) && wid_w ) {
+      return u3m_bail(c3__exit);
+    }
     else {
+      //  the formula's state holds the low 64 bits of the counter
+      //
+      c3_d counter_d = u3r_chub(0, counter);
       c3_y key_y[32], nonce_y[8];
       u3r_bytes(0, 32, key_y, key);
       u3r_bytes(0, 8, nonce_y, nonce);
@@ -56,10 +64,21 @@
     if ( !u3r_word_fit(&rounds_w, rounds) ) {
       return u3m_bail(c3__fail);
     }
+    //  the formula takes two rounds at a time, and exits past zero
+    //
+    else if ( rounds_w & 1 ) {
+      return u3m_bail(c3__exit);
+    }
+    //  the formula's nonce is all of the nonce past 16 bytes, where
+    //  urcrypt's is 8: punt on more
+    //
+    else if ( u3r_met(3, nonce) > 24 ) {
+      return u3_none;
+    }
     c3_y key_y[32], nonce_y[64], xkey_y[32], xnonce_y[8];
     u3r_bytes(0, 32, key_y, key);
     u3r_bytes(0, 24, nonce_y, nonce);
-    urcrypt_chacha_xchacha(rounds, key_y, nonce_y, xkey_y, xnonce_y);
+    urcrypt_chacha_xchacha(rounds_w, key_y, nonce_y, xkey_y, xnonce_y);
     return u3i_cell(u3i_bytes(32, xkey_y), u3i_bytes(8, xnonce_y));
   }
 
