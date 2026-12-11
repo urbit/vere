@@ -16,36 +16,68 @@ static_assert(
   "allocation size overflow"
 );
 
+//  a range waiting to be sorted
+//
+typedef struct {
+  u3_noun* arr_u;
+  c3_w     len_w;
+} _sort_todo;
+
+/* _quicksort(): +sort's head-pivot quicksort, comparison for comparison.
+**
+**   The ranges left to sort wait on [tod_u], not on the C stack: input
+**   that is already in order makes one partition per item, so recursion
+**   would be as deep as the list is long. Each range is partitioned, its
+**   left side sorted, then its right side, as the recursion did. Pending
+**   ranges are disjoint and hold two items or more, so [tod_u] needs
+**   room for half the list.
+*/
 static void
 _quicksort(u3_noun* restrict arr_u,
     c3_w len_w,
     u3_noun* restrict lef_u,
     u3_noun* restrict rit_u,
+    _sort_todo* tod_u,
     u3j_site* sit_u)
 {
-  if ( len_w <= 1 ) return;
-  u3_noun pivot = arr_u[0];
-  c3_w lef_w = 0, rit_w = 0;
-  for (c3_w i_w = 1; i_w < len_w; i_w++)
-  {
-    u3_noun sam = u3nc(u3k(arr_u[i_w]), u3k(pivot));
-    c3_o hoz_o = u3x_loob(u3j_gate_slam(sit_u, sam));
-    if ( _(hoz_o) )
-    {
-      lef_u[lef_w++] = arr_u[i_w];
+  c3_w top_w = 0;
+
+  while ( 1 ) {
+    if ( len_w <= 1 ) {
+      if ( 0 == top_w ) return;
+      top_w--;
+      arr_u = tod_u[top_w].arr_u;
+      len_w = tod_u[top_w].len_w;
+      continue;
     }
-    else
+
+    u3_noun pivot = arr_u[0];
+    c3_w lef_w = 0, rit_w = 0;
+    for (c3_w i_w = 1; i_w < len_w; i_w++)
     {
-      rit_u[rit_w++] = arr_u[i_w];
+      u3_noun sam = u3nc(u3k(arr_u[i_w]), u3k(pivot));
+      c3_o hoz_o = u3x_loob(u3j_gate_slam(sit_u, sam));
+      if ( _(hoz_o) )
+      {
+        lef_u[lef_w++] = arr_u[i_w];
+      }
+      else
+      {
+        rit_u[rit_w++] = arr_u[i_w];
+      }
     }
+
+    arr_u[lef_w] = pivot;
+    memcpy(arr_u,             lef_u, lef_w * sizeof(u3_noun));
+    memcpy(arr_u + lef_w + 1, rit_u, rit_w * sizeof(u3_noun));
+
+    if ( 1 < rit_w ) {
+      tod_u[top_w].arr_u = arr_u + lef_w + 1;
+      tod_u[top_w].len_w = rit_w;
+      top_w++;
+    }
+    len_w = lef_w;
   }
-
-  arr_u[lef_w] = pivot;
-  memcpy(arr_u,             lef_u, lef_w * sizeof(u3_noun));
-  memcpy(arr_u + lef_w + 1, rit_u, rit_w * sizeof(u3_noun));
-
-  _quicksort(arr_u,             lef_w, lef_u, rit_u, sit_u);
-  _quicksort(arr_u + lef_w + 1, rit_w, lef_u, rit_u, sit_u);
 }
 
 //  RETAINS list, transfers product
@@ -78,7 +110,9 @@ _sort(u3j_site* sit_u, u3_noun list)
     list = cel_u->tel;
   }
 
-  _quicksort(arr_u, len_w, lef_u, rit_u, sit_u);
+  _sort_todo* tod_u = u3a_malloc(sizeof(_sort_todo) * (len_w / 2));
+  _quicksort(arr_u, len_w, lef_u, rit_u, tod_u, sit_u);
+  u3a_free(tod_u);
 
   u3_noun pro = u3_nul;
   for (c3_w i_w = len_w; i_w--;)

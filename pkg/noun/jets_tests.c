@@ -1860,6 +1860,126 @@ _test_order(void)
   return ret_i;
 }
 
+/* _sort_gate(): a gate with formula [fol], sample [0 0], context 0.
+*/
+static u3_noun
+_sort_gate(u3_noun fol)
+{
+  return u3nt(fol, u3nc(0, 0), 0);
+}
+
+/* _sort_ord(): a gate ordering [key id] cells by key, keys 0 to 2;
+**   [eq_o]: whether equal keys answer yes (+lte) or no (+lth).
+*/
+static u3_noun
+_sort_ord(c3_o eq_o)
+{
+  //  the sample is [a b] at +6: a's key at +24, b's at +26
+  //
+  u3_noun yes = u3nc(1, 0), no = u3nc(1, 1);
+  u3_noun b_0 = u3nt(5, u3nc(0, 26), u3nc(1, 0));
+  u3_noun b_2 = u3nt(5, u3nc(0, 26), u3nc(1, 2));
+  u3_noun a_0 = u3nt(5, u3nc(0, 24), u3nc(1, 0));
+  u3_noun a_1 = u3nt(5, u3nc(0, 24), u3nc(1, 1));
+  u3_noun b_nz = u3nq(6, b_0, u3k(no), u3k(yes));    //  b's key isn't 0
+
+  u3_noun fol = ( _(eq_o) )
+    ? u3nq(6, a_0, yes, u3nq(6, a_1, b_nz, b_2))
+    : u3nq(6, a_0, b_nz, u3nq(6, a_1, b_2, no));
+
+  if ( _(eq_o) ) u3z(no); else u3z(yes);
+  return _sort_gate(fol);
+}
+
+/* _sort_is(): check and release a product.
+*/
+static c3_i
+_sort_is(const c3_c* cas_c, u3_noun pro, u3_noun exp)
+{
+  c3_i ret_i = 1;
+
+  if ( c3n == u3r_sing(pro, exp) ) {
+    fprintf(stderr, "sort: %s: wrong order\r\n", cas_c);
+    ret_i = 0;
+  }
+  u3z(pro); u3z(exp);
+  return ret_i;
+}
+
+/* _test_sort(): +sort's answers, including tie order, without a pill.
+*/
+static c3_i
+_test_sort(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun yes   = _sort_gate(u3nc(1, 0));
+  u3_noun no    = _sort_gate(u3nc(1, 1));
+  u3_noun eq    = _sort_gate(u3nt(5, u3nc(0, 12), u3nc(0, 13)));
+  u3_noun lth   = _sort_ord(c3n);
+  u3_noun lte   = _sort_ord(c3y);
+
+  ret_i &= _sort_is("nul", u3qb_sort(u3_nul, no), u3_nul);
+
+  //  every item goes right of the pivot: the list as it was;
+  //  every item goes left: reversed. Either way one partition
+  //  per item, as deep as the list is long.
+  //
+  {
+    const c3_w len_w = 3000;
+    u3_noun    lis = u3_nul, rev = u3_nul;
+
+    for ( c3_w i_w = len_w; i_w--; ) {
+      lis = u3nc(i_w, lis);
+      rev = u3nc(len_w - 1 - i_w, rev);
+    }
+
+    ret_i &= _sort_is("always no", u3qb_sort(lis, no), u3k(lis));
+    ret_i &= _sort_is("always yes", u3qb_sort(lis, yes), rev);
+    u3z(lis);
+  }
+
+  //  equality as the comparator: each pivot gathers its equals
+  //
+  {
+    u3_noun lis = u3nc(1, u3nq(2, 1, 3, u3nt(2, 1, u3_nul)));
+    u3_noun exp = u3nq(1, 1, 1, u3nq(2, 2, 3, u3_nul));
+    ret_i &= _sort_is("equality", u3qb_sort(lis, eq), exp);
+    u3z(lis);
+  }
+
+  //  [key id] cells: +lth keeps equal keys in order, +lte reverses them
+  //
+  {
+    const c3_w len_w = 400;
+    c3_y       key_y[400];
+    c3_w       ran_w = 12345;
+    u3_noun    lis = u3_nul, lt = u3_nul, le = u3_nul;
+
+    for ( c3_w i_w = 0; i_w < len_w; i_w++ ) {
+      ran_w = ran_w * 1103515245 + 12345;
+      key_y[i_w] = (ran_w >> 16) % 3;
+    }
+    for ( c3_w i_w = len_w; i_w--; ) {
+      lis = u3nc(u3nc(key_y[i_w], i_w), lis);
+    }
+    for ( c3_w k_w = 3; k_w--; ) {
+      for ( c3_w i_w = len_w; i_w--; ) {
+        if ( k_w == key_y[i_w] ) lt = u3nc(u3nc(k_w, i_w), lt);
+      }
+      for ( c3_w i_w = 0; i_w < len_w; i_w++ ) {
+        if ( k_w == key_y[i_w] ) le = u3nc(u3nc(k_w, i_w), le);
+      }
+    }
+
+    ret_i &= _sort_is("lth", u3qb_sort(lis, lth), lt);
+    ret_i &= _sort_is("lte", u3qb_sort(lis, lte), le);
+    u3z(lis);
+  }
+
+  u3z(yes); u3z(no); u3z(eq); u3z(lth); u3z(lte);
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -1954,6 +2074,11 @@ _test_jets(void)
 
   if ( !_test_order() ) {
     fprintf(stderr, "test jets: order: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_sort() ) {
+    fprintf(stderr, "test jets: sort: failed\r\n");
     ret_i = 0;
   }
 
