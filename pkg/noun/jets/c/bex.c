@@ -35,6 +35,12 @@ u3qc_bex(u3_atom a)
   }
 #endif
 
+  //  the length is a bit more than the exponent
+  //
+  if ( c3_d_max == a_d ) {
+    return u3m_bail(c3__fail);
+  }
+
   u3i_slab_init(&sab_u, 0, a_d + 1);
 
   sab_u.buf_w[a_d >> u3a_word_bits_log] = (c3_d)1 << (a_d & (u3a_word_bits-1));

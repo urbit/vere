@@ -19,7 +19,10 @@
       c3_w len_w = a;
 
       while ( len_w ) {
-        if ( c3n == u3du(b) ) {
+        //  the arm stops at null, and crashes on any other atom, as
+        //  u3t() does
+        //
+        if ( u3_nul == b ) {
           return u3_nul;
         }
         b = u3t(b);

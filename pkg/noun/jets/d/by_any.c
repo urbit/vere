@@ -12,20 +12,28 @@ _by_any(u3_noun a, u3j_site* sit_u)
     return c3n;
   }
   else {
-    u3_noun n_a, l_a, r_a, q_n_a;
-    u3x_trel(a, &n_a, &l_a, &r_a);
+    u3_noun n_a, t_a, l_a, r_a, q_n_a;
+
+    //  as the formula: the node's value first, and its children only
+    //  if the gate doesn't settle it there
+    //
+    u3x_cell(a, &n_a, &t_a);
     u3x_cell(n_a, NULL, &q_n_a);
-    u3k(l_a); u3k(r_a); u3k(q_n_a);
+    u3k(t_a); u3k(q_n_a);
     u3z(a);
 
     switch ( u3j_gate_slam(sit_u, q_n_a) ) {
       case c3y: {
-        u3z(l_a); u3z(r_a); 
+        u3z(t_a);
         return c3y;
       }
       case c3n: break;
       default:  return u3m_bail(c3__exit);
     }
+
+    u3x_cell(t_a, &l_a, &r_a);
+    u3k(l_a); u3k(r_a);
+    u3z(t_a);
 
     if ( c3y == _by_any(l_a, sit_u) ) {
       u3z(r_a); 
