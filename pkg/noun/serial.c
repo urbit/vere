@@ -55,71 +55,6 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
   }
 }
 
-typedef struct _jam_xeno_s {
-  u3p(u3h_root) har_p;
-  ur_bsw_t      rit_u;
-} _jam_xeno_t;
-
-/* _cs_jam_bsw_back(): encode in/direct backref in bitstream.
-*/
-static inline void
-_cs_jam_bsw_back(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
-{
-  c3_d bak_d = ( c3y == u3a_is_cat(a) )
-             ? (c3_d)a
-             : u3r_chub(0, a);
-
-  //  XX need a ur_bsw_back32()
-  //
-  ur_bsw_back64(rit_u, (c3_y)met_w, bak_d);
-}
-
-/* _cs_jam_xeno_atom(): encode atom or backref in bitstream.
-*/
-static void
-_cs_jam_xeno_atom(u3_atom a, void* ptr_v)
-{
-  _jam_xeno_t* jam_u = ptr_v;
-  ur_bsw_t*    rit_u = &(jam_u->rit_u);
-  u3_weak        bak = u3h_git(jam_u->har_p, a);
-  c3_w         met_w = u3r_met(0, a);
-
-  if ( u3_none == bak ) {
-    u3h_put(jam_u->har_p, a, _cs_coin_chub(rit_u->bits));
-    _cs_jam_bsw_atom(rit_u, met_w, a);
-  }
-  else {
-    c3_w bak_w = u3r_met(0, bak);
-
-    if ( met_w <= bak_w ) {
-      _cs_jam_bsw_atom(rit_u, met_w, a);
-    }
-    else {
-      _cs_jam_bsw_back(rit_u, bak_w, bak);
-    }
-  }
-}
-
-/* _cs_jam_xeno_cell(): encode cell or backref in bitstream.
-*/
-static c3_o
-_cs_jam_xeno_cell(u3_noun a, void* ptr_v)
-{
-  _jam_xeno_t* jam_u = ptr_v;
-  ur_bsw_t*    rit_u = &(jam_u->rit_u);
-  u3_weak        bak = u3h_git(jam_u->har_p, a);
-
-  if ( u3_none == bak ) {
-    u3h_put(jam_u->har_p, a, _cs_coin_chub(rit_u->bits));
-    ur_bsw_cell(rit_u);
-    return c3y;
-  }
-  else {
-    _cs_jam_bsw_back(rit_u, u3r_met(0, bak), bak);
-    return c3n;
-  }
-}
-
 /*  backreferences, for u3s_jam_xeno() and u3s_ram_xeno().
 **
 **    a table maps each noun met to its position in the output:
@@ -407,39 +342,33 @@ u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
 }
 
-/* _cs_jam_slab_pour(): make room in the slab under a sink.
+#include "ent/ent.h"
+#include "jam_numb.h"
+
+/* u3s_init(): draw the key of the jam's hashes. once a process.
+*/
+void
+u3s_init(void)
+{
+  c3_d key_d[2];
+
+  if ( 0 != ent_getentropy(key_d, sizeof(key_d)) ) {
+    u3l_log("jam: no entropy for a key: %s", strerror(errno));
+    exit(1);
+  }
+
+  _cs_numb_key_d[0] = key_d[0];
+  _cs_numb_key_d[1] = key_d[1] | 1;
+}
+
+/* _cs_jam_slab_full(): the slab under the sink was sized for the jam.
 */
 static void
-_cs_jam_slab_pour(ur_sink_t* sik_u, c3_d wan_d)
+_cs_jam_slab_full(ur_sink_t* sik_u, c3_d wan_d)
 {
-  u3i_slab* sab_u = sik_u->ptr;
-  c3_d      fil_d = (c3_d)(sik_u->cursor - sik_u->start);
-  c3_d      siz_d = (c3_d)(sik_u->end - sik_u->start);
-  c3_d      ned_d = fil_d + c3_max(wan_d, (c3_d)ur_sink_min);
-  c3_d      nex_d = siz_d + (siz_d >> 1);
-  //  the most bytes a slab holds: its length is a word of words, and
-  //  the length in bits is 64 bits
-  //
-  c3_d      lim_d = c3_min(c3_d_max >> 3,
-                           (c3_d)c3_w_max << u3a_word_bytes_shift);
-
-  if ( nex_d < ned_d ) {
-    nex_d = ned_d;
-  }
-
-  if ( (ned_d < fil_d) || (ned_d > lim_d) ) {
-    u3m_bail(c3__fail);
-    return;
-  }
-  else if ( (nex_d < siz_d) || (nex_d > lim_d) ) {
-    nex_d = lim_d;
-  }
-
-  u3i_slab_grow_bare(sab_u, 3, nex_d);
-
-  sik_u->start  = sab_u->buf_y;
-  sik_u->cursor = sik_u->start + fil_d;
-  sik_u->end    = sik_u->start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+  (void)sik_u;
+  (void)wan_d;
+  u3_assert(!"jam: slab full");
 }
 
 /* u3s_jam(): jam into a slab.
@@ -451,28 +380,27 @@ _cs_jam_slab_pour(ur_sink_t* sik_u, c3_d wan_d)
 c3_d
 u3s_jam(u3i_slab* sab_u, u3_noun a)
 {
-  _jam_xeno_t jam_u = {0};
+  _cs_numbs   nus_u;
+  ur_bsw_t    rit_u;
   ur_sink_t   sik_u = {0};
-  c3_d        bit_d, fil_d;
+  c3_h        num_h = _cs_numb_open(&nus_u, a);
+  c3_d        bit_d = nus_u.bit_d;
+  c3_d        fil_d;
 
-  //  room for the writer's first step, so a small jam never grows
+  //  the bytes of the jam, and the room the writer wants past its
+  //  cursor: it never asks for more
   //
-  u3i_slab_bare(sab_u, 3, 2 * ur_sink_min);
+  u3i_slab_bare(sab_u, 3, (bit_d >> 3) + 1 + ur_sink_min);
 
   sik_u.start = sik_u.cursor = sab_u->buf_y;
   sik_u.end   = sik_u.start + ((c3_z)sab_u->len_w * u3a_word_bytes);
-  sik_u.pour  = _cs_jam_slab_pour;
-  sik_u.ptr   = sab_u;
+  sik_u.pour  = _cs_jam_slab_full;
   sik_u.fd    = -1;
 
-  ur_bsw_open(&jam_u.rit_u, &sik_u);
-  jam_u.har_p = u3h_new();
+  ur_bsw_open(&rit_u, &sik_u);
+  _cs_numb_emit(&nus_u, num_h, &rit_u);
+  ur_bsw_shut(&rit_u);
 
-  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
-
-  u3h_free(jam_u.har_p);
-
-  bit_d = ur_bsw_shut(&jam_u.rit_u);
   fil_d = (c3_d)(sik_u.cursor - sik_u.start);
 
   //  trim the slab to the words written, zeroing the rest of the last

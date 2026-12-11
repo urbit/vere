@@ -3119,6 +3119,8 @@ u3m_init(size_t len_i)
   _cm_signals();
   _cm_crypto();
 
+  u3s_init();
+
   u3a_init_once();
 
   //  make sure GMP uses our malloc.

@@ -5,12 +5,14 @@
 #include "events.h"
 #include "ur/ur.h"
 
+#include <time.h>
+
 /* _setup(): prepare for tests.
 */
 static void
 _setup(void)
 {
-  u3m_boot_lite(1 << 24);
+  u3m_boot_lite(1 << 27);
 }
 
 #ifndef U3_MEMORY_DEBUG
@@ -757,12 +759,12 @@ _test_jam_dag(c3_w n_w)
   return x;
 }
 
-/* _test_jam_same(): u3s_jam_xeno() of [a] gives +jam's bytes, and leaves
+/* _test_xeno_same(): u3s_jam_xeno() of [a] gives +jam's bytes, and leaves
 **   the yards as they were. +jam is computed after, since its own table
 **   unifies what it compares.
 */
 static c3_i
-_test_jam_same(const c3_c* cap_c, u3_noun a)
+_test_xeno_same(const c3_c* cap_c, u3_noun a)
 {
   c3_d     out_d;
   c3_y*    out_y;
@@ -816,12 +818,12 @@ _test_jam_junior(u3_noun arg)
 
   {
     u3_noun a = _test_jam_apart(0);
-    ret_i &= _test_jam_same("junior apart", a);
+    ret_i &= _test_xeno_same("junior apart", a);
     u3z(a);
   }
   {
     u3_noun a = _test_jam_apart(1);
-    ret_i &= _test_jam_same("junior apart, swapped", a);
+    ret_i &= _test_xeno_same("junior apart, swapped", a);
     u3z(a);
   }
 
@@ -848,7 +850,7 @@ _test_jam_road(void)
       u3_noun a     = _test_jam_apart(swp_t);
       c3_d    put_d = u3e_Meter.wlp_d[0];
 
-      ret_i &= _test_jam_same(swp_t ? "apart, swapped" : "apart", a);
+      ret_i &= _test_xeno_same(swp_t ? "apart, swapped" : "apart", a);
 
       if ( put_d == u3e_Meter.wlp_d[0] ) {
         fprintf(stderr, "\033[31mjam xeno apart: no loss deferred\033[0m\r\n");
@@ -863,7 +865,7 @@ _test_jam_road(void)
   //
   {
     u3_noun a = u3nc(_test_jam_dag(64), _test_jam_dag(64));
-    ret_i &= _test_jam_same("two dags", a);
+    ret_i &= _test_xeno_same("two dags", a);
     u3z(a);
   }
 
@@ -872,7 +874,7 @@ _test_jam_road(void)
   {
     u3_noun a = u3nt(_test_jam_list(5000), _test_jam_deep(64),
                      _test_jam_dag(48));
-    ret_i &= _test_jam_same("large", a);
+    ret_i &= _test_xeno_same("large", a);
     u3z(a);
   }
 
@@ -1194,6 +1196,535 @@ _test_slab_trim(void)
   return ret_i;
 }
 
+static c3_d _rng_d;
+
+static c3_d
+_rng(void)
+{
+  _rng_d ^= _rng_d << 13;
+  _rng_d ^= _rng_d >> 7;
+  _rng_d ^= _rng_d << 17;
+  return _rng_d;
+}
+
+/* _test_noun(): a noun of depth up to [dep_w]: atoms of every width
+**   about the word boundaries, long atoms, and subtrees shared both by
+**   reference and by value.
+*/
+static u3_noun
+_test_noun(c3_w dep_w)
+{
+  static const c3_w wid_w[12] = { 0, 1, 7, 8, 30, 31, 32, 33, 62, 63, 64, 65 };
+  c3_w pic_w = _rng() % 16;
+
+  if ( !dep_w || (4 > pic_w) ) {
+    c3_w bit_w = ( 0 == pic_w ) ? (200 + (_rng() % 3000))
+                                : wid_w[_rng() % 12];
+    c3_y byt_y[512] = {0};
+    c3_w   i_w;
+
+    if ( !bit_w ) {
+      return 0;
+    }
+    //  few distinct values, so atoms repeat
+    //
+    for ( i_w = 0; i_w < ((bit_w + 7) >> 3); i_w++ ) {
+      byt_y[i_w] = (c3_y)(0x5a + (bit_w * 7) + i_w + (_rng() % 2));
+    }
+    byt_y[(bit_w - 1) >> 3] &= (c3_y)((1 << (((bit_w - 1) & 7) + 1)) - 1);
+    byt_y[(bit_w - 1) >> 3] |= (c3_y)(1 << ((bit_w - 1) & 7));
+    return u3i_bytes((bit_w + 7) >> 3, byt_y);
+  }
+  else {
+    u3_noun hed = _test_noun(dep_w - 1);
+
+    switch ( pic_w ) {
+      //  shared by reference
+      //
+      case 4: case 5: {
+        return u3nc(u3k(hed), hed);
+      }
+      //  shared by value: a second copy
+      //
+      case 6: case 7: {
+        c3_d    old_d = _rng_d;
+        u3_noun   mid = _test_noun(dep_w - 1);
+        u3_noun   tel;
+
+        _rng_d = old_d;
+        tel    = _test_noun(dep_w - 1);
+        return u3nt(mid, hed, tel);
+      }
+      default: {
+        return u3nc(hed, _test_noun(dep_w - 1));
+      }
+    }
+  }
+}
+
+/* _test_jam_same(): u3s_jam() and u3s_jam_xeno() agree on [som],
+**   and it comes back from a cue.
+*/
+static c3_i
+_test_jam_same(const c3_c* cap_c, c3_w i_w, u3_noun som)
+{
+  c3_i     ret_i = 1;
+  u3i_slab sab_u;
+  c3_d     jam_d = u3s_jam(&sab_u, som);
+  c3_d     len_d, bit_d;
+  c3_y*    byt_y;
+
+  bit_d = u3s_jam_xeno(som, &len_d, &byt_y);
+
+  if (  (bit_d != jam_d)
+     || (len_d != ((jam_d + 7) >> 3))
+     || memcmp(byt_y, sab_u.buf_y, len_d) )
+  {
+    fprintf(stderr, "\033[31mjam %s %u: jam and xeno differ\033[0m\r\n",
+                    cap_c, (unsigned)i_w);
+    ret_i = 0;
+  }
+  else {
+    u3_noun pro = u3s_cue_bytes(len_d, sab_u.buf_y);
+
+    if ( c3n == u3r_sing(pro, som) ) {
+      fprintf(stderr, "\033[31mjam %s %u: cue differs\033[0m\r\n",
+                      cap_c, (unsigned)i_w);
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  c3_free(byt_y);
+  u3i_slab_free(&sab_u);
+  return ret_i;
+}
+
+/* _test_jam_senior(): [arg] is senior to the road this runs on.
+*/
+static u3_noun
+_test_jam_senior(u3_noun arg)
+{
+  return _test_jam_same("senior", 0, arg) ? c3y : c3n;
+}
+
+/* _test_jam_numbs(): the two-pass jam against the one-pass.
+*/
+static c3_i
+_test_jam_numbs(void)
+{
+  c3_i ret_i = 1;
+  c3_w  i_w;
+
+  _rng_d = 0x9e3779b97f4a7c15ULL;
+
+  for ( i_w = 0; i_w < 2000; i_w++ ) {
+    u3_noun som = _test_noun(1 + (i_w % 12));
+
+    //  on its own road
+    //
+    ret_i &= _test_jam_same("own", i_w, som);
+
+    //  from a road above it: every cell can be reached again
+    //
+    if ( 0 == (i_w % 8) ) {
+      u3_noun pro = u3m_soft(0, _test_jam_senior, u3k(som));
+
+      if ( (u3_blip != u3h(pro)) || (c3y != u3t(pro)) ) {
+        fprintf(stderr, "\033[31mjam senior %u fail\033[0m\r\n", (unsigned)i_w);
+        ret_i = 0;
+      }
+      u3z(pro);
+    }
+
+    //  with gains deferred: no count is exact
+    //
+    if ( 0 == (i_w % 8) ) {
+      u3a_defer_open();
+      ret_i &= _test_jam_same("deferred", i_w, som);
+      u3a_defer_close();
+    }
+
+    u3z(som);
+  }
+
+  return ret_i;
+}
+
+/* _test_jam_long(): a list of 200.000 zeros. its tails' mugs collide,
+**   which made a jam that compares nouns quadratic.
+*/
+static c3_i
+_test_jam_long(void)
+{
+  c3_i     ret_i = 1;
+  u3_noun    som = u3_nul;
+  u3i_slab sab_u;
+  c3_d     bit_d;
+  c3_w     i_w;
+
+  for ( i_w = 0; i_w < 200000; i_w++ ) {
+    som = u3nc(0, som);
+  }
+
+  bit_d = u3s_jam(&sab_u, som);
+
+  //  [0 [0 ...]]: a cell and a zero each, and the last zero
+  //
+  if ( bit_d != ((4 * 200000) + 2) ) {
+    fprintf(stderr, "\033[31mjam long: %u bits\033[0m\r\n", (unsigned)bit_d);
+    ret_i = 0;
+  }
+  else {
+    u3_noun pro = u3s_cue_bytes((bit_d + 7) >> 3, sab_u.buf_y);
+
+    if ( c3n == u3r_sing(pro, som) ) {
+      fprintf(stderr, "\033[31mjam long: cue differs\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  u3i_slab_free(&sab_u);
+  u3z(som);
+  return ret_i;
+}
+
+/* _test_jam_wide(): 100.000 atoms, none twice: the numbers grow in the
+**   scratch yard, and their slots through whole pages.
+*/
+static c3_i
+_test_jam_wide(void)
+{
+  u3_noun som = u3_nul;
+  c3_w    i_w;
+  c3_i  ret_i;
+
+  for ( i_w = 0; i_w < 100000; i_w++ ) {
+    som = u3nc(( i_w & 1 ) ? u3i_chub(0xfeedface00000000ULL + i_w)
+                           : (1000 + i_w),
+               som);
+  }
+
+  ret_i = _test_jam_same("wide", 0, som);
+
+  if ( u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mjam wide: yard not put back\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  u3z(som);
+  return ret_i;
+}
+
+/* _test_jam_time(): the least of three timings of a jam of [som], in ns.
+*/
+static c3_d
+_test_jam_time(u3_noun som)
+{
+  c3_d  bes_d = c3_d_max;
+  c3_w    i_w;
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    struct timespec tim_u;
+    u3i_slab        sab_u;
+    c3_d            ber_d;
+
+    clock_gettime(CLOCK_MONOTONIC, &tim_u);
+    ber_d = ((c3_d)tim_u.tv_sec * 1000000000ULL) + (c3_d)tim_u.tv_nsec;
+
+    u3s_jam(&sab_u, som);
+
+    clock_gettime(CLOCK_MONOTONIC, &tim_u);
+    ber_d = ((c3_d)tim_u.tv_sec * 1000000000ULL) + (c3_d)tim_u.tv_nsec - ber_d;
+
+    u3i_slab_free(&sab_u);
+    bes_d = c3_min(bes_d, ber_d);
+  }
+
+  return bes_d;
+}
+
+/* _test_jam_slow(): is the jam of [bad] out of proportion to the jam of
+**   [con], a noun of its shape? both tests below were over 50 times
+**   slower before the hashes were keyed; 20 times is the line.
+*/
+static c3_i
+_test_jam_slow(const c3_c* cap_c, u3_noun bad, u3_noun con)
+{
+  c3_d con_d = _test_jam_time(con);
+  c3_d bad_d = _test_jam_time(bad);
+
+  if ( bad_d > (20 * con_d) + 1000000 ) {
+    fprintf(stderr, "\033[31mjam %s: %" PRIu64 " us, against %" PRIu64 "\033[0m\r\n",
+                    cap_c, bad_d / 1000, con_d / 1000);
+    return 1;
+  }
+  return 0;
+}
+
+static c3_h _test_rotl(c3_h x_h, c3_w r_w) { return (x_h << r_w) | (x_h >> (32 - r_w)); }
+static c3_h _test_rotr(c3_h x_h, c3_w r_w) { return (x_h >> r_w) | (x_h << (32 - r_w)); }
+
+/* _test_inv(): the inverse of an odd number, mod 2^32.
+*/
+static c3_h
+_test_inv(c3_h a_h)
+{
+  c3_h x_h = a_h;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 6; i_w++ ) {
+    x_h *= 2 - (a_h * x_h);
+  }
+  return x_h;
+}
+
+/* _test_jam_mug_atom(): a 12-byte atom that starts with [fir_h]. its
+**   second block is solved to bring murmur3 to one state for any
+**   [fir_h], so every such atom has one mug; or, for [sam_t] 0, isn't.
+*/
+static u3_atom
+_test_jam_mug_atom(c3_h fir_h, c3_t sam_t)
+{
+  const c3_h c1_h = 0xcc9e2d51, c2_h = 0x1b873593;
+  c3_h has_h = 0xcafebabe, k_h = fir_h, x_h, sec_h;
+  c3_y byt_y[12];
+  c3_w   i_w;
+
+  k_h   *= c1_h; k_h = _test_rotl(k_h, 15); k_h *= c2_h;
+  has_h ^= k_h;  has_h = _test_rotl(has_h, 13); has_h = (has_h * 5) + 0xe6546b64;
+
+  x_h   = _test_rotr((0x1234567 - 0xe6546b64) * _test_inv(5), 13) ^ has_h;
+  sec_h = _test_rotr(x_h * _test_inv(c2_h), 15) * _test_inv(c1_h);
+
+  if ( !sam_t ) {
+    sec_h = fir_h * 0x9e3779b9;
+  }
+
+  for ( i_w = 0; i_w < 4; i_w++ ) {
+    byt_y[i_w]     = fir_h >> (8 * i_w);
+    byt_y[4 + i_w] = sec_h >> (8 * i_w);
+    byt_y[8 + i_w] = 0x81;
+  }
+  return u3i_bytes(12, byt_y);
+}
+
+/* _test_jam_mugs(): 32.000 indirect atoms with one mug. a mug can be
+**   chosen, so the jam can't keep atoms by their mugs alone.
+*/
+static c3_i
+_test_jam_mugs(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun bad = u3_nul, con = u3_nul;
+  c3_h    fir_h = 12345;
+  c3_l    mug_l = 0;
+  c3_w    i_w, dif_w = 0;
+
+  for ( i_w = 0; i_w < 32000; i_w++ ) {
+    u3_atom a = _test_jam_mug_atom(fir_h, 1);
+    u3_atom b = _test_jam_mug_atom(fir_h, 0);
+
+    if ( !i_w ) {
+      mug_l = u3r_mug(a);
+    }
+    else if ( u3r_mug(a) != mug_l ) {
+      fprintf(stderr, "\033[31mjam mugs: not one mug\033[0m\r\n");
+      ret_i = 0;
+    }
+    dif_w += ( u3r_mug(b) != mug_l );
+
+    bad   = u3nc(a, bad);
+    con   = u3nc(b, con);
+    fir_h = (fir_h * 1664525) + 1013904223;
+  }
+
+  if ( dif_w < 31000 ) {
+    fprintf(stderr, "\033[31mjam mugs: the other list shares mugs\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  if ( ret_i && _test_jam_slow("mugs", bad, con) ) {
+    ret_i = 0;
+  }
+
+  //  the one pass is quadratic here: compare through a cue
+  //
+  if ( ret_i ) {
+    u3i_slab sab_u;
+    c3_d     bit_d = u3s_jam(&sab_u, bad);
+    u3_noun    pro = u3s_cue_bytes((bit_d + 7) >> 3, sab_u.buf_y);
+
+    //  u3r_sing() on atoms with one mug compares their words
+    //
+    if ( c3n == u3r_sing(pro, bad) ) {
+      fprintf(stderr, "\033[31mjam mugs: cue differs\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+    u3i_slab_free(&sab_u);
+  }
+
+  u3z(bad); u3z(con);
+  return ret_i;
+}
+
+/* _test_jam_pairs(): [atoms pairs], 16.000 direct atoms and 16.000
+**   cells of two of them. an atom's number is its place in the list, so
+**   the pairs can be picked by the hash of their two numbers: here,
+**   the ones that an unkeyed hash put in the first 64 of the slots.
+**   under a key these are pairs like any others; what it tests is that
+**   the hash is no longer that one.
+*/
+static c3_h
+_test_jam_pair_mix(c3_d x_d)
+{
+  x_d ^= x_d >> 33;
+  x_d *= 0xff51afd7ed558ccdULL;
+  x_d ^= x_d >> 33;
+  return (c3_h)x_d;
+}
+
+static c3_i
+_test_jam_pairs(void)
+{
+  const c3_w siz_w = 16000, sot_w = 65536;
+  u3_noun*     ato = c3_malloc(sizeof(u3_noun) * (siz_w + 1));
+  u3_noun      lis = u3_nul, bap = u3_nul, cop = u3_nul;
+  u3_noun      bad, con;
+  c3_w         i_w, j_w, got_w = 0;
+  c3_i       ret_i = 1;
+
+  for ( i_w = siz_w; i_w >= 1; i_w-- ) {
+    ato[i_w] = 1000 + i_w;
+    lis = u3nc(ato[i_w], lis);
+  }
+
+  for ( i_w = 1; (i_w <= siz_w) && (got_w < siz_w); i_w++ ) {
+    for ( j_w = 1; (j_w <= siz_w) && (got_w < siz_w); j_w++ ) {
+      if ( (_test_jam_pair_mix(((c3_d)i_w << 32) ^ j_w) & (sot_w - 1)) < 64 ) {
+        bap = u3nc(u3nc(ato[i_w], ato[j_w]), bap);
+        got_w++;
+      }
+    }
+  }
+
+  for ( i_w = 1; i_w <= siz_w; i_w++ ) {
+    cop = u3nc(u3nc(ato[i_w], ato[1 + (((c3_d)i_w * 7919) % siz_w)]), cop);
+  }
+
+  c3_free(ato);
+  bad = u3nc(u3k(lis), bap);
+  con = u3nc(lis, cop);
+
+  if ( got_w < siz_w ) {
+    fprintf(stderr, "\033[31mjam pairs: too few\033[0m\r\n");
+    ret_i = 0;
+  }
+
+  if ( ret_i && _test_jam_slow("pairs", bad, con) ) {
+    ret_i = 0;
+  }
+
+  ret_i &= _test_jam_same("pairs", 0, bad);
+
+  u3z(bad); u3z(con);
+  return ret_i;
+}
+
+/* _test_jam_fill(): jam [arg] for its length.
+*/
+static u3_noun
+_test_jam_fill(u3_noun arg)
+{
+  u3i_slab sab_u;
+  c3_d     bit_d = u3s_jam(&sab_u, arg);
+
+  u3i_slab_free(&sab_u);
+  u3z(arg);
+  return u3i_chub(bit_d);
+}
+
+/* _test_jam_ceiling(): more numbers than the scratch yard has room
+**   for: a %meme, with the yard's end put back; and the same noun
+**   jams once there's room. the numbers use the yard to its end.
+*/
+static c3_i
+_test_jam_ceiling(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun som = u3_nul;
+  u3_noun pro;
+  c3_w    i_w;
+
+  for ( i_w = 0; i_w < 5000; i_w++ ) {
+    som = u3nc(1000 + i_w, som);
+  }
+
+  //  room for a few thousand numbers
+  //
+  u3m_yard_size(4096 * 3 * sizeof(c3_d), 0);
+
+  pro = u3m_soft(0, _test_jam_fill, u3k(som));
+
+  if ( c3__meme != u3h(pro) ) {
+    fprintf(stderr, "\033[31mjam ceiling: no %%meme\033[0m\r\n");
+    ret_i = 0;
+  }
+  if ( u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mjam ceiling: yard not put back\033[0m\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+
+  //  a noun under it
+  //
+  {
+    u3_noun sam = u3_nul;
+
+    for ( i_w = 0; i_w < 1000; i_w++ ) {
+      sam = u3nc(1000 + i_w, sam);
+    }
+    ret_i &= _test_jam_same("under the ceiling", 0, sam);
+    u3z(sam);
+  }
+
+  //  a yard between two doublings of the numbers, at either width:
+  //  they grow into what is left of it
+  //
+  {
+    u3_noun sam = u3_nul;
+
+    for ( i_w = 0; i_w < 2300; i_w++ ) {
+      sam = u3nc(1000 + i_w, sam);
+    }
+
+    u3m_yard_size(5120 * 3 * sizeof(c3_d), 0);
+
+    pro = u3m_soft(0, _test_jam_senior, u3k(sam));
+
+    if ( (u3_blip != u3h(pro)) || (c3y != u3t(pro)) ) {
+      fprintf(stderr, "\033[31mjam ceiling: not in what is left\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+
+    if ( u3a_Yard_wok.use_i ) {
+      fprintf(stderr, "\033[31mjam ceiling: yard in use\033[0m\r\n");
+      ret_i = 0;
+    }
+    u3z(sam);
+  }
+
+  u3m_yard_size(0, 0);
+
+  ret_i &= _test_jam_same("ceiling lifted", 0, som);
+
+  u3z(som);
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -1210,6 +1741,36 @@ main(int argc, char* argv[])
 
   if ( !_test_jam_roundtrip() ) {
     fprintf(stderr, "test jam: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_numbs() ) {
+    fprintf(stderr, "test jam numbers: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_long() ) {
+    fprintf(stderr, "test jam long: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_wide() ) {
+    fprintf(stderr, "test jam wide: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_mugs() ) {
+    fprintf(stderr, "test jam mugs: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_pairs() ) {
+    fprintf(stderr, "test jam pairs: failed\r\n");
+    exit(1);
+  }
+
+  if ( !_test_jam_ceiling() ) {
+    fprintf(stderr, "test jam ceiling: failed\r\n");
     exit(1);
   }
 
