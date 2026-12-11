@@ -18,7 +18,14 @@
       c3_g   a_g = a;
       c3_w   lew_w = u3r_met(a_g, b);
       c3_w   ler_w = u3r_met(a_g, c);
-      c3_w   all_w = (lew_w + ler_w);
+      c3_w   all_w;
+
+      //  the length must not wrap: the slab is sized by it, and [c]
+      //  is written at [lew_w]
+      //
+      if ( __builtin_add_overflow(lew_w, ler_w, &all_w) ) {
+        return u3m_bail(c3__fail);
+      }
 
       if ( 0 == all_w ) {
         return 0;
