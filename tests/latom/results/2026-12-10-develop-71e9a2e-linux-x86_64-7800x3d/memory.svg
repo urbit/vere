@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1144" height="560" viewBox="0 0 1144 560" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="1144" height="560" fill="#ffffff"/>
+<text x="16.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="600">Peak memory by payload size — develop 71e9a2e, Linux x86-64, 7800X3D, --fresh only</text>
+<text x="16.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">Peak resident memory of king plus serf, above freshly booted ships, divided by the payload. 4× means four copies’ worth. Sizes from 64M.</text>
+<circle cx="21.0" cy="62.0" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"></circle><text x="30.0" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">64-bit, --loom 36</text><rect x="152.0" y="58.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"></rect><text x="164.8" y="66.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">32-bit</text><path d="M216.6 58.4 L223.8 65.6 M216.6 65.6 L223.8 58.4" stroke="#666666" stroke-width="2.2" stroke-linecap="round"/><text x="229.2" y="66.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">did not work</text>
+<text x="46.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-upload</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="265.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0×</text>
+<line x1="46" y1="243.1" x2="296" y2="243.1" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="246.6" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">2×</text>
+<line x1="46" y1="224.3" x2="296" y2="224.3" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="227.8" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">4×</text>
+<line x1="46" y1="205.4" x2="296" y2="205.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="208.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">6×</text>
+<line x1="46" y1="186.6" x2="296" y2="186.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="190.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">8×</text>
+<line x1="46" y1="167.7" x2="296" y2="167.7" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="171.2" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10×</text>
+<line x1="46" y1="148.9" x2="296" y2="148.9" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="152.4" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">12×</text>
+<line x1="46" y1="130.0" x2="296" y2="130.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="133.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">14×</text>
+<line x1="46" y1="262.0" x2="296" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="171.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="279.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M171.0 202.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="171.0" y1="203.7" x2="171.0" y2="201.9" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="171.0" cy="202.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 6.3× the payload (median of 3)</title></circle>
+<path d="M275.7 100.4 L282.9 107.6 M275.7 107.6 L282.9 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --loom 36, 1G: fail</title></path>
+<path d="M62.7 220.2 L171.0 203.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="216.4" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 4.4× the payload</title></rect>
+<rect x="167.2" y="200.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 6.2× the payload</title></rect>
+<text x="322.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">http-download</text>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="243.1" x2="572" y2="243.1" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="224.3" x2="572" y2="224.3" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="205.4" x2="572" y2="205.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="186.6" x2="572" y2="186.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="167.7" x2="572" y2="167.7" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="148.9" x2="572" y2="148.9" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="130.0" x2="572" y2="130.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="262.0" x2="572" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="425.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="512.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M425.3 203.8 L512.0 197.2 L555.3 196.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="425.3" y1="205.4" x2="425.3" y2="203.7" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="425.3" cy="203.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 6.2× the payload (median of 3)</title></circle>
+<line x1="512.0" y1="197.2" x2="512.0" y2="196.0" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="512.0" cy="197.2" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 1G: 6.9× the payload (median of 3)</title></circle>
+<line x1="555.3" y1="196.6" x2="555.3" y2="196.0" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="555.3" cy="196.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 2G: 6.9× the payload (median of 3)</title></circle>
+<path d="M338.7 229.0 L425.3 205.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="334.9" y="225.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 3.5× the payload</title></rect>
+<rect x="421.5" y="201.6" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 6.0× the payload</title></rect>
+<text x="598.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">iris-fetch</text>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="243.1" x2="848" y2="243.1" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="224.3" x2="848" y2="224.3" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="205.4" x2="848" y2="205.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="186.6" x2="848" y2="186.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="167.7" x2="848" y2="167.7" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="148.9" x2="848" y2="148.9" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="130.0" x2="848" y2="130.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="262.0" x2="848" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="701.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="788.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M701.3 201.7 L788.0 189.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="701.3" y1="201.9" x2="701.3" y2="201.7" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="701.3" cy="201.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 6.4× the payload (median of 3)</title></circle>
+<line x1="788.0" y1="190.1" x2="788.0" y2="189.6" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="788.0" cy="189.7" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 1G: 7.7× the payload (median of 3)</title></circle>
+<path d="M827.7 100.4 L834.9 107.6 M827.7 107.6 L834.9 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --loom 36, 2G: crash</title></path>
+<path d="M614.7 217.1 L701.3 203.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="213.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 4.8× the payload</title></rect>
+<rect x="697.5" y="199.7" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 6.2× the payload</title></rect>
+<text x="874.0" y="94.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-commit</text>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="243.1" x2="1124" y2="243.1" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="224.3" x2="1124" y2="224.3" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="205.4" x2="1124" y2="205.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="186.6" x2="1124" y2="186.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="167.7" x2="1124" y2="167.7" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="148.9" x2="1124" y2="148.9" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="130.0" x2="1124" y2="130.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="874" y1="262.0" x2="1124" y2="262.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="890.7" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="977.3" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="1064.0" y="275.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M977.3 140.1 L1064.0 132.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="977.3" y1="140.2" x2="977.3" y2="136.0" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="977.3" cy="140.1" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 12.9× the payload (median of 3)</title></circle>
+<line x1="1064.0" y1="132.5" x2="1064.0" y2="131.6" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="1064.0" cy="132.3" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 1G: 13.8× the payload (median of 3)</title></circle>
+<path d="M1103.7 100.4 L1110.9 107.6 M1103.7 107.6 L1110.9 100.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --loom 36, 2G: timeout</title></path>
+<path d="M890.7 173.9 L977.3 139.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="886.9" y="170.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 9.3× the payload</title></rect>
+<rect x="973.5" y="135.9" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 13.0× the payload</title></rect>
+<text x="46.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">clay-mount</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="505.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0×</text>
+<line x1="46" y1="483.1" x2="296" y2="483.1" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="486.6" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">2×</text>
+<line x1="46" y1="464.3" x2="296" y2="464.3" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="467.8" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">4×</text>
+<line x1="46" y1="445.4" x2="296" y2="445.4" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="448.9" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">6×</text>
+<line x1="46" y1="426.6" x2="296" y2="426.6" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="430.1" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">8×</text>
+<line x1="46" y1="407.7" x2="296" y2="407.7" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="411.2" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">10×</text>
+<line x1="46" y1="388.9" x2="296" y2="388.9" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="392.4" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">12×</text>
+<line x1="46" y1="370.0" x2="296" y2="370.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="40.0" y="373.5" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">14×</text>
+<line x1="46" y1="502.0" x2="296" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="149.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="236.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M149.3 378.6 L236.0 371.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="149.3" y1="383.9" x2="149.3" y2="373.8" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="149.3" cy="378.6" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 13.1× the payload (median of 3)</title></circle>
+<line x1="236.0" y1="372.4" x2="236.0" y2="370.2" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="236.0" cy="371.4" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 1G: 13.9× the payload (median of 3)</title></circle>
+<path d="M275.7 340.4 L282.9 347.6 M275.7 347.6 L282.9 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --loom 36, 2G: timeout</title></path>
+<path d="M62.7 399.0 L149.3 373.9" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="58.9" y="395.2" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 10.9× the payload</title></rect>
+<rect x="145.5" y="370.1" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 13.6× the payload</title></rect>
+<text x="322.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-result</text>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="483.1" x2="572" y2="483.1" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="464.3" x2="572" y2="464.3" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="445.4" x2="572" y2="445.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="426.6" x2="572" y2="426.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="407.7" x2="572" y2="407.7" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="388.9" x2="572" y2="388.9" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="370.0" x2="572" y2="370.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="322" y1="502.0" x2="572" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="338.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="555.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<path d="M551.7 340.4 L558.9 347.6 M551.7 347.6 L558.9 340.4" stroke="#257de0" stroke-width="2.2" stroke-linecap="round"><title>64-bit, --loom 36, 256M: fail</title></path>
+<path d="M335.1 349.4 L342.3 356.6 M335.1 356.6 L342.3 349.4" stroke="#f47230" stroke-width="2.2" stroke-linecap="round"><title>32-bit, 64M: fail</title></path>
+<text x="598.0" y="334.0" font-size="12" fill="#191919" text-anchor="start" font-weight="600">conn-arg</text>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="483.1" x2="848" y2="483.1" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="464.3" x2="848" y2="464.3" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="445.4" x2="848" y2="445.4" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="426.6" x2="848" y2="426.6" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="407.7" x2="848" y2="407.7" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="388.9" x2="848" y2="388.9" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="370.0" x2="848" y2="370.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="598" y1="502.0" x2="848" y2="502.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="614.7" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">64M</text>
+<text x="701.3" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">256M</text>
+<text x="788.0" y="515.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">1G</text>
+<path d="M701.3 454.9 L788.0 447.8 L831.3 446.5" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<line x1="701.3" y1="456.0" x2="701.3" y2="453.9" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="701.3" cy="454.9" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 256M: 5.0× the payload (median of 3)</title></circle>
+<line x1="788.0" y1="448.4" x2="788.0" y2="447.6" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="788.0" cy="447.8" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 1G: 5.7× the payload (median of 3)</title></circle>
+<line x1="831.3" y1="446.7" x2="831.3" y2="446.4" stroke="#257de0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<circle cx="831.3" cy="446.5" r="4.2" fill="#257de0" stroke="#ffffff" stroke-width="1.5"><title>64-bit, --loom 36, 2G: 5.9× the payload (median of 3)</title></circle>
+<path d="M614.7 469.1 L701.3 456.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<rect x="610.9" y="465.3" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 64M: 3.5× the payload</title></rect>
+<rect x="697.5" y="453.0" width="7.6" height="7.6" fill="#f47230" stroke="#ffffff" stroke-width="1.5"><title>32-bit, 256M: 4.8× the payload</title></rect>
+</svg>
