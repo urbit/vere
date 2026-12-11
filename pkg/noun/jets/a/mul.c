@@ -6,6 +6,51 @@
 
 #include "noun.h"
 
+#ifdef VERE64
+_Static_assert(sizeof(mp_limb_t) == sizeof(c3_w),
+               "an atom's words are GMP limbs");
+
+/* _mul_mpn(): [a] times [b], neither 0, through mpn into a bare slab:
+**             the atoms' words are read in place as limbs.
+*/
+static u3_atom
+_mul_mpn(u3_atom a, u3_atom b)
+{
+  const c3_w* a_buf_w;
+  const c3_w* b_buf_w;
+  c3_w        a_len_w, b_len_w;
+  u3i_slab    sab_u;
+
+  a_buf_w = u3r_word_buffer(&a, &a_len_w);
+  b_buf_w = u3r_word_buffer(&b, &b_len_w);
+
+  //  mpn_mul() takes the longer operand first
+  //
+  if ( a_len_w < b_len_w ) {
+    const c3_w* t_buf_w = a_buf_w;
+    c3_w        t_len_w = a_len_w;
+    a_buf_w = b_buf_w;  a_len_w = b_len_w;
+    b_buf_w = t_buf_w;  b_len_w = t_len_w;
+  }
+
+  u3i_slab_bare(&sab_u, u3a_word_bits_log, (c3_d)a_len_w + b_len_w);
+
+  if ( 1 == b_len_w ) {
+    sab_u.buf_w[a_len_w] = mpn_mul_1((mp_limb_t*)sab_u.buf_w,
+                                     (const mp_limb_t*)a_buf_w,
+                                     a_len_w,
+                                     b_buf_w[0]);
+  }
+  else {
+    mpn_mul((mp_limb_t*)sab_u.buf_w,
+            (const mp_limb_t*)a_buf_w, a_len_w,
+            (const mp_limb_t*)b_buf_w, b_len_w);
+  }
+
+  return u3i_slab_mint(&sab_u);
+}
+#endif
+
 u3_noun
 u3qa_mul(u3_atom a,
          u3_atom b)
@@ -23,13 +68,14 @@ u3qa_mul(u3_atom a,
 #endif
     return u3i_chub(c);
   }
-  else if ( 0 == a ) {
+  else if ( (0 == a) || (0 == b) ) {
     return 0;
   }
   else {
 #ifdef VERE64
     gmp_mul:
-#endif
+    return _mul_mpn(a, b);
+#else
     mpz_t a_mp, b_mp;
 
     u3r_mp(a_mp, a);
@@ -39,6 +85,7 @@ u3qa_mul(u3_atom a,
     mpz_clear(b_mp);
 
     return u3i_mp(a_mp);
+#endif
   }
 }
 
