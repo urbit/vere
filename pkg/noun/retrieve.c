@@ -1616,6 +1616,33 @@ u3r_chop_atom(c3_g    met_g,
     u3_assert(u3_none != src);
     u3_assert(_(u3a_is_atom(src)));
 
+    //  bloqs under a word, into a span within one destination word,
+    //  from bits the source holds
+    //
+    if ( (met_g < u3a_word_bits_log)
+       && wid_w
+       && (wid_w <= (c3_w)(u3a_word_bits >> met_g)) )
+    {
+      c3_g wid_g = wid_w << met_g;
+      c3_d tou_d = (c3_d)tou_w << met_g;
+      c3_g bit_g = tou_d & (u3a_word_bits - 1);
+      c3_d len_d = (c3_d)src_u->len_w << u3a_word_bits_log;
+
+      if (  ((c3_w)bit_g + wid_g <= u3a_word_bits)
+         && (fum_w <= ((len_d - wid_g) >> met_g)) )
+      {
+        c3_d fum_d = (c3_d)fum_w << met_g;
+
+        _cr_chop_put(dst_w + (tou_d >> u3a_word_bits_log),
+                     bit_g,
+                     wid_g,
+                     _cr_chop_read(src_u->buf_w + (fum_d >> u3a_word_bits_log),
+                                   fum_d & (u3a_word_bits - 1),
+                                   wid_g));
+        return;
+      }
+    }
+
     _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, src_u->len_w, src_u->buf_w);
   }
 }
