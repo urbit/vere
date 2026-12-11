@@ -1898,7 +1898,8 @@ _test_plot_fail(const c3_c* cap_c, u3_noun arg)
 }
 
 /* _test_plot(): lengths that don't fit a word bail, where they wrapped
-**               (writing past +fax's slab, a wrong length from +met).
+**               (writing past +fax's slab, a wrong length from +met);
+**               a measured slice ([%m ~]) at bloq 5.
 */
 static c3_i
 _test_plot(void)
@@ -1921,6 +1922,30 @@ _test_plot(void)
     u3_noun arg = u3nc(0, u3nl(u3nt(u3nc('s', u3_nul), u3h(sub), u3k(u3t(sub)))));
     u3z(sub);
     ret_i &= _test_plot_fail("subslice in bits", arg);
+  }
+
+  //  [[%m ~] [0 2] dat] at bloq 5: two 32-bit bloqs where [dat] has them
+  //
+  {
+#ifdef VERE64
+    c3_w    dat_w = (c3_w)1 << 32;
+    u3_noun exm   = u3nc(5, 2);
+    u3_noun exf   = u3nt(u3i_word(dat_w), 5, 2);
+#else
+    c3_w    dat_w = 0x7fffffff;
+    u3_noun exm   = u3nc(5, 1);
+    u3_noun exf   = u3nt(dat_w, 5, 1);
+#endif
+    u3_noun pla = u3nl(u3nt(u3nc('m', u3_nul), u3nc(0, 2), u3i_word(dat_w)));
+    u3_noun met = u3qg_plot_met(5, pla);
+    u3_noun fax = u3qg_plot_fax(5, pla);
+
+    if ( (c3n == u3r_sing(exm, met)) || (c3n == u3r_sing(exf, fax)) ) {
+      fprintf(stderr, "test jets: plot: measured slice at bloq 5\r\n");
+      ret_i = 0;
+    }
+
+    u3z(pla); u3z(met); u3z(fax); u3z(exm); u3z(exf);
   }
 
   return ret_i;

@@ -79,29 +79,21 @@ _met_plat_m(c3_g a_g, c3_w fum_w, c3_w met_w, u3_atom vat)
     return 0;
   }
 
+  //  the slice's length in bloqs, as u3r_met() measures it, for any
+  //  word size
+  //
   {
-    c3_w gal_w = len_w - 1;
-    c3_w daz_w = wor_w;
-    c3_y   a_y = a_g;
+    c3_d bit_d = ((c3_d)(len_w - 1) << u3a_word_bits_log)
+               + c3_bits_word(wor_w);
+    c3_d met_d = (bit_d >> a_g) + !!(bit_d & (((c3_d)1 << a_g) - 1));
 
-    //  inlined from u3r_met
-    if (a_y < 5) {
-      c3_y max_y = (1 << a_y) - 1;
-      c3_y gow_y = 5 - a_y;
-
-      if (gal_w > ((UINT32_MAX - (32 + max_y)) >> gow_y)) {
-        return u3m_bail(c3__fail);
-      }
-
-      return (gal_w << gow_y)
-        + ((c3_bits_word(daz_w) + max_y)
-           >> a_y);
+#ifndef VERE64
+    if ( met_d > c3_w_max ) {
+      return (c3_w)u3m_bail(c3__fail);
     }
+#endif
 
-    {
-      c3_y gow_y = (a_y - 5);
-      return ((gal_w + 1) + ((1 << gow_y) - 1)) >> gow_y;
-    }
+    return (c3_w)met_d;
   }
 }
 
