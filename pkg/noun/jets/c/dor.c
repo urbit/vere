@@ -6,35 +6,24 @@
 #include "noun.h"
 
 
+  /* _cqc_dor_atom(): +dor's atom order, by value.
+  */
+  static c3_i
+  _cqc_dor_atom(u3_atom a, u3_atom b)
+  {
+    return u3r_comp(a, b);
+  }
+
+  /* u3qc_dor(): +dor. decided at the first unequal pair in a head-first
+  **   walk of both nouns, as u3qc_aor(); atoms by value.
+  */
   u3_noun
   u3qc_dor(u3_noun a,
            u3_noun b)
   {
-    if ( c3y == u3r_sing(a, b) ) {
-      return c3y;
-    }
-    else {
-      if ( c3y == u3ud(a) ) {
-        if ( c3y == u3ud(b) ) {
-          return u3qa_lth(a, b);
-        }
-        else {
-          return c3y;
-        }
-      }
-      else {
-        if ( c3y == u3ud(b) ) {
-          return c3n;
-        }
-        else {
-          if ( c3y == u3r_sing(u3h(a), u3h(b)) ) {
-            return u3qc_dor(u3t(a), u3t(b));
-          }
-          else return u3qc_dor(u3h(a), u3h(b));
-        }
-      }
-    }
+    return __( 0 >= u3r_rift(a, b, _cqc_dor_atom) );
   }
+
   u3_noun
   u3wc_dor(u3_noun cor)
   {
@@ -44,4 +33,3 @@
     b = u3t(u3h(u3t(cor)));
     return u3qc_dor(a, b);
   }
-

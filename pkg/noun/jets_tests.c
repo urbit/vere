@@ -1307,6 +1307,236 @@ _test_tree(void)
   return ret_i;
 }
 
+/* _ord_rand(): xorshift64*, from a fixed seed.
+*/
+static c3_d _ord_sed_d = 0x9e3779b97f4a7c15ULL;
+
+static c3_d
+_ord_rand(void)
+{
+  c3_d x_d = _ord_sed_d;
+  x_d ^= x_d >> 12;
+  x_d ^= x_d << 25;
+  x_d ^= x_d >> 27;
+  _ord_sed_d = x_d;
+  return x_d * 0x2545f4914f6cdd1dULL;
+}
+
+/* _ord_atom(): an atom from a set whose byte order (+aor) and value order
+**   (+dor) disagree, direct and indirect at either width.
+*/
+static u3_atom
+_ord_atom(void)
+{
+  switch ( _ord_rand() % 10 ) {
+    default:
+    case 0: return 0;
+    case 1: return 1;
+    case 2: return 0x100;
+    case 3: return 0x102;
+    case 4: return 0x201;
+    case 5: return u3i_chub(0x0100000000000002ULL);
+    case 6: return u3i_chub(0x0200000000000001ULL);
+    case 7: return u3i_chub(~0ULL);
+    case 8: return u3i_chub(~0ULL - 0xff);
+    case 9: {
+      c3_y buf_y[12] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0 };
+      buf_y[_ord_rand() % 12] ^= 0x80;
+      return u3i_bytes(12, buf_y);
+    }
+  }
+}
+
+/* _ord_noun(): a random noun at most [dep_w] deep.
+*/
+static u3_noun
+_ord_noun(c3_w dep_w)
+{
+  if ( !dep_w || !(_ord_rand() % 3) ) {
+    return _ord_atom();
+  }
+  else {
+    u3_noun hed = _ord_noun(dep_w - 1);
+    return u3nc(hed, _ord_noun(dep_w - 1));
+  }
+}
+
+/* _ord_copy(): [a] (RETAINED) rebuilt, sharing nothing but direct atoms.
+*/
+static u3_noun
+_ord_copy(u3_noun a)
+{
+  if ( c3y == u3a_is_cat(a) ) {
+    return a;
+  }
+  else if ( c3y == u3a_is_atom(a) ) {
+    c3_y buf_y[64];
+    c3_w len_w = u3r_met(3, a);
+    u3_assert( len_w <= sizeof(buf_y) );
+    u3r_bytes(0, len_w, buf_y, a);
+    return u3i_bytes(len_w, buf_y);
+  }
+  else {
+    u3_noun hed = _ord_copy(u3h(a));
+    return u3nc(hed, _ord_copy(u3t(a)));
+  }
+}
+
+/* _ord_mutate(): a copy of [a] (RETAINED) changed at one random place.
+*/
+static u3_noun
+_ord_mutate(u3_noun a)
+{
+  if ( (c3y == u3a_is_atom(a)) || !(_ord_rand() % 4) ) {
+    return _ord_noun(2);
+  }
+  else if ( _ord_rand() & 1 ) {
+    u3_noun hed = _ord_mutate(u3h(a));
+    return u3nc(hed, _ord_copy(u3t(a)));
+  }
+  else {
+    u3_noun hed = _ord_copy(u3h(a));
+    return u3nc(hed, _ord_mutate(u3t(a)));
+  }
+}
+
+/* _ord_ref_aor(): +aor as the arm is written.
+*/
+static c3_o
+_ord_ref_aor(u3_noun a, u3_noun b)
+{
+  if ( c3y == u3r_sing(a, b) ) return c3y;
+  if ( c3y == u3du(a) ) {
+    if ( c3y == u3ud(b) ) return c3n;
+    if ( c3y == u3r_sing(u3h(a), u3h(b)) ) {
+      return _ord_ref_aor(u3t(a), u3t(b));
+    }
+    return _ord_ref_aor(u3h(a), u3h(b));
+  }
+  if ( c3y == u3du(b) ) return c3y;
+  {
+    c3_w i_w;
+    for ( i_w = 0; ; i_w++ ) {
+      c3_y c_y = u3r_byte(i_w, a);
+      c3_y d_y = u3r_byte(i_w, b);
+      if ( c_y != d_y ) return __(c_y < d_y);
+    }
+  }
+}
+
+/* _ord_ref_dor(): +dor as the arm is written.
+*/
+static c3_o
+_ord_ref_dor(u3_noun a, u3_noun b)
+{
+  if ( c3y == u3r_sing(a, b) ) return c3y;
+  if ( c3y == u3du(a) ) {
+    if ( c3y == u3ud(b) ) return c3n;
+    if ( c3y == u3r_sing(u3h(a), u3h(b)) ) {
+      return _ord_ref_dor(u3t(a), u3t(b));
+    }
+    return _ord_ref_dor(u3h(a), u3h(b));
+  }
+  if ( c3y == u3du(b) ) return c3y;
+  return __(u3r_comp(a, b) < 0);
+}
+
+/* _ord_pair(): the jets against the arms, both ways round.
+*/
+static c3_i
+_ord_pair(const c3_c* nam_c, u3_noun a, u3_noun b)
+{
+  c3_i ret_i = 1;
+  c3_o ref_o, jet_o;
+
+#define _ORD_CHECK(arm, x, y)                                         \
+  ref_o = _ord_ref_##arm(x, y);                                       \
+  jet_o = u3qc_##arm(x, y);                                           \
+  if ( ref_o != jet_o ) {                                             \
+    fprintf(stderr, #arm ": %s: jet %s, arm %s\r\n", nam_c,           \
+                    _(jet_o) ? "&" : "|", _(ref_o) ? "&" : "|");      \
+    u3m_p("a", x);                                                    \
+    u3m_p("b", y);                                                    \
+    ret_i = 0;                                                        \
+  }
+
+  _ORD_CHECK(aor, a, b);
+  _ORD_CHECK(aor, b, a);
+  _ORD_CHECK(dor, a, b);
+  _ORD_CHECK(dor, b, a);
+
+#undef _ORD_CHECK
+
+  return ret_i;
+}
+
+/* _ord_spine(): [n] cells deep along a path set by [pat_w] (bit i: the
+**   i'th step goes into the head), the innermost noun [end] (TRANSFERRED),
+**   each off-path child the atom [i].
+*/
+static u3_noun
+_ord_spine(c3_w n_w, c3_w pat_w, u3_noun end)
+{
+  u3_noun pro = end;
+  c3_w    i_w;
+
+  for ( i_w = n_w; i_w--; ) {
+    pro = ( (pat_w >> (i_w % 32)) & 1 )
+          ? u3nc(pro, i_w)
+          : u3nc(i_w, pro);
+  }
+
+  return pro;
+}
+
+/* _test_order(): +aor and +dor against the arms: random pairs, copies,
+**   single changes, and deep pairs equal down to one place.
+*/
+static c3_i
+_test_order(void)
+{
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 20000; i_w++ ) {
+    u3_noun a = _ord_noun(6);
+    u3_noun b;
+
+    switch ( _ord_rand() % 3 ) {
+      default:
+      case 0: b = _ord_noun(6); break;
+      case 1: b = _ord_copy(a); break;
+      case 2: b = _ord_mutate(a); break;
+    }
+
+    ret_i &= _ord_pair("random", a, b);
+    u3z(a); u3z(b);
+  }
+
+  //  deep pairs, equal but at the bottom: a list (every step a tail), a
+  //  left-nested chain (every step a head), and a mixed path. built
+  //  apart, so equal only by value; and one a prefix of the other
+  //
+  {
+    c3_w pat_w[3] = { 0, 0xffffffff, 0x5a5a5a5a };
+    c3_w j_w;
+
+    for ( j_w = 0; j_w < 3; j_w++ ) {
+      u3_noun a = _ord_spine(2000, pat_w[j_w], 0x102);
+      u3_noun b = _ord_spine(2000, pat_w[j_w], 0x201);
+      u3_noun c = _ord_spine(2000, pat_w[j_w], u3nc(0, 0));
+      u3_noun d = _ord_copy(a);
+
+      ret_i &= _ord_pair("deep atoms", a, b);
+      ret_i &= _ord_pair("deep atom cell", a, c);
+      ret_i &= _ord_pair("deep equal", a, d);
+      u3z(a); u3z(b); u3z(c); u3z(d);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -1383,6 +1613,11 @@ _test_jets(void)
 
   if ( !_test_tree() ) {
     fprintf(stderr, "test jets: tree: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_order() ) {
+    fprintf(stderr, "test jets: order: failed\r\n");
     ret_i = 0;
   }
 

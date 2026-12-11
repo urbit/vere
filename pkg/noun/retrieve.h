@@ -295,6 +295,16 @@
           u3r_sing_imp(__a, __b);                                               \
         })
 
+      /* u3r_rift(): order nouns where they first differ.
+      **
+      **   Walks [a] and [b] head first, unifying as u3r_sing(), to their
+      **   first unequal pair: an atom comes before a cell, and two atoms
+      **   are ordered by [ord_f], which is 0 only for equal atoms. <0, 0
+      **   if [a] and [b] are equal, or >0.
+      */
+        c3_i
+        u3r_rift(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom));
+
       /* u3r_sing_c(): cord/C-string value equivalence.
       */
         c3_o
