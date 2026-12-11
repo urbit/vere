@@ -345,6 +345,7 @@ _test_chop_smol(c3_c* cap_c, c3_y val_y)
               fprintf(stderr, "[0x%" PRIxc3_w " 0x%" PRIxc3_w "] ", a_w[out_w], b_w[out_w]);
             }
             fprintf(stderr, "\r\n");
+            ret_i = 0;
           }
         }
       }
@@ -444,6 +445,7 @@ _test_chop_huge(c3_c* cap_c, c3_y val_y)
               fprintf(stderr, "[0x%" PRIxc3_w " 0x%" PRIxc3_w "] ", a_w[out_w], b_w[out_w]);
             }
             fprintf(stderr, "\r\n");
+            ret_i = 0;
           }
         }
       }
