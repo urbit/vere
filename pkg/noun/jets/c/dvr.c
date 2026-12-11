@@ -4,6 +4,7 @@
 #include "jets/w.h"
 
 #include "noun.h"
+#include "jets/a/divide.h"
 
 
   u3_noun
@@ -14,21 +15,13 @@
       return u3m_error("divide-by-zero");
     }
     else {
-      if ( _(u3a_is_cat(a)) && _(u3a_is_cat(b)) ) {
-        return u3nc(a / b, a % b);
-      }
-      else {
-        mpz_t a_mp, b_mp;
+      u3_atom q, r;
 
-        u3r_mp(a_mp, a);
-        u3r_mp(b_mp, b);
-
-        mpz_tdiv_qr(a_mp, b_mp, a_mp, b_mp);
-
-        return u3nc(u3i_mp(a_mp), u3i_mp(b_mp));
-      }
+      _cqa_divide(a, b, &q, &r);
+      return u3nc(q, r);
     }
   }
+
   u3_noun
   u3wc_dvr(u3_noun cor)
   {
