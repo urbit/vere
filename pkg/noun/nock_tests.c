@@ -1345,6 +1345,45 @@ _test_dir_bail(void)
   return ret_i;
 }
 
+/* _huge_bail(): u3m_soft_top() test fn: ask for the most words there
+**   are, and for the most less a page.
+*/
+static u3_noun
+_huge_bail(u3_noun arg)
+{
+  c3_w len_w = ( arg ) ? ((c3_w)0 - ((c3_w)1 << u3a_page) + 2) : ((c3_w)0 - 1);
+  c3_w* ptr_w = u3a_walloc(len_w);
+
+  return u3nc(u3a_outa(ptr_w), 0);
+}
+
+/* _test_huge_bail(): a request for more words than there are pages to
+**   number bails %meme; it isn't rounded to a few pages.
+*/
+static c3_i
+_test_huge_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  u3C.san_w = 0;
+
+  for ( c3_w i_w = 0; i_w < 2; i_w++ ) {
+    gon = u3m_soft_top(0, (1 << 18), _huge_bail, i_w, 0);
+
+    if ( (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon))) ) {
+      fprintf(stderr, "huge bail %" PRIc3_w ": no %%meme (%" PRIc3_w ")\r\n",
+                      i_w, (c3_w)u3h(gon));
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -1685,6 +1724,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test dir bail: ok\r\n");
+
+  if ( !_test_huge_bail() ) {
+    fprintf(stderr, "test huge bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test huge bail: ok\r\n");
 
   //  GC, failing on a leak
   //
