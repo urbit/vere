@@ -118,6 +118,9 @@
     u3_atom           rid;              //  client-supplied request id
     struct _u3_chan*  can_u;            //  connection backpointer
     struct _u3_cran*  nex_u;            //  next pointer
+    struct _u3_conn*  con_u;            //  device backpointer
+    struct _u3_cran*  dep_u;            //  prev in device's list
+    struct _u3_cran*  den_u;            //  next in device's list
   } u3_cran;
 
 /* u3_chan: incoming control plane connection.
@@ -151,6 +154,7 @@
     struct _u3_shan*  san_u;            //  server reference
     u3_cue_xeno*      sil_u;            //  cue handle
     c3_o              kan_o;            //  %khan present?
+    struct _u3_cran*  ran_u;            //  requests, closed chans' included
   } u3_conn;
 
 static const c3_c URB_SOCK_PATH[] = ".urb/conn.sock";
@@ -444,6 +448,35 @@ _conn_moor_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
   _conn_close_chan(san_u, can_u);
 }
 
+/* _conn_free_cran(): unlist request from its device and free it
+**                    (does not u3z rid.)
+*/
+static void
+_conn_free_cran(u3_cran* ran_u)
+{
+  u3_conn* con_u = ran_u->con_u;
+
+  //  the device is gone (see _conn_io_exit()).
+  //
+  if ( !con_u ) {
+    c3_free(ran_u);
+    return;
+  }
+
+  if ( ran_u->dep_u ) {
+    ran_u->dep_u->den_u = ran_u->den_u;
+  }
+  else {
+    con_u->ran_u = ran_u->den_u;
+  }
+
+  if ( ran_u->den_u ) {
+    ran_u->den_u->dep_u = ran_u->dep_u;
+  }
+
+  c3_free(ran_u);
+}
+
 /* _conn_drop_cran(): finalize/remove request from chan (does not u3z rid.)
 */
 static void
@@ -464,7 +497,7 @@ _conn_drop_cran(u3_chan* can_u, u3_cran* ran_u)
       }
     }
   }
-  c3_free(ran_u);
+  _conn_free_cran(ran_u);
 }
 
 /* _conn_peek_cb(): scry result handler.
@@ -478,7 +511,7 @@ _conn_peek_cb(void* ptr_v, u3_noun res)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
     u3z(res); return;
   }
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__peek, res));
@@ -498,7 +531,7 @@ _conn_ovum_bail(u3_ovum* egg_u, u3_noun lud)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
     u3z(lud); u3_ovum_free(egg_u); return;
   }
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__bail, lud));
@@ -528,7 +561,7 @@ _conn_ovum_news(u3_ovum* egg_u, u3_ovum_news new_e)
       _conn_chan_done(can_u, 0);
     }
     else {
-      u3z(ran_u->rid); c3_free(ran_u);
+      u3z(ran_u->rid); _conn_free_cran(ran_u);
     }
   }
 }
@@ -540,10 +573,20 @@ _conn_make_cran(u3_chan* can_u, u3_atom rid)
 {
   u3_cran*  ran_u = c3_calloc(sizeof(*ran_u));
 
+  u3_conn*  con_u = can_u->san_u->con_u;
+
   ran_u->rid = rid;
   ran_u->can_u = can_u;
   ran_u->nex_u = can_u->ran_u;
   can_u->ran_u = ran_u;
+
+  ran_u->con_u = con_u;
+  ran_u->den_u = con_u->ran_u;
+  if ( con_u->ran_u ) {
+    con_u->ran_u->dep_u = ran_u;
+  }
+  con_u->ran_u = ran_u;
+
   return ran_u;
 }
 
@@ -556,7 +599,7 @@ _conn_peel_quiz_cb(c3_m mot_m, void* ptr_v, u3_noun res)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
     u3z(res); return;
   }
 
@@ -1080,8 +1123,46 @@ _conn_io_exit(u3_auto* car_u)
     }
   }
 
+  //  requests still waiting outlive the device: detach them.
+  //
+  {
+    u3_cran* ran_u = con_u->ran_u;
+
+    while ( ran_u ) {
+      u3_cran* nex_u = ran_u->den_u;
+      ran_u->con_u = 0;
+      ran_u->dep_u = ran_u->den_u = 0;
+      ran_u = nex_u;
+    }
+    con_u->ran_u = 0;
+  }
+
   u3s_cue_xeno_done(con_u->sil_u);
   c3_free(con_u);
+}
+
+/* _conn_io_mark(): mark the ids of requests in progress.
+*/
+static u3m_quac**
+_conn_io_mark(u3_auto* car_u, c3_w *out_w)
+{
+  u3_conn*   con_u = (u3_conn*)car_u;
+  u3m_quac** all_u = c3_malloc(2 * sizeof(*all_u));
+
+  all_u[0] = c3_malloc(sizeof(**all_u));
+  all_u[0]->nam_c = strdup("request ids");
+  all_u[0]->siz_w = 0;
+  all_u[0]->qua_u = 0;
+
+  for ( u3_cran* ran_u = con_u->ran_u; ran_u; ran_u = ran_u->den_u ) {
+    all_u[0]->siz_w += 4 * u3a_mark_noun(ran_u->rid);
+  }
+
+  all_u[1] = 0;
+
+  *out_w = all_u[0]->siz_w;
+
+  return all_u;
 }
 
 /* u3_conn(): initialize control plane socket.
@@ -1105,6 +1186,7 @@ u3_conn_io_init(u3_pier* pir_u)
   car_u->liv_o = c3n;
   car_u->io.talk_f = _conn_io_talk;
   car_u->io.kick_f = _conn_io_kick;
+  car_u->io.mark_f = _conn_io_mark;
   car_u->io.exit_f = _conn_io_exit;
 
   gettimeofday(&tim_u, 0);
