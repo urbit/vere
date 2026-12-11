@@ -1290,6 +1290,61 @@ _test_wide_bail(void)
   return ret_i;
 }
 
+/* _dir_bail(): u3m_soft_top() test fn: on a road with a heap and a few
+**   pages of room, ask for an allocation whose page directory alone
+**   doesn't fit. _wide_love() reads the road's hat as its exit starts.
+*/
+static u3_noun
+_dir_bail(u3_noun arg)
+{
+  u3_noun cel = u3nc(1, 2);
+  c3_w    roo_w;
+
+  //  all but a hundred pages, in one allocation the directory has room
+  //  for (the loom is too small to need a bigger one)
+  //
+  roo_w = u3a_open(u3R) >> u3a_page;
+  u3_assert( roo_w > 200 );
+  (void)u3a_walloc((roo_w - 100) << u3a_page);
+
+  _wide_rod_u = u3R;
+  _wide_was_p = u3R->hat_p;
+
+  //  a directory for this many pages is a hundred and two pages
+  //
+  (void)u3a_walloc(((c3_w)102 << u3a_page) << u3a_page);
+  return cel;
+}
+
+/* _test_dir_bail(): an allocation whose directory doesn't fit leaves the
+**   hat where it was.
+*/
+static c3_i
+_test_dir_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  _wide_was_p = _wide_now_p = 0;
+
+  u3C.san_w  = 0;
+  u3m_Love_f = _wide_love;
+  gon = u3m_soft_top(0, (1 << 18), _dir_bail, 0, 0);
+  u3m_Love_f = 0;
+  u3C.san_w  = san_w;
+
+  if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+     || !_wide_was_p || (_wide_was_p != _wide_now_p) )
+  {
+    fprintf(stderr, "dir bail: hat %" PRIxc3_w " then %" PRIxc3_w "\r\n",
+                    _wide_was_p, _wide_now_p);
+    ret_i = 0;
+  }
+  u3z(gon);
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -1624,6 +1679,12 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test wide bail: ok\r\n");
+
+  if ( !_test_dir_bail() ) {
+    fprintf(stderr, "test dir bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test dir bail: ok\r\n");
 
   //  GC, failing on a leak
   //
