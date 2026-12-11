@@ -2096,7 +2096,7 @@ _cw_meld(c3_i argc, c3_c* argv[])
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w = u3_meld_all(stderr, opt_w);
 
     _cw_measure_note(log_u, "meld", opt_w, bef_d, gan_w);
@@ -2264,7 +2264,7 @@ _cw_melt(c3_i argc, c3_c* argv[])
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w;
 
     u3_melt_pick(pax_c, pax_w);
@@ -2541,7 +2541,7 @@ _cw_pack(c3_i argc, c3_c* argv[])
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w = u3m_pack();
 
     _cw_measure_note(log_u, "pack", 0, bef_d, gan_w);

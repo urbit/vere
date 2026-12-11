@@ -3392,6 +3392,17 @@ _cm_pack_rewrite(void)
   u3a_rewrite_compact();
 }
 
+/* _cm_pack_step(): add the time since [now_d] to a pack step's.
+*/
+static void
+_cm_pack_step(c3_w i_w, c3_d* now_d)
+{
+  c3_d nex_d = u3e_measure_us();
+
+  u3e_Toil.pak_d[i_w] += nex_d - *now_d;
+  *now_d = nex_d;
+}
+
 /* u3m_pack: compact (defragment) memory, returns u3a_open delta.
 */
 c3_w
@@ -3399,28 +3410,38 @@ u3m_pack(void)
 {
   c3_w pre_w = u3a_open(u3R);
   c3_y pha_y = u3e_Phase;
+  c3_d now_d = u3e_measure_us();
 
   u3e_Phase = u3e_pha_pack;
+
+  if ( !u3e_Toil.pre_w ) {
+    u3e_Toil.pre_w = u3R->hep.len_w;
+  }
 
   //  reclaim first, to free space, and discard anything we can't/don't rewrite
   //
   u3m_reclaim();
+  _cm_pack_step(0, &now_d);
 
   //  sweep the heap, finding and saving new locations
   //
   u3a_pack_seek(u3R);
+  _cm_pack_step(1, &now_d);
 
   //  trace roots, rewriting inner pointers
   //
   _cm_pack_rewrite();
+  _cm_pack_step(2, &now_d);
 
   //  sweep the heap, relocating objects to their new locations
   //
   u3a_pack_move(u3R);
+  _cm_pack_step(3, &now_d);
 
   //  the home-road hashcons set refers to old locations
   //
   u3m_sole_ream();
+  _cm_pack_step(4, &now_d);
 
   u3e_Phase = pha_y;
   return (u3a_open(u3R) - pre_w);

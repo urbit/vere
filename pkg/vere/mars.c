@@ -786,7 +786,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         }
 
         case c3__pack: {
-          c3_d bef_d = u3e_measure_ms();
+          c3_d bef_d = u3e_measure_open();
           c3_w gan_w;
 
           u3z(jar);
@@ -819,7 +819,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
           }
           u3z(jar);
           {
-            c3_d bef_d = u3e_measure_ms();
+            c3_d bef_d = u3e_measure_open();
             c3_w gan_w = u3_meld_all(stderr, opt_w);
 
             u3e_measure_op("meld", "live", opt_w, bef_d, gan_w);
@@ -919,7 +919,7 @@ _mars_post(u3_mars* mar_u)
   }
 
   if ( mar_u->fag_w & _mars_fag_hit0 ) {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w;
 
     if ( u3C.wag_h & u3o_verbose ) {
@@ -1636,7 +1636,7 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
           //  XX pack before meld?
           //
           {
-            c3_d bef_d = u3e_measure_ms();
+            c3_d bef_d = u3e_measure_open();
             c3_w gan_w;
 
             if ( u3C.wag_h & u3o_auto_meld ) {

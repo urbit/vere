@@ -149,6 +149,7 @@ u3e_pool u3e_Pool;
 ///
 volatile c3_y u3e_Phase;
 u3e_meter     u3e_Meter;
+u3e_toil      u3e_Toil;
 
 static c3_h _ce_muk_page(void* ptr_v);
 
@@ -323,6 +324,33 @@ _ce_meas_faults(c3_d* flt_d)
       flt_d[1] = (c3_d)rus_u.ru_majflt;
     }
   }
+#endif
+}
+
+/* _ce_meas_peak(): the most this process has had resident, in bytes;
+**                  0 where the system doesn't say.
+*/
+static c3_d
+_ce_meas_peak(void)
+{
+#if defined(U3_OS_windows)
+  PROCESS_MEMORY_COUNTERS mem_u;
+
+  if ( K32GetProcessMemoryInfo(GetCurrentProcess(), &mem_u, sizeof(mem_u)) ) {
+    return (c3_d)mem_u.PeakWorkingSetSize;
+  }
+  return 0;
+#else
+  struct rusage rus_u;
+
+  if ( getrusage(RUSAGE_SELF, &rus_u) ) {
+    return 0;
+  }
+#  if defined(U3_OS_osx)
+  return (c3_d)rus_u.ru_maxrss;
+#  else
+  return (c3_d)rus_u.ru_maxrss << 10;
+#  endif
 #endif
 }
 
@@ -558,9 +586,14 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
     return;
   }
 
-  fprintf(fil_u, "S %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+  //  S: the event, the time, the patch's pages, free pages skipped,
+  //  tasks, and the image's pages after this save
+  //
+  fprintf(fil_u, "S %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 "\n",
                  (c3_d)u3A->eve_d, (c3_d)time(0),
-                 (c3_d)pgs_w, (c3_d)sip_w, _ce_meas.tak_d);
+                 (c3_d)pgs_w, (c3_d)sip_w, _ce_meas.tak_d,
+                 (c3_d)u3P.img_u.pgs_w);
 
   //  J: events computed, failed events and peeks: count and
   //  microseconds of each; the longest event; and how long this save
@@ -1216,9 +1249,22 @@ u3e_measure_us(void)
   return ((c3_d)tim_u.tv_sec * 1000000) + (c3_d)tim_u.tv_usec;
 }
 
+/* u3e_measure_open(): begin a pack, meld or melt.
+*/
+c3_d
+u3e_measure_open(void)
+{
+  memset(&u3e_Toil, 0, sizeof(u3e_Toil));
+  return u3e_measure_ms();
+}
+
 /* _ce_meas_op(): write an O line: time, event, operation, why, melt
 **                options, milliseconds taken, words freed (negative
 **                if the operation shrank free space, as a melt can).
+**                then fields by name: the image's pages; home heap
+**                pages before and after; pages the next save will
+**                write; milliseconds by step; and the most the process
+**                has had resident, in bytes. call on the home road.
 */
 static void
 _ce_meas_op(FILE*       fil_u,
@@ -1231,9 +1277,20 @@ _ce_meas_op(FILE*       fil_u,
   c3_d now_d = u3e_measure_ms();
 
   fprintf(fil_u, "O %" PRIu64 " %" PRIu64 " %s %s %" PRIu64
-                 " %" PRIu64 " %" PRIi64 "\n",
+                 " %" PRIu64 " %" PRIi64,
                  now_d / 1000, (c3_d)u3A->eve_d, op_c, why_c,
                  (c3_d)opt_w, now_d - bef_d, (c3_ds)(c3_ws)gan_w);
+  fprintf(fil_u, " image=%" PRIu64 " before=%" PRIu64 " after=%" PRIu64
+                 " dirty=%" PRIu64,
+                 (c3_d)u3P.img_u.pgs_w, (c3_d)u3e_Toil.pre_w,
+                 (c3_d)u3R->hep.len_w, (c3_d)u3e_dirty());
+  fprintf(fil_u, " melt=%" PRIu64 " reclaim=%" PRIu64 " seek=%" PRIu64
+                 " rewrite=%" PRIu64 " move=%" PRIu64 " ream=%" PRIu64
+                 " peak=%" PRIu64 "\n",
+                 u3e_Toil.mel_d / 1000, u3e_Toil.pak_d[0] / 1000,
+                 u3e_Toil.pak_d[1] / 1000, u3e_Toil.pak_d[2] / 1000,
+                 u3e_Toil.pak_d[3] / 1000, u3e_Toil.pak_d[4] / 1000,
+                 _ce_meas_peak());
   fflush(fil_u);
 }
 
