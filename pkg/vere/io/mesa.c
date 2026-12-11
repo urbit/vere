@@ -328,7 +328,9 @@ typedef struct _u3_pend_req {
   c3_d                   pek_d;
   //  stats TODO: use
   c3_d                   beg_d; // date when request began
-  arena                  are_u;
+  c3_o                   ver_o; // authenticator verified, buffers allocated
+  arena                  are_u; // request state, allocated on first page
+  arena                  bod_u; // message-sized buffers, allocated once verified
 } u3_pend_req;
 
 /*
@@ -634,6 +636,9 @@ _mesa_get_request(u3_mesa* sam_u, u3_mesa_name* nam_u) {
 static void
 _mesa_del_request_cb(uv_handle_t* han_u) {
   u3_pend_req* req_u = han_u->data;
+  //  .req_u itself lives in .are_u: free it last
+  //
+  arena_free(&req_u->bod_u);
   arena_free(&req_u->are_u);
 }
 
@@ -2042,6 +2047,35 @@ _mesa_request_next_fragments(u3_mesa* sam_u,
   }
 }
 
+/* _mesa_req_pact_alloc(): allocate the message-sized buffers of a request,
+**   once its authenticator has been verified.
+*/
+static c3_o
+_mesa_req_pact_alloc(u3_pend_req* req_u)
+{
+  if ( c3y == req_u->ver_o ) {
+    return c3y;
+  }
+
+  //  XX the factor of 5 predates this split, and is generous
+  //
+  req_u->bod_u = arena_create(5*req_u->tob_d);
+
+  if ( !req_u->bod_u.dat ) {
+    return c3n;
+  }
+
+  req_u->dat_y = new(&req_u->bod_u, c3_y, req_u->tob_d);
+  req_u->mis_u = new(&req_u->bod_u, lss_pair, req_u->tof_d);
+  memset(req_u->mis_u, 0, sizeof(lss_pair)*req_u->tof_d);
+  req_u->wat_u = new(&req_u->bod_u, u3_pact_stat, req_u->tof_d + 2);
+  bitset_init(&req_u->was_u, req_u->tof_d, &req_u->bod_u);
+  req_u->pek_c = new(&req_u->bod_u, c3_c, req_u->pek_d);
+
+  req_u->ver_o = c3y;
+  return c3y;
+}
+
 static void
 _mesa_veri_scry_cb(void* vod_p, u3_noun nun)
 {
@@ -2052,7 +2086,15 @@ _mesa_veri_scry_cb(void* vod_p, u3_noun nun)
     return;
   }
   else if ( c3y == nun ) {  // XX
-    _mesa_request_next_fragments(ver_u->sam_u, req_u, ver_u->lan_u);
+    //  only now is the claimed message size trusted enough to allocate for
+    //
+    if ( c3n == _mesa_req_pact_alloc(req_u) ) {
+      u3l_log("mesa: no memory for %" PRIu64 " byte message", req_u->tob_d);
+      _mesa_del_request(ver_u->sam_u, &ver_u->nam_u);
+    }
+    else {
+      _mesa_request_next_fragments(ver_u->sam_u, req_u, ver_u->lan_u);
+    }
   }
   else if ( c3n == nun ) {
     u3l_log("mesa: packet auth failed verification");
@@ -2098,9 +2140,42 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
     return; // TODO: handle like other auth failures
   }
 
-  arena are_u = arena_create(5*dat_u->tob_d);
+  //  the fragment count must fit the bitset and the lss verifier, and the
+  //  buffer size must not overflow: drop the page, don't assert on it
+  //
+  if (  (tof_d > UINT32_MAX)
+     || (dat_u->tob_d > (c3_d)(PTRDIFF_MAX / 5)) )
+  {
+    MESA_LOG(sam_u, STRANGE);
+    return;
+  }
+
+  //  nothing here is authenticated yet: the page's root is verified by
+  //  the %veri scry below. until then, allocate only what that takes
+  //  (the name, the proof, the verifier), which is logarithmic in the
+  //  claimed size. the message-sized buffers wait for the verdict, in
+  //  _mesa_req_pact_alloc()
+  //
+  arena are_u;
+  {
+    ptrdiff_t siz_i = sizeof(u3_pend_req)
+                    + sizeof(u3_mesa_pict)
+                    + sizeof(u3_mesa_name) + nam_u->str_u.len_h
+                    + (sizeof(lss_hash) * pof_d)
+                    + sizeof(lss_verifier)
+                    + (sizeof(lss_pair) * (c3_bits_half((c3_h)tof_d) + 1))
+                    + 4096;  //  alignment and slack
+    are_u = arena_create(siz_i);
+  }
+
+  if ( !are_u.dat ) {
+    return;
+  }
+
   u3_pend_req* req_u = new(&are_u, u3_pend_req, 1);
   req_u->are_u = are_u;
+  req_u->bod_u = (arena){0};
+  req_u->ver_o = c3n;
   req_u->pic_u = new(&req_u->are_u, u3_mesa_pict, 1);
   req_u->pic_u->sam_u = sam_u;
   req_u->pic_u->pac_u.hed_u.typ_y = PACT_PEEK;
@@ -2119,11 +2194,10 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
   req_u->out_d = 0;
   req_u->tof_d = mesa_num_leaves(dat_u->tob_d); // NOTE: only correct for bloq 13!
   assert( req_u->tof_d != 1 ); // these should be injected directly by _mesa_hear_page
-  req_u->dat_y = new(&req_u->are_u, c3_y, dat_u->tob_d);
-  req_u->mis_u = new(&req_u->are_u, lss_pair, tof_d);
-  memset(req_u->mis_u, 0, sizeof(lss_pair)*tof_d);
-  req_u->wat_u = new(&req_u->are_u, u3_pact_stat, req_u->tof_d + 2);
-  bitset_init(&req_u->was_u, req_u->tof_d, &req_u->are_u);
+  req_u->dat_y = 0;
+  req_u->mis_u = 0;
+  req_u->wat_u = 0;
+  req_u->was_u = (u3_bitset){0};
 
   // TODO: handle restart
   // u3_assert( nam_u->fra_w == 0 );
@@ -2145,7 +2219,7 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
 
   req_u->pek_h = pek_h;
   req_u->pek_d = pek_d;
-  req_u->pek_c = new(&req_u->are_u, c3_c, pek_d);
+  req_u->pek_c = 0;
 
   req_u->per_u = per_u;
 
@@ -2346,6 +2420,13 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
 
   if ( c3y == nam_u->nit_o ) {
     /* u3l_log("dupe init"); */
+    return;
+  }
+
+  //  no fragment was requested before the authenticator is verified, and
+  //  there are no buffers to put one in
+  //
+  if ( c3n == req_u->ver_o ) {
     return;
   }
 
