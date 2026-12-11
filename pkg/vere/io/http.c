@@ -48,6 +48,7 @@ typedef struct _u3_h2o_serv {
       struct _u3_httd* htd_u;           //  device backpointer
       u3_noun          pax;             //  partial scry path
       c3_o             las_o;           //  was scry at now
+      c3_o             aut_o;           //  scried as authenticated
       struct _u3_preq* pre_u;           //  prev in device's list
       struct _u3_preq* nex_u;           //  next in device's list
     } u3_preq;
@@ -820,6 +821,7 @@ _http_preq_new(u3_httd* htd_u, u3_hreq* req_u, u3_noun pax)
   peq_u->htd_u = htd_u;
   peq_u->pax   = pax;
   peq_u->las_o = c3n;
+  peq_u->aut_o = c3n;
 
   peq_u->nex_u = htd_u->peq_u;
   if ( htd_u->peq_u ) {
@@ -860,8 +862,6 @@ _http_scry_cb(void* vod_p, u3_noun nun)
   u3_preq* peq_u = vod_p;
   u3_httd* htd_u = peq_u->htd_u;
   u3_hreq* req_u = peq_u->req_u;
-  u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
-  c3_o auth = _http_req_is_auth(fig_u, req_u->rec_u);
 
   if ( req_u ) {
     u3_assert(u3_rsat_peek == req_u->sat_e);
@@ -873,7 +873,7 @@ _http_scry_cb(void* vod_p, u3_noun nun)
   if (  (c3n == peq_u->las_o)
      && (u3_nul != nun) )
   {
-    u3_noun key = u3nc(auth, u3k(peq_u->pax));
+    u3_noun key = u3nc(peq_u->aut_o, u3k(peq_u->pax));
     u3h_put(htd_u->nax_p, key, nun);
     u3z(key);
   }
@@ -1100,14 +1100,15 @@ _http_req_dispatch(u3_hreq* req_u, u3_noun req)
         return;
       }
 
-      req_u->peq_u = _http_preq_new(htd_u, req_u, u3_nul);
-      req_u->peq_u->las_o = las_o;
-      req_u->sat_e = u3_rsat_peek;
-
       u3_hfig* fig_u = &req_u->hon_u->htp_u->htd_u->fig_u;
       h2o_req_t* rec_u = req_u->rec_u;
 
-      u3_noun gang = ( _(_http_req_is_auth(fig_u, rec_u)) )
+      req_u->peq_u = _http_preq_new(htd_u, req_u, u3_nul);
+      req_u->peq_u->las_o = las_o;
+      req_u->peq_u->aut_o = _http_req_is_auth(fig_u, rec_u);
+      req_u->sat_e = u3_rsat_peek;
+
+      u3_noun gang = ( _(req_u->peq_u->aut_o) )
                    ? u3nc(u3_nul, u3_nul)
                    : u3_nul;
       
