@@ -1103,7 +1103,13 @@ _mesa_burn_misorder_queue(u3_pend_req* req_u, c3_y boq_y, c3_h ack_h)
   for ( num_d = 0; (num_d + ack_h) < max_d; num_d++ ) {
     c3_h siz_h = (1 << (boq_y - 3));  // XX
     c3_y* fra_y = req_u->dat_y + (siz_h * (ack_h + num_d));
-    c3_h len_h = (num_d + ack_h) == (max_d - 1) ? req_u->tob_d % 1024 : 1024;
+    //  the last leaf holds the remainder, or a whole leaf when the
+    //  message is an exact multiple of the leaf size
+    //
+    c3_h len_h = 1024;
+    if ( ((num_d + ack_h) == (max_d - 1)) && (req_u->tob_d % 1024) ) {
+      len_h = req_u->tob_d % 1024;
+    }
     lss_pair* pur_u =  &req_u->mis_u[ack_h + num_d];
     lss_pair* par_u = (0 == memcmp(pur_u, &(lss_pair){0}, sizeof(lss_pair))) ? NULL : &req_u->mis_u[ack_h + num_d];
     if ( c3n == bitset_has(&req_u->was_u, (num_d + ack_h)) ) {
