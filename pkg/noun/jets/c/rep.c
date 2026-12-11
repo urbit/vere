@@ -151,7 +151,7 @@ _block_rep(u3_atom a,
         return 0;
       }
 
-      u3i_slab_init(&sab_u, a_g, tot_w);
+      u3i_slab_bare(&sab_u, a_g, tot_w);
     }
 
     /* Chop the list atoms in.
@@ -211,7 +211,7 @@ u3qc_rep(u3_atom a,
   }
 
   u3i_slab sab_u;
-  u3i_slab_init(&sab_u, a, sep_w);
+  u3i_slab_bare(&sab_u, a, sep_w);
   c3_w    i_w = 0;
   
   while ( u3_nul != c ) {

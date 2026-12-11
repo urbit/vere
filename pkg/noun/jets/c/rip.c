@@ -184,7 +184,7 @@ u3qc_rip(u3_atom a,
 
   //for (c3_w i_w = 0; i_w < len_w; i_w++) {
   for (c3_w i_w = len_w; 0 < i_w; i_w--) {
-    u3i_slab_init(&sab_u, a, b);
+    u3i_slab_bare(&sab_u, a, b);
     u3r_chop(a, (i_w - 1) * b, b, 0, sab_u.buf_w, c);
     //*lit = u3i_defcons(&hed, &tal);
     //*hed = u3i_slab_mint(&sab_u);
