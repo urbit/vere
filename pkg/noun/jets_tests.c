@@ -1860,6 +1860,72 @@ _test_order(void)
   return ret_i;
 }
 
+/* _plot_fax_soft(), _plot_met_soft(): +fax:plot and +met:plot under
+**                                     u3m_soft(), on [a b].
+*/
+static u3_noun
+_plot_fax_soft(u3_noun arg)
+{
+  u3_noun pro = u3qg_plot_fax(u3h(arg), u3t(arg));
+  u3z(arg);
+  return pro;
+}
+
+static u3_noun
+_plot_met_soft(u3_noun arg)
+{
+  u3_noun pro = u3qg_plot_met(u3h(arg), u3t(arg));
+  u3z(arg);
+  return pro;
+}
+
+/* _test_plot_fail(): +fax:plot and +met:plot of [arg] both bail %fail.
+*/
+static c3_i
+_test_plot_fail(const c3_c* cap_c, u3_noun arg)
+{
+  c3_i    ret_i = 1;
+  u3_noun fax = u3m_soft(0, _plot_fax_soft, u3k(arg));
+  u3_noun met = u3m_soft(0, _plot_met_soft, arg);
+
+  if ( (c3__fail != u3h(fax)) || (c3__fail != u3h(met)) ) {
+    fprintf(stderr, "test jets: plot: %s: expected %%fail\r\n", cap_c);
+    ret_i = 0;
+  }
+
+  u3z(fax); u3z(met);
+  return ret_i;
+}
+
+/* _test_plot(): lengths that don't fit a word bail, where they wrapped
+**               (writing past +fax's slab, a wrong length from +met).
+*/
+static c3_i
+_test_plot(void)
+{
+  c3_i ret_i = 1;
+
+  //  three prefix fields of the largest direct step, at bloq 0
+  //
+  {
+    u3_noun fel = u3nc(u3a_direct_max, 1);
+    u3_noun arg = u3nc(0, u3nl(u3k(fel), u3k(fel), u3k(fel)));
+    u3z(fel);
+    ret_i &= _test_plot_fail("prefix sum", arg);
+  }
+
+  //  a subslice of that many 64-bit bloqs, in bits
+  //
+  {
+    u3_noun sub = u3nc(6, u3nl(u3nc(u3a_direct_max, 1)));
+    u3_noun arg = u3nc(0, u3nl(u3nt(u3nc('s', u3_nul), u3h(sub), u3k(u3t(sub)))));
+    u3z(sub);
+    ret_i &= _test_plot_fail("subslice in bits", arg);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -1889,6 +1955,11 @@ _test_jets(void)
   
   if ( !_test_json_en_size() ) {
     fprintf(stderr, "test jets: json_en_size: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_plot() ) {
+    fprintf(stderr, "test jets: plot: failed\r\n");
     ret_i = 0;
   }
 

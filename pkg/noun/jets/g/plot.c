@@ -5,6 +5,52 @@
 
 #include "noun.h"
 
+/* _plot_add(): a length plus a length, bailing where the sum wraps.
+**
+**   Each length is summed twice, sizing the slab and placing what
+**   is written into it: a wrapped sum sizes the slab short of the
+**   places written.
+*/
+static inline c3_w
+_plot_add(c3_w a_w, c3_w b_w)
+{
+  c3_w c_w;
+
+  if ( __builtin_add_overflow(a_w, b_w, &c_w) ) {
+    return (c3_w)u3m_bail(c3__fail);
+  }
+
+  return c_w;
+}
+
+/* _plot_rig(): a length of [foq_g] bloqs in [toq_g] bloqs, rounded up,
+**              bailing where it doesn't fit a word.
+*/
+static inline c3_w
+_plot_rig(c3_g foq_g, c3_w sep_w, c3_g toq_g)
+{
+  if ( foq_g >= toq_g ) {
+    c3_g dif_g = foq_g - toq_g;
+
+    if ( dif_g && sep_w
+       && ((dif_g >= u3a_word_bits) || (sep_w >> (u3a_word_bits - dif_g))) )
+    {
+      return (c3_w)u3m_bail(c3__fail);
+    }
+
+    return ( dif_g ) ? (sep_w << dif_g) : sep_w;
+  }
+  else {
+    c3_g dif_g = toq_g - foq_g;
+
+    if ( dif_g >= u3a_word_bits ) {
+      return !!sep_w;
+    }
+
+    return (sep_w >> dif_g) + !!(sep_w & (((c3_w)1 << dif_g) - 1));
+  }
+}
+
 // XX optimize
 //
 static c3_w
@@ -87,7 +133,7 @@ _met_pair(c3_g* las_g,
   a_g = (c3_g)a_p;
 
   if ( las_g && (a_g != *las_g) ) {
-    sep_w = u3qc_rig_s(*las_g, sep_w, a_g);  // XX overflow
+    sep_w = _plot_rig(*las_g, sep_w, a_g);
   }
 
   *new_g = a_g;
@@ -109,7 +155,7 @@ _met_list(c3_g    a_g,
       //  ?@  i.b.p
       if ( c3y == u3a_is_atom(i) ) {
         met_w  = u3r_met(a_g, i);
-        sep_w += met_w;  // XX overflow
+        sep_w  = _plot_add(sep_w, met_w);
       }
       else {
         u3_noun i_i, t_i;
@@ -122,7 +168,7 @@ _met_list(c3_g    a_g,
           }
 
           met_w  = (c3_w)i_i;
-          sep_w += met_w; // XX overflow
+          sep_w  = _plot_add(sep_w, met_w);
         }
         else {
           u3_noun  l, r;
@@ -142,7 +188,7 @@ _met_list(c3_g    a_g,
             }
 
             met_w  = (c3_w)q_p_t_i;
-            sep_w += met_w; // XX overflow
+            sep_w  = _plot_add(sep_w, met_w);
           }
           //  ?=([%m ~] -.i.b.p)
           else if ( (c3y == cel_o) && ('m' == l) && (u3_nul == r) ) {
@@ -158,7 +204,7 @@ _met_list(c3_g    a_g,
             }
 
             met_w  = _met_plat_m(a_g, (c3_w)p_p_t_i, (c3_w)q_p_t_i, q_t_i);
-            sep_w += met_w; // XX overflow
+            sep_w  = _plot_add(sep_w, met_w);
           }
           //  ?=([%s ~] -.i.b.p) (assumed)
           else {
@@ -168,7 +214,7 @@ _met_list(c3_g    a_g,
             sep_w = _met_pair(&a_g, sep_w, l, r, &new_g);
 
             if ( new_g != a_g ) {
-              sep_w = u3qc_rig_s(new_g, sep_w, a_g); // XX overflow
+              sep_w = _plot_rig(new_g, sep_w, a_g);
             }
           }
         }
@@ -210,7 +256,7 @@ _fax_pair(u3i_slab* sab_u,
   a_g = (c3_g)a_p;
 
   if ( las_g && (a_g != *las_g) ) {
-    sep_w = u3qc_rig_s(*las_g, sep_w, a_g);  // XX overflow
+    sep_w = _plot_rig(*las_g, sep_w, a_g);
   }
 
   *new_g = a_g;
@@ -236,7 +282,7 @@ _fax_list(u3i_slab* sab_u,
 
         u3r_chop(a_g, 0, met_w, sep_w, sab_u->buf_w, i);
 
-        sep_w += met_w;  // XX overflow
+        sep_w  = _plot_add(sep_w, met_w);
       }
       else {
         u3_noun i_i, t_i;
@@ -252,7 +298,7 @@ _fax_list(u3i_slab* sab_u,
 
           u3r_chop(a_g, 0, met_w, sep_w, sab_u->buf_w, u3x_atom(t_i));
 
-          sep_w += met_w; // XX overflow
+          sep_w  = _plot_add(sep_w, met_w);
         }
         else {
           u3_noun  l, r;
@@ -275,7 +321,7 @@ _fax_list(u3i_slab* sab_u,
 
             u3r_chop(a_g, (c3_w)p_p_t_i, met_w, sep_w, sab_u->buf_w, q_t_i);
 
-            sep_w += met_w; // XX overflow
+            sep_w  = _plot_add(sep_w, met_w);
           }
           //  ?=([%m ~] -.i.b.p)
           else if ( (c3y == cel_o) && ('m' == l) && (u3_nul == r) ) {
@@ -294,7 +340,7 @@ _fax_list(u3i_slab* sab_u,
 
             u3r_chop(a_g, (c3_w)p_p_t_i, met_w, sep_w, sab_u->buf_w, q_t_i);
 
-            sep_w += met_w; // XX overflow
+            sep_w  = _plot_add(sep_w, met_w);
           }
           //  ?=([%s ~] -.i.b.p) (assumed)
           else {
@@ -304,7 +350,7 @@ _fax_list(u3i_slab* sab_u,
             sep_w = _fax_pair(sab_u, &a_g, sep_w, l, r, &new_g);
 
             if ( new_g != a_g ) {
-              sep_w = u3qc_rig_s(new_g, sep_w, a_g); // XX overflow
+              sep_w = _plot_rig(new_g, sep_w, a_g);
             }
           }
         }
@@ -322,7 +368,7 @@ u3qg_plot_met(u3_noun a_p, u3_noun b_p)
   c3_g out_g;
   c3_w sep_w = _met_pair(NULL, 0, a_p, b_p, &out_g);
 
-  return u3nc(out_g, u3i_half(sep_w));
+  return u3nc(out_g, u3i_word(sep_w));
 }
 
 u3_noun
