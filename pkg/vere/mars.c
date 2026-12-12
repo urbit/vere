@@ -1236,6 +1236,51 @@ _mars_show_time(u3_noun wen)
   return u3dc("scot", c3__da, u3kc_lsh(6, 1, u3kc_rsh(6, 1, wen)));
 }
 
+/* _mars_show_now(): print a unix time as @da, truncated to seconds.
+**
+**   formatted in C, not with +scot on the loom: the wall clock must not
+**   reach the loom, or a replay's memory layout follows the time it ran.
+*/
+static void
+_mars_show_now(time_t sec_t, c3_c* buf_c, size_t len_i)
+{
+  //  days since 1970-01-01 to a proleptic Gregorian date
+  //  (Howard Hinnant's days_from_civil, inverted)
+  //
+  c3_ds day_ds = (c3_ds)sec_t / 86400;
+  c3_ds sod_ds = (c3_ds)sec_t % 86400;
+
+  if ( sod_ds < 0 ) {
+    sod_ds += 86400;
+    day_ds -= 1;
+  }
+
+  {
+    c3_ds z_ds   = day_ds + 719468;
+    c3_ds era_ds = ((z_ds >= 0) ? z_ds : (z_ds - 146096)) / 146097;
+    c3_ds doe_ds = z_ds - (era_ds * 146097);
+    c3_ds yoe_ds = (doe_ds - doe_ds/1460 + doe_ds/36524 - doe_ds/146096) / 365;
+    c3_ds doy_ds = doe_ds - ((365 * yoe_ds) + yoe_ds/4 - yoe_ds/100);
+    c3_ds mp_ds  = ((5 * doy_ds) + 2) / 153;
+    c3_ds dom_ds = doy_ds - (((153 * mp_ds) + 2) / 5) + 1;
+    c3_ds mon_ds = (mp_ds < 10) ? (mp_ds + 3) : (mp_ds - 9);
+    c3_ds yea_ds = yoe_ds + (era_ds * 400) + (mon_ds <= 2);
+
+    //  as +scot: midnight is the date alone
+    //
+    if ( !sod_ds ) {
+      snprintf(buf_c, len_i, "~%" PRId64 ".%02" PRId64 ".%02" PRId64,
+               yea_ds, mon_ds, dom_ds);
+    }
+    else {
+      snprintf(buf_c, len_i, "~%" PRId64 ".%02" PRId64 ".%02" PRId64
+                             "..%02" PRId64 ".%02" PRId64 ".%02" PRId64,
+               yea_ds, mon_ds, dom_ds,
+               sod_ds / 3600, (sod_ds / 60) % 60, sod_ds % 60);
+    }
+  }
+}
+
 typedef enum {
   _play_yes_e,  //  success
   _play_mem_e,  //  %meme
@@ -1621,16 +1666,12 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
 
       switch ( _mars_play_batch(mar_u, c3y, bat_w, &wen_c) ) {
         case _play_yes_e: {
-          c3_c* now_c;
+          c3_c now_c[32];
 
           {
-            u3_noun          now;
             struct timeval tim_u;
             gettimeofday(&tim_u, 0);
-
-            now   = _mars_show_time(u3m_time_in_tv(&tim_u));
-            now_c = u3r_string(now);
-            u3z(now);
+            _mars_show_now(tim_u.tv_sec, now_c, sizeof(now_c));
           }
 
           u3m_reclaim_due();
@@ -1646,7 +1687,6 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
                     mar_u->dun_d, wen_c, now_c);
           }
 
-          c3_free(now_c);
           c3_free(wen_c);
         } break;
 
