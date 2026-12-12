@@ -2588,6 +2588,16 @@ _cw_play_slog(u3_noun hod)
   u3z(hod);
 }
 
+/* _cw_play_slog_text(): C text after a caption, kept off the loom.
+*/
+static void
+_cw_play_slog_text(c3_h pri_h, u3_weak cap, const c3_c* str_c)
+{
+  //  XX always 80 columns
+  //
+  u3_pier_tank_text(0, 0, cap, str_c);
+}
+
 /* _cw_play_exit(): exit immediately.
 */
 static void
@@ -2741,6 +2751,7 @@ _cw_play(c3_i argc, c3_c* argv[])
     u3_mars_load(&mar_u, lod_e);
 
     u3C.slog_f = _cw_play_slog;
+    u3C.slog_text_f = _cw_play_slog_text;
 
     u3_mars_play(&mar_u, eve_d, sap_d);
 

@@ -33,6 +33,9 @@
         c3_w    san_w;                        //  sand zone of an inner road, in MB; 0: none
         void (*stderr_log_f)(c3_c*);          //  errors from c code
         void (*slog_f)(u3_noun);              //  function pointer for slog
+        void (*slog_text_f)(c3_h,             //  slog a caption (or none)
+                            u3_weak,          //    and C text, or 0: built
+                            const c3_c*);     //    as a tank for slog_f
         void (*sign_hold_f)(void);            //  suspend system signal regime
         void (*sign_move_f)(void);            //  restore system signal regime
       } u3o_config;
