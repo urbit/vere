@@ -17,8 +17,8 @@ u3wfu_fuse(u3_noun cor)
     return u3m_bail(c3__fail);
   }
   else {
-    u3_weak vet = u3r_at(u3qfu_van_vet, van);
-    c3_m  fun_m = 141 + c3__fuse + ((!!vet) << 8);
+    //  no arm this reaches reads vet (+play clears it), so it isn't keyed
+    c3_m  fun_m = 141 + c3__fuse;
     u3_noun key = u3z_key_3(fun_m, sut, ref, bat);
     u3_weak pro = u3z_find(u3z_memo_toss, key);
 

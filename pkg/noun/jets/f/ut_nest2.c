@@ -77,7 +77,7 @@ u3_noun
 u3wfu_nest_dext2(u3_noun dext_core)
 {
   u3_noun nest_in_core, nest_core;
-  u3_noun bat, sut, ref, van, seg, reg, gil, tel, vet;
+  u3_noun bat, sut, ref, van, seg, reg, gil, tel;
 
   if (  (u3_none == (nest_in_core = u3r_at(3, dext_core)))
      || (c3n == u3r_mean(nest_in_core, {u3x_sam_2, &seg},
@@ -89,7 +89,7 @@ u3wfu_nest_dext2(u3_noun dext_core)
                                     {u3x_con, &van}))
      || (u3_none == (bat = u3r_at(u3x_bat, van)))
      || (u3_none == (sut = u3r_at(u3x_sam, van)))
-     || (u3_none == (vet = u3r_at(u3qfu_van_vet, van))) )
+     || (u3_none == u3r_at(u3qfu_van_vet, van)) )
   {
     return u3m_bail(c3__fail);
   }
@@ -106,7 +106,9 @@ u3wfu_nest_dext2(u3_noun dext_core)
       u3R->how.fag_w |= u3a_flag_nest;
     }
 
-    c3_m  fun_m = 141 + c3__dext + ((!!vet) << 8);
+    //  no arm this reaches reads vet (+play clears it), so it isn't keyed
+
+    c3_m  fun_m = 141 + c3__dext;
     u3_noun key = u3z_key_3(fun_m, sut, ref, bat);
     u3_noun par   = u3nc(u3k(sut), u3k(ref));
     u3_weak pro;
