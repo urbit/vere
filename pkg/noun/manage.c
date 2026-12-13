@@ -3529,8 +3529,8 @@ _cm_pack_roots(u3a_pack_vis* vis_u)
 **   the loom are as they were (but for the reclaim), and a pack in
 **   place would need as much of the disk to save.
 **
-**   where the loom isn't mapped from its image (and XX on windows,
-**   where #1240's order isn't done for a pack), packs in place.
+**   with --swap (and XX on windows, where #1240's order isn't done
+**   for a pack), packs in place.
 */
 c3_w
 u3m_pack_image(void)
@@ -3545,7 +3545,7 @@ u3m_pack_image(void)
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  if ( u3C.wag_h & (u3o_no_demand | u3o_swap | u3o_dryrun) ) {
+  if ( u3C.wag_h & u3o_swap ) {
     return u3m_pack();
   }
 
@@ -3619,7 +3619,7 @@ u3m_meld_image(c3_w* gan_w)
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  if ( u3C.wag_h & (u3o_no_demand | u3o_swap | u3o_dryrun) ) {
+  if ( u3C.wag_h & u3o_swap ) {
     return c3n;
   }
 
