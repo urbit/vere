@@ -1,5 +1,6 @@
 #include "allocate.h"
 #include "canon.h"
+#include "direct.h"
 #include "events.h"
 #include "hashtable.h"
 #include "jets.h"
@@ -61,11 +62,13 @@ _melt_cmp_ptr(u3_noun a, u3_noun b)
 */
 typedef struct {
   c3_c*         nam_c;   //  label path
-  c3_y          kin_y;   //  0: a line only, 1: noun, 2: arvo's rest, 3: hamt
+  c3_y          kin_y;   //  0: a line only, 1: noun, 2: arvo's rest, 3: hamt,
+                         //  4: noun in place
   c3_t          hit_t;   //  has a line
   c3_t          pik_t;   //  to be walked
   u3_noun         dat;   //  kin 1 (borrowed)
   u3p(u3h_root) har_p;   //  kin 3
+  u3_noun*        som;   //  kin 4
   c3_ds        fre_ds;   //  bytes freed, in the order walked
   c3_d          wit_d;   //  bytes: duplicates among its own nouns
   c3_d          acr_d;   //  bytes: its own nouns with an equal elsewhere
@@ -555,6 +558,8 @@ _melt_claims(_melt_ctx *can_u)
         _melt_claim_ctx cla_u = { can_u, lab_s };
         u3h_walk_with(rot_u->har_p, _melt_claim_hamt, &cla_u);
       } break;
+
+      case 4: _melt_claim(can_u, *rot_u->som, lab_s); break;
     }
   }
 
@@ -924,6 +929,10 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
     _melt_root_add(&can_u, "runtime/cold", 3)->har_p = u3R->jed.cod_p;
     _melt_root_add(&can_u, "runtime/memo", 3)->har_p = u3R->cax.per_p;
     _melt_root_add(&can_u, "runtime/ford", 3)->har_p = u3R->cax.for_p;
+    _melt_root_add(&can_u, "runtime/ska/core", 4)->som = &(u3R->ska.cor);
+    _melt_root_add(&can_u, "runtime/ska/registrations", 3)->har_p
+      = u3R->ska.tem_p;
+    _melt_root_add(&can_u, "runtime/ska/new", 4)->som = &(u3R->ska.new);
 
     las_w = u3a_idle(u3R);
     u3m_reclaim();
@@ -969,6 +978,7 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
         case 1: (void)_melt_canon(&can_u, rot_u->dat);         break;
         case 2: _melt_canon_ptr(&can_u, &(u3A->roc));          break;
         case 3: u3h_walk_with(rot_u->har_p, _melt_walk_hamt, &can_u); break;
+        case 4: _melt_canon_ptr(&can_u, rot_u->som);           break;
       }
 
       {
@@ -1019,6 +1029,12 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
 
   u3j_boot(c3n);
   u3j_ream();
+
+  //  the core forgets what was pruned; the programs are gone already
+  //
+  if ( (opt_w & u3_melt_cold) && (u3_nul != u3R->ska.cor) ) {
+    u3d_cold();
+  }
 
   if ( fil_u ) {
     fprintf(fil_u, "atoms (%zu)", vt_size(&can_u.vat_u));

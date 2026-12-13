@@ -207,7 +207,7 @@ _main_init(void)
   u3_Host.ops_u.tra = c3n;
   u3_Host.ops_u.veb = c3n;
   u3_Host.ops_u.puf_c = "jam";
-  u3_Host.ops_u.hap_w = 50000;
+  u3_Host.ops_u.hap_w = 1000000;
   u3C.hap_w = u3_Host.ops_u.hap_w;
   u3_Host.ops_u.per_w = 50000;
   u3C.per_w = u3_Host.ops_u.per_w;
@@ -3151,6 +3151,8 @@ _cw_vile(c3_i argc, c3_c* argv[])
   //  XX load log and check if snapshot is stale?
   //
   c3_d  eve_d = u3m_boot(u3_Host.dir_c, (size_t)1 << u3_Host.ops_u.lom_y);
+  u3_mars_steel();
+
   u3_noun sam = u3nc(u3nc(u3_nul, u3_nul),
                      u3nc(c3n, u3nq(c3__once, 'j', c3__vile, u3_nul)));
   u3_noun res = u3v_soft_peek(0, sam);
