@@ -1866,6 +1866,10 @@ _cw_cram(c3_i argc, c3_c* argv[])
     exit(1);
   }
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
   c3_o     ret_o;
 
@@ -2117,6 +2121,10 @@ _cw_meld(c3_i argc, c3_c* argv[])
 
   u3C.wag_h |= u3o_hashless;
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
@@ -2284,6 +2292,10 @@ _cw_melt(c3_i argc, c3_c* argv[])
   //  runtime's caches before melt sees them: have it measure what it frees
   //
   u3m_Ream_tel_t = !!(opt_w & u3_melt_tell);
+
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
 
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
@@ -2561,6 +2573,10 @@ _cw_pack(c3_i argc, c3_c* argv[])
     fprintf(stderr, "invalid command\r\n");
     exit(1);
   }
+
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
 
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 

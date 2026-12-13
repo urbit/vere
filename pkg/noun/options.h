@@ -60,6 +60,7 @@
         u3o_leak_crash    = 1 << 14,          //  crash if leak when gc (unless check_corrupt)
         u3o_yolo          = 1 << 15,          //  no brakes!
         u3o_no_migrate    = 1 << 16,          //  replay without disk migration
+        u3o_read_ahead    = 1 << 17,          //  read the image ahead (offline)
       };
 
   /** Globals.
