@@ -47,8 +47,11 @@
         enum {                            //  state
           u3_mars_work_e = 0,             //    working
           u3_mars_save_e = 1,             //    snapshotting
-          u3_mars_exit_e = 2              //    exiting
+          u3_mars_exit_e = 2,             //    exiting
+          u3_mars_pack_e = 3,             //    packing, then snapshotting
+          u3_mars_meld_e = 4              //    melding, then snapshotting
         } sat_e;                          //
+        c3_w    liv_w;                    //  meld options (u3_melt_*)
         struct {                          //  response queue
           u3_gift* ent_u;                 //    entry
           u3_gift* ext_u;                 //    exit

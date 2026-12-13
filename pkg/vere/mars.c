@@ -787,14 +787,12 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
           return c3n;
         }
 
+        //  a pack into a new image is a save: it waits for the log
+        //  (_mars_flush()), and so does the response
+        //
         case c3__pack: {
-          c3_d bef_d = u3e_measure_open();
-          c3_w gan_w;
-
           u3z(jar);
-          gan_w = u3m_pack();
-          u3e_measure_op("pack", "live", 0, bef_d, gan_w);
-          u3a_print_memory(stderr, "mars: pack: gained", gan_w);
+          mar_u->sat_e = u3_mars_pack_e;
         } break;
 
         //  [pers=? ford=?] or [pers=? ford=? cold=?]
@@ -820,17 +818,10 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
             if ( c3y == ford ) opt_w |= u3_melt_ford;
           }
           u3z(jar);
-          {
-            c3_d bef_d = u3e_measure_open();
-            c3_w gan_w = u3_meld_all(stderr, opt_w);
-
-            u3e_measure_op("meld", "live", opt_w, bef_d, gan_w);
-            u3a_print_memory(stderr, "mars: meld: gained", gan_w);
-          }
+          mar_u->liv_w = opt_w;
+          mar_u->sat_e = u3_mars_meld_e;
         } break;
       }
-
-      _mars_gift(mar_u, u3nc(c3__live, u3_nul));
     } break;
 
     //  $:  %quiz
@@ -1024,6 +1015,25 @@ top:
   if (  (u3_mars_work_e != mar_u->sat_e)
      && (mar_u->log_u->dun_d == mar_u->dun_d) )
   {
+    if ( u3_mars_pack_e == mar_u->sat_e ) {
+      c3_d bef_d = u3e_measure_open();
+      c3_w gan_w = u3m_pack_image();
+
+      u3e_measure_op("pack", "live", 0, bef_d, gan_w);
+      u3a_print_memory(stderr, "mars: pack: gained", gan_w);
+      _mars_gift(mar_u, u3nc(c3__live, u3_nul));
+      mar_u->sat_e = u3_mars_save_e;
+    }
+    else if ( u3_mars_meld_e == mar_u->sat_e ) {
+      c3_d bef_d = u3e_measure_open();
+      c3_w gan_w = u3_meld_image(stderr, mar_u->liv_w);
+
+      u3e_measure_op("meld", "live", mar_u->liv_w, bef_d, gan_w);
+      u3a_print_memory(stderr, "mars: meld: gained", gan_w);
+      _mars_gift(mar_u, u3nc(c3__live, u3_nul));
+      mar_u->sat_e = u3_mars_save_e;
+    }
+
     if ( u3_mars_save_e == mar_u->sat_e ) {
       u3m_save();
       mar_u->sav_u.eve_d = mar_u->dun_d;
