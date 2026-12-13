@@ -51,7 +51,8 @@
           u3_mars_pack_e = 3,             //    packing, then snapshotting
           u3_mars_meld_e = 4              //    melding, then snapshotting
         } sat_e;                          //
-        c3_w    liv_w;                    //  meld options (u3_melt_*)
+        c3_w    liv_w;                    //  pack or meld options (u3_melt_*)
+        const c3_c* liv_c;                //  why: "live" or "memory"
         struct {                          //  response queue
           u3_gift* ent_u;                 //    entry
           u3_gift* ext_u;                 //    exit

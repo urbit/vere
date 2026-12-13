@@ -792,6 +792,8 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         //
         case c3__pack: {
           u3z(jar);
+          mar_u->liv_w = 0;
+          mar_u->liv_c = "live";
           mar_u->sat_e = u3_mars_pack_e;
         } break;
 
@@ -819,6 +821,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
           }
           u3z(jar);
           mar_u->liv_w = opt_w;
+          mar_u->liv_c = "live";
           mar_u->sat_e = u3_mars_meld_e;
         } break;
       }
@@ -911,10 +914,10 @@ _mars_post(u3_mars* mar_u)
     mar_u->sac   = u3_nul;
   }
 
+  //  the caches go now; the pack, a save, waits for the log
+  //  (_mars_flush()), and no task runs until it's done
+  //
   if ( mar_u->fag_w & _mars_fag_hit0 ) {
-    c3_d bef_d = u3e_measure_open();
-    c3_w gan_w;
-
     if ( u3C.wag_h & u3o_verbose ) {
       u3l_log("mars: threshold 0: per_p %"PRIc3_w, u3h_wyt(u3R->cax.per_p));
       u3l_log("mars: threshold 0: for_p %"PRIc3_w, u3h_wyt(u3R->cax.for_p));
@@ -923,10 +926,14 @@ _mars_post(u3_mars* mar_u)
     u3R->cax.per_p = u3h_new_cache(u3C.per_w);
     u3h_free(u3R->cax.for_p);
     u3R->cax.for_p = u3h_new_cache(u3C.per_w);
-    gan_w = u3m_pack();
-    u3e_measure_op("pack", "memory", u3_melt_memo | u3_melt_ford, bef_d, gan_w);
-    u3a_print_memory(stderr, "mars: pack: gained", gan_w);
-    u3l_log("");
+
+    if (  (u3_mars_work_e == mar_u->sat_e)
+       || (u3_mars_save_e == mar_u->sat_e) )
+    {
+      mar_u->liv_w = u3_melt_memo | u3_melt_ford;
+      mar_u->liv_c = "memory";
+      mar_u->sat_e = u3_mars_pack_e;
+    }
   }
 
   if ( u3C.wag_h & u3o_toss ) {
@@ -1019,16 +1026,21 @@ top:
       c3_d bef_d = u3e_measure_open();
       c3_w gan_w = u3m_pack_image();
 
-      u3e_measure_op("pack", "live", 0, bef_d, gan_w);
+      u3e_measure_op("pack", mar_u->liv_c, mar_u->liv_w, bef_d, gan_w);
       u3a_print_memory(stderr, "mars: pack: gained", gan_w);
-      _mars_gift(mar_u, u3nc(c3__live, u3_nul));
+
+      //  only |pack is answered
+      //
+      if ( !strcmp("live", mar_u->liv_c) ) {
+        _mars_gift(mar_u, u3nc(c3__live, u3_nul));
+      }
       mar_u->sat_e = u3_mars_save_e;
     }
     else if ( u3_mars_meld_e == mar_u->sat_e ) {
       c3_d bef_d = u3e_measure_open();
       c3_w gan_w = u3_meld_image(stderr, mar_u->liv_w);
 
-      u3e_measure_op("meld", "live", mar_u->liv_w, bef_d, gan_w);
+      u3e_measure_op("meld", mar_u->liv_c, mar_u->liv_w, bef_d, gan_w);
       u3a_print_memory(stderr, "mars: meld: gained", gan_w);
       _mars_gift(mar_u, u3nc(c3__live, u3_nul));
       mar_u->sat_e = u3_mars_save_e;
