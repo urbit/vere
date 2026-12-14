@@ -1904,6 +1904,169 @@ _test_chubs_span(void)
   return ret_i;
 }
 
+/* _rift_ord(): atoms by value, counting the calls that found them
+**   unequal and keeping the last such pair.
+*/
+static c3_w    _rift_une_w;
+static u3_noun _rift_c, _rift_d;
+
+static c3_i
+_rift_ord(u3_atom a, u3_atom b)
+{
+  c3_i ret_i = u3r_comp(a, b);
+
+  if ( ret_i ) {
+    _rift_une_w++;
+    _rift_c = a;
+    _rift_d = b;
+  }
+  return ret_i;
+}
+
+/* _rift_one(): u3r_rift() on [a] and [b] (both RETAINED), against the
+**   order [wan_i], and if [c] is not u3_none, the deciding atoms [c] and
+**   [d] (RETAINED), compared unequal once.
+*/
+static c3_i
+_rift_one(const c3_c* nam_c, u3_noun a, u3_noun b,
+          c3_i wan_i, u3_weak c, u3_weak d)
+{
+  c3_i hav_i;
+
+  _rift_une_w = 0;
+  hav_i = u3r_rift(a, b, _rift_ord);
+  hav_i = ( hav_i < 0 ) ? -1 : ( hav_i > 0 ) ? 1 : 0;
+
+  if ( hav_i != wan_i ) {
+    fprintf(stderr, "rift: %s: order %d, want %d\r\n", nam_c, hav_i, wan_i);
+    return 0;
+  }
+
+  if ( u3_none != c ) {
+    if (  (1 != _rift_une_w)
+       || (c3n == u3r_sing(c, _rift_c))
+       || (c3n == u3r_sing(d, _rift_d)) )
+    {
+      fprintf(stderr, "rift: %s: decided by the wrong atoms, or %u times\r\n",
+                      nam_c, (c3_h)_rift_une_w);
+      return 0;
+    }
+  }
+  else if ( _rift_une_w ) {
+    fprintf(stderr, "rift: %s: atoms compared unequal\r\n", nam_c);
+    return 0;
+  }
+
+  return 1;
+}
+
+/* _rift_case(): _rift_one() both ways round; [c] and [d] TRANSFERRED.
+*/
+static c3_i
+_rift_case(const c3_c* nam_c, u3_noun a, u3_noun b,
+           c3_i wan_i, u3_weak c, u3_weak d)
+{
+  c3_i ret_i = _rift_one(nam_c, a, b, wan_i, c, d)
+             & _rift_one(nam_c, b, a, -wan_i, d, c);
+
+  if ( u3_none != c ) {
+    u3z(c);
+    u3z(d);
+  }
+
+  return ret_i;
+}
+
+/* _test_rift(): u3r_rift(), ordered at the first difference in a
+**   head-first walk, each pair of atoms compared once.
+*/
+static c3_i
+_test_rift(void)
+{
+  c3_i ret_i = 1;
+
+  //  atoms, direct and indirect
+  //
+  ret_i &= _rift_case("cat", 1, 1, 0, u3_none, u3_none);
+  ret_i &= _rift_case("cats", 1, 2, -1, 1, 2);
+  {
+    u3_atom a = u3i_chub(~0ULL), b = u3i_chub(~0ULL), e = u3i_chub(~1ULL);
+
+    ret_i &= _rift_case("dogs", a, b, 0, u3_none, u3_none);
+    ret_i &= _rift_case("dog cat", a, 1, 1, u3k(a), 1);
+    ret_i &= _rift_case("dogs unequal", a, e, 1, u3k(a), u3k(e));
+    u3z(a); u3z(b); u3z(e);
+  }
+
+  //  an atom comes before a cell, and the comparator isn't asked
+  //
+  {
+    u3_noun a = u3nc(1, 2);
+
+    ret_i &= _rift_case("atom cell", 3, a, -1, u3_none, u3_none);
+    u3z(a);
+  }
+
+  //  heads first: a difference in the head decides before one in the tail
+  //
+  {
+    u3_noun a = u3nt(u3nc(1, 2), 3, 4);
+    u3_noun b = u3nt(u3nc(1, 5), 3, 0);
+
+    ret_i &= _rift_case("head first", a, b, -1, 2, 5);
+    u3z(a); u3z(b);
+  }
+
+  //  equal heads: the tails decide, here an atom against a cell
+  //
+  {
+    u3_noun a = u3nt(u3nc(1, 2), 3, 4);
+    u3_noun b = u3nt(u3nc(1, 2), u3nc(7, 8), 4);
+
+    ret_i &= _rift_case("tail", a, b, -1, u3_none, u3_none);
+    u3z(a); u3z(b);
+  }
+
+  //  equal by value, not by pointer, indirect atoms included
+  //
+  {
+    u3_noun a = u3nq(1, u3nc(2, 3), u3i_chub(~0ULL), 4);
+    u3_noun b = u3nq(1, u3nc(2, 3), u3i_chub(~0ULL), 4);
+
+    ret_i &= _rift_case("copies", a, b, 0, u3_none, u3_none);
+    u3z(a); u3z(b);
+  }
+
+  //  unequal mugs on two cells don't end the walk
+  //
+  {
+    u3_noun a = u3nt(1, 2, 3);
+    u3_noun b = u3nt(1, 2, 4);
+
+    u3r_mug(a);
+    u3r_mug(b);
+    ret_i &= _rift_case("mugged", a, b, -1, 3, 4);
+    u3z(a); u3z(b);
+  }
+
+  //  a long list, equal but for its last item
+  //
+  {
+    u3_noun a = u3nc(1, u3_nul), b = u3nc(2, u3_nul);
+    c3_w    i_w;
+
+    for ( i_w = 0; i_w < 1000; i_w++ ) {
+      a = u3nc(i_w, a);
+      b = u3nc(i_w, b);
+    }
+
+    ret_i &= _rift_case("list", a, b, -1, 1, 2);
+    u3z(a); u3z(b);
+  }
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -1932,6 +2095,10 @@ main(int argc, char* argv[])
   }
   if ( !_test_chubs_span() ) {
     fprintf(stderr, "test_chubs_span: failed\r\n");
+    exit(1);
+  }
+  if ( !_test_rift() ) {
+    fprintf(stderr, "test_rift: failed\r\n");
     exit(1);
   }
 
