@@ -29,6 +29,11 @@ u3qe_crc32(u3_noun input_octs)
     input = (c3_y*)vat_u->buf_w;
   }
 
+  //  the arm's first test: no length, no data
+  //
+  if ( !hed_w ) {
+    return 0;
+  }
   if ( tel_w > hed_w ) {
     return u3m_error("subtract-underflow");
   }
@@ -36,7 +41,9 @@ u3qe_crc32(u3_noun input_octs)
   c3_w led_w = hed_w - tel_w;
   c3_w crc_w = 0;
 
-  crc_w = crc32(crc_w, input, tel_w);
+  //  crc32() takes a 32-bit length; crc32_z() takes a size_t
+  //
+  crc_w = crc32_z(crc_w, input, (size_t)tel_w);
 
   while ( led_w > 0 ) {
     c3_y byt_y = 0;

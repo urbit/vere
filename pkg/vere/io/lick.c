@@ -11,7 +11,8 @@ typedef struct _u3_chan {
   struct _u3_moor   mor_u;            //  message handler
   c3_h              coq_h;            //  connection number
   c3_o              liv_o;            //  connection live
-  struct _u3_shan*  san_u;            //  server backpointer
+  uv_shutdown_t     sut_u;            //  shutdown request, if draining
+  struct _u3_shan*  san_u;            //  server backpointer, 0 if draining
 } u3_chan;
 
 /* u3_shan: ipc port server.
@@ -28,7 +29,6 @@ typedef struct _u3_shan {
 */
 typedef struct _u3_port {
   c3_c*              nam_c;           //  name of port
-  c3_o               con_o;
   c3_o               liv_o;
   struct _u3_shan*   san_u;           //  server reference
   struct _u3_lick*   lic_u;           //  device backpointer
@@ -164,12 +164,21 @@ _lick_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   u3_noun   dev, nam, dat, wir, cad;
 
   u3_chan*  can_u = (u3_chan*)ptr_v;
-  u3_port*  gen_u = can_u->san_u->gen_u;
-  u3_lick*  lic_u = gen_u->lic_u;
+  u3_port*  gen_u;
+  u3_lick*  lic_u;
   c3_i      err_i = 0;
   c3_c*     err_c;
   c3_c*     tag_c;
   c3_c*     rid_c;
+
+  //  the port was shut: drop what the client sent before it.
+  //
+  if ( !can_u->san_u ) {
+    return c3y;
+  }
+
+  gen_u = can_u->san_u->gen_u;
+  lic_u = gen_u->lic_u;
 
   put = u3s_cue_xeno_with(lic_u->sil_u, len_d, byt_y);
   if ( u3_none == put ) {
@@ -192,25 +201,13 @@ _lick_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   return c3y;
 }
 
-/* _lick_close_chan(): close given channel, freeing.
+/* _lick_unlink_chan(): remove channel from server's connection list.
 */
 static void
-_lick_close_chan(u3_chan* can_u)
+_lick_unlink_chan(u3_shan* san_u, u3_chan* can_u)
 {
-  u3_shan* san_u = can_u->san_u;
-  u3_lick* lic_u = san_u->gen_u->lic_u;
-  u3_port* gen_u = san_u->gen_u;
-  u3_chan*  inn_u;
+  u3_chan* inn_u;
 
-  //  already closing; freed from the close callback. teardown is idempotent.
-  //
-  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
-    return;
-  }
-
-  gen_u->con_o = c3n;
-  //  remove chan from server's connection list.
-  //
   if ( san_u->can_u == can_u ) {
     san_u->can_u = (u3_chan*)can_u->mor_u.nex_u;
   }
@@ -223,6 +220,33 @@ _lick_close_chan(u3_chan* can_u)
     }
   }
   can_u->mor_u.nex_u = NULL;
+}
+
+/* _lick_close_chan(): close given channel, freeing.
+*/
+static void
+_lick_close_chan(u3_chan* can_u)
+{
+  u3_shan* san_u = can_u->san_u;
+  u3_lick* lic_u;
+  u3_port* gen_u;
+
+  //  already closing; freed from the close callback. teardown is idempotent.
+  //
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
+  //  draining after a %shut: off the list, its port gone.
+  //
+  if ( !san_u ) {
+    u3_newt_moat_stop((u3_moat*)&can_u->mor_u, _lick_moat_free);
+    return;
+  }
+
+  gen_u = san_u->gen_u;
+  lic_u = gen_u->lic_u;
+  _lick_unlink_chan(san_u, can_u);
 
   if ( NULL == san_u->can_u && c3y == gen_u->liv_o ) {
     //  send a close event to arvo and stop reading.
@@ -243,6 +267,49 @@ _lick_close_chan(u3_chan* can_u)
   }
 
   u3_newt_moat_stop((u3_moat*)&can_u->mor_u, _lick_moat_free);
+}
+
+/* _lick_drain_cb(): every write done; close the drained channel.
+*/
+static void
+_lick_drain_cb(uv_shutdown_t* sut_u, c3_i sas_i)
+{
+  u3_chan* can_u = (u3_chan*)((u3_moor*)sut_u->handle)->ptr_v;
+
+  //  canceled by a close already under way, which frees the chan.
+  //
+  if ( (UV_ECANCELED == sas_i) ||
+       uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) )
+  {
+    return;
+  }
+
+  u3_newt_moat_stop((u3_moat*)&can_u->mor_u, _lick_moat_free);
+}
+
+/* _lick_drain_chan(): detach a channel from its port, and close it
+**                     once its queued writes are done.
+*/
+static void
+_lick_drain_chan(u3_chan* can_u)
+{
+  c3_i sas_i;
+
+  if ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) {
+    return;
+  }
+
+  _lick_unlink_chan(can_u->san_u, can_u);
+  can_u->san_u = 0;
+  uv_read_stop((uv_stream_t*)&can_u->mor_u.pyp_u);
+
+  if ( 0 != (sas_i = uv_shutdown(&can_u->sut_u,
+                                 (uv_stream_t*)&can_u->mor_u.pyp_u,
+                                 _lick_drain_cb)) )
+  {
+    u3l_log("lick: shutdown: %s", uv_strerror(sas_i));
+    u3_newt_moat_stop((u3_moat*)&can_u->mor_u, _lick_moat_free);
+  }
 }
 
 /* _lick_moor_bail(): error callback for u3_moor.
@@ -300,7 +367,6 @@ _lick_sock_cb(uv_stream_t* sem_u, c3_i tas_i)
   u3_newt_read((u3_moat*)&can_u->mor_u);
   can_u->mor_u.nex_u = (u3_moor*)san_u->can_u;
   san_u->can_u = can_u;
-  gen_u->con_o = c3y;
 
   // only send on first connection
   if ( NULL == can_u->mor_u.nex_u ) {
@@ -317,15 +383,30 @@ _lick_sock_cb(uv_stream_t* sem_u, c3_i tas_i)
   }
 }
 
-/* _lick_close_sock():  close an port's socket
+/* _lick_close_sock():  close an port's socket. [dra_o]: let each
+**                      connection finish its writes first.
 */
 static void
-_lick_close_sock(u3_shan* san_u)
+_lick_close_sock(u3_shan* san_u, c3_o dra_o)
 {
   u3_lick*  lic_u = san_u->gen_u->lic_u;
+  u3_chan*  can_u;
 
-  if ( NULL != san_u->can_u ) {
-    _lick_close_chan(san_u->can_u);
+  //  close every connection: each points at the server, freed below.
+  //
+  while ( NULL != (can_u = san_u->can_u) ) {
+    if ( _(dra_o) ) {
+      _lick_drain_chan(can_u);
+    }
+    else {
+      _lick_close_chan(can_u);
+    }
+
+    //  a closing chan is never on the list; don't loop on one if it were.
+    //
+    if ( can_u == san_u->can_u ) {
+      _lick_unlink_chan(san_u, can_u);
+    }
   }
 
   c3_h len_h = strlen(lic_u->fod_c) + strlen(san_u->gen_u->nam_c) + 2;
@@ -451,7 +532,7 @@ _lick_ef_shut(u3_lick* lic_u, u3_noun nam)
   while ( NULL != cur_u ) {
     if ( 0 == strcmp(cur_u->nam_c, nam_c) ) {
       cur_u->liv_o = c3n;
-      _lick_close_sock(cur_u->san_u);
+      _lick_close_sock(cur_u->san_u, c3y);
       if( las_u == NULL ) {
         lic_u->gen_u = cur_u->nex_u;
       }
@@ -489,7 +570,6 @@ _lick_ef_spin(u3_lick* lic_u, u3_noun nam)
   gen_u->lic_u        = lic_u;
   gen_u->san_u->gen_u = gen_u;
   gen_u->nam_c        = nam_c;
-  gen_u->con_o        = c3n;
   gen_u->liv_o        = c3y;
 
   _lick_init_sock(gen_u->san_u);
@@ -518,7 +598,9 @@ _lick_ef_spit(u3_lick* lic_u, u3_noun nam, u3_noun dat)
     return;
   }
 
-  if( c3y == gen_u->con_o ) {
+  //  to the newest connection.
+  //
+  if ( NULL != gen_u->san_u->can_u ) {
     _lick_send_noun(gen_u->san_u->can_u, dat);
   }
   else {
@@ -628,7 +710,7 @@ _lick_io_exit(u3_auto* car_u)
   u3_port* cur_u = lic_u->gen_u;
   u3_port* nex_u;
   while ( NULL != cur_u ) {
-    _lick_close_sock(cur_u->san_u);
+    _lick_close_sock(cur_u->san_u, c3n);
     nex_u = cur_u->nex_u;
     c3_free(cur_u);
     cur_u = nex_u;

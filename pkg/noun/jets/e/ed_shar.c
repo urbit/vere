@@ -6,6 +6,19 @@
 #include "noun.h"
 #include "urcrypt.h"
 
+  /* _ed_deco(): c3y if [pub_y] decodes as a point. +slar (and +shar,
+  **             through it) takes (need (deco pub)) and exits if it
+  **             doesn't; urcrypt takes its y as it is.
+  */
+  static c3_o
+  _ed_deco(const c3_y pub_y[32])
+  {
+    c3_y tmp_y[32];
+
+    memcpy(tmp_y, pub_y, 32);
+    return ( 0 == urcrypt_ed_point_neg(tmp_y) ) ? c3y : c3n;
+  }
+
   static u3_atom
   _cqee_shar(u3_atom pub, u3_atom sed)
   {
@@ -16,6 +29,9 @@
     }
     else if ( 0 != u3r_bytes_fit(32, sed_y, sed) ) {
       // hoon calls luck, which crashes
+      return u3m_bail(c3__exit);
+    }
+    else if ( c3n == _ed_deco(pub_y) ) {
       return u3m_bail(c3__exit);
     }
     else {
@@ -51,6 +67,9 @@
       return u3m_bail(c3__exit);
     }
     else if ( 0 != u3r_bytes_fit(64, sek_y, sek) ) {
+      return u3m_bail(c3__exit);
+    }
+    else if ( c3n == _ed_deco(pub_y) ) {
       return u3m_bail(c3__exit);
     }
     else {

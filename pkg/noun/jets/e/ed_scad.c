@@ -6,6 +6,26 @@
 #include "noun.h"
 #include "urcrypt.h"
 
+  /* _scap_bytes(): [pub] plus the base point times [sca] with its top bit
+  **                 cleared, as +scap: c3n if [pub] isn't a point (the
+  **                 formula's (need (deco pub)) exits).
+  */
+  static c3_o
+  _scap_bytes(c3_y pub_y[32], const c3_y sca_y[32])
+  {
+    c3_y n_y[32], nab_y[32];
+
+    memcpy(n_y, sca_y, 32);
+    n_y[31] &= 0x7f;
+
+    if (  (0 != urcrypt_ed_scalarmult_base(n_y, nab_y))
+       || (0 != urcrypt_ed_point_add(pub_y, nab_y, pub_y)) )
+    {
+      return c3n;
+    }
+    return c3y;
+  }
+
   static u3_atom
   _cqee_scad(u3_atom pub, u3_atom sek, u3_atom sca)
   {
@@ -25,8 +45,14 @@
       // hoon explicitly crashes on mis-size
       return u3m_bail(c3__exit);
     }
+    //  +scad is [(scap pub sca) (scas sek sca)]: the public key is
+    //  pub's sum, not derived from the private key's
+    //
+    else if ( c3n == _scap_bytes(pub_y, sca_y) ) {
+      return u3m_bail(c3__exit);
+    }
     else {
-      urcrypt_ed_add_scalar_public_private(pub_y, sek_y, sca_y);
+      urcrypt_ed_add_scalar_private(sek_y, sca_y);
       return u3nc(u3i_bytes(32, pub_y), u3i_bytes(64, sek_y));
     }
   }
@@ -99,8 +125,10 @@
       // hoon explicitly crashes on mis-size
       return u3m_bail(c3__exit);
     }
+    else if ( c3n == _scap_bytes(pub_y, sca_y) ) {
+      return u3m_bail(c3__exit);
+    }
     else {
-      urcrypt_ed_add_scalar_public(pub_y, sca_y);
       return u3i_bytes(32, pub_y);
     }
   }

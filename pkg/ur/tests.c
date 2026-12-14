@@ -3186,6 +3186,51 @@ _test_stream(void)
        & _test_stream_max();
 }
 
+/* _test_coin_bytes(): ur_coin_bytes() of up to eight bytes, against
+**   ur_coin64() of their value: high bits set in every byte, all ones,
+**   small bytes, and (the last pattern at len 1) zero, which leaves no
+**   bytes once trailing zeros are stripped.
+*/
+static int
+_test_coin_bytes(void)
+{
+  uint8_t  pat[4][9] = {
+    { 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x00 },
+    { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 },
+    { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00 },
+    { 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x3f, 0x00 },
+  };
+  ur_root_t *r = ur_root_init();
+  int        ret = 1;
+  uint64_t   i, len;
+
+  for ( i = 0; i < 4; i++ ) {
+    //  len 9 has a trailing zero byte, which is stripped
+    //
+    for ( len = 1; len <= 9; len++ ) {
+      uint64_t val = 0, j;
+      ur_nref  hav, wan;
+
+      for ( j = 0; j < len && j < 8; j++ ) {
+        val |= (uint64_t)pat[i][j] << (8 * j);
+      }
+
+      hav = ur_coin_bytes(r, len, pat[i]);
+      wan = ur_coin64(r, val);
+
+      if ( hav != wan ) {
+        fprintf(stderr, "coin bytes: pattern %" PRIu64 " len %" PRIu64
+                        ": have 0x%" PRIx64 ", want 0x%" PRIx64 "\r\n",
+                        i, len, hav, wan);
+        ret = 0;
+      }
+    }
+  }
+
+  ur_root_free(r);
+  return ret;
+}
+
 static int
 _test_ur(void)
 {
@@ -3208,6 +3253,11 @@ _test_ur(void)
 
   if ( !_test_jam_cue() ) {
     fprintf(stderr, "ur test jam/cue failed\r\n");
+    ret = 0;
+  }
+
+  if ( !_test_coin_bytes() ) {
+    fprintf(stderr, "ur test coin bytes failed\r\n");
     ret = 0;
   }
 
