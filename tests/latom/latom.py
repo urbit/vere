@@ -1117,19 +1117,20 @@ def plot(args):
     os.makedirs(args.out, exist_ok=True)
     what = args.title
     hollow = lambda x, y: '<circle cx="%.1f" cy="%.1f" r="4.2" fill="%s" stroke="%s" stroke-width="2"/>' % (x, y, SURF, INK2)
-    swap = (hollow, '2G and up: machine in swap')
+    cross = lambda x, y: _cross_ink(x, y)
+    swap = [] if args.no_swap else [(hollow, '2G and up: machine in swap')]
     note = _limit_note(series)
     _limits(series, 'Largest payload that worked \u2014 ' + what,
             'Bar: sizes that worked. Cross: the first size that did not, and how. Log scale.', args.out)
     _panels(series, 'Wall time by payload size \u2014 ' + what,
             'Seconds, log scale on both axes. A short vertical stroke is the range over repeated runs.',
             's', lambda c: c['secs'], True, 'time.svg', args.out,
-            [(lambda x, y: _cross_ink(x, y), 'on the plot: timed out after that long; above it: crashed or failed'), swap],
-            note=note)
+            [(cross, 'on the plot: timed out after that long; above it: crashed or failed')] + swap,
+            hollow_swap=not args.no_swap, note=note)
     _panels(series, 'Peak memory by payload size \u2014 ' + what,
             'Peak resident memory of king plus serf, above freshly booted ships, divided by the payload. 4\u00d7 means four copies\u2019 worth. Sizes from 64M.',
             'x', None, False, 'memory.svg', args.out,
-            [(lambda x, y: _cross_ink(x, y), 'did not work'), swap], minsize=64 * MB)
+            [(cross, 'did not work')] + swap, hollow_swap=not args.no_swap, minsize=64 * MB)
 
 
 def main():
@@ -1161,6 +1162,8 @@ def main():
                    help='one line per series, up to 4; rows from several files are pooled')
     g.add_argument('--title', required=True, help='what is being compared, for the chart titles')
     g.add_argument('--out', required=True, help='directory for the svg files')
+    g.add_argument('--no-swap', action='store_true',
+                   help='the machine did not swap: draw 2G and up as ordinary points')
     sub.add_parser('list')
     args = ap.parse_args()
     if args.cmd == 'list':
