@@ -1392,6 +1392,8 @@ _http_start_respond(u3_hreq* req_u,
   u3_hhed* deh_u = hed_u;
 
   c3_i has_len_i = 0;
+  c3_o   len_o   = c3n;   //  declared length parsed
+  c3_d   len_d   = 0;     //  declared length
 
   while ( 0 != hed_u ) {
     if ( 0x200 <= rec_u->version ) {
@@ -1403,7 +1405,19 @@ _http_start_respond(u3_hreq* req_u,
       }
     }
     if ( 0 == strncmp(hed_u->nam_c, "content-length", 14) ) {
+      c3_c  val_c[24];
+      c3_c* end_c;
+
       has_len_i = 1;
+
+      if ( hed_u->val_w && (hed_u->val_w < sizeof(val_c)) ) {
+        memcpy(val_c, hed_u->val_c, hed_u->val_w);
+        val_c[hed_u->val_w] = 0;
+
+        errno = 0;
+        len_d = strtoull(val_c, &end_c, 10);
+        len_o = ( !errno && !*end_c && isdigit((c3_y)val_c[0]) ) ? c3y : c3n;
+      }
     }
     else {
       h2o_add_header_by_str(&rec_u->pool, &rec_u->res.headers,
@@ -1431,9 +1445,19 @@ _http_start_respond(u3_hreq* req_u,
   //  if we don't explicitly set this field, h2o will send with
   //  transfer-encoding: chunked
   //
+  //  a response that is whole in this event (or has no body) is as long
+  //  as its body. one that continues is as long as eyre declared: the
+  //  first chunk's length would frame every later chunk as garbage. if
+  //  the declared length doesn't parse, leave the field unset (chunked)
+  //
   if ( 1 == has_len_i ) {
-    rec_u->res.content_length = ( 0 == gen_u->bod_u ) ?
-                                0 : gen_u->bod_u->len_w;
+    if ( (u3_hgen_done == gen_u->sat_e) ) {
+      rec_u->res.content_length = ( 0 == gen_u->bod_u ) ?
+                                  0 : gen_u->bod_u->len_w;
+    }
+    else if ( c3y == len_o ) {
+      rec_u->res.content_length = len_d;
+    }
   }
 
   req_u->gen_u = gen_u;
