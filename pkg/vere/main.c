@@ -2121,7 +2121,7 @@ _cw_meld(c3_i argc, c3_c* argv[])
 
   {
     c3_d bef_d = u3e_measure_open();
-    c3_w gan_w = u3_meld_all(stderr, opt_w);
+    c3_w gan_w = u3_meld_image(stderr, opt_w);
 
     _cw_measure_note(log_u, "meld", opt_w, bef_d, gan_w);
     u3a_print_memory(stderr, "urbit: meld: gained", gan_w);
@@ -2566,7 +2566,7 @@ _cw_pack(c3_i argc, c3_c* argv[])
 
   {
     c3_d bef_d = u3e_measure_open();
-    c3_w gan_w = u3m_pack();
+    c3_w gan_w = u3m_pack_image();
 
     _cw_measure_note(log_u, "pack", 0, bef_d, gan_w);
     u3a_print_memory(stderr, "urbit: pack: gained", gan_w);
