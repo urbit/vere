@@ -94,7 +94,6 @@
       typedef struct _u3_moat {
         uv_pipe_t        pyp_u;             //  input stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
@@ -108,7 +107,6 @@
       typedef struct _u3_mojo {
         uv_pipe_t        pyp_u;             //  output stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
       } u3_mojo;
 
@@ -116,7 +114,6 @@
       typedef struct _u3_moor {
         uv_pipe_t        pyp_u;             //  duplex stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
@@ -302,7 +299,9 @@
         c3_s    per_s;                      //      http port
         c3_s    pes_s;                      //      https port
         c3_s    por_s;                      //  -p, ames port
-        c3_h    sap_h;                      //      Snapshot timer legth (seconds)
+        c3_h    sap_h;                      //      snapshot after this many seconds of events
+        c3_h    sad_h;                      //      or with this many MB dirty (0: never),
+        c3_h    sat_h;                      //      checked every this many tasks
         c3_o    qui;                        //  -q, quiet
         c3_o    rep;                        //  -R, report build info
         c3_o    has;                        //  -S, Skip battery hashes
@@ -1054,9 +1053,9 @@
                      void*    ptr_v,
                      void (*qiz_f)(c3_m, void*, u3_noun));
 
-      /* u3_lord_work(): attempt work.
+      /* u3_lord_work(): attempt work; no if the event is too large to send.
       */
-        void
+        c3_o
         u3_lord_work(u3_lord* god_u, u3_ovum* egg_u, u3_noun job);
 
       /* u3_lord_peek(): read namespace, injecting what's missing.
@@ -1235,9 +1234,34 @@
         c3_o
         u3_newt_decode(u3_moat* mot_u, c3_y* buf_y, c3_d len_d);
 
-      /* u3_newt_send(): write buffer to stream.
+      /* u3_newt_max(): the largest message a frame carries.
+      */
+        c3_d
+        u3_newt_max(void);
+
+      /* u3_newt_cut_set(): lower the size of a written piece (tests); 0 resets.
       */
         void
+        u3_newt_cut_set(c3_d cut_d);
+
+      /* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
+      */
+        void
+        u3_newt_max_set(c3_d max_d);
+
+      /* u3_newt_fits(): yes if a frame can carry [len_d] bytes.
+      */
+        c3_o
+        u3_newt_fits(c3_d len_d);
+
+      /* u3_newt_goof(): a goof for a message too large to send.
+      */
+        u3_noun
+        u3_newt_goof(const c3_c* wat_c, c3_d len_d);
+
+      /* u3_newt_send(): write buffer to stream, yes if queued.
+      */
+        c3_o
         u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y);
 
       /* u3_newt_read(): activate reading on input stream.
@@ -1434,6 +1458,13 @@
       */
         void
         u3_king_grab(void* ptr_v);
+
+      /* u3_king_ivory(): cue an ivory pill: the file at [pax_c], or the
+      **                  one in the binary if [pax_c] is null. exits on
+      **                  failure.
+      */
+        u3_noun
+        u3_king_ivory(c3_c* pax_c);
 
       /* u3_king_next(): get next vere version string, if it exists.
       **         return: 0 is success, -1 is no-op (same version), -2 is error

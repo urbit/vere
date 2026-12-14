@@ -179,12 +179,9 @@ _newt_read_cb(uv_stream_t*    str_u,
 
     if ( UV_EOF != len_i ) {
       fprintf(stderr, "newt: read failed %s\r\n", uv_strerror(len_i));
-      mot_u->bal_f(mot_u->ptr_v, len_i, uv_strerror(len_i));
-    }
-    else if ( !mot_u->fag_w ) {
-      mot_u->bal_f(mot_u->ptr_v, len_i, uv_strerror(len_i));
     }
 
+    mot_u->bal_f(mot_u->ptr_v, len_i, uv_strerror(len_i));
   }
   //  EAGAIN/EWOULDBLOCK
   //
@@ -331,9 +328,27 @@ u3_newt_moat_slog(u3_moat* mot_u)
 typedef struct _n_req {
   uv_write_t wri_u;
   u3_mojo*   moj_u;
-  c3_y*      buf_y;
+  c3_y*      buf_y;         //  message, on its last piece only (else 0)
   c3_y       hed_y[5];
 } n_req;
+
+/* the most bytes handed to the stream in one write.
+**
+**   one write of 2GB or more fails outright on macos (EINVAL), and
+**   is cut short on linux, so a larger message goes out in pieces.
+**   u3_newt_cut_set() lowers it, to test that without a 2GB message.
+*/
+#define NEWT_CUT  (1ULL << 30)
+
+static c3_d _newt_cut_d = NEWT_CUT;
+
+/* u3_newt_cut_set(): lower the size of a written piece (tests); 0 resets.
+*/
+void
+u3_newt_cut_set(c3_d cut_d)
+{
+  _newt_cut_d = ( cut_d && (cut_d < NEWT_CUT) ) ? cut_d : NEWT_CUT;
+}
 
 /* _newt_write_cb(): generic write callback.
 */
@@ -382,9 +397,76 @@ u3_newt_mojo_stop(u3_mojo* moj_u, u3_moor_bail bal_f)
   uv_close((uv_handle_t*)&moj_u->pyp_u, _mojo_stop_cb);
 }
 
-/* u3_newt_send(): write buffer to stream.
+/* the largest message a frame carries: its length is four bytes.
+**
+**   U3_NEWT_MAX in the environment lowers it, to test what happens
+**   past it without a 4 GB message. read once; 0 until then.
+*/
+static c3_d _newt_max_d;
+
+/* u3_newt_max(): the largest message a frame carries.
+*/
+c3_d
+u3_newt_max(void)
+{
+  if ( !_newt_max_d ) {
+    c3_c* max_c = getenv("U3_NEWT_MAX");
+    c3_d  max_d = max_c ? strtoull(max_c, 0, 10) : 0;
+
+    _newt_max_d = ( max_d && (max_d < 0xffffffffULL) )
+                  ? max_d
+                  : 0xffffffffULL;
+  }
+
+  return _newt_max_d;
+}
+
+/* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
 */
 void
+u3_newt_max_set(c3_d max_d)
+{
+  _newt_max_d = c3_min(max_d, 0xffffffffULL);
+}
+
+/* u3_newt_fits(): yes if a frame can carry [len_d] bytes.
+*/
+c3_o
+u3_newt_fits(c3_d len_d)
+{
+  return __( len_d <= u3_newt_max() );
+}
+
+/* u3_newt_goof(): a goof for a message too large to send ([len_d]
+**                 0 if not known).
+*/
+u3_noun
+u3_newt_goof(const c3_c* wat_c, c3_d len_d)
+{
+  c3_c txt_c[128];
+
+  if ( len_d ) {
+    snprintf(txt_c, sizeof(txt_c),
+             "%s too large to send: %" PRIc3_d " bytes, past the cap of %"
+             PRIc3_d, wat_c, len_d, u3_newt_max());
+  }
+  else {
+    snprintf(txt_c, sizeof(txt_c),
+             "%s too large to send: past the cap of %" PRIc3_d,
+             wat_c, u3_newt_max());
+  }
+
+  return u3nc(c3__exit, u3nc(u3nc(c3__leaf, u3i_tape(txt_c)), u3_nul));
+}
+
+/* u3_newt_send(): write buffer to stream, yes if queued.
+**
+**   a message past the cap can't be framed: it is refused and the
+**   stream bails, where the length used to be truncated and the
+**   stream lost its framing. a caller that can fail more gently
+**   checks u3_newt_fits() first.
+*/
+c3_o
 u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
 {
   n_req* req_u;
@@ -393,37 +475,78 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
   //
   if ( uv_is_closing((uv_handle_t*)&moj_u->pyp_u) ) {
     c3_free(byt_y);
-    return;
+    return c3n;
   }
 
-  req_u = c3_malloc(sizeof(*req_u));
-  req_u->moj_u = moj_u;
-  req_u->buf_y = byt_y;
+  if ( c3n == u3_newt_fits(len_d) ) {
+    c3_free(byt_y);
+    fprintf(stderr, "newt: message too large to send: %" PRIc3_d
+                    " bytes, past the cap of %" PRIc3_d "\r\n",
+                    len_d, u3_newt_max());
+    moj_u->bal_f(moj_u->ptr_v, UV_E2BIG, "message too large to send");
+    return c3n;
+  }
 
-  //  write header
+  //  write the header with the first piece, and each further piece in a
+  //  write of its own. the stream sends them in order. the message is
+  //  freed by the callback of the last piece queued: on a failure, later
+  //  pieces are canceled, and theirs still runs
   //
-  req_u->hed_y[0] = 0x0;
-  req_u->hed_y[1] = ( len_d        & 0xff);
-  req_u->hed_y[2] = ((len_d >>  8) & 0xff);
-  req_u->hed_y[3] = ((len_d >> 16) & 0xff);
-  req_u->hed_y[4] = ((len_d >> 24) & 0xff);
-
   {
-    uv_buf_t buf_u[2] = {
-      uv_buf_init((c3_c*)req_u->hed_y, sizeof(req_u->hed_y)),
-      uv_buf_init((c3_c*)req_u->buf_y, len_d)
-    };
+    n_req* las_u = 0;
+    c3_d   off_d = 0;
 
-    c3_i     sas_i;
+    do {
+      c3_d     cut_d = c3_min(len_d - off_d, _newt_cut_d);
+      uv_buf_t buf_u[2];
+      c3_h     num_h = 0;
+      c3_i     sas_i;
 
-    if ( 0 != (sas_i = uv_write(&req_u->wri_u,
-                                (uv_stream_t*)&moj_u->pyp_u,
-                                buf_u, 2,
-                                _newt_write_cb)) )
-    {
-      c3_free(req_u);
-      fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
-      moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
+      req_u = c3_malloc(sizeof(*req_u));
+      req_u->moj_u = moj_u;
+      req_u->buf_y = 0;
+
+      if ( !las_u ) {
+        req_u->hed_y[0] = 0x0;
+        req_u->hed_y[1] = ( len_d        & 0xff);
+        req_u->hed_y[2] = ((len_d >>  8) & 0xff);
+        req_u->hed_y[3] = ((len_d >> 16) & 0xff);
+        req_u->hed_y[4] = ((len_d >> 24) & 0xff);
+
+        buf_u[num_h++] = uv_buf_init((c3_c*)req_u->hed_y,
+                                     sizeof(req_u->hed_y));
+      }
+
+      buf_u[num_h++] = uv_buf_init((c3_c*)byt_y + off_d, cut_d);
+
+      if ( 0 != (sas_i = uv_write(&req_u->wri_u,
+                                  (uv_stream_t*)&moj_u->pyp_u,
+                                  buf_u, num_h,
+                                  _newt_write_cb)) )
+      {
+        c3_free(req_u);
+
+        //  pieces already queued still point into the message
+        //
+        if ( las_u ) {
+          las_u->buf_y = byt_y;
+        }
+        else {
+          c3_free(byt_y);
+        }
+
+        fprintf(stderr, "newt: write failed %s\r\n", uv_strerror(sas_i));
+        moj_u->bal_f(moj_u->ptr_v, sas_i, uv_strerror(sas_i));
+        return c3n;
+      }
+
+      las_u  = req_u;
+      off_d += cut_d;
     }
+    while ( off_d < len_d );
+
+    las_u->buf_y = byt_y;
   }
+
+  return c3y;
 }

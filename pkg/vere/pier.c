@@ -79,12 +79,19 @@ _pier_work_send(u3_work* wok_u)
     u3_noun ovo;
 
     while ( len_w && car_u && (egg_u = u3_auto_next(car_u, &ovo)) ) {
-      len_w--;
-      u3_lord_work(god_u, egg_u, ovo);
-
       //  queue events depth first
       //
       car_u = egg_u->car_u;
+
+      //  an event too large to send fails back to its driver, as if
+      //  the serf had failed it, and takes no room in the batch
+      //
+      if ( c3n == u3_lord_work(god_u, egg_u, ovo) ) {
+        u3_auto_bail(egg_u, u3nc(u3_newt_goof("event", 0), u3_nul));
+        continue;
+      }
+
+      len_w--;
 
       //  interleave scry requests
       //
@@ -877,7 +884,9 @@ _pier_wyrd_init(u3_pier* pir_u)
 
     u3_assert( u3_auto_next(car_u, &ovo) == egg_u );
 
-    u3_lord_work(god_u, egg_u, ovo);
+    if ( c3n == u3_lord_work(god_u, egg_u, ovo) ) {
+      _pier_wyrd_fail(pir_u, egg_u, u3nc(u3_newt_goof("%wyrd", 0), u3_nul));
+    }
   }
 }
 

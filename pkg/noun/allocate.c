@@ -441,10 +441,10 @@ u3a_wealloc(void* lag_v, c3_w old_w, c3_w len_w)
   return u3a_into(_irealloc(u3a_outa(lag_v), len_w));
 }
 
-/* u3a_pile_prep(): initialize stack control.
+/* u3a_pile_prep_raw(): initialize stack control, unchecked.
 */
 void
-u3a_pile_prep(u3a_pile* pil_u, c3_w len_w, c3_w alg_w)
+u3a_pile_prep_raw(u3a_pile* pil_u, c3_w len_w, c3_w alg_w)
 {
   //  frame size, in words
   //
@@ -1105,17 +1105,9 @@ _ca_take_atom(u3a_atom* old_u)
                                    new_u);
 #endif
 
-  //  XX use memcpy?
-  //
   new_u->mug_w = old_u->mug_w;
   new_u->len_w = old_u->len_w;
-  {
-    c3_w i_w;
-
-    for ( i_w=0; i_w < old_u->len_w; i_w++ ) {
-      new_u->buf_w[i_w] = old_u->buf_w[i_w];
-    }
-  }
+  memcpy(new_u->buf_w, old_u->buf_w, (size_t)old_u->len_w * sizeof(c3_w));
 
   //  borrow mug slot to record new destination in [old_u]
   //
