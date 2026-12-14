@@ -29,6 +29,11 @@ u3qe_crc32(u3_noun input_octs)
     input = (c3_y*)vat_u->buf_w;
   }
 
+  //  the arm's first test: no length, no data
+  //
+  if ( !hed_w ) {
+    return 0;
+  }
   if ( tel_w > hed_w ) {
     return u3m_error("subtract-underflow");
   }

@@ -72,9 +72,30 @@ _json_get_string_as_atom(json_stream *sam_u) {
   //    - it's called directly after init_string
   size_t      len_i;
   const c3_c *str_c = json_get_string(sam_u, &len_i);
-  return (len_i <= 1) ?
-          u3_nul :
-          u3i_bytes(len_i - 1, (const c3_y *)str_c);
+
+  if ( len_i <= 1 ) {
+    return u3_nul;
+  }
+  len_i--;
+
+  // an escaped \u0000 is a null byte here, and nothing at all in the
+  // arm's cord: leave them out
+  if ( memchr(str_c, 0, len_i) ) {
+    c3_y*   byt_y = u3a_malloc(len_i);
+    size_t  j_i = 0;
+    u3_atom pro;
+
+    for ( size_t i_i = 0; i_i < len_i; i_i++ ) {
+      if ( str_c[i_i] ) {
+        byt_y[j_i++] = (c3_y)str_c[i_i];
+      }
+    }
+    pro = u3i_bytes(j_i, byt_y);
+    u3a_free(byt_y);
+    return pro;
+  }
+
+  return u3i_bytes(len_i, (const c3_y *)str_c);
 }
 
 static u3_noun
@@ -230,6 +251,12 @@ _parse(u3_atom txt)
 
   json_close(sam_u);
 
+  // return null if there was no value at all: the reader takes a byte
+  // of 0xff for the end of its input, and text with nothing else but
+  // whitespace ends here with nothing parsed
+  if ( u3_none == res ) {
+    return u3_nul;
+  }
   // return null if trailing trash/multiple JSON objects
   if ( json_get_position(sam_u) != len_w ) {
     u3z(res);

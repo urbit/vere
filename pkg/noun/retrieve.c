@@ -291,16 +291,12 @@ _cr_sing_atom(u3_atom a, u3_noun b)
       if ( a_w != b_w ) {
         return c3n;
       }
-      else {
-        c3_w i_w;
-
-        //  XX memcmp
-        //
-        for ( i_w = 0; i_w < a_w; i_w++ ) {
-          if ( a_u->buf_w[i_w] != b_u->buf_w[i_w] ) {
-            return c3n;
-          }
-        }
+      //  the byte count in size_t, so it can't wrap at 32 bits
+      //
+      else if ( 0 != memcmp(a_u->buf_w, b_u->buf_w,
+                            (size_t)a_w * sizeof(*a_u->buf_w)) )
+      {
+        return c3n;
       }
     }
   }
@@ -318,7 +314,7 @@ _cr_sing_wed(u3_noun *restrict a, u3_noun *restrict b)
   }
 }
 
-/* _cr_sing(): unifying equality.
+/* _cr_sing_walk(): unifying equality, and with [ord_f] order.
 **
 **   each equal pair of children met is unified: merged on a road, or
 **   (if both are senior to every road below home) through one of their
@@ -328,14 +324,22 @@ _cr_sing_wed(u3_noun *restrict a, u3_noun *restrict b)
 **   leaves (both on a promoting road's child, a home count at its limit,
 **   or under memory debugging a lose list out of room) is compared again
 **   in full.
+**
+**   produces 0 if [a] and [b] are equal. without [ord_f], 1 if not. with
+**   it, the order of the first unequal pair in a head-first walk of both
+**   nouns: an atom before a cell, two atoms by [ord_f], which is 0 only
+**   for equal atoms, so each pair of atoms is compared once. unequal mugs
+**   on two cells then end nothing, as they say that the cells differ but
+**   not where.
 */
-static c3_o
-_cr_sing(u3_noun a, u3_noun b)
+static inline __attribute__((always_inline)) c3_i
+_cr_sing_walk(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom))
 {
   u3a_cell*    a_u;
   u3a_cell*    b_u;
   eqframe*     fam_u;
   u3a_pile     pil_u;
+  c3_i         ret_i;
 
   //  initialize stack control, push arguments onto the stack (none-frame)
   //
@@ -357,17 +361,29 @@ _cr_sing(u3_noun a, u3_noun b)
           break;
         }
         else if ( c3y == u3a_is_atom(a) ) {
-          if ( c3n == _cr_sing_atom(a, b) ) {
-            u3R->cap_p = pil_u.top_p;
-            return c3n;
+          if ( ord_f ) {
+            if ( c3n == u3a_is_atom(b) ) {
+              ret_i = -1;
+              goto unequal;
+            }
+            else if ( 0 != (ret_i = ord_f(a, b)) ) {
+              goto unequal;
+            }
+            else {
+              break;
+            }
+          }
+          else if ( c3n == _cr_sing_atom(a, b) ) {
+            ret_i = 1;
+            goto unequal;
           }
           else {
             break;
           }
         }
         else if ( c3y == u3a_is_atom(b) ) {
-          u3R->cap_p = pil_u.top_p;
-          return c3n;
+          ret_i = 1;
+          goto unequal;
         }
         //  [a] and [b] are cells
         //
@@ -377,9 +393,11 @@ _cr_sing(u3_noun a, u3_noun b)
 
           //  short-circuiting mug check
           //
-          if ( c3n == _cr_sing_mug((u3a_noun*)a_u, (u3a_noun*)b_u) ) {
-            u3R->cap_p = pil_u.top_p;
-            return c3n;
+          if (  !ord_f
+             && (c3n == _cr_sing_mug((u3a_noun*)a_u, (u3a_noun*)b_u)) )
+          {
+            ret_i = 1;
+            goto unequal;
           }
           //  upgrade none-frame to head-frame, check heads
           //
@@ -421,7 +439,19 @@ _cr_sing(u3_noun a, u3_noun b)
     fam_u = u3a_pop(&pil_u);
   }
 
-  return c3y;
+  return 0;
+
+unequal:
+  u3R->cap_p = pil_u.top_p;
+  return ret_i;
+}
+
+/* _cr_sing(): unifying equality.
+*/
+static c3_o
+_cr_sing(u3_noun a, u3_noun b)
+{
+  return ( 0 == _cr_sing_walk(a, b, 0) ) ? c3y : c3n;
 }
 
 /* u3r_sing(): Yes iff [a] and [b] are the same noun.
@@ -460,6 +490,25 @@ u3r_sing_wed_imp(u3_noun* a, u3_noun* b)
     u3a_wed(a, b);
   }
   return c3y;
+}
+
+/* u3r_rift(): order [a] and [b] where they first differ, head first: an
+**   atom before a cell, two atoms by [ord_f] (0 only if they are equal).
+**   <0, 0 if they are equal, or >0. unifies as u3r_sing().
+*/
+c3_i
+u3r_rift(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom))
+{
+  c3_i ret_i;
+
+  if ( a == b ) {
+    return 0;
+  }
+
+  u3t_on(euq_o);
+  ret_i = _cr_sing_walk(a, b, ord_f);
+  u3t_off(euq_o);
+  return ret_i;
 }
 
 c3_o
@@ -648,18 +697,18 @@ u3r_sing_c(const c3_c* a_c,
     return c3n;
   }
   else {
-    c3_w w_sof = strlen(a_c);
-    c3_w i_w;
+    size_t len_i = strlen(a_c);
+    c3_w   wor_w;
 
-    if ( w_sof != u3r_met(3, b) ) {
+    //  an atom's bytes are in order in its words on a little-endian host
+    //
+    STATIC_ASSERT( __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+                   "atom byte order" );
+
+    if ( len_i != u3r_met(3, b) ) {
       return c3n;
     }
-    for ( i_w = 0; i_w < w_sof; i_w++ ) {
-      if ( u3r_byte(i_w, b) != a_c[i_w] ) {
-        return c3n;
-      }
-    }
-    return c3y;
+    return __( 0 == memcmp(u3r_word_buffer(&b, &wor_w), a_c, len_i) );
   }
 }
 
@@ -848,7 +897,7 @@ u3r_met(c3_y  a_y,
          >> a_y);
   }
   c3_y gow_y = (a_y - u3a_word_bits_log);
-  return ((gal_w + 1) + ((1 << gow_y) - 1)) >> gow_y;
+  return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
 }
 
 /* u3r_bit():
