@@ -1037,8 +1037,21 @@ top:
       mar_u->sat_e = u3_mars_save_e;
     }
     else if ( u3_mars_meld_e == mar_u->sat_e ) {
-      c3_d bef_d = u3e_measure_open();
-      c3_w gan_w = u3_meld_image(stderr, mar_u->liv_w);
+      c3_d bef_d;
+      c3_w gan_w;
+
+      //  the meld's tables grow with the state off the loom, and abort
+      //  if they can't: save first, so that costs no replay
+      //
+      if ( mar_u->sav_u.eve_d < mar_u->dun_d ) {
+        u3m_save();
+        mar_u->sav_u.eve_d = mar_u->dun_d;
+        mar_u->sav_u.use_d = 0;
+        mar_u->sav_u.tak_d = 0;
+      }
+
+      bef_d = u3e_measure_open();
+      gan_w = u3_meld_image(stderr, mar_u->liv_w);
 
       u3e_measure_op("meld", mar_u->liv_c, mar_u->liv_w, bef_d, gan_w);
       u3a_print_memory(stderr, "mars: meld: gained", gan_w);
