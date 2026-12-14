@@ -279,6 +279,48 @@ _mars_fact(u3_mars* mar_u,
   }
 }
 
+/* _mars_gift_over(): stand-in for a response too large to send.
+**
+**   a failed event keeps its motes, each with one line for its trace;
+**   a peek fails. none for anything else: the stream then bails.
+*/
+static u3_weak
+_mars_gift_over(u3_noun pro, c3_d len_d)
+{
+  u3_noun tag, dat, lud;
+
+  if ( c3n == u3r_cell(pro, &tag, &dat) ) {
+    return u3_none;
+  }
+
+  if ( (c3__poke == tag) && (c3y == u3r_p(dat, c3n, &lud)) ) {
+    u3_noun gof = u3_newt_goof("error trace", len_d);
+    u3_noun nud = u3_nul;
+
+    fprintf(stderr, "mars: failed event's error trace too large to send"
+                    " (%" PRIc3_d " bytes): sent without it\r\n", len_d);
+
+    while ( c3y == u3du(lud) ) {
+      u3_noun dud = u3h(lud);
+      u3_noun mot = ( c3y == u3du(dud) ) ? u3h(dud) : c3__exit;
+
+      nud = u3nc(u3nc(u3k(mot), u3k(u3t(gof))), nud);
+      lud = u3t(lud);
+    }
+
+    u3z(gof);
+    return u3nt(c3__poke, c3n, u3kb_flop(nud));
+  }
+
+  if ( c3__peek == tag ) {
+    fprintf(stderr, "mars: peek result too large to send"
+                    " (%" PRIc3_d " bytes): failed\r\n", len_d);
+    return u3nt(c3__peek, c3n, u3_newt_goof("peek result", len_d));
+  }
+
+  return u3_none;
+}
+
 /* _mars_gift(): enqueue response message.
 */
 static void
@@ -296,6 +338,17 @@ _mars_gift(u3_mars* mar_u, u3_noun pro)
 
     u3e_Phase = pek_t ? u3e_pha_jam_pek : u3e_pha_jam;
     u3s_ram_xeno(pro, &gif_u->len_d, &gif_u->hun_y);
+
+    if ( c3n == u3_newt_fits(gif_u->len_d) ) {
+      u3_weak ovr = _mars_gift_over(pro, gif_u->len_d);
+
+      if ( u3_none != ovr ) {
+        c3_free(gif_u->hun_y);
+        u3s_ram_xeno(ovr, &gif_u->len_d, &gif_u->hun_y);
+        u3z(ovr);
+      }
+    }
+
     u3e_Phase = pek_t ? u3e_pha_free_pek : u3e_pha_io_free;
     u3z(pro);
   }
@@ -627,10 +680,12 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
       u3e_Phase = u3e_pha_poke;
       bef_d = uv_hrtime();
       if ( c3y == _mars_poke(mil_h, &job, &pro) ) {
+        c3_d  use_d = (uv_hrtime() - bef_d) / 1000;
         c3_d  len_d;
         c3_y* hun_y;
 
-        u3e_measure_work(u3e_wok_poke, (uv_hrtime() - bef_d) / 1000);
+        u3e_measure_work(u3e_wok_poke, use_d);
+        mar_u->sav_u.use_d += use_d;
         mar_u->dun_d = mar_u->sen_d;
         mar_u->fag_w |= _mars_fag_mute;
 
@@ -645,6 +700,22 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         u3s_ram_xeno(pro, &len_d, &hun_y);
         u3e_Phase = u3e_pha_io_free;
         u3z(pro);
+
+        //  effects too large to send are dropped, loudly: the event
+        //  stands, as after a crash between its commit and its effects
+        //
+        if ( c3n == u3_newt_fits(len_d) ) {
+          u3_noun nul = u3nt(c3__poke, c3y, u3_nul);
+
+          fprintf(stderr, "mars: event %" PRIc3_d ": effects too large to"
+                          " send (%" PRIc3_d " bytes, past the cap of %"
+                          PRIc3_d "): dropped\r\n",
+                          mar_u->dun_d, len_d, u3_newt_max());
+          c3_free(hun_y);
+          u3s_ram_xeno(nul, &len_d, &hun_y);
+          u3z(nul);
+        }
+
         u3a_defer_close();
 
         u3e_Phase = u3e_pha_mug_roc;
@@ -717,7 +788,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         }
 
         case c3__pack: {
-          c3_d bef_d = u3e_measure_ms();
+          c3_d bef_d = u3e_measure_open();
           c3_w gan_w;
 
           u3z(jar);
@@ -750,7 +821,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
           }
           u3z(jar);
           {
-            c3_d bef_d = u3e_measure_ms();
+            c3_d bef_d = u3e_measure_open();
             c3_w gan_w = u3_meld_all(stderr, opt_w);
 
             u3e_measure_op("meld", "live", opt_w, bef_d, gan_w);
@@ -850,7 +921,7 @@ _mars_post(u3_mars* mar_u)
   }
 
   if ( mar_u->fag_w & _mars_fag_hit0 ) {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w;
 
     if ( u3C.wag_h & u3o_verbose ) {
@@ -956,6 +1027,8 @@ top:
     if ( u3_mars_save_e == mar_u->sat_e ) {
       u3m_save();
       mar_u->sav_u.eve_d = mar_u->dun_d;
+      mar_u->sav_u.use_d = 0;
+      mar_u->sav_u.tak_d = 0;
       _mars_gift(mar_u,
         u3nt(c3__sync, u3i_chub(mar_u->dun_d), mar_u->mug_h));
       mar_u->sat_e = u3_mars_work_e;
@@ -989,6 +1062,44 @@ _mars_step_trace(const c3_c* dir_c)
     else if ( trace_cnt_w >= 100000 ) {
       u3t_trace_close();
       u3t_trace_open(dir_c);
+    }
+  }
+}
+
+/* _mars_save_due(): after a task, decide whether to snapshot.
+**
+**   a snapshot bounds two things, each measured in its own unit and
+**   neither by the clock: the replay after a crash, by the time
+**   spent computing the events since the last one; and memory that
+**   can only be swapped, by the pages dirty since. nothing changes
+**   either while the serf is idle, so there is no timer.
+**
+**   dirty pages are counted every [sat_h] tasks, so a threshold
+**   below what the ship rewrites after every snapshot costs at most
+**   one snapshot per [sat_h] tasks.
+*/
+static void
+_mars_save_due(u3_mars* mar_u)
+{
+  if ( u3_mars_work_e != mar_u->sat_e ) {
+    return;
+  }
+
+  if (  (mar_u->dun_d > mar_u->sav_u.eve_d)
+     && (mar_u->sav_u.use_d >= (1000000ULL * u3_Host.ops_u.sap_h)) )
+  {
+    mar_u->sat_e = u3_mars_save_e;
+  }
+  else if (  u3_Host.ops_u.sad_h
+          && (++mar_u->sav_u.tak_d >= u3_Host.ops_u.sat_h) )
+  {
+    c3_d max_d = ((c3_d)u3_Host.ops_u.sad_h << 20)
+                 >> (u3a_page + u3a_word_bytes_shift);
+
+    mar_u->sav_u.tak_d = 0;
+
+    if ( u3e_dirty() >= max_d ) {
+      mar_u->sat_e = u3_mars_save_e;
     }
   }
 }
@@ -1030,26 +1141,14 @@ u3_mars_kick(void* ram_u, c3_d len_d, c3_y* hun_y)
 
     u3e_measure_event(u3A->eve_d, ( eve_d != u3A->eve_d ) ? "poke" : "task");
 
+    _mars_save_due(mar_u);
+
     ret_o = c3y;
   }
 
   _mars_flush(mar_u);
 
   return ret_o;
-}
-
-/* _mars_timer_cb(): mars timer callback.
-*/
-static void
-_mars_timer_cb(uv_timer_t* tim_u)
-{
-  u3_mars* mar_u = tim_u->data;
-
-  if ( mar_u->dun_d > mar_u->sav_u.eve_d ) {
-    mar_u->sat_e = u3_mars_save_e;
-  }
-
-  _mars_flush(mar_u);
 }
 
 /* _mars_disk_cb(): mars commit result callback.
@@ -1393,8 +1492,9 @@ _mars_sign_close(void)
 }
 
 /* _mars_measure_init(): start measuring if U3_MEASURE is set, naming
-**                       the ship in the log. a live serf snapshots on
-**                       a timer; a replay every [sap_d] events, if any.
+**                       the ship in the log. a live serf snapshots by
+**                       work done (_mars_save_due()); a replay every
+**                       [sap_d] events, if any.
 */
 static void
 _mars_measure_init(u3_mars* mar_u, c3_d sap_d)
@@ -1431,7 +1531,9 @@ _mars_measure_init(u3_mars* mar_u, c3_d sap_d)
     u3e_measure_init(mar_u->dir_c, URBIT_VERSION, who_c,
                      liv_t ? "live" : "replay",
                      liv_t ? (c3_d)u3_Host.ops_u.sap_h : 0,
-                     liv_t ? 0 : sap_d);
+                     liv_t ? 0 : sap_d,
+                     liv_t ? (c3_d)u3_Host.ops_u.sad_h : 0,
+                     liv_t ? (c3_d)u3_Host.ops_u.sat_h : 0);
   }
   c3_free(who_c);
 }
@@ -1567,7 +1669,7 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
           //  XX pack before meld?
           //
           {
-            c3_d bef_d = u3e_measure_ms();
+            c3_d bef_d = u3e_measure_open();
             c3_w gan_w;
 
             if ( u3C.wag_h & u3o_auto_meld ) {
@@ -1694,14 +1796,9 @@ u3_mars_work(u3_mars* mar_u)
 
   u3_disk_async(mar_u->log_u, mar_u, _mars_disk_cb);
 
-  uv_timer_init(u3L, &(mar_u->sav_u.tim_u));
-  uv_timer_start(&(mar_u->sav_u.tim_u),
-                 _mars_timer_cb,
-                 u3_Host.ops_u.sap_h * 1000,
-                 u3_Host.ops_u.sap_h * 1000);
-
   mar_u->sav_u.eve_d = mar_u->dun_d;
-  mar_u->sav_u.tim_u.data = mar_u;
+  mar_u->sav_u.use_d = 0;
+  mar_u->sav_u.tak_d = 0;
 }
 
 #define VERE_NAME  "vere"

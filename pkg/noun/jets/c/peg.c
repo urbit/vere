@@ -16,12 +16,18 @@ u3qc_peg(u3_atom a, u3_atom b)
   c3_d a_d, b_d;
   c3_w c_w;
 
+  //  two direct atoms make an axis of 64 bits or less only where a
+  //  direct atom is 31 bits
+  //
+#ifndef VERE64
   if ( (c3y == u3a_is_cat(a)) && (c3y == u3a_is_cat(b)) ) {
     c_w = c3_bits_word(b) - 1;
     a_d = a;
     b_d = b;
   }
-  else {
+  else
+#endif
+  {
     c3_w d_w = u3r_met(0, a);
     c3_d e_d;
 

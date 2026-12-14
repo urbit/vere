@@ -2,13 +2,15 @@
 
 #include "noun.h"
 
-/* _setup(): prepare for tests.
+#include "jets/w.h"
+
+/* _setup(): prepare for tests, with room and a guard page for an inner
+**           road.
 */
 static void
 _setup(void)
 {
-  u3m_init(1 << 20);
-  u3m_pave(c3y);
+  u3m_boot_lite(1 << 26);
 }
 
 static inline c3_i
@@ -925,6 +927,95 @@ _test_mas(void)
   return ret_i;
 }
 
+/* _test_slaw_nul(): %p text with an embedded NUL is rejected (u3_none,
+** a fall back to the Hoon), not accepted as the prefix (#1143).
+*/
+static c3_i
+_test_slaw_nul(void)
+{
+  c3_i    ret_i = 1;
+  c3_y    byt[9] = { '~', 'z', 'o', 'd', 0, 'j', 'u', 'n', 'k' };
+  u3_noun txt = u3i_bytes(9, byt);
+  u3_noun cor = u3nc(0, u3nc(u3nc('p', txt), 0));   //  sample [mod txt]
+  u3_noun pro = u3we_slaw(cor);
+
+  if ( u3_none != pro ) {
+    fprintf(stderr, "slaw: %%p with an embedded NUL should be u3_none\r\n");
+    ret_i = 0;
+    u3z(pro);
+  }
+
+  u3z(cor);
+  return ret_i;
+}
+
+/* _test_blake3_dirty(): leave a pattern in stack and loom memory, where
+** the next call's frames and allocations will find it.
+*/
+static void __attribute__((noinline))
+_test_blake3_dirty(void)
+{
+  volatile c3_y buf_y[4096];
+
+  memset((c3_y*)buf_y, 0xa5, sizeof(buf_y));
+
+  for ( c3_w i_w = 1; i_w < 8; i_w++ ) {
+    c3_w* wor_w = u3a_walloc(i_w + 4);
+    memset(wor_w, 0xa5, (c3_z)(i_w + 4) * sizeof(c3_w));
+    u3a_wfree(wor_w);
+  }
+}
+
+/* _test_blake3_hash(): +hash:blake3 of any length is the first bytes of
+** the 32-byte hash, nothing after them (#1185).
+*/
+static c3_i
+_test_blake3_hash(void)
+{
+  //  BLAKE3("abc"), the reference implementation's test vector
+  //
+  static const c3_y exp_y[32] = {
+    0x64, 0x37, 0xb3, 0xac, 0x38, 0x46, 0x51, 0x33,
+    0xff, 0xb6, 0x3b, 0x75, 0x27, 0x3a, 0x8d, 0xb5,
+    0x48, 0xc5, 0x58, 0x46, 0x5d, 0x79, 0xdb, 0x03,
+    0xfd, 0x35, 0x9c, 0x6c, 0xd5, 0xbd, 0x9d, 0x85,
+  };
+  //  the IV, as the core's chaining value
+  //
+  static const c3_y ivy_y[32] = {
+    0x67, 0xe6, 0x09, 0x6a, 0x85, 0xae, 0x67, 0xbb,
+    0x72, 0xf3, 0x6e, 0x3c, 0x3a, 0xf5, 0x4f, 0xa5,
+    0x7f, 0x52, 0x0e, 0x51, 0x8c, 0x68, 0x05, 0x9b,
+    0xab, 0xd9, 0x83, 0x1f, 0x19, 0xcd, 0xe0, 0x5b,
+  };
+  c3_i ret_i = 1;
+
+  for ( c3_w out_w = 0; out_w <= 9; out_w++ ) {
+    //  [battery [[out msg] [battery [[key flags] context]]]]
+    //
+    u3_noun cor = u3nc(0, u3nc(u3nc(out_w, u3nc(3, u3i_bytes(3, (c3_y*)"abc"))),
+                               u3nc(0, u3nc(u3nc(u3i_bytes(32, ivy_y), 0), 0))));
+    u3_noun exp = u3i_bytes(out_w, exp_y);
+    u3_noun pro;
+
+    _test_blake3_dirty();
+    pro = u3we_blake3_hash(cor);
+
+    if ( c3n == u3r_sing(exp, pro) ) {
+      fprintf(stderr, "blake3: %" PRIc3_w " bytes: wrong product\r\n", out_w);
+      u3m_p("expected", exp);
+      u3m_p("produced", pro);
+      ret_i = 0;
+    }
+
+    u3z(pro);
+    u3z(exp);
+    u3z(cor);
+  }
+
+  return ret_i;
+}
+
 /* _test_json_de_array(): a parse error inside an array returns ~, and the
 ** happy path still parses. The fix guards the error-path free of the
 ** array frame's borrowed tail pointer (#1142); this is a smoke test of
@@ -956,6 +1047,80 @@ _test_json_de_array(void)
       ret_i = 0;
     }
     u3z(inp); u3z(pro);
+  }
+
+  return ret_i;
+}
+
+/* _json_en_double(): [%a ~[a a]] [n] times over, from [a]: a noun of
+** 3n cells more than [a], whose json is 2^n copies of [a]'s.
+*/
+static u3_noun
+_json_en_double(u3_noun a, c3_w n_w)
+{
+  while ( n_w-- ) {
+    a = u3nc(c3__a, u3nt(u3k(a), a, u3_nul));
+  }
+  return a;
+}
+
+/* _json_en_meme(): [a]'s json is larger than the loom: the jet bails
+** %meme, as the arm does when it runs out of memory.
+*/
+static c3_i
+_json_en_meme(const c3_c* cap_c, u3_noun a)
+{
+  u3_noun pro = u3m_soft(0, u3qe_json_en, a);
+  c3_i  ret_i = 1;
+
+  if ( c3__meme != u3h(pro) ) {
+    fprintf(stderr, "json_en: %s: expected %%meme\r\n", cap_c);
+    u3m_p("got", u3h(pro));
+    ret_i = 0;
+  }
+
+  u3z(pro);
+  return ret_i;
+}
+
+/* _test_json_en_size(): the output's length is measured without
+** wrapping, and the measure stops once it passes the loom (it costs
+** the output's size, not the noun's, since subtrees can be shared).
+*/
+static c3_i
+_test_json_en_size(void)
+{
+  c3_i ret_i = 1;
+
+  //  a 64 KB number 2^16 times: 2^32 + 3 * (2^16 - 1) bytes, which a
+  //  32-bit length wraps to 196,605
+  //
+  {
+    u3i_slab sab_u;
+    u3i_slab_bare(&sab_u, 3, 1 << 16);
+    memset(sab_u.buf_y, '1', 1 << 16);
+
+    u3_noun num = u3nc(c3__n, u3i_slab_mint_bytes(&sab_u));
+    ret_i &= _json_en_meme("wrap", _json_en_double(num, 16));
+  }
+
+  //  2^100 copies of "1": nothing could ever measure it all
+  //
+  ret_i &= _json_en_meme("deep", _json_en_double(u3nc(c3__n, '1'), 100));
+
+  //  small outputs are unchanged
+  //
+  {
+    u3_noun a   = _json_en_double(u3nc(c3__s, u3i_string("a\"")), 2);
+    u3_noun pro = u3qe_json_en(a);
+    u3_noun exp = u3i_string("[[\"a\\\"\",\"a\\\"\"],[\"a\\\"\",\"a\\\"\"]]");
+
+    if ( c3n == u3r_sing(exp, pro) ) {
+      fprintf(stderr, "json_en: small output differs\r\n");
+      u3m_p("got", pro);
+      ret_i = 0;
+    }
+    u3z(a); u3z(pro); u3z(exp);
   }
 
   return ret_i;
@@ -1216,15 +1381,517 @@ _test_tree(void)
   return ret_i;
 }
 
+//  _tree_ran(): the state of the generator, seeded for each case
+//
+static c3_d _tree_ran_d;
+
+/* _tree_ran(): a pseudo-random number below [top_w].
+*/
+static c3_w
+_tree_ran(c3_w top_w)
+{
+  _tree_ran_d = (_tree_ran_d * 6364136223846793005ULL)
+              + 1442695040888963407ULL;
+  return (c3_w)((_tree_ran_d >> 33) % top_w);
+}
+
+/* _tree_key(): a random key: small atoms, atoms whose mugs are equal in
+**              pairs, cells, indirect atoms.
+*/
+static u3_noun
+_tree_key(void)
+{
+  //  six pairs of atoms, each pair with one mug
+  //
+  static const c3_w par_w[] = {
+    228527, 258008, 169944, 256044,  95208, 232580,
+    123098, 231643,  11165, 222228, 114115, 136618
+  };
+  u3_noun hed;
+  c3_w    ran_w;
+
+  switch ( _tree_ran(10) ) {
+    case 0: case 1: case 2: {
+      return _tree_ran(40);
+    }
+
+    case 3: case 4: {
+      return par_w[_tree_ran(12)];
+    }
+
+    case 5: {
+      hed = par_w[_tree_ran(12)];
+      return u3nc(hed, _tree_ran(2));
+    }
+
+    case 6: {
+      hed = _tree_ran(4);
+      return u3nc(hed, _tree_ran(4));
+    }
+
+    case 7: {
+      return u3i_chub(0xc001d00d00000000ULL
+                      + (_tree_ran(2) ? 0xb33f : 0x12a3e));
+    }
+
+    case 8: {
+      ran_w = _tree_ran(1000);
+      return u3i_chub((0x100000000ULL * (1 + ran_w)) + _tree_ran(7));
+    }
+
+    default: {
+      return _tree_ran(100000);
+    }
+  }
+}
+
+/* _tree_size(): a random size, mostly small.
+*/
+static c3_w
+_tree_size(void)
+{
+  switch ( _tree_ran(8) ) {
+    case 0: case 1: case 2: return _tree_ran(6);
+    case 3: case 4:         return _tree_ran(40);
+    case 5: case 6:         return 100 + _tree_ran(300);
+    default:                return 300 + _tree_ran(900);
+  }
+}
+
+/* _tree_list(): a list of [len_w] random keys, or key-value pairs.
+*/
+static u3_noun
+_tree_list(c3_w len_w, c3_t map_t)
+{
+  u3_noun lis = u3_nul;
+  u3_noun key;
+
+  while ( len_w-- ) {
+    key = _tree_key();
+    lis = u3nc(map_t ? u3nc(key, _tree_ran(3)) : key, lis);
+  }
+
+  return lis;
+}
+
+/* _tree_bend(): [a] with one node out of order; retains [a].
+*/
+static u3_noun
+_tree_bend(u3_noun a, c3_t map_t)
+{
+  u3_noun n, l, r, key;
+
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+
+  u3x_trel(a, &n, &l, &r);
+
+  switch ( _tree_ran(14) ) {
+    case 0: {
+      return u3nt(u3k(n), u3k(r), u3k(l));
+    }
+
+    case 1: {
+      key = _tree_key();
+      return u3nt(map_t ? u3nc(key, u3k(u3t(n))) : key, u3k(l), u3k(r));
+    }
+
+    case 2: {
+      return u3nt(u3k(n), u3nt(u3k(n), u3_nul, u3_nul), u3k(r));
+    }
+
+    case 3: {
+      return u3nt(u3k(n), u3k(l), u3k(l));
+    }
+
+    case 4: case 5: case 6: case 7: case 8: {
+      return u3nt(u3k(n), _tree_bend(l, map_t), u3k(r));
+    }
+
+    default: {
+      return u3nt(u3k(n), u3k(l), _tree_bend(r, map_t));
+    }
+  }
+}
+
+/* _tree_keys(): the set of the keys of map [a], in its shape; retains [a].
+*/
+static u3_noun
+_tree_keys(u3_noun a)
+{
+  u3_noun n, l, r;
+
+  if ( u3_nul == a ) {
+    return u3_nul;
+  }
+
+  u3x_trel(a, &n, &l, &r);
+  return u3nt(u3k(u3h(n)), _tree_keys(l), _tree_keys(r));
+}
+
+/* _tree_ops(): every +by and +in jet on maps [a] [b], sets [sa] [sb],
+**              key [x], and lists [g] (of pairs) and [h] (of keys);
+**              retains them all and keeps nothing.
+*/
+static void
+_tree_ops(u3_noun a,  u3_noun b,  u3_noun sa, u3_noun sb,
+          u3_noun x,  u3_noun g,  u3_noun h)
+{
+  u3z(u3qdb_put(a, x, 1));    u3z(u3qdb_del(a, x));    u3z(u3qdb_get(a, x));
+  u3z(u3qdb_has(a, x));       u3z(u3qdb_bif(a, x));    u3z(u3qdb_gas(a, g));
+  u3z(u3qdb_key(a));          u3z(u3qdb_apt(a));       u3z(u3qdb_tap(a));
+  u3z(u3qdb_uni(a, b));       u3z(u3qdb_int(a, b));    u3z(u3qdb_dif(a, b));
+  u3z(u3qdb_uni(b, a));       u3z(u3qdb_int(b, a));    u3z(u3qdb_dif(b, a));
+  u3z(u3qdb_uni(a, a));       u3z(u3qdb_int(a, a));    u3z(u3qdb_dif(a, a));
+
+  u3z(u3qdi_put(sa, x));      u3z(u3qdi_del(sa, x));   u3z(u3qdi_has(sa, x));
+  u3z(u3qdi_bif(sa, x));      u3z(u3qdi_gas(sa, h));   u3z(u3qdi_apt(sa));
+  u3z(u3qdi_tap(sa));
+  u3z(u3qdi_uni(sa, sb));     u3z(u3qdi_int(sa, sb));  u3z(u3qdi_dif(sa, sb));
+  u3z(u3qdi_uni(sa, sa));     u3z(u3qdi_int(sa, sa));  u3z(u3qdi_dif(sa, sa));
+}
+
+/* _test_tree_leaks(): +by and +in jets on random maps and sets, some of
+**   them out of order, on the home road and again on an inner road with
+**   the samples senior; then a counting sweep with no roots finds what
+**   they leaked.
+**
+**   the cases come from a fixed generator, the same on every platform.
+**   raise [num_w] for a longer run.
+*/
+static c3_i
+_test_tree_leaks(void)
+{
+  c3_w    num_w = 2000;
+  c3_w    cas_w, kin_w, len_w, leq_w;
+  c3_t    big_t;
+  c3_h    wag_h;
+  u3_noun lis, ext, a0, b0, a, b, sa, sb, x, g, h;
+
+  for ( cas_w = 0; cas_w < num_w; cas_w++ ) {
+    _tree_ran_d = 0x9e3779b97f4a7c15ULL * (cas_w + 1);
+    kin_w = _tree_ran(8);
+    big_t = !_tree_ran(3);
+
+    //  [a0], a well-formed map; [b0], the same with a few more keys,
+    //  or another
+    //
+    len_w = big_t ? 150 + _tree_ran(800) : _tree_size();
+    lis   = _tree_list(len_w, 1);
+    a0    = u3qdb_gas(u3_nul, lis);
+
+    if ( !_tree_ran(3) ) {
+      ext = _tree_list(_tree_ran(6), 1);
+      b0  = u3qdb_gas(a0, ext);
+    }
+    else {
+      len_w = big_t ? 150 + _tree_ran(800) : _tree_size();
+      ext   = _tree_list(len_w, 1);
+      b0    = u3qdb_gas(u3_nul, ext);
+    }
+
+    //  [a] out of order in half the cases, [b] in a quarter
+    //
+    a  = ( kin_w >= 4 ) ? _tree_bend(a0, 1) : u3k(a0);
+    b  = ( kin_w >= 6 ) ? _tree_bend(b0, 1) : u3k(b0);
+    sa = _tree_keys(a);
+    sb = _tree_keys(b);
+    x  = ( (u3_nul != lis) && _tree_ran(2) ) ? u3k(u3h(u3h(lis)))
+                                              : _tree_key();
+    len_w = !_tree_ran(3) ? 64 + _tree_ran(200) : _tree_ran(10);
+    g     = _tree_list(len_w, 1);
+    len_w = !_tree_ran(3) ? 64 + _tree_ran(200) : _tree_ran(10);
+    h     = _tree_list(len_w, 0);
+
+    _tree_ops(a, b, sa, sb, x, g, h);
+
+    u3m_hate(1 << 18);
+    _tree_ops(a, b, sa, sb, x, g, h);
+    u3z(u3m_love(u3_nul));
+
+    u3z(lis); u3z(ext); u3z(a0); u3z(b0); u3z(a); u3z(b);
+    u3z(sa); u3z(sb); u3z(x); u3z(g); u3z(h);
+  }
+
+  //  a counting sweep reports a leak and frees it, so that main()'s
+  //  final sweep doesn't crash on it without naming this test
+  //
+  wag_h = u3C.wag_h;
+  u3C.wag_h |= u3o_debug_ram;
+  u3m_grab();
+  u3C.wag_h = wag_h;
+
+  if ( 0 != (leq_w = u3a_sweep_leaked()) ) {
+    fprintf(stderr, "test jets: tree leaks: %" PRIc3_w " words\r\n", leq_w);
+    return 0;
+  }
+
+  return 1;
+}
+
+/* _ord_rand(): xorshift64*, from a fixed seed.
+*/
+static c3_d _ord_sed_d = 0x9e3779b97f4a7c15ULL;
+
+static c3_d
+_ord_rand(void)
+{
+  c3_d x_d = _ord_sed_d;
+  x_d ^= x_d >> 12;
+  x_d ^= x_d << 25;
+  x_d ^= x_d >> 27;
+  _ord_sed_d = x_d;
+  return x_d * 0x2545f4914f6cdd1dULL;
+}
+
+/* _ord_atom(): an atom from a set whose byte order (+aor) and value order
+**   (+dor) disagree, direct and indirect at either width.
+*/
+static u3_atom
+_ord_atom(void)
+{
+  switch ( _ord_rand() % 10 ) {
+    default:
+    case 0: return 0;
+    case 1: return 1;
+    case 2: return 0x100;
+    case 3: return 0x102;
+    case 4: return 0x201;
+    case 5: return u3i_chub(0x0100000000000002ULL);
+    case 6: return u3i_chub(0x0200000000000001ULL);
+    case 7: return u3i_chub(~0ULL);
+    case 8: return u3i_chub(~0ULL - 0xff);
+    case 9: {
+      c3_y buf_y[12] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0 };
+      buf_y[_ord_rand() % 12] ^= 0x80;
+      return u3i_bytes(12, buf_y);
+    }
+  }
+}
+
+/* _ord_noun(): a random noun at most [dep_w] deep.
+*/
+static u3_noun
+_ord_noun(c3_w dep_w)
+{
+  if ( !dep_w || !(_ord_rand() % 3) ) {
+    return _ord_atom();
+  }
+  else {
+    u3_noun hed = _ord_noun(dep_w - 1);
+    return u3nc(hed, _ord_noun(dep_w - 1));
+  }
+}
+
+/* _ord_copy(): [a] (RETAINED) rebuilt, sharing nothing but direct atoms.
+*/
+static u3_noun
+_ord_copy(u3_noun a)
+{
+  if ( c3y == u3a_is_cat(a) ) {
+    return a;
+  }
+  else if ( c3y == u3a_is_atom(a) ) {
+    c3_y buf_y[64];
+    c3_w len_w = u3r_met(3, a);
+    u3_assert( len_w <= sizeof(buf_y) );
+    u3r_bytes(0, len_w, buf_y, a);
+    return u3i_bytes(len_w, buf_y);
+  }
+  else {
+    u3_noun hed = _ord_copy(u3h(a));
+    return u3nc(hed, _ord_copy(u3t(a)));
+  }
+}
+
+/* _ord_mutate(): a copy of [a] (RETAINED) changed at one random place.
+*/
+static u3_noun
+_ord_mutate(u3_noun a)
+{
+  if ( (c3y == u3a_is_atom(a)) || !(_ord_rand() % 4) ) {
+    return _ord_noun(2);
+  }
+  else if ( _ord_rand() & 1 ) {
+    u3_noun hed = _ord_mutate(u3h(a));
+    return u3nc(hed, _ord_copy(u3t(a)));
+  }
+  else {
+    u3_noun hed = _ord_copy(u3h(a));
+    return u3nc(hed, _ord_mutate(u3t(a)));
+  }
+}
+
+/* _ord_ref_aor(): +aor as the arm is written.
+*/
+static c3_o
+_ord_ref_aor(u3_noun a, u3_noun b)
+{
+  if ( c3y == u3r_sing(a, b) ) return c3y;
+  if ( c3y == u3du(a) ) {
+    if ( c3y == u3ud(b) ) return c3n;
+    if ( c3y == u3r_sing(u3h(a), u3h(b)) ) {
+      return _ord_ref_aor(u3t(a), u3t(b));
+    }
+    return _ord_ref_aor(u3h(a), u3h(b));
+  }
+  if ( c3y == u3du(b) ) return c3y;
+  {
+    c3_w i_w;
+    for ( i_w = 0; ; i_w++ ) {
+      c3_y c_y = u3r_byte(i_w, a);
+      c3_y d_y = u3r_byte(i_w, b);
+      if ( c_y != d_y ) return __(c_y < d_y);
+    }
+  }
+}
+
+/* _ord_ref_dor(): +dor as the arm is written.
+*/
+static c3_o
+_ord_ref_dor(u3_noun a, u3_noun b)
+{
+  if ( c3y == u3r_sing(a, b) ) return c3y;
+  if ( c3y == u3du(a) ) {
+    if ( c3y == u3ud(b) ) return c3n;
+    if ( c3y == u3r_sing(u3h(a), u3h(b)) ) {
+      return _ord_ref_dor(u3t(a), u3t(b));
+    }
+    return _ord_ref_dor(u3h(a), u3h(b));
+  }
+  if ( c3y == u3du(b) ) return c3y;
+  return __(u3r_comp(a, b) < 0);
+}
+
+/* _ord_pair(): the jets against the arms, both ways round.
+*/
+static c3_i
+_ord_pair(const c3_c* nam_c, u3_noun a, u3_noun b)
+{
+  c3_i ret_i = 1;
+  c3_o ref_o, jet_o;
+
+#define _ORD_CHECK(arm, x, y)                                         \
+  ref_o = _ord_ref_##arm(x, y);                                       \
+  jet_o = u3qc_##arm(x, y);                                           \
+  if ( ref_o != jet_o ) {                                             \
+    fprintf(stderr, #arm ": %s: jet %s, arm %s\r\n", nam_c,           \
+                    _(jet_o) ? "&" : "|", _(ref_o) ? "&" : "|");      \
+    u3m_p("a", x);                                                    \
+    u3m_p("b", y);                                                    \
+    ret_i = 0;                                                        \
+  }
+
+  _ORD_CHECK(aor, a, b);
+  _ORD_CHECK(aor, b, a);
+  _ORD_CHECK(dor, a, b);
+  _ORD_CHECK(dor, b, a);
+
+#undef _ORD_CHECK
+
+  return ret_i;
+}
+
+/* _ord_spine(): [n] cells deep along a path set by [pat_w] (bit i: the
+**   i'th step goes into the head), the innermost noun [end] (TRANSFERRED),
+**   each off-path child the atom [i].
+*/
+static u3_noun
+_ord_spine(c3_w n_w, c3_w pat_w, u3_noun end)
+{
+  u3_noun pro = end;
+  c3_w    i_w;
+
+  for ( i_w = n_w; i_w--; ) {
+    pro = ( (pat_w >> (i_w % 32)) & 1 )
+          ? u3nc(pro, i_w)
+          : u3nc(i_w, pro);
+  }
+
+  return pro;
+}
+
+/* _test_order(): +aor and +dor against the arms: random pairs, copies,
+**   single changes, and deep pairs equal down to one place.
+*/
+static c3_i
+_test_order(void)
+{
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 20000; i_w++ ) {
+    u3_noun a = _ord_noun(6);
+    u3_noun b;
+
+    switch ( _ord_rand() % 3 ) {
+      default:
+      case 0: b = _ord_noun(6); break;
+      case 1: b = _ord_copy(a); break;
+      case 2: b = _ord_mutate(a); break;
+    }
+
+    ret_i &= _ord_pair("random", a, b);
+    u3z(a); u3z(b);
+  }
+
+  //  deep pairs, equal but at the bottom: a list (every step a tail), a
+  //  left-nested chain (every step a head), and a mixed path. built
+  //  apart, so equal only by value; and one a prefix of the other
+  //
+  {
+    c3_w pat_w[3] = { 0, 0xffffffff, 0x5a5a5a5a };
+    c3_w j_w;
+
+    for ( j_w = 0; j_w < 3; j_w++ ) {
+      u3_noun a = _ord_spine(2000, pat_w[j_w], 0x102);
+      u3_noun b = _ord_spine(2000, pat_w[j_w], 0x201);
+      u3_noun c = _ord_spine(2000, pat_w[j_w], u3nc(0, 0));
+      u3_noun d = _ord_copy(a);
+
+      ret_i &= _ord_pair("deep atoms", a, b);
+      ret_i &= _ord_pair("deep atom cell", a, c);
+      ret_i &= _ord_pair("deep equal", a, d);
+      u3z(a); u3z(b); u3z(c); u3z(d);
+    }
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
   c3_i ret_i = 1;
 
+  //  first, so that its sweep finds only its own leaks
+  //
+  if ( !_test_tree_leaks() ) {
+    fprintf(stderr, "test jets: tree leaks: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_slaw_nul() ) {
+    fprintf(stderr, "test jets: slaw_nul: failed\r\n");
+    ret_i = 0;
+  }
+
   if ( !_test_json_de_array() ) {
     fprintf(stderr, "test jets: json_de_array: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_blake3_hash() ) {
+    fprintf(stderr, "test jets: blake3_hash: failed\r\n");
+    ret_i = 0;
   }
   
+  if ( !_test_json_en_size() ) {
+    fprintf(stderr, "test jets: json_en_size: failed\r\n");
+    ret_i = 0;
+  }
+
   if ( !_test_cut() ) {
     fprintf(stderr, "test jets: cut: failed\r\n");
     ret_i = 0;
@@ -1282,6 +1949,11 @@ _test_jets(void)
 
   if ( !_test_tree() ) {
     fprintf(stderr, "test jets: tree: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_order() ) {
+    fprintf(stderr, "test jets: order: failed\r\n");
     ret_i = 0;
   }
 

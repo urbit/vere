@@ -1,6 +1,14 @@
 /// @file
 
 #include "noun.h"
+#include "events.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#ifndef U3_OS_windows
+#include <sys/wait.h>
+#endif
 
 /* _setup(): prepare for tests.
 */
@@ -82,7 +90,7 @@ _ward_run(u3_noun arg)
   u3a_pile pil_u;
 
   if ( u3h(arg) ) {
-    u3a_pile_prep(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
+    u3a_pile_prep_raw(&pil_u, u3h(arg) * sizeof(c3_w), sizeof(c3_w));
     u3a_push(&pil_u);
   }
 
@@ -142,6 +150,114 @@ _test_ward(void)
   return ret_i;
 }
 
+/* _step_run(): u3m_soft() test fn: moves the hat past the guard page
+**              in one allocation that nothing writes, then pushes the
+**              stack down to a word written in that allocation, past
+**              the guard. (with no guard page: half the free space.)
+**
+**   produces [%ward ~] if the guard wasn't between the watermarks to
+**   begin with, and [%step ?] if the push got there: whether the word
+**   it went to had been overwritten.
+*/
+static u3_noun
+_step_run(u3_noun arg)
+{
+  const c3_w   pag_w = (c3_w)1 << u3a_page;
+  const c3_w   sen_w = 0x5a5a5a5a;
+  const c3_t   nor_t = (c3y == u3a_is_north(u3R));
+  u3_post      sen_p;
+  c3_w         len_w, num_w, i_w;
+  u3a_pile     pil_u;
+
+#ifdef U3_GUARD_PAGE
+  const c3_w   gar_w = u3P.gar_w;
+  u3_post      low_p, hig_p;
+
+  u3m_water(&low_p, &hig_p);
+
+  if (  ((low_p >> u3a_page) >= gar_w)
+     || ((hig_p >> u3a_page) <= gar_w) )
+  {
+    return u3nc(c3_s4('w','a','r','d'), u3_nul);
+  }
+
+  //  as many words as reach from the hat across the guard page, and
+  //  two pages more
+  //
+  len_w  = ( nor_t )
+         ? ((gar_w + 1) << u3a_page) - u3R->hat_p
+         : u3R->hat_p - (gar_w << u3a_page);
+  len_w += 2 * pag_w;
+#else
+  len_w  = u3a_open(u3R) / 2;
+#endif
+
+  u3a_walloc(len_w);
+
+  //  a word in the allocation's outermost page, beyond the guard
+  //
+  sen_p = ( nor_t )
+        ? u3R->hat_p - (pag_w / 2)
+        : u3R->hat_p + (pag_w / 2);
+  *u3to(c3_w, sen_p) = sen_w;
+
+  //  push words from the cap until the last one is written there
+  //
+  num_w = ( nor_t )
+        ? u3R->cap_p - sen_p
+        : (sen_p - u3R->cap_p) + 1;
+
+  u3a_pile_prep(&pil_u, sizeof(c3_w), sizeof(c3_w));
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    *(c3_w*)u3a_push(&pil_u) = i_w;
+  }
+
+  return u3nc(c3__step, __(sen_w != *u3to(c3_w, sen_p)));
+}
+
+/* _step_deep(): u3m_soft() test fn: _step_run(), a road down.
+*/
+static u3_noun
+_step_down(u3_noun aga, u3_noun agb)
+{
+  return _step_run(aga);
+}
+
+static u3_noun
+_step_deep(u3_noun arg)
+{
+  return u3m_soft_run(u3_nul, _step_down, arg, u3_nul);
+}
+
+/* _test_step(): a stack that runs into a heap grown past the guard page.
+**
+**   the heap grows by whole pages, which it doesn't write: one
+**   allocation can carry the hat past the guard page without touching
+**   it. a stack that then grows past the hat must still hit a guard and
+**   bail, not write into the heap. on both road directions. (a build
+**   with no guard page checks each push against the hat instead.)
+*/
+static c3_i
+_test_step(void)
+{
+  c3_i ret_i = 1;
+  c3_w kin_w;
+
+  for ( kin_w = 0; kin_w < 2; kin_w++ ) {
+    u3_noun gon = u3m_soft(0, kin_w ? _step_deep : _step_run, u3_nul);
+
+    if ( c3n == u3r_p(gon, c3__meme, 0) ) {
+      fprintf(stderr, "step (%s road): ", kin_w ? "inner" : "event");
+      u3m_p("unexpected", gon);
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_meme(void)
 {
@@ -154,6 +270,11 @@ _test_meme(void)
 
   if ( !_test_ward() ) {
     fprintf(stderr, "test ward: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_step() ) {
+    fprintf(stderr, "test step: failed\r\n");
     ret_i = 0;
   }
 
@@ -305,6 +426,200 @@ _test_road_lazy(void)
     fprintf(stderr, "road lazy: memo not promoted\r\n");
     ret_i = 0;
   }
+
+  return ret_i;
+}
+
+/* _trap_soft_fail(): u3m_soft() test fn, fails.
+*/
+static u3_noun
+_trap_soft_fail(u3_noun arg)
+{
+  return u3m_bail(c3__exit);
+}
+
+/* _trap_done(): u3m_home_trap() test fn: returns.
+*/
+static void
+_trap_done(void* ptr_v)
+{
+  *(c3_o*)ptr_v = c3y;
+}
+
+/* _trap_bail(): u3m_home_trap() test fn: bails with [*ptr_v], on the
+**               home road.
+*/
+static void
+_trap_bail(void* ptr_v)
+{
+  u3m_bail(*(c3_m*)ptr_v);
+}
+
+/* _trap_signal(): u3m_home_trap() test fn: signals [*ptr_v].
+*/
+static void
+_trap_signal(void* ptr_v)
+{
+  u3m_signal(*(c3_m*)ptr_v);
+}
+
+/* _trap_fill(): u3m_home_trap() test fn: conses on the home road until
+**               the loom runs out, as a migration into a small loom does.
+*/
+static void
+_trap_fill(void* ptr_v)
+{
+  u3_noun lis = u3_nul;
+
+  (void)ptr_v;
+
+  while ( 1 ) {
+    lis = u3nc(u3_nul, lis);
+  }
+}
+
+/* _trap_huge(): u3m_home_trap() test fn: one allocation larger than the
+**               loom, which the heap refuses before touching the guard.
+*/
+static void
+_trap_huge(void* ptr_v)
+{
+  (void)ptr_v;
+  u3a_walloc(u3C.wor_i);
+}
+
+#ifndef U3_OS_windows
+/* _trap_child(): run [fun_f] under u3m_home_trap() in a child; produce
+**                its wait status. [exp_m] is the mote expected: the
+**                child exits 0 if it got it, 1 if not.
+*/
+static c3_i
+_trap_child(void (*fun_f)(void*), c3_m exp_m)
+{
+  pid_t pid_i = fork();
+  c3_i  sat_i;
+
+  if ( pid_i < 0 ) {
+    fprintf(stderr, "home trap: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    c3_m sig_m = u3m_home_trap(fun_f, 0);
+    _exit( (exp_m == sig_m) ? 0 : 1 );
+  }
+
+  if ( pid_i != waitpid(pid_i, &sat_i, 0) ) {
+    fprintf(stderr, "home trap: waitpid: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  return sat_i;
+}
+
+/* _trap_none_child(): u3m_signal() with no trap set, in a child.
+*/
+static c3_i
+_trap_none_child(void)
+{
+  pid_t pid_i = fork();
+  c3_i  sat_i;
+
+  if ( pid_i < 0 ) {
+    fprintf(stderr, "home trap: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    fprintf(stderr, "home trap: expected below: an abort, with no trap set\r\n");
+    u3m_signal(c3__meme);
+    _exit(1);
+  }
+
+  if ( pid_i != waitpid(pid_i, &sat_i, 0) ) {
+    fprintf(stderr, "home trap: waitpid: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  return sat_i;
+}
+#endif
+
+/* _test_home_trap(): u3m_home_trap() catches what ends home-road work
+**                    outside an event, and u3m_signal() with no trap
+**                    set aborts instead of jumping.
+*/
+static c3_i
+_test_home_trap(void)
+{
+  c3_i ret_i = 1;
+  c3_m sig_m, how_m;
+  c3_o don_o = c3n;
+
+  //  a return produces 0
+  //
+  if ( (0 != (sig_m = u3m_home_trap(_trap_done, &don_o))) || (c3y != don_o) ) {
+    fprintf(stderr, "home trap: return: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  //  a bail on the home road comes back as its mote, instead of
+  //  aborting; and a signal as its own
+  //
+  how_m = c3__exit;
+
+  if ( c3__exit != (sig_m = u3m_home_trap(_trap_bail, &how_m)) ) {
+    fprintf(stderr, "home trap: bail: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  how_m = c3__intr;
+
+  if ( c3__intr != (sig_m = u3m_home_trap(_trap_signal, &how_m)) ) {
+    fprintf(stderr, "home trap: signal: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  //  the trap is let go: an event's trap still works after it
+  //
+  {
+    u3_noun gon = u3m_soft(0, _trap_soft_fail, u3_nul);
+
+    if ( c3n == u3r_p(gon, c3__exit, 0) ) {
+      fprintf(stderr, "home trap: soft after\r\n");
+      ret_i = 0;
+    }
+
+    u3z(gon);
+  }
+
+#ifndef U3_OS_windows
+  //  running out of loom, by the guard page or by the heap's own
+  //  check, leaves the loom unusable: in a child
+  //
+  {
+    c3_i sat_i = _trap_child(_trap_fill, c3__meme);
+
+    if ( !WIFEXITED(sat_i) || WEXITSTATUS(sat_i) ) {
+      fprintf(stderr, "home trap: fill: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+
+    sat_i = _trap_child(_trap_huge, c3__meme);
+
+    if ( !WIFEXITED(sat_i) || WEXITSTATUS(sat_i) ) {
+      fprintf(stderr, "home trap: huge: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+
+    sat_i = _trap_none_child();
+
+    if ( !WIFSIGNALED(sat_i) || (SIGABRT != WTERMSIG(sat_i)) ) {
+      fprintf(stderr, "home trap: no trap: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+  }
+#endif
 
   return ret_i;
 }
@@ -1212,6 +1527,12 @@ main(int argc, char* argv[])
     fprintf(stderr, "test meme: failed\r\n");
     exit(1);
   }
+
+  if ( !_test_home_trap() ) {
+    fprintf(stderr, "test home trap: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test home trap: ok\r\n");
 
   if ( !_test_road_lazy() ) {
     fprintf(stderr, "test road lazy: failed\r\n");
