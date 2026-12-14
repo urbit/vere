@@ -94,11 +94,6 @@
     u3_weak
     u3kdb_put(u3_noun a, u3_noun b, u3_noun c);
 
-  /* u3kdb_del(): map del for key `b`
-  */
-    u3_weak
-    u3kdb_del(u3_noun a, u3_noun b);
-
   /* u3kdb_has(): test for get.
   */
     u3_noun
@@ -172,15 +167,5 @@
   */
     u3_noun
     u3kf_fork(u3_noun yed);
-
-  /* u3kz_fork(): build %fork span.
-  */
-    u3_noun
-    u3kz_fork(u3_noun yed);
-
-  /* u3kfu_repo():
-  */
-    u3_noun
-    u3kfu_repo(u3_noun, u3_noun);
 
 #endif /* ifndef U3_JETS_K_H */

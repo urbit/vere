@@ -829,12 +829,17 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
 {
   c3_w     pre_w = u3a_idle(u3R);
   c3_w     las_w;
+  c3_d     bef_d = u3e_measure_us();
   u3_noun    sac = u3_nul;
   _melt_ctx can_u = {0};
 
   // Verify that we're on the main road.
   //
   u3_assert( &(u3H->rod_u) == u3R );
+
+  if ( !u3e_Toil.pre_w ) {
+    u3e_Toil.pre_w = u3R->hep.len_w;
+  }
 
   if ( opt_w & u3_melt_memo ) {
     u3h_free(u3R->cax.per_p);
@@ -1043,6 +1048,8 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
   c3_free(can_u.tac);
 
   u3H->rod_u.bug.mer = u3i_tape("emergency buffer");
+
+  u3e_Toil.mel_d += u3e_measure_us() - bef_d;
 
   return u3a_idle(u3R) - pre_w;
 }

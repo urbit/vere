@@ -694,6 +694,7 @@ static u3j_harm _135_two_cat_a[] = {{".2", u3wc_cat, c3y}, {}};
 static u3j_harm _135_two_con_a[] = {{".2", u3wc_con, c3y}, {}};
 static u3j_harm _135_two_cut_a[] = {{".2", u3wc_cut, c3y}, {}};
 static u3j_harm _135_two_dis_a[] = {{".2", u3wc_dis, c3y}, {}};
+static u3j_harm _135_two_aor_a[] = {{".2", u3wc_aor, c3y}, {}};
 static u3j_harm _135_two_dor_a[] = {{".2", u3wc_dor, c3y}, {}};
 static u3j_harm _135_two_end_a[] = {{".2", u3wc_end, c3y}, {}};
 static u3j_harm _135_two_gor_a[] = {{".2", u3wc_gor, c3y}, {}};
@@ -841,10 +842,8 @@ static u3j_harm _135_hex_bytestream_fuse_extract_a[] = {{".2", u3we_bytestream_f
 //+|  %bitstream
 static u3j_harm _135_hex_bytestream_need_bits_a[] = {{".2", u3we_bytestream_need_bits}, {}};
 static u3j_harm _135_hex_bytestream_drop_bits_a[] = {{".2", u3we_bytestream_drop_bits}, {}};
-// static u3j_harm _135_hex_bytestream_skip_bits_a[] = {{".2", u3we_bytestream_skip_bits}, {}};
 static u3j_harm _135_hex_bytestream_peek_bits_a[] = {{".2", u3we_bytestream_peek_bits}, {}};
 static u3j_harm _135_hex_bytestream_read_bits_a[] = {{".2", u3we_bytestream_read_bits}, {}};
-// static u3j_harm _135_hex_bytestream_read_need_bits_a[] = {{".2", u3we_bytestream_read_need_bits}, {}};
 static u3j_harm _135_hex_bytestream_byte_bits_a[] = {{".2", u3we_bytestream_byte_bits}, {}};
 
 static u3j_core _135_hex_bytestream_d[] =
@@ -867,10 +866,8 @@ static u3j_core _135_hex_bytestream_d[] =
     //+|  %bitstream
     {"need-bits", 7, _135_hex_bytestream_need_bits_a, 0, no_hashes },
     {"drop-bits", 7, _135_hex_bytestream_drop_bits_a, 0, no_hashes },
-    // {"skip-bits", 7, _135_hex_bytestream_skip_bits_a, 0, no_hashes },
     {"peek-bits", 7, _135_hex_bytestream_peek_bits_a, 0, no_hashes },
     {"read-bits", 7, _135_hex_bytestream_read_bits_a, 0, no_hashes },
-    // {"read-need-bits", 7, _135_hex_bytestream_read_need_bits_a, 0, no_hashes },
     {"byte-bits", 7, _135_hex_bytestream_byte_bits_a, 0, no_hashes },
     {}
   };
@@ -1115,11 +1112,11 @@ static u3j_core _135_tri_d[] =
     {}
   };
 
-static u3j_harm _135_two_clz_a[] = {{".2", u3wc_clz, c3n}, {}};
-static u3j_harm _135_two_ctz_a[] = {{".2", u3wc_ctz, c3n}, {}};
-static u3j_harm _135_two_ham_a[] = {{".2", u3wc_ham, c3n}, {}};
+static u3j_harm _135_two_clz_a[] = {{".2", u3wc_clz}, {}};
+static u3j_harm _135_two_ctz_a[] = {{".2", u3wc_ctz}, {}};
+static u3j_harm _135_two_ham_a[] = {{".2", u3wc_ham}, {}};
 
-static u3j_harm _135_two__hew_fun_a[] = {{".2", u3wc_hew, c3n}, {}};
+static u3j_harm _135_two__hew_fun_a[] = {{".2", u3wc_hew}, {}};
 static u3j_core _135_two__hew_d[] =
   { { "fun", 15, _135_two__hew_fun_a, 0, no_hashes },
     {}
@@ -1170,9 +1167,8 @@ static u3j_core _135_two__in_d[] =
     {}
   };
 
-static u3j_harm _135_two_rig_a[] = {{".2", u3wc_rig, c3n}, {}};
+static u3j_harm _135_two_rig_a[] = {{".2", u3wc_rig}, {}};
 
-static u3j_harm _135_two_mate_a[] = {{".2", u3wb_mate, c3y}, {}};
 static u3j_harm _135_two_sew_a[]  = {{".2", u3wc_sew, c3y}, {}};
 
 static u3j_core _135_two_d[] =
@@ -1185,7 +1181,6 @@ static u3j_core _135_two_d[] =
     { "lien", 7, _135_two_lien_a, 0, no_hashes },
     { "murn", 7, _135_two_murn_a, 0, no_hashes },
     { "need", 7, _135_two_need_a, 0, no_hashes },
-    { "mate", 7, _135_two_mate_a, 0, no_hashes },
     { "reap", 7, _135_two_reap_a, 0, no_hashes },
     { "reel", 7, _135_two_reel_a, 0, no_hashes },
     { "roll", 7, _135_two_roll_a, 0, no_hashes },
@@ -1202,6 +1197,7 @@ static u3j_core _135_two_d[] =
     { "welp", 7, _135_two_welp_a, 0, no_hashes },
     { "zing", 7, _135_two_zing_a, 0, no_hashes },
 
+    { "aor",  7, _135_two_aor_a, 0, no_hashes },
     { "bex",  7, _135_two_bex_a, 0, no_hashes },
     { "cat",  7, _135_two_cat_a, 0, no_hashes },
     { "can",  7, _135_two_can_a, 0, no_hashes },

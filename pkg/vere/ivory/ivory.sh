@@ -31,7 +31,7 @@ function xxd_i() {
     echo "unsigned int ${var}_len = $cnt;" >> $dst_c_file
 }
 
-version=ac87d8bbb3915d5e7c880b97c102ffe22112335f
+version=be19dc73c60e81d6c2bec977c80f88f7f994f4c1
 src_remote=https://github.com/urbit/urbit/raw/$version/bin/ivory.pill
 src_file=ivory.pill
 dst_h_file=ivory.h
