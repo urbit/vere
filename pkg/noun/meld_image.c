@@ -92,14 +92,58 @@ static struct {
   } opn_u[u3a_crag_no];
 } _mi_u;
 
+/* _mi_held(): bytes the numbering's tables and lists hold.
+*/
+static c3_d
+_mi_held(void)
+{
+  return   (c3_d)_mi_u.cap_h * sizeof(_mi_numb)
+         + (c3_d)_mi_u.sec_w * sizeof(_mi_seen)
+         + (c3_d)_mi_u.soc_w * sizeof(_mi_slot)
+         + ((c3_d)_mi_u.hot_u.cap_w + _mi_u.rot_u.cap_w + _mi_u.har_u.cap_w)
+           * sizeof(c3_w);
+}
+
+/* _mi_alloc(): [old_v] resized to [siz_z] bytes, or new and zeroed if
+**              [zer_t], for the table [nam_c]. out of memory, the meld
+**              aborts with an account of what it holds; the loom is
+**              only read, and boot deletes the partial image.
+*/
+static void*
+_mi_alloc(const c3_c* nam_c, void* old_v, c3_z siz_z, c3_t zer_t)
+{
+  void* new_v = zer_t ? calloc(1, siz_z) : realloc(old_v, siz_z);
+
+  if ( !new_v ) {
+    c3_d hep_d = (c3_d)HEAP.len_w * _PI_PB;
+
+    fprintf(stderr, "meld: image: out of memory: %s to %" PRIu64 " bytes;"
+                    " %" PRIc3_h " nouns numbered, %" PRIc3_w " cells seen;"
+                    " tables hold %" PRIu64 " bytes; heap %" PRIc3_w
+                    " pages (%" PRIu64 " bytes)\r\n",
+                    nam_c, (c3_d)siz_z, _mi_u.len_h, _mi_u.sel_w,
+                    _mi_held(), HEAP.len_w, hep_d);
+    u3_assert(!"meld: image: out of memory");
+  }
+
+  return new_v;
+}
+
 /* lists
 */
 static void
 _mi_list_put(_mi_list* lis_u, c3_w val_w)
 {
   if ( lis_u->len_w == lis_u->cap_w ) {
-    lis_u->cap_w = lis_u->cap_w ? (lis_u->cap_w * 2) : 1024;
-    lis_u->buf_w = c3_realloc(lis_u->buf_w, (c3_z)lis_u->cap_w * sizeof(c3_w));
+    c3_w        cap_w = lis_u->cap_w ? (lis_u->cap_w * 2) : 1024;
+    const c3_c* nam_c = ( lis_u == &_mi_u.hot_u ) ? "hashtable nouns"
+                      : ( lis_u == &_mi_u.rot_u ) ? "roots"
+                      :                             "hashtable roots";
+
+    u3_assert( lis_u->cap_w < ((c3_w)1 << 31) );
+    lis_u->buf_w = _mi_alloc(nam_c, lis_u->buf_w,
+                             (c3_z)cap_w * sizeof(c3_w), 0);
+    lis_u->cap_w = cap_w;
   }
   lis_u->buf_w[lis_u->len_w++] = val_w;
 }
@@ -205,8 +249,9 @@ _mi_note(u3_noun som, c3_h num_h)
     c3_w      old_w = _mi_u.sec_w;
 
     u3_assert( old_w < ((c3_w)1 << 31) );
+    _mi_u.sen_u = _mi_alloc("cells seen", 0,
+                            (c3_z)old_w * 2 * sizeof(*old_u), 1);
     _mi_u.sec_w = old_w * 2;
-    _mi_u.sen_u = c3_calloc((c3_z)_mi_u.sec_w * sizeof(*old_u));
 
     for ( c3_w i_w = 0; i_w < old_w; i_w++ ) {
       if ( old_u[i_w].num_h ) {
@@ -227,7 +272,7 @@ _mi_grow(void)
   _mi_slot* new_u;
 
   u3_assert( _mi_u.soc_w < ((c3_w)1 << 31) );
-  new_u = c3_calloc((c3_z)new_w * sizeof(*new_u));
+  new_u = _mi_alloc("hash slots", 0, (c3_z)new_w * sizeof(*new_u), 1);
 
   for ( c3_w i_w = 0; i_w < _mi_u.soc_w; i_w++ ) {
     _mi_slot sot_u = _mi_u.sot_u[i_w];
@@ -310,8 +355,9 @@ _mi_make(u3_noun lef, c3_h rit_h, c3_h mug_h)
 
   if ( _mi_u.len_h == _mi_u.cap_h ) {
     u3_assert( _mi_u.cap_h <= (c3_h_max / 2) );
+    _mi_u.num_u  = _mi_alloc("numbers", _mi_u.num_u,
+                             (c3_z)_mi_u.cap_h * 2 * sizeof(_mi_numb), 0);
     _mi_u.cap_h *= 2;
-    _mi_u.num_u  = c3_realloc(_mi_u.num_u, (c3_z)_mi_u.cap_h * sizeof(_mi_numb));
   }
 
   num_h = ++_mi_u.len_h;
@@ -778,12 +824,12 @@ u3a_meld_image(c3_i fid_i, u3a_pack_roots_f rot_f)
     _mi_u.key_d[0] = key_d[0];
     _mi_u.key_d[1] = key_d[1] | 1;
   }
+  _mi_u.num_u = _mi_alloc("numbers", 0, ((c3_z)1 << 20) * sizeof(_mi_numb), 0);
   _mi_u.cap_h = (c3_h)1 << 20;
-  _mi_u.num_u = c3_malloc((c3_z)_mi_u.cap_h * sizeof(_mi_numb));
+  _mi_u.sen_u = _mi_alloc("cells seen", 0, ((c3_z)1 << 16) * sizeof(_mi_seen), 1);
   _mi_u.sec_w = (c3_w)1 << 16;
-  _mi_u.sen_u = c3_calloc((c3_z)_mi_u.sec_w * sizeof(_mi_seen));
+  _mi_u.sot_u = _mi_alloc("hash slots", 0, ((c3_z)1 << 16) * sizeof(_mi_slot), 1);
   _mi_u.soc_w = (c3_w)1 << 16;
-  _mi_u.sot_u = c3_calloc((c3_z)_mi_u.soc_w * sizeof(_mi_slot));
 
   //  number everything the roots reach
   //
@@ -796,6 +842,8 @@ u3a_meld_image(c3_i fid_i, u3a_pack_roots_f rot_f)
   c3_free(_mi_u.sot_u);
   _mi_u.sen_u = 0;
   _mi_u.sot_u = 0;
+  _mi_u.sec_w = 0;
+  _mi_u.soc_w = 0;
 
   if ( c3n == _pi_u.ok_o ) {
     fprintf(stderr, "meld: image: walk out of room\r\n");
@@ -803,7 +851,8 @@ u3a_meld_image(c3_i fid_i, u3a_pack_roots_f rot_f)
   }
 
   _pi_u.dic_w = len_w + 64;
-  _pi_u.dir_p = c3_calloc((c3_z)_pi_u.dic_w * sizeof(u3_post));
+  _pi_u.dir_p = _mi_alloc("directory", 0,
+                          (c3_z)_pi_u.dic_w * sizeof(u3_post), 1);
 
   //  the nouns, in postorder
   //
