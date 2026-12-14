@@ -144,6 +144,26 @@
 //
 static rsignal_jmpbuf u3_Signal;
 
+/* who set u3_Signal, and whether it may be jumped to: only while the
+** frame that set it is live. outside them nothing has set it, or the
+** frame that did is gone, and a jump to it restores whatever it holds.
+**
+**   the process-wide counterpart of u3a_flag_bare: that flag says
+**   whether a road's bails have somewhere to go (its esc.buf, see
+**   u3m_bail()), this whether signals do. it is not kept on the road:
+**   a signal's trap is one for every road, and its state is read by
+**   the fault handler when the loom may be half-written.
+*/
+void u3m_stacktrace(void);
+
+typedef enum {
+  _cm_trap_none = 0,  //  not set
+  _cm_trap_top  = 1,  //  u3m_soft_top(): an event, or the like
+  _cm_trap_home = 2   //  u3m_home_trap(): home-road work outside an event
+} _cm_trap_kind;
+
+static _cm_trap_kind _cm_trap_e;
+
 #ifdef VERE64
 #include <stdatomic.h>
 static _Atomic c3_w u3_Sighow;
@@ -612,6 +632,24 @@ _cm_signal_done(void)
 void
 u3m_signal(c3_m sig_m)
 {
+  //  with no trap set there is nowhere to go: a fault on the guard page
+  //  (the home road out of memory outside an event) comes here
+  //
+  if ( _cm_trap_none == _cm_trap_e ) {
+    c3_c str_c[5];
+
+    str_c[0] = ((sig_m >>  0) & 0xff);
+    str_c[1] = ((sig_m >>  8) & 0xff);
+    str_c[2] = ((sig_m >> 16) & 0xff);
+    str_c[3] = ((sig_m >> 24) & 0xff);
+    str_c[4] = 0;
+
+    fprintf(stderr, "\r\nloom: %s outside an event, with no trap set\r\n",
+                    str_c);
+    u3m_stacktrace();
+    abort();
+  }
+
   rsignal_longjmp(u3_Signal, sig_m);
 }
 
@@ -1208,6 +1246,13 @@ u3m_bail(u3_noun how)
   }
 
   if ( &(u3H->rod_u) == u3R ) {
+    //  under u3m_home_trap(), the trap's caller gives up the loom:
+    //  there is nothing for the bail to keep intact
+    //
+    if ( (_cm_trap_home == _cm_trap_e) && _(u3a_is_cat(how)) ) {
+      u3m_signal(how);
+    }
+
     //  XX set exit code
     //
     fprintf(stderr, "home: bailing out\r\n\r\n");
@@ -2026,8 +2071,15 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
 
     //  recover memory state from the top down
     //
-    return _cm_signal_recover(sig_m, arg);
+    //    NB: a signal during the recovery comes back here, as it
+    //    always has: the trap is held until this frame returns
+    //
+    pro = _cm_signal_recover(sig_m, arg);
+    _cm_trap_e = _cm_trap_none;
+    return pro;
   }
+
+  _cm_trap_e = _cm_trap_top;
 
   //  the jump buffer is set: signals may unwind to it, until
   //  _cm_signal_done()
@@ -2084,9 +2136,42 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
   */
   u3z(arg);
 
+  _cm_trap_e = _cm_trap_none;
+
   /* Return the product.
   */
   return pro;
+}
+
+/* u3m_home_trap(): run [fun_f] on the home road, outside an event, with
+**                  u3m_signal()'s jump buffer set. produce 0, or the mote
+**                  of the signal that cut it short: a fault on the guard
+**                  page, or a bail (on the home road, a bail under this
+**                  trap signals instead of aborting).
+**
+**   unlike u3m_soft_top(), no handlers are installed: interrupts, the
+**   timer and stack overflow are handled as outside an event. after a
+**   signal the loom is in no defined state, half-written: the caller
+**   gives it up (and exits).
+*/
+c3_m
+u3m_home_trap(void (*fun_f)(void*), void* ptr_v)
+{
+  c3_m sig_m;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+  u3_assert( _cm_trap_none == _cm_trap_e );
+
+  if ( 0 != (sig_m = rsignal_setjmp(u3_Signal)) ) {
+    _cm_trap_e = _cm_trap_none;
+    return sig_m;
+  }
+
+  _cm_trap_e = _cm_trap_home;
+  fun_f(ptr_v);
+  _cm_trap_e = _cm_trap_none;
+
+  return 0;
 }
 
 /* u3m_soft_sure(): top-level call assumed correct.
