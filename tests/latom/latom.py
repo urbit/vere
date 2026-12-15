@@ -213,6 +213,26 @@ class Dead(Exception):
     pass
 
 
+CWD_LOCK = threading.Lock()
+
+
+def unix_connect(folder, name, timeout):
+    """connect to the unix socket `name` in `folder`. sun_path is short, so
+    the connect is from inside the folder; the working directory is the
+    process's, so one thread at a time, or a thread that saved it while
+    another was inside a pier would put the process back there for good."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    with CWD_LOCK:
+        cwd = os.getcwd()
+        try:
+            os.chdir(folder)
+            s.connect(name)
+        finally:
+            os.chdir(cwd)
+    return s
+
+
 class Ship:
     def __init__(self, name, num, work, args):
         self.name, self.num = name, num
@@ -348,14 +368,7 @@ class Ship:
 
     def khan(self, thread, arg, timeout=60):
         """run a thread from %base over the conn socket. returns its product."""
-        cwd = os.getcwd()
-        s = socket.socket(socket.AF_UNIX)
-        try:
-            os.chdir(os.path.join(self.pier, '.urb'))   # sun_path is short
-            s.settimeout(timeout)
-            s.connect('conn.sock')
-        finally:
-            os.chdir(cwd)
+        s = unix_connect(os.path.join(self.pier, '.urb'), 'conn.sock', timeout)
         try:
             tot, chunks = jam_chunks((7, (cord('fyrd'), (cord('base'), (cord(thread),
                                       (cord('noun'), (cord('noun'), arg)))))))
@@ -727,16 +740,8 @@ def s_kernel_jets(c, n, t):
 
 def lick_open(sh, name, timeout, agent='hood'):
     """connect to a %lick port's socket in the pier."""
-    cwd = os.getcwd()
-    s = socket.socket(socket.AF_UNIX)
-    try:
-        # the port is under the name of the agent that spun it
-        os.chdir(os.path.join(sh.pier, '.urb', 'dev', agent))   # sun_path is short
-        s.settimeout(timeout)
-        s.connect(name)
-    finally:
-        os.chdir(cwd)
-    return s
+    # the port is under the name of the agent that spun it
+    return unix_connect(os.path.join(sh.pier, '.urb', 'dev', agent), name, timeout)
 
 
 def frame_len(s):
@@ -760,6 +765,9 @@ def s_lick_out(c, n, t):
     the bytes at the socket."""
     sok = os.path.join(c.zod.pier, '.urb', 'dev', 'spider', 'latom')
     res = {}
+    # the port of a size before this one: wait for this one's
+    if os.path.exists(sok):
+        os.unlink(sok)
 
     def go():
         try:
