@@ -6,6 +6,7 @@
 #define U3_JETS_A_DIVIDE_H
 
 #include "noun.h"
+#include "limbs.h"
 
 #ifdef VERE64
 _Static_assert(sizeof(mp_limb_t) == sizeof(c3_w),
@@ -120,28 +121,31 @@ _cqa_divide(u3_atom a, u3_atom b, u3_atom* q, u3_atom* r)
   }
 #else
   {
-    mpz_t a_mp, b_mp;
-
-    u3r_mp(a_mp, a);
-    u3r_mp(b_mp, b);
-
-    //  into the operands' own mpz, as needed
+    //  limbs for [a], [b], the quotient and the remainder, in one buffer;
+    //  [b]'s top word is not 0, so neither is its top limb
     //
-    if ( q && r ) {
-      mpz_tdiv_qr(a_mp, b_mp, a_mp, b_mp);
-      *q = u3i_mp(a_mp);
-      *r = u3i_mp(b_mp);
-    }
-    else if ( q ) {
-      mpz_tdiv_q(a_mp, a_mp, b_mp);
-      mpz_clear(b_mp);
-      *q = u3i_mp(a_mp);
-    }
-    else {
-      mpz_tdiv_r(a_mp, a_mp, b_mp);
-      mpz_clear(b_mp);
-      *r = u3i_mp(a_mp);
-    }
+    mp_size_t  a_lim_i = _cqa_limbs_size(a_len_w);
+    mp_size_t  b_lim_i = _cqa_limbs_size(b_len_w);
+    mp_size_t  q_lim_i = (a_lim_i - b_lim_i) + 1;
+    _cqa_limbs scr_u;
+    mp_limb_t* a_lim_l = _cqa_limbs_get(&scr_u, (c3_d)a_lim_i + b_lim_i
+                                               + q_lim_i + b_lim_i);
+    mp_limb_t* b_lim_l = a_lim_l + a_lim_i;
+    mp_limb_t* q_lim_l = b_lim_l + b_lim_i;
+    mp_limb_t* r_lim_l = q_lim_l + q_lim_i;
+
+    _cqa_limbs_load(a_lim_l, a_buf_w, a_len_w);
+    _cqa_limbs_load(b_lim_l, b_buf_w, b_len_w);
+
+    mpn_tdiv_qr(q_lim_l, r_lim_l, 0, a_lim_l, a_lim_i, b_lim_l, b_lim_i);
+
+    //  the quotient fits in [a_len_w - b_len_w + 1] words, the remainder
+    //  in [b_len_w]: any above are zero
+    //
+    if ( q ) *q = _cqa_limbs_mint(q_lim_l, (c3_d)(a_len_w - b_len_w) + 1);
+    if ( r ) *r = _cqa_limbs_mint(r_lim_l, b_len_w);
+
+    _cqa_limbs_put(&scr_u);
   }
 #endif
 }
