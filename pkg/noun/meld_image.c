@@ -29,14 +29,25 @@
 #include "ent/ent.h"
 
 /* _mi_numb: a number. number [i] is at index [i - 1]; 0 is no number.
+**
+**   its count and mug are read only when it is emitted, and its new noun
+**   only after, so the new noun takes their place: 16 bytes at 32 bits,
+**   24 at 64, against 20 and 32.
 */
 typedef struct {
-  u3_noun lef;    //  cell: its head's number; atom: the atom, as first met
-  c3_h  rit_h;    //  cell: its tail's number; atom: 0
-  c3_h  mug_h;    //  its mug, if a copy met had one cached
-  c3_h  use_h;    //  references to it in the new image
-  u3_noun new;    //  the new noun, once emitted
+  u3_noun lef;      //  cell: its head's number; atom: the atom, as first met
+  c3_h  rit_h;      //  cell: its tail's number; atom: 0
+  union {
+    struct {        //  until it is emitted:
+      c3_h  mug_h;  //    its mug, if a copy met had one cached
+      c3_h  use_h;  //    references to it in the new image
+    };
+    u3_noun new;    //  once emitted: the new noun
+  };
 } _mi_numb;
+
+_Static_assert(sizeof(_mi_numb) == ((2 * sizeof(u3_noun)) + 8),
+               "meld: image: a number's size");
 
 /* _mi_seen: the number of a cell that can be reached again.
 */
@@ -361,7 +372,8 @@ _mi_make(u3_noun lef, c3_h rit_h, c3_h mug_h)
   }
 
   num_h = ++_mi_u.len_h;
-  _mi_u.num_u[num_h - 1] = (_mi_numb){ lef, rit_h, mug_h, 0, 0 };
+  _mi_u.num_u[num_h - 1] = (_mi_numb){ .lef = lef, .rit_h = rit_h,
+                                       .mug_h = mug_h, .use_h = 0 };
 
   if ( rit_h ) {
     _mi_u.num_u[(c3_h)lef - 1].use_h++;
