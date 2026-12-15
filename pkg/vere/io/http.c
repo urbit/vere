@@ -1664,10 +1664,11 @@ _http_cancel_respond(u3_hreq* req_u)
   }
 }
 
-/*  request bodies sent with a content-length, and long enough to be
-**  far atoms (see noun/far.h): h2o gives them to us as they arrive
-**  (see ext/h2o/patches/h2o-2.2.6/lib/http1.c), and they're written to
-**  a file, never held. others are buffered by h2o whole.
+/*  request bodies long enough to be far atoms (see noun/far.h), or
+**  chunked, whose length isn't known: h2o gives them to us as they
+**  arrive (see ext/h2o/patches/h2o-2.2.6/lib), and they're written to
+**  a file, never held. others are buffered by h2o whole. over http/2,
+**  a body with no content-length is.
 */
 struct st_h2o_http1_entity_sink_t {
   void* (*open)(h2o_req_t* rec_u, size_t len_i);
@@ -1716,6 +1717,10 @@ _http_sink_open(h2o_req_t* rec_u, size_t len_i)
   u3_hsin* sin_u;
   u3f_pour* por_u;
 
+  //  a chunked body's length isn't known ([len_i] is SIZE_MAX): it's
+  //  taken whatever it turns out to be, and is a loom atom if it's
+  //  short
+  //
   if (  (c3n == u3f_live())
      || (c3n == u3a_far_fits((c3_d)len_i))
      || !(por_u = u3f_pour_open()) )
@@ -1727,7 +1732,7 @@ _http_sink_open(h2o_req_t* rec_u, size_t len_i)
                                _http_sink_dispose);
   sin_u->rec_u = rec_u;
   sin_u->por_u = por_u;
-  sin_u->len_d = len_i;
+  sin_u->len_d = 0;
   sin_u->dat   = u3_none;
   sin_u->nex_u = _http_sin_u;
   _http_sin_u  = sin_u;
@@ -1739,6 +1744,8 @@ static int
 _http_sink_write(void* ptr_v, const char* byt_c, size_t len_i)
 {
   u3_hsin* sin_u = ptr_v;
+
+  sin_u->len_d += len_i;
 
   return ( c3y == u3f_pour_add(sin_u->por_u, (const c3_y*)byt_c, len_i) )
          ? 0 : -1;
@@ -2447,9 +2454,6 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
 
   //  the largest request: what a word can count. a body long enough to
   //  be a far atom is not kept in the loom (see noun/far.h)
-  //
-  //    XX h2o holds the whole body of a request that's chunked, or
-  //    over http/2, until it's complete
   //
   h2o_u->fig_u.max_request_entity_size = ( sizeof(size_t) > 4 )
                                        ? (1ULL << 40)

@@ -443,7 +443,7 @@ pub fn build(b: *std.Build) !void {
             // "http1.c",
             "http2/cache_digests.c",
             "http2/casper.c",
-            "http2/connection.c",
+            // "http2/connection.c",
             "http2/frame.c",
             "http2/hpack.c",
             "http2/http2_debug_state.c",
@@ -463,13 +463,15 @@ pub fn build(b: *std.Build) !void {
         },
     });
 
-    //  http1.c with a sink for request entities, so that a large upload
-    //  is written out as it arrives (see pkg/vere/io/http.c)
+    //  http1.c and http2/connection.c with a sink for request entities,
+    //  so that a large upload is written out as it arrives (see
+    //  pkg/vere/io/http.c)
     //
     h2o.addCSourceFiles(.{
         .root = patches.path("h2o-2.2.6/lib"),
         .files = &.{
             "http1.c",
+            "http2/connection.c",
         },
         .flags = &.{
             "-fno-sanitize=all",

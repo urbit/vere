@@ -72,10 +72,10 @@ struct st_h2o_http1_content_length_entity_reader {
     size_t sink_left;
 };
 
-/* urbit: a sink for request entities sent with a content-length.
+/* urbit: a sink for request entities.
  *
- * an embedder that sets this is offered each such entity before any of it is read: [open] returns a context to take it, or
- * NULL to have it buffered as usual. the entity's bytes are then given to [write] as they arrive, and are not kept: the
+ * an embedder that sets this is offered each entity before any of it is read, with its length, or SIZE_MAX for one that's
+ * chunked: [open] returns a context to take it, or NULL to have it buffered as usual. the entity's bytes are then given to [write] as they arrive, and are not kept: the
  * handler sees an empty entity, and finds the bytes by whatever [open] arranged. a non-zero return from [write] fails the
  * request. the context belongs to the embedder, which should tie its lifetime to the request's pool.
  */
@@ -90,6 +90,9 @@ struct st_h2o_http1_chunked_entity_reader {
     struct st_h2o_http1_req_entity_reader super;
     struct phr_chunked_decoder decoder;
     size_t prev_input_size;
+    /* urbit: the sink taking the entity as it's decoded (see below), or NULL; and the bytes it has been given */
+    void *sink_ctx;
+    size_t sink_size;
 };
 
 static void proceed_pull(struct st_h2o_http1_conn_t *conn, size_t nfilled);
@@ -199,6 +202,30 @@ static void handle_chunked_entity_read(struct st_h2o_http1_conn_t *conn)
         return;
     ret = phr_decode_chunked(&reader->decoder, inbuf->bytes + reader->prev_input_size, &bufsz);
     inbuf->size = reader->prev_input_size + bufsz;
+
+    /* urbit: what's been decoded goes to the sink, and is dropped from the buffer, which holds the request's head and no
+     * more. whatever follows the entity (a pipelined request) is past the decoded bytes, and moves down with them gone */
+    if (reader->sink_ctx != NULL) {
+        size_t got = inbuf->size - conn->_reqsize;
+
+        if (got != 0) {
+            if (h2o_http1_entity_sink->write(reader->sink_ctx, inbuf->bytes + conn->_reqsize, got) != 0) {
+                entity_read_send_error_500(conn, "Internal Server Error", "request entity could not be stored");
+                return;
+            }
+            if (ret > 0)
+                memmove(inbuf->bytes + conn->_reqsize, inbuf->bytes + conn->_reqsize + got, ret);
+            inbuf->size = conn->_reqsize;
+            reader->sink_size += got;
+            if (ret == -2)
+                set_timeout(conn, &conn->super.ctx->http1.req_timeout, reqread_on_timeout);
+        }
+        if (ret != -1 && reader->sink_size >= conn->super.ctx->globalconf->max_request_entity_size) {
+            entity_read_send_error_413(conn, "Request Entity Too Large", "request entity is too large");
+            return;
+        }
+    }
+
     reader->prev_input_size = inbuf->size;
     if (ret != -1 && inbuf->size - conn->_reqsize >= conn->super.ctx->globalconf->max_request_entity_size) {
         entity_read_send_error_413(conn, "Request Entity Too Large", "request entity is too large");
@@ -230,6 +257,8 @@ static int create_chunked_entity_reader(struct st_h2o_http1_conn_t *conn)
     memset(&reader->decoder, 0, sizeof(reader->decoder));
     reader->decoder.consume_trailer = 1;
     reader->prev_input_size = conn->_reqsize;
+    reader->sink_ctx = h2o_http1_entity_sink != NULL ? h2o_http1_entity_sink->open(&conn->req, SIZE_MAX) : NULL;
+    reader->sink_size = 0;
 
     return 0;
 }
