@@ -1878,9 +1878,8 @@ _cw_cram(c3_i argc, c3_c* argv[])
     fprintf(stderr, "urbit: cram: rock saved at event %" PRIu64 "\r\n", u3_Host.eve_d);
   }
 
-  //  save even on failure, as we just did all the work of deduplication
+  //  NB: no save: a cram changes nothing that needs one
   //
-  u3m_save();
   u3_disk_exit(log_u);
 
   if ( c3n == ret_o ) {

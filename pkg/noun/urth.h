@@ -17,7 +17,7 @@
         c3_w
         u3u_melt(void) __attribute__ ((deprecated));
 
-      /* u3u_cram(): globably deduplicate memory, and write a rock to disk.
+      /* u3u_cram(): write a rock of the persistent state to disk.
       */
         c3_o
         u3u_cram(c3_c* dir_c, c3_d eve_d);
