@@ -54,6 +54,27 @@ Useful options:
 | `--work DIR` | scratch directory for piers (default `/tmp/latom-work`) |
 | `--fresh` | boot fresh ships for every size, not once per scenario |
 | `--timeout-base`, `--timeout-per-mb`, `--timeout-max` | per-test time limit |
+| `--pier-base DIR` | copy stopped piers `DIR/zod` and `DIR/nec` instead of booting from the pill |
+| `--boot-timeout 1800` | seconds a ship has to boot; more when its kernel is built at boot |
+
+### A kernel that is not in the pill
+
+`kernel-jets`, and Mesa past a few hundred megabytes, need a kernel with the
+hints for `+build:lss` and `+jam-shax` (the `ml/far` branch of `urbit/urbit`).
+Boot the ships from a checkout of it, which takes some minutes, once; then
+reuse their piers:
+
+```sh
+tests/latom/latom.py run --bin URBIT --pill brass.pill --label boot \
+  --urbit-arg=--arvo --urbit-arg=path/to/urbit/pkg/arvo \
+  --boot-timeout 1800 --keep --work /tmp/far-base \
+  --only mesa-poke --sizes 64K
+# stop the ships, then:
+tests/latom/latom.py run ... --pier-base /tmp/far-base
+```
+
+A pier belongs to the word size that booted it: keep one set for 32-bit and
+one for 64-bit.
 
 Requirements: Python 3 (standard library only) and `curl`. Only one run at a
 time on a machine: fake galaxies use fixed Ames ports.

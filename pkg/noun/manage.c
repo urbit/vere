@@ -390,6 +390,11 @@ _cm_far_env(void)
     const c3_c* tmp_c = getenv("TMPDIR");
     c3_c        dir_c[1024];
 
+    //  windows names its own
+    //
+    if ( !tmp_c ) tmp_c = getenv("TEMP");
+    if ( !tmp_c ) tmp_c = getenv("TMP");
+
     snprintf(dir_c, sizeof(dir_c), "%s/u3-far-%d",
              tmp_c ? tmp_c : "/tmp", (c3_i)getpid());
 

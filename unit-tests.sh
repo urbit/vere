@@ -14,6 +14,10 @@
 # equal nouns at different addresses for inner roads to unify (a plain
 # run canonicalizes the pill at boot).
 #
+# Last, the tests of nouns alone run again with U3_FAR_TEST=16: every
+# atom of sixteen bytes or more is then a far atom, in files (see
+# pkg/noun/far.h), and each test must come out as it did without.
+#
 # Every test runs, whatever the ones before it did; the exit status is
 # the number that failed.
 
@@ -60,6 +64,15 @@ done
 if [ -n "$soft" ]; then
   run "soft-test (uncanonicalized pill)" env SOFT_TEST_RAW=1 "$soft"
 fi
+
+for b in "${bins[@]}"; do
+  name=$(basename "$b" .exe)
+  case "$name" in
+    equality-test|hashtable-test|hamt-test|jets-test|nock-test|\
+    bytestream-test|retrieve-test|serial-test)
+      run "$name (far atoms forced)" env U3_FAR_TEST=16 "$b" ;;
+  esac
+done
 
 if [ ${#failed[@]} -gt 0 ]; then
   echo "unit-tests: ${#failed[@]} failed:" >&2
