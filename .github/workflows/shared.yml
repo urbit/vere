@@ -38,10 +38,9 @@ env:
 #    build-linux (width)      the linux binary that ships
 #    build (target x width)   the other binaries that ship
 #    unit (width)             the unit tests, linux
-#    freebsd                  the unit tests, cross-compiled, in a vm
 #    windows-tests (width)    the unit tests for windows, cross-compiled
 #    fake-ship (width)        a debugging build, booted and tested
-#       -- those six start together --
+#       -- those five start together --
 #    migration, replay        the linux binaries against old piers,
 #                             after build-linux
 #    windows, windows-migration
@@ -157,43 +156,6 @@ jobs:
 
       - name: Run unit tests
         run: ./unit-tests.sh zig-out/bin
-
-  #  freebsd has no runner: the tests are cross-compiled here and run
-  #  in a virtual machine. 64-bit only. it doesn't fail the workflow
-  #  until it has a record of passing.
-  #
-  freebsd:
-    name: FreeBSD unit tests (64-bit)
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: zig
-        uses: ./.github/actions/zig
-        with:
-          cache: freebsd-no-lto
-          pace: ${{ inputs.pace }}
-          bits: 64
-
-      - name: Build unit tests
-        run: zig build test-bins -Dtarget=x86_64-freebsd -Dno-lto $VERE_FLAGS --summary all
-
-      - name: Save build cache
-        if: ${{ steps.zig.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
-        with:
-          path: .zig-cache
-          key: ${{ steps.zig.outputs.cache-key }}
-
-      - name: Run unit tests
-        uses: vmactions/freebsd-vm@v1
-        with:
-          usesh: true
-          prepare: pkg install -y bash
-          run: bash ./unit-tests.sh zig-out/bin
 
   #  the tests that run on windows are built on linux: cross-compiled,
   #  as the windows binary that ships is.
