@@ -64,14 +64,40 @@ _ci_slab_size(c3_g met_g, c3_d len_d)
   return (c3_w)wor_d;
 }
 
+/* _ci_slab_far(): initialize slab with [len_w] zero words of a file.
+*/
+static void
+_ci_slab_far(u3i_slab* sab_u, c3_w len_w)
+{
+  if ( c3n == u3f_slab_open(&sab_u->_._far_u,
+                            (c3_d)len_w * u3a_word_bytes) )
+  {
+    u3m_bail(c3__meme);
+  }
+
+  sab_u->_._vat_u = 0;
+  sab_u->buf_y    = sab_u->_._far_u.buf_y;
+  sab_u->len_w    = len_w;
+}
+
 /* _ci_slab_init(): initialize slab with heap allocation.
 **              NB: callers must ensure [len_w] >0
 */
 static void
 _ci_slab_init(u3i_slab* sab_u, c3_w len_w)
 {
-  c3_w*     nov_w = u3a_walloc(len_w + c3_wiseof(u3a_atom));
-  u3a_atom* vat_u = (void *)nov_w;
+  c3_w*     nov_w;
+  u3a_atom* vat_u;
+
+  sab_u->_._far_u.wok_u = 0;
+
+  if ( c3_unlikely(_(u3a_far_fits((c3_d)len_w * u3a_word_bytes))) ) {
+    _ci_slab_far(sab_u, len_w);
+    return;
+  }
+
+  nov_w = u3a_walloc(len_w + c3_wiseof(u3a_atom));
+  vat_u = (void *)nov_w;
 
   vat_u->use_w = 1;
   vat_u->mug_w = 0;
@@ -115,6 +141,39 @@ static void
 _ci_slab_fit(u3i_slab* sab_u, c3_w len_w)
 {
   u3a_atom* vat_u = sab_u->_._vat_u;
+
+  //  a file: its mapping is its room to grow in
+  //
+  if ( sab_u->_._far_u.wok_u ) {
+    if ( ((c3_d)len_w * u3a_word_bytes) > sab_u->_._far_u.len_d ) {
+      if ( c3n == u3f_slab_grow(&sab_u->_._far_u,
+                                (c3_d)len_w * u3a_word_bytes) )
+      {
+        u3m_bail(c3__meme);
+      }
+      sab_u->buf_y = sab_u->_._far_u.buf_y;
+    }
+    sab_u->len_w = len_w;
+    return;
+  }
+
+  //  grown long enough to be far: move to a file
+  //
+  if (  c3_unlikely(_(u3a_far_fits((c3_d)len_w * u3a_word_bytes)))
+     && (len_w > sab_u->len_w) )
+  {
+    c3_w  old_w = sab_u->len_w;
+    c3_w  dat_w = sab_u->_._sat_w;
+    c3_w* buf_w = vat_u ? sab_u->buf_w : &dat_w;
+
+    _ci_slab_far(sab_u, len_w);
+    memcpy(sab_u->buf_y, buf_w, (size_t)old_w * u3a_word_bytes);
+
+    if ( vat_u ) {
+      u3a_wfree(vat_u);
+    }
+    return;
+  }
 
   if ( !vat_u ) {
     //  upgrade from static storage
@@ -183,9 +242,13 @@ u3i_slab_init(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
 {
   u3i_slab_bare(sab_u, met_g, len_d);
 
-  u3t_on(mal_o);
-  memset(sab_u->buf_y, 0, (size_t)sab_u->len_w * u3a_word_bytes);
-  u3t_off(mal_o);
+  //  a file's bytes are zeros until written
+  //
+  if ( !sab_u->_._far_u.wok_u ) {
+    u3t_on(mal_o);
+    memset(sab_u->buf_y, 0, (size_t)sab_u->len_w * u3a_word_bytes);
+    u3t_off(mal_o);
+  }
 }
 
 /* u3i_slab_bare(): configure bloq-length slab, uninitialized.
@@ -201,6 +264,7 @@ u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
     //
     if ( (0 == wor_w) || (1 == wor_w) ) {
       sab_u->_._vat_u = 0;
+      sab_u->_._far_u.wok_u = 0;
       sab_u->buf_w    = &sab_u->_._sat_w;
       sab_u->len_w    = 1;
     }
@@ -250,12 +314,22 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
   u3t_on(mal_o);
   {
     c3_w wor_w = _ci_slab_size(met_g, len_d);
+    c3_t far_t = ( 0 != sab_u->_._far_u.wok_u );
+    c3_d map_d = sab_u->_._far_u.len_d;
+    c3_w end_w;
 
     _ci_slab_fit(sab_u, wor_w);
 
-    if ( wor_w > old_w ) {
+    //  a file's new bytes are zeros already; those it had, and gave
+    //  up, may not be
+    //
+    end_w = !sab_u->_._far_u.wok_u ? wor_w
+          : !far_t                 ? old_w
+          : (c3_w)c3_min((c3_d)wor_w, map_d / u3a_word_bytes);
+
+    if ( end_w > old_w ) {
       c3_y*  buf_y = (void*)(sab_u->buf_w + old_w);
-      c3_z   dif_z = wor_w - old_w;
+      c3_z   dif_z = end_w - old_w;
       memset(buf_y, 0, dif_z * u3a_word_bytes);
     }
   }
@@ -282,7 +356,10 @@ u3i_slab_free(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( !vat_u ) {
+  if ( sab_u->_._far_u.wok_u ) {
+    u3f_slab_drop(&sab_u->_._far_u);
+  }
+  else if ( !vat_u ) {
     u3_assert( 1 >= len_w );
   }
   else {
@@ -292,6 +369,22 @@ u3i_slab_free(u3i_slab* sab_u)
   }
 
   u3t_off(mal_o);
+}
+
+/* _ci_slab_mint_far(): produce atom from a slab that's a file.
+*/
+static u3_atom
+_ci_slab_mint_far(u3i_slab* sab_u)
+{
+  u3f_span spa_u;
+  c3_m     mug_m;
+
+  sab_u->_._far_u.len_d = (c3_d)sab_u->len_w * u3a_word_bytes;
+
+  if ( c3n == u3f_slab_mint(&sab_u->_._far_u, &spa_u, &mug_m) ) {
+    return u3m_bail(c3__meme);
+  }
+  return u3i_far(&spa_u, 1, mug_m);
 }
 
 /* u3i_slab_mint(): produce atom from slab, trimming.
@@ -305,7 +398,10 @@ u3i_slab_mint(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( !vat_u ) {
+  if ( sab_u->_._far_u.wok_u ) {
+    pro = _ci_slab_mint_far(sab_u);
+  }
+  else if ( !vat_u ) {
     c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
     u3_assert( 1 >= len_w );
@@ -343,7 +439,10 @@ u3i_slab_moot(u3i_slab* sab_u)
 
   u3t_on(mal_o);
 
-  if ( !vat_u ) {
+  if ( sab_u->_._far_u.wok_u ) {
+    pro = _ci_slab_mint_far(sab_u);
+  }
+  else if ( !vat_u ) {
     c3_w dat_w = len_w ? *sab_u->buf_w : 0;
 
     u3_assert( 1 >= len_w );
@@ -440,6 +539,58 @@ u3i_chub(c3_d dat_d)
 #endif
 }
 
+/* u3i_far(): the atom of the [num_w] spans at [spa_u]: far, or in the
+**   loom if it's too short to be.
+*/
+u3_atom
+u3i_far(u3f_span* spa_u, c3_w num_w, c3_m mug_m)
+{
+  c3_d len_d = u3f_size(spa_u, num_w);
+
+  if ( !len_d ) {
+    return 0;
+  }
+  if ( !(num_w = u3f_cat(spa_u, num_w)) ) {
+    return u3m_bail(c3__meme);
+  }
+
+  if ( c3n == u3a_far_fits(len_d) ) {
+    u3i_slab sab_u;
+    c3_d     min_d = u3f_Min_d;
+
+    //  the slab is in the loom whatever its length
+    //
+    u3f_Min_d = 0;
+    u3i_slab_init(&sab_u, 3, len_d);
+    u3f_Min_d = min_d;
+
+    if ( c3n == u3f_read(spa_u, num_w, 0, len_d, sab_u.buf_y) ) {
+      u3i_slab_free(&sab_u);
+      return u3m_bail(c3__fail);
+    }
+    return u3i_slab_mint(&sab_u);
+  }
+
+  return u3a_far_make(spa_u, num_w, mug_m);
+}
+
+/* u3i_pour(): the atom of a pour, which it ends.
+*/
+u3_atom
+u3i_pour(u3f_pour* por_u)
+{
+  u3f_span spa_u;
+  c3_m     mug_m;
+
+  if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+    return u3m_bail(c3__meme);
+  }
+  if ( !spa_u.len_d ) {
+    return 0;
+  }
+  return u3i_far(&spa_u, 1, mug_m);
+}
+
 /* u3i_bytes(): Copy [a] bytes from [b] to an LSB first atom.
 */
 u3_atom
@@ -454,6 +605,15 @@ u3i_bytes(c3_w        a_w,
 
   if ( !a_w ) {
     return (u3_atom)0;
+  }
+  else if ( c3_unlikely(_(u3a_far_fits(a_w))) ) {
+    u3f_pour* por_u = u3f_pour_open();
+
+    if ( !por_u || (c3n == u3f_pour_add(por_u, b_y, a_w)) ) {
+      if ( por_u ) u3f_pour_drop(por_u);
+      return u3m_bail(c3__meme);
+    }
+    return u3i_pour(por_u);
   }
   else {
     u3i_slab sab_u;
@@ -606,11 +766,12 @@ u3i_vint(u3_noun a)
     u3i_slab sab_u;
     u3i_slab_init(&sab_u, 0, u3r_met(0, a) + 1);
 
-    u3a_atom* pug_u = u3a_to_ptr(a);
+    u3r_peek        pug_v;
+    const u3r_peek* pug_u = u3r_look(&pug_v, u3a_to_ptr(a));
 
     c3_w i_w = 0;
     c3_b car_b = 1;
-    c3_w *a_buf_w = pug_u->buf_w;
+    const c3_w *a_buf_w = pug_u->buf_w;
     c3_w *b_buf_w = sab_u.buf_w;
 
     for (; i_w < pug_u->len_w && car_b; i_w++) {
@@ -797,7 +958,8 @@ u3i_edit(u3_noun big, u3_noun axe, u3_noun som)
       c3_w        dep_w = u3r_met(0, u3x_atom(axe)) - 2;
       const c3_w* axe_w = ( c3y == u3a_is_cat(axe) )
                         ? &axe
-                        : ((u3a_atom*)u3a_to_ptr(axe))->buf_w;
+                        : (const c3_w*)(const void*)
+                          u3r_bytes_peek(u3a_to_ptr(axe));
 
       do {
         u3a_cell*  big_u = u3a_to_ptr(big);

@@ -39,9 +39,10 @@ u3qc_sew(u3_atom a,
     src_w = &e;
   }
   else {
-    u3a_atom* src_u = u3a_to_ptr(e);
+    u3r_peek        src_v;
+    const u3r_peek* src_u = u3r_look(&src_v, u3a_to_ptr(e));
     len_src_w = src_u->len_w;
-    src_w = src_u->buf_w;
+    src_w = (c3_w*)src_u->buf_w;
   }
   u3i_slab_init(&sab_u, a_g, c3_max(len_e_w, end_w));
   u3r_chop_words(a_g, 0, b_w, 0, sab_u.buf_w, len_src_w, src_w);

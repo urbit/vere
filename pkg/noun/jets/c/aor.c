@@ -24,10 +24,10 @@
 
     buf_a_y = ( c3y == u3a_is_cat(a) )
               ? (const c3_y*)&a
-              : (const c3_y*)((u3a_atom*)u3a_to_ptr(a))->buf_w;
+              : (const c3_y*)u3r_bytes_peek(u3a_to_ptr(a));
     buf_b_y = ( c3y == u3a_is_cat(b) )
               ? (const c3_y*)&b
-              : (const c3_y*)((u3a_atom*)u3a_to_ptr(b))->buf_w;
+              : (const c3_y*)u3r_bytes_peek(u3a_to_ptr(b));
 
     cmp_i = memcmp(buf_a_y, buf_b_y, c3_min(len_a_w, len_b_w));
 

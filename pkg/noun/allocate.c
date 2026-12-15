@@ -114,10 +114,14 @@ u3a_drop_heap(u3_post cap_p, u3_post ear_p)
 #endif
 }
 
+static void _ca_far_tally_reset(c3_t);
+
 void
 u3a_mark_init(void)
 {
   c3_w bit_w = (u3R->hep.len_w + (u3a_word_bits-1)) >> u3a_word_bits_log;
+
+  _ca_far_tally_reset(1);
 
   u3a_Mark.bit_w = c3_calloc(sizeof(c3_w) * bit_w);
   u3a_Mark.siz_w = u3R->hep.siz_w * 2;
@@ -1086,14 +1090,421 @@ c3_t u3a_Take_home_t;
 */
 c3_t u3a_Take_open_t;
 
+/** Far atoms (see far.h): the files the home road names.
+***
+***  [far_p] of the home road is a table of how many spans of its far
+***  atoms name each file: what an epoch's end takes on to the next
+***  (see disk.c). a count is raised before the atom that's counted is
+***  there, and lowered as it's freed, so what's cut short between the
+***  two leaves a count too high, never too low: a file kept that might
+***  have gone, never one gone that's named.
+**/
+
+/* _ca_far_rank: a file and its count. no file is all zeros (see
+**   u3f_span), so that's an empty slot; a count of zero was one.
+*/
+typedef struct __attribute__((packed)) {
+  c3_y rut_y[u3f_root_len];
+  c3_d num_d;
+} _ca_far_rank;
+
+/* _ca_far_bank: the table: [cap_d] slots, a power of two, [use_d] of
+**   them not empty, probed in order from a file's first bytes.
+*/
+typedef struct __attribute__((packed)) {
+  c3_d         cap_d;
+  c3_d         use_d;
+  _ca_far_rank ran_u[0];
+} _ca_far_bank;
+
+#define _ca_far_bank_min  64
+
+static inline c3_t
+_ca_far_none(const c3_y* rut_y)
+{
+  static const c3_y zer_y[u3f_root_len];
+
+  return 0 == memcmp(rut_y, zer_y, u3f_root_len);
+}
+
+/* _ca_far_seek(): the slot of [rut_y] in [ban_u], or the empty one
+**   where it would go.
+*/
+static _ca_far_rank*
+_ca_far_seek(_ca_far_bank* ban_u, const c3_y* rut_y)
+{
+  c3_d mas_d = ban_u->cap_d - 1;
+  c3_d idx_d;
+
+  memcpy(&idx_d, rut_y, sizeof(idx_d));
+
+  while ( 1 ) {
+    _ca_far_rank* ran_u = &ban_u->ran_u[idx_d & mas_d];
+
+    if (  (0 == memcmp(ran_u->rut_y, rut_y, u3f_root_len))
+       || _ca_far_none(ran_u->rut_y) )
+    {
+      return ran_u;
+    }
+    idx_d++;
+  }
+}
+
+/* _ca_far_room(): the home road's table has empty slots for [num_w]
+**   more files.
+*/
+static void
+_ca_far_room(c3_w num_w)
+{
+  _ca_far_bank* old_u = u3R->far_p ? u3to(_ca_far_bank, u3R->far_p) : 0;
+
+  if ( old_u && (((old_u->use_d + num_w) * 2) <= old_u->cap_d) ) {
+    return;
+  }
+
+  {
+    c3_d          liv_d = 0;
+    c3_d          cap_d = _ca_far_bank_min;
+    c3_d          i_d;
+    _ca_far_bank* new_u;
+    c3_w          siz_w;
+
+    if ( old_u ) {
+      for ( i_d = 0; i_d < old_u->cap_d; i_d++ ) {
+        if ( old_u->ran_u[i_d].num_d ) liv_d++;
+      }
+    }
+
+    while ( cap_d < ((liv_d + num_w) * 4) ) {
+      cap_d *= 2;
+    }
+
+    siz_w = (c3_w)( (sizeof(*new_u) + (cap_d * sizeof(_ca_far_rank))
+                     + sizeof(c3_w) - 1) / sizeof(c3_w) );
+    new_u = u3a_walloc(siz_w);
+    memset(new_u, 0, (size_t)siz_w * sizeof(c3_w));
+    new_u->cap_d = cap_d;
+
+    if ( old_u ) {
+      for ( i_d = 0; i_d < old_u->cap_d; i_d++ ) {
+        if ( old_u->ran_u[i_d].num_d ) {
+          *_ca_far_seek(new_u, old_u->ran_u[i_d].rut_y) = old_u->ran_u[i_d];
+          new_u->use_d++;
+        }
+      }
+    }
+
+    u3m_hold();
+    u3R->far_p = u3of(_ca_far_bank, new_u);
+    u3m_hold_done();
+
+    if ( old_u ) {
+      u3a_wfree(old_u);
+    }
+  }
+}
+
+/* _ca_far_gain(): the home road is to name the files of [spa_u]: they
+**   are kept, and counted.
+*/
+static void
+_ca_far_gain(const u3f_span* spa_u, c3_w num_w)
+{
+  c3_w i_w;
+
+  _ca_far_room(num_w);
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    if (  !_ca_far_none(spa_u[i_w].rut_y)
+       && (c3n == u3f_keep(spa_u[i_w].rut_y)) )
+    {
+      u3m_bail(c3__fail);
+    }
+  }
+
+  {
+    _ca_far_bank* ban_u = u3to(_ca_far_bank, u3R->far_p);
+
+    u3m_hold();
+    for ( i_w = 0; i_w < num_w; i_w++ ) {
+      if ( !_ca_far_none(spa_u[i_w].rut_y) ) {
+        _ca_far_rank* ran_u = _ca_far_seek(ban_u, spa_u[i_w].rut_y);
+
+        if ( _ca_far_none(ran_u->rut_y) ) {
+          memcpy(ran_u->rut_y, spa_u[i_w].rut_y, u3f_root_len);
+          ban_u->use_d++;
+        }
+        ran_u->num_d++;
+      }
+    }
+    u3m_hold_done();
+  }
+}
+
+/* _ca_far_lose(): the home road names the files of [spa_u] no more.
+*/
+static void
+_ca_far_lose(const u3f_span* spa_u, c3_w num_w)
+{
+  c3_w i_w;
+
+  if ( !u3R->far_p ) {
+    return;
+  }
+
+  {
+    _ca_far_bank* ban_u = u3to(_ca_far_bank, u3R->far_p);
+
+    for ( i_w = 0; i_w < num_w; i_w++ ) {
+      if ( !_ca_far_none(spa_u[i_w].rut_y) ) {
+        _ca_far_rank* ran_u = _ca_far_seek(ban_u, spa_u[i_w].rut_y);
+
+        if ( ran_u->num_d ) {
+          ran_u->num_d--;
+        }
+      }
+    }
+  }
+}
+
+/*  the counts, checked: a mark of the home road tallies the files its
+**  far atoms name, off the loom, and the sweep that follows compares
+**  the table with the tally, reports a difference as it would a leak,
+**  and sets the table right.
+*/
+static _ca_far_bank* _ca_far_tal_u;
+static c3_t          _ca_far_tal_t;
+
+static void
+_ca_far_tally_reset(c3_t tal_t)
+{
+  c3_free(_ca_far_tal_u);
+  _ca_far_tal_u = 0;
+  _ca_far_tal_t = tal_t;
+}
+
+/* _ca_far_tally(): a marked far atom names its files.
+*/
+static void
+_ca_far_tally(const u3a_atom* vat_u)
+{
+  const u3a_far* far_u = u3a_far_of(vat_u);
+  c3_w           i_w;
+
+  for ( i_w = 0; i_w < far_u->num_d; i_w++ ) {
+    _ca_far_bank* tal_u = _ca_far_tal_u;
+    _ca_far_rank* ran_u;
+
+    if ( _ca_far_none(far_u->spa_u[i_w].rut_y) ) {
+      continue;
+    }
+
+    if ( !tal_u || (((tal_u->use_d + 1) * 2) > tal_u->cap_d) ) {
+      c3_d          cap_d = tal_u ? (tal_u->cap_d * 2) : _ca_far_bank_min;
+      _ca_far_bank* new_u = c3_calloc(sizeof(*new_u)
+                                      + (cap_d * sizeof(_ca_far_rank)));
+      c3_d          i_d;
+
+      new_u->cap_d = cap_d;
+
+      if ( tal_u ) {
+        for ( i_d = 0; i_d < tal_u->cap_d; i_d++ ) {
+          if ( tal_u->ran_u[i_d].num_d ) {
+            *_ca_far_seek(new_u, tal_u->ran_u[i_d].rut_y) = tal_u->ran_u[i_d];
+            new_u->use_d++;
+          }
+        }
+        c3_free(tal_u);
+      }
+      _ca_far_tal_u = tal_u = new_u;
+    }
+
+    ran_u = _ca_far_seek(tal_u, far_u->spa_u[i_w].rut_y);
+
+    if ( _ca_far_none(ran_u->rut_y) ) {
+      memcpy(ran_u->rut_y, far_u->spa_u[i_w].rut_y, u3f_root_len);
+      tal_u->use_d++;
+    }
+    ran_u->num_d++;
+  }
+}
+
+/* _ca_far_audit(): the home road's counts against the tally of its
+**   mark. produces how many were wrong, and are now right.
+*/
+static c3_w
+_ca_far_audit(void)
+{
+  _ca_far_bank* tal_u = _ca_far_tal_u;
+  c3_w          bad_w = 0;
+  c3_d          i_d;
+
+  //  room for every file of the tally, so nothing below allocates
+  //
+  if ( tal_u ) {
+    _ca_far_room((c3_w)tal_u->use_d);
+  }
+
+  if ( u3R->far_p ) {
+    _ca_far_bank* ban_u = u3to(_ca_far_bank, u3R->far_p);
+
+    for ( i_d = 0; i_d < ban_u->cap_d; i_d++ ) {
+      _ca_far_rank* ran_u = &ban_u->ran_u[i_d];
+      c3_d          num_d = 0;
+
+      if ( _ca_far_none(ran_u->rut_y) ) {
+        continue;
+      }
+      if ( tal_u ) {
+        num_d = _ca_far_seek(tal_u, ran_u->rut_y)->num_d;
+      }
+
+      if ( num_d != ran_u->num_d ) {
+        c3_c nam_c[(2 * u3f_root_len) + 1];
+
+        u3f_name(ran_u->rut_y, nam_c);
+        fprintf(stderr, "far: %s: counted %" PRIu64 ", found %" PRIu64 "\r\n",
+                        nam_c, (c3_d)ran_u->num_d, num_d);
+        ran_u->num_d = num_d;
+        bad_w++;
+      }
+    }
+
+    if ( tal_u ) {
+      for ( i_d = 0; i_d < tal_u->cap_d; i_d++ ) {
+        _ca_far_rank* ran_u = &tal_u->ran_u[i_d];
+
+        if ( ran_u->num_d ) {
+          _ca_far_rank* nar_u = _ca_far_seek(ban_u, ran_u->rut_y);
+
+          if ( _ca_far_none(nar_u->rut_y) ) {
+            c3_c nam_c[(2 * u3f_root_len) + 1];
+
+            u3f_name(ran_u->rut_y, nam_c);
+            fprintf(stderr, "far: %s: counted 0, found %" PRIu64 "\r\n",
+                            nam_c, (c3_d)ran_u->num_d);
+            *nar_u = *ran_u;
+            ban_u->use_d++;
+            bad_w++;
+          }
+        }
+      }
+    }
+  }
+
+  _ca_far_tally_reset(0);
+  return bad_w;
+}
+
+/* u3a_far_each(): each file the home road names, and how many times.
+*/
+void
+u3a_far_each(void (*fun_f)(const c3_y*, c3_d, void*), void* ptr_v)
+{
+  u3a_road* rod_u = &(u3H->rod_u);
+
+  if ( rod_u->far_p ) {
+    _ca_far_bank* ban_u = u3to(_ca_far_bank, rod_u->far_p);
+    c3_d          i_d;
+
+    for ( i_d = 0; i_d < ban_u->cap_d; i_d++ ) {
+      if ( ban_u->ran_u[i_d].num_d ) {
+        fun_f(ban_u->ran_u[i_d].rut_y, ban_u->ran_u[i_d].num_d, ptr_v);
+      }
+    }
+  }
+}
+
+/* u3a_far_make(): a far atom, on u3R, of the [num_w] spans at [spa_u],
+**   with the mug [mug_m] if it's known. the spans are an atom's: see
+**   u3a_far.
+*/
+u3_atom
+u3a_far_make(const u3f_span* spa_u, c3_w num_w, c3_m mug_m)
+{
+  c3_w      siz_w = u3a_far_size(num_w);
+  u3a_atom* vat_u;
+  u3a_far*  far_u;
+
+  if ( &(u3H->rod_u) == u3R ) {
+    _ca_far_gain(spa_u, num_w);
+  }
+
+  vat_u = u3a_walloc(siz_w + c3_wiseof(u3a_atom));
+  vat_u->use_w = 1;
+  vat_u->mug_w = mug_m;
+  vat_u->len_w = siz_w | u3a_far_flag;
+
+  memset(vat_u->buf_w, 0, (size_t)siz_w * sizeof(c3_w));
+
+  far_u = u3a_far_of(vat_u);
+  far_u->len_d = u3f_size(spa_u, num_w);
+  far_u->num_d = num_w;
+  memcpy(far_u->spa_u, spa_u, num_w * sizeof(*spa_u));
+
+  return u3a_to_pug(u3a_outa(vat_u));
+}
+
+/* _ca_take_pour(): a loom atom that should be far, taken as one: its
+**   bytes go to a file, not to u3R. u3_none if they can't.
+*/
+static u3_weak
+_ca_take_pour(u3a_atom* old_u)
+{
+  u3f_pour* por_u = u3f_pour_open();
+  u3f_span  spa_u;
+  c3_m      mug_m;
+
+  if ( !por_u ) {
+    return u3_none;
+  }
+
+  if ( c3n == u3f_pour_add(por_u, (c3_y*)old_u->buf_w,
+                           (c3_d)old_u->len_w * sizeof(c3_w)) )
+  {
+    u3f_pour_drop(por_u);
+    return u3_none;
+  }
+
+  if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+    return u3_none;
+  }
+  return u3a_far_make(&spa_u, 1, mug_m);
+}
+
 /* _ca_take_atom(): reallocate an indirect atom off the stack.
 */
 static inline u3_atom
 _ca_take_atom(u3a_atom* old_u)
 {
-  c3_w*     new_w = u3a_walloc(old_u->len_w + c3_wiseof(u3a_atom));
-  u3a_atom* new_u = (u3a_atom*)(void *)new_w;
-  u3_noun     new = u3a_to_pug(u3a_outa(new_u));
+  const c3_w hol_w = u3a_atom_hold(old_u);
+  c3_w*      new_w;
+  u3a_atom*  new_u;
+  u3_noun    new;
+
+  if ( c3_unlikely(u3a_atom_far(old_u)) ) {
+    if ( &(u3H->rod_u) == u3R ) {
+      u3a_far* far_u = u3a_far_of(old_u);
+
+      _ca_far_gain(far_u->spa_u, (c3_w)far_u->num_d);
+    }
+  }
+  else if ( c3_unlikely(   (hol_w >= (4096 / sizeof(c3_w)))
+                        && _(u3a_far_fits((c3_d)hol_w * sizeof(c3_w))) ) )
+  {
+    //  NB: not [far], a keyword of the windows headers
+    //
+    u3_weak pro = _ca_take_pour(old_u);
+
+    if ( u3_none != pro ) {
+      old_u->mug_w = pro;
+      return pro;
+    }
+  }
+
+  new_w = u3a_walloc(hol_w + c3_wiseof(u3a_atom));
+  new_u = (u3a_atom*)(void *)new_w;
+  new   = u3a_to_pug(u3a_outa(new_u));
 
   new_u->use_w = 1;
 
@@ -1107,7 +1518,7 @@ _ca_take_atom(u3a_atom* old_u)
 
   new_u->mug_w = old_u->mug_w;
   new_u->len_w = old_u->len_w;
-  memcpy(new_u->buf_w, old_u->buf_w, (size_t)old_u->len_w * sizeof(c3_w));
+  memcpy(new_u->buf_w, old_u->buf_w, (size_t)hol_w * sizeof(c3_w));
 
   //  borrow mug slot to record new destination in [old_u]
   //
@@ -1715,6 +2126,13 @@ _me_free_home(u3_noun dog, const c3_t nor_t)
         }
       }
       else {
+        if (  c3_unlikely(u3a_atom_far((u3a_atom*)(void*)box_u))
+           && (&(u3H->rod_u) == rod_u) )
+        {
+          u3a_far* far_u = u3a_far_of((u3a_atom*)(void*)box_u);
+
+          _ca_far_lose(far_u->spa_u, (c3_w)far_u->num_d);
+        }
         u3a_wfree(box_u);
         return;
       }
@@ -2726,7 +3144,15 @@ u3a_mark_noun(u3_noun som)
           siz_w += u3a_mark_noun(u3h(som));
           som = u3t(som);
         }
-        else return siz_w;
+        else {
+          if (  c3_unlikely(u3a_atom_far((u3a_atom*)(void*)dog_w))
+             && _ca_far_tal_t
+             && (&(u3H->rod_u) == u3R) )
+          {
+            _ca_far_tally((u3a_atom*)(void*)dog_w);
+          }
+          return siz_w;
+        }
       }
     }
   }
@@ -3172,7 +3598,7 @@ u3a_print_quac(FILE* fil_u, c3_h den_h, u3m_quac* mas_u)
 u3m_quac*
 u3a_mark_road()
 {
-  u3m_quac** qua_u = c3_malloc(sizeof(*qua_u) * 18);
+  u3m_quac** qua_u = c3_malloc(sizeof(*qua_u) * 19);
 
   qua_u[0] = c3_calloc(sizeof(*qua_u[0]));
   qua_u[0]->nam_c = strdup("namespace");
@@ -3387,7 +3813,13 @@ u3a_mark_road()
   qua_u[16]->nam_c = strdup("lose list");
   qua_u[16]->siz_w = u3a_lose_mark() * sizeof(c3_w);
 
-  qua_u[17] = NULL;
+  qua_u[17] = c3_calloc(sizeof(*qua_u[17]));
+  qua_u[17]->nam_c = strdup("far files");
+  qua_u[17]->siz_w = u3R->far_p
+                   ? u3a_mark_ptr(u3a_into(u3R->far_p)) * sizeof(c3_w)
+                   : 0;
+
+  qua_u[18] = NULL;
 
   //  marking a chunk can mark its page's metadata, so add it up last
   //
@@ -3444,6 +3876,12 @@ u3a_rewrite_compact(void)
   u3h_relocate(&(u3R->cax.for_p));
   u3h_relocate(&(u3R->lop_p));
   u3h_relocate(&(u3R->dup_p));
+
+  if ( u3R->far_p ) {
+    c3_t fir_t;
+
+    u3R->far_p = u3a_mark_relocate_post(u3R->far_p, &fir_t);
+  }
 }
 
 /* u3a_idle(): measure free-lists in [rod_u]
@@ -3495,6 +3933,12 @@ u3a_sweep(void)
   //
   if ( _sweep_leq_w && (&(u3H->rod_u) == u3R) ) {
     u3m_sole_ream();
+  }
+
+  //  a far file miscounted is a leak, or worse
+  //
+  if ( _ca_far_tal_t && (&(u3H->rod_u) == u3R) ) {
+    _sweep_leq_w += _ca_far_audit();
   }
 
   return siz_w;

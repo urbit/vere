@@ -246,7 +246,7 @@ _melt_canon_next(_melt_ctx *can_u, u3_noun som)
 
           *own_s |= _melt_seen;
           _melt_twin(can_u, som, vit_u.data->key,
-                     _melt_size(vat_u->len_w + c3_wiseof(u3a_atom)));
+                     _melt_size(u3a_atom_hold(vat_u) + c3_wiseof(u3a_atom)));
         }
       }
       return vit_u.data->key;

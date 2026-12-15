@@ -138,6 +138,62 @@
         c3_h
         u3r_mug_both(c3_h lef_h, c3_h rit_h);
 
+      /* u3r_peek: the words of an indirect atom, wherever they are.
+      */
+        typedef struct {
+          c3_w        len_w;
+          const c3_w* buf_w;
+        } u3r_peek;
+
+      /* u3r_far_words(): the words of a far atom, [*len_w] of them:
+      **   mapped, until the event ends (see u3f_tidy()).
+      */
+        const c3_w*
+        u3r_far_words(const u3a_atom* vat_u, c3_w* len_w);
+
+      /* u3r_far_bytes(): the bytes of a far atom, [*len_d] of them:
+      **   mapped, until the event ends.
+      */
+        const c3_y*
+        u3r_far_bytes(const u3a_atom* vat_u, c3_d* len_d);
+
+      /* u3r_look(): the words of [vat_u], at [pek_u], which is produced.
+      **   in place of reading [len_w] and [buf_w] of an atom, which
+      **   aren't its words if it's far (see u3a_far).
+      */
+        static inline const u3r_peek*
+        u3r_look(u3r_peek* pek_u, const u3a_atom* vat_u)
+        {
+          if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+            pek_u->buf_w = u3r_far_words(vat_u, &pek_u->len_w);
+          }
+          else {
+            pek_u->len_w = vat_u->len_w;
+            pek_u->buf_w = vat_u->buf_w;
+          }
+          return pek_u;
+        }
+
+      /* u3r_bytes_peek(): the bytes of [vat_u], wherever they are: as
+      **   u3r_look().
+      */
+        static inline const c3_y*
+        u3r_bytes_peek(const u3a_atom* vat_u)
+        {
+          if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+            c3_d len_d;
+
+            return u3r_far_bytes(vat_u, &len_d);
+          }
+          return (const c3_y*)vat_u->buf_w;
+        }
+
+      /* u3r_met_d(): as u3r_met(), whatever the length.
+      */
+        c3_d
+        u3r_met_d(c3_y    a_y,
+                  u3_atom b);
+
       /* u3r_mug_bytes(): Compute the mug of `buf`, `len`, LSW first.
       */
         c3_h

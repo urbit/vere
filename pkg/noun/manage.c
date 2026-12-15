@@ -333,13 +333,15 @@ _cm_signal_handle_alrm(int x)
 typedef struct {
   size_t wok_i;
   size_t res_i;
+  c3_d   far_d;                       //  likewise files being made (far.h)
 } _cm_yards;
 
 static inline _cm_yards
 _cm_yards_here(void)
 {
   return (_cm_yards){ u3a_yard_here(&u3a_Yard_wok),
-                      u3a_yard_here(&u3a_Yard_res) };
+                      u3a_yard_here(&u3a_Yard_res),
+                      u3f_here() };
 }
 
 static inline void
@@ -347,6 +349,58 @@ _cm_yards_back(_cm_yards end_u)
 {
   u3a_yard_back(&u3a_Yard_wok, end_u.wok_i);
   u3a_yard_back(&u3a_Yard_res, end_u.res_i);
+  u3f_back(end_u.far_d);
+}
+
+/* _cm_far_tidy(): back on the home road, nothing points into a far
+**   file's mapping, and what the computation made and nothing kept is
+**   garbage (see far.h): the mappings and those files go.
+*/
+static inline void
+_cm_far_tidy(void)
+{
+  if ( &(u3H->rod_u) == u3R ) {
+    u3f_tidy();
+  }
+}
+
+/* _cm_far_done(): delete a store made by _cm_far_env().
+*/
+static c3_c* _cm_far_dir_c;
+
+static void
+_cm_far_done(void)
+{
+  u3f_back(0);
+  u3f_tidy();
+  u3f_wipe(_cm_far_dir_c);
+}
+
+/* _cm_far_env(): for unit tests: with U3_FAR_TEST in the environment,
+**   and no store yet, atoms of that many bytes are far, in a store of
+**   temporaries that goes when the process exits. not for a ship,
+**   whose king and mars share a store (see U3_FAR_MIN in disk.c).
+*/
+static void
+_cm_far_env(void)
+{
+  const c3_c* min_c = getenv("U3_FAR_TEST");
+
+  if ( min_c && (c3n == u3f_live()) ) {
+    const c3_c* tmp_c = getenv("TMPDIR");
+    c3_c        dir_c[1024];
+
+    snprintf(dir_c, sizeof(dir_c), "%s/u3-far-%d",
+             tmp_c ? tmp_c : "/tmp", (c3_i)getpid());
+
+    u3f_init(dir_c, c3y);
+    u3f_Min_d = strtoull(min_c, 0, 0);
+
+    if ( !_cm_far_dir_c ) {
+      _cm_far_dir_c = strdup(dir_c);
+      atexit(_cm_far_done);
+    }
+  }
 }
 
 //  the ends at u3m_soft_top(), for a signal's recovery
@@ -2076,6 +2130,7 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
     //
     pro = _cm_signal_recover(sig_m, arg);
     _cm_trap_e = _cm_trap_none;
+    _cm_far_tidy();
     return pro;
   }
 
@@ -2137,6 +2192,7 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
   u3z(arg);
 
   _cm_trap_e = _cm_trap_none;
+  _cm_far_tidy();
 
   /* Return the product.
   */
@@ -3080,6 +3136,13 @@ u3m_save(void)
   //
   u3m_sole_hint();
 
+  //  the files the image names are on disk before it is
+  //
+  if ( c3n == u3f_sync() ) {
+    fprintf(stderr, "loom: save: far files not synced\r\n");
+    u3_assert(0);
+  }
+
   {
     c3_y pha_y = u3e_Phase;
     u3e_Phase = u3e_pha_save;
@@ -3203,6 +3266,7 @@ u3m_init(size_t len_i)
   _cm_limits();
   _cm_signals();
   _cm_crypto();
+  _cm_far_env();
 
   u3a_init_once();
 
@@ -4394,7 +4458,7 @@ _cm_mend_tally(u3_noun old)
     u3e_Meter.cmw_d[_cm_note.cls_w] +=
       ( c3y == u3a_is_cell(old) )
       ? c3_wiseof(u3a_cell)
-      : c3_wiseof(u3a_atom) + ((u3a_atom*)u3a_to_ptr(old))->len_w;
+      : c3_wiseof(u3a_atom) + u3a_atom_hold((u3a_atom*)u3a_to_ptr(old));
   }
 }
 

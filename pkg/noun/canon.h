@@ -31,7 +31,11 @@ _canon_cmp_atoms(u3_atom a, u3_atom b)
 
   if ( a_u->len_w != b_u->len_w ) return 0;
 
-  return 0 == memcmp(a_u->buf_w, b_u->buf_w, a_u->len_w << (u3a_word_bits_log-3));
+  //  far atoms are compared by where their bytes are: two of the same
+  //  bytes, held differently, aren't unified
+  //
+  return 0 == memcmp(a_u->buf_w, b_u->buf_w,
+                     (size_t)u3a_atom_hold(a_u) << (u3a_word_bits_log-3));
 }
 
 /* _canon_cmp_cells(): compare cells with canonical children.

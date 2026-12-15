@@ -16,6 +16,7 @@
         struct {                              //  internals
           u3a_atom* _vat_u;                   //  heap atom (nullable)
           c3_w      _sat_w;                   //  static storage
+          u3f_slab  _far_u;                   //  file, if it's to be far
         } _;                                  //
         union {                               //
           c3_y*      buf_y;                   //  bytes
@@ -98,6 +99,18 @@
           u3_atom
           u3i_bytes(c3_w        a_w,
                     const c3_y* b_y);
+
+        /* u3i_far(): the atom of the [num_w] spans at [spa_u] (see
+        **   far.h), which is theirs to change, with the mug [mug_m] if
+        **   it's known: far, or in the loom if it's too short to be.
+        */
+          u3_atom
+          u3i_far(u3f_span* spa_u, c3_w num_w, c3_m mug_m);
+
+        /* u3i_pour(): the atom of a pour, which it ends.
+        */
+          u3_atom
+          u3i_pour(u3f_pour* por_u);
 
         /* u3i_words(): Copy [a] words from [b] into an atom.
         */

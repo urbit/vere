@@ -54,7 +54,8 @@ _cqes_in_order(u3_atom a)
     return 1;
   }
   else {
-    u3a_atom* a_u = u3a_to_ptr(a);
+    u3r_peek        a_v;
+    const u3r_peek* a_u = u3r_look(&a_v, u3a_to_ptr(a));
     c3_w len_w = a_u->len_w * sizeof(c3_w);
 
     if ( len_w < 32 ) {
@@ -66,7 +67,7 @@ _cqes_in_order(u3_atom a)
     else {
       c3_y i_y;
       // assumes little endian in 64 bit
-      c3_w *buf_w = a_u->buf_w;
+      const c3_w *buf_w = a_u->buf_w;
       // loop from most to least significant words
       for ( i_y = now_z; i_y--; ) {
         c3_w b_w = buf_w[i_y],

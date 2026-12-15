@@ -32,7 +32,7 @@ static c3_o _x_octs_buffer(u3_atom* p_octs, u3_atom *q_octs,
   }
   else {
     u3a_atom* ptr_a = u3a_to_ptr(*q_octs);
-    *buf_y = (c3_y*)ptr_a->buf_w;
+    *buf_y = (c3_y*)u3r_bytes_peek(ptr_a);
   }
 
   *lead_w = 0;

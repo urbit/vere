@@ -26,6 +26,15 @@ _cu_atom_to_ref(ur_root_t* rot_u, u3a_atom* vat_u)
   ur_nref ref;
   c3_d  val_d;
 
+  //  XX a far atom is copied whole
+  //
+  if ( u3a_atom_far(vat_u) ) {
+    c3_d        len_d;
+    const c3_y* byt_y = u3r_far_bytes(vat_u, &len_d);
+
+    return ur_coin_bytes(rot_u, len_d, (c3_y*)byt_y);
+  }
+
   switch ( vat_u->len_w ) {
 #ifndef VERE64
     case 2: {
