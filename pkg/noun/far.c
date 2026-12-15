@@ -511,6 +511,7 @@ _far_name_it(struct _u3f_work* wok_u, const c3_y* rut_y)
     chmod(wok_u->pax_c, 0400);
 
     if ( 0 != c3_rename(wok_u->pax_c, pax_c) ) {
+      fprintf(stderr, "far: name %s: %s\r\n", pax_c, strerror(errno));
       c3_unlink(wok_u->pax_c);
       ret_o = c3n;
     }
@@ -1608,6 +1609,13 @@ u3f_read_with(u3f_hand*       han_u,
         ret_o = ( -1 == fid_i )
                 ? c3n
                 : _far_pread(fid_i, buf_y, now_d, spa_u[i_w].off_d + off_d);
+        if ( -1 == fid_i ) {
+          c3_c* pax_c = _far_path(_far_tmp_c ? _far_tmp_c : "", spa_u[i_w].rut_y);
+
+          fprintf(stderr, "far: read %s: %s\r\n",
+                          strrchr(pax_c, '/') + 1, strerror(errno));
+          c3_free(pax_c);
+        }
         if ( !han_u && (-1 != fid_i) ) {
           close(fid_i);
         }
