@@ -63,6 +63,12 @@ struct _u3_ufil;
     struct _u3_udir*  par_u;            //  parent
     struct _u3_unod*  nex_u;            //  internal list
     c3_m              gum_w;            //  mug of last %ergo
+    struct {                            //  a far file, as last seen:
+      c3_d            siz_d;            //    its length; 0 if it wasn't
+      c3_d            tim_d;            //    when it was changed
+      c3_d            ino_d;            //    its inode
+      c3_m            mug_m;            //    the mug of its atom
+    } far_u;
   } u3_ufil;
 
 /* u3_ufil: synchronized directory.
@@ -327,6 +333,9 @@ _unix_mkdirp(c3_c* pax_c)
 **  unx_u optional, and/or having a flag to not track the file
 **  for future changes.
 */
+static u3a_far*
+_unix_far(u3_noun dat);
+
 void
 u3_unix_save(c3_c* pax_c, u3_atom pad)
 {
@@ -354,6 +363,29 @@ u3_unix_save(c3_c* pax_c, u3_atom pad)
     u3l_log("%s: %s", ful_c, strerror(errno));
     c3_free(ful_c);
     u3z(pad); u3m_bail(c3__fail);
+  }
+
+  //  a far atom is written from its files, not from memory
+  //
+  {
+    u3a_far* far_u = _unix_far(pad);
+
+    if ( far_u ) {
+      c3_o ret_o;
+
+      close(fid_i);
+      ret_o = u3f_save(far_u->spa_u, (c3_w)far_u->num_d,
+                       far_u->len_d, ful_c);
+      u3z(pad);
+
+      if ( c3n == ret_o ) {
+        u3l_log("%s: write failed", ful_c);
+        c3_free(ful_c);
+        u3m_bail(c3__fail);
+      }
+      c3_free(ful_c);
+      return;
+    }
   }
 
   fln_w = u3r_met(3, pad);
@@ -439,17 +471,105 @@ _unix_mkdir(c3_c* pax_c)
   }
 }
 
+/*  far files (see noun/far.h). a file long enough to be a far atom
+**  is never read into memory here: it's taken into the store, or
+**  written out from it, cloned where the filesystem can. it's read at
+**  all only if it has changed, by its length, time and inode, since it
+**  was last seen.
+*/
+
+/* _unix_far(): where [dat]'s bytes are, if it's a far atom.
+*/
+static u3a_far*
+_unix_far(u3_noun dat)
+{
+  if ( c3y == u3a_is_pug(dat) ) {
+    u3a_atom* vat_u = u3a_to_ptr(dat);
+
+    if ( u3a_atom_far(vat_u) ) {
+      return u3a_far_of(vat_u);
+    }
+  }
+  return 0;
+}
+
+/* _unix_far_time(): when a file was changed, as finely as is known.
+*/
+static c3_d
+_unix_far_time(const struct stat* buf_u)
+{
+#if defined(U3_OS_osx)
+  return ((c3_d)buf_u->st_mtimespec.tv_sec * 1000000000ULL)
+       + (c3_d)buf_u->st_mtimespec.tv_nsec;
+#elif defined(U3_OS_windows)
+  return (c3_d)buf_u->st_mtime * 1000000000ULL;
+#else
+  return ((c3_d)buf_u->st_mtim.tv_sec * 1000000000ULL)
+       + (c3_d)buf_u->st_mtim.tv_nsec;
+#endif
+}
+
+/* _unix_far_keep(): [fil_u], whose atom's mug is [mug_m], is as [buf_u]
+**   says.
+*/
+static void
+_unix_far_keep(u3_ufil* fil_u, const struct stat* buf_u, c3_m mug_m)
+{
+  fil_u->far_u.siz_d = (c3_d)buf_u->st_size;
+  fil_u->far_u.tim_d = _unix_far_time(buf_u);
+  fil_u->far_u.ino_d = (c3_d)buf_u->st_ino;
+  fil_u->far_u.mug_m = mug_m;
+}
+
+/* _unix_far_same(): true if [fil_u] is as it was last seen.
+**
+**   XX a change within the clock's grain of the last, that keeps the
+**   length, isn't seen
+*/
+static c3_t
+_unix_far_same(u3_ufil* fil_u, const struct stat* buf_u)
+{
+  return fil_u->far_u.siz_d
+      && (fil_u->far_u.siz_d == (c3_d)buf_u->st_size)
+      && (fil_u->far_u.tim_d == _unix_far_time(buf_u))
+      && (fil_u->far_u.ino_d == (c3_d)buf_u->st_ino);
+}
+
 /* _unix_write_file_hard(): write to a file, overwriting what's there
 */
 static c3_m
 _unix_write_file_hard(c3_c* pax_c, u3_noun mim)
 {
-  c3_i  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  c3_i  fid_i;
   c3_w len_w, rit_w, siz_w;
   c3_h  mug_h = 0;
   c3_y* dat_y;
 
   u3_noun dat = u3t(u3t(mim));
+
+  //  a far atom is written from its files, not from memory
+  //
+  {
+    u3a_far* far_u = _unix_far(dat);
+    c3_d     siz_d;
+
+    if ( far_u ) {
+      if (  (c3n == u3r_safe_chub(u3h(u3t(mim)), &siz_d))
+         || (siz_d < far_u->len_d)
+         || (c3n == u3f_save(far_u->spa_u, (c3_w)far_u->num_d,
+                             siz_d, pax_c)) )
+      {
+        u3l_log("error writing %s", pax_c);
+      }
+      else {
+        mug_h = u3r_mug(dat);
+      }
+      u3z(mim);
+      return mug_h;
+    }
+  }
+
+  fid_i = c3_open(pax_c, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 
   if ( fid_i < 0 ) {
     u3l_log("error opening %s for writing: %s",
@@ -488,10 +608,51 @@ static void
 _unix_write_file_soft(u3_ufil* fil_u, u3_noun mim)
 {
   struct stat buf_u;
-  c3_i  fid_i = c3_open(fil_u->pax_c, O_RDONLY, 0644);
+  c3_i  fid_i;
   c3_ws len_ws, red_ws;
   c3_m  old_w;
   c3_y* old_y;
+
+  //  a far atom: what's there is read only if it has changed, and
+  //  nothing is written if it's what was sent (as it is when clay
+  //  sends back what it was just given)
+  //
+  if ( _unix_far(u3t(u3t(mim))) ) {
+    c3_m new_m = u3r_mug(u3t(u3t(mim)));
+
+    if ( 0 == stat(fil_u->pax_c, &buf_u) ) {
+      c3_m old_m = _unix_far_same(fil_u, &buf_u)
+                 ? fil_u->far_u.mug_m
+                 : u3f_mug_path(fil_u->pax_c);
+
+      if ( new_m == old_m ) {
+        fil_u->gum_w = new_m;
+        _unix_far_keep(fil_u, &buf_u, new_m);
+        u3z(mim);
+        return;
+      }
+      if ( old_m != fil_u->gum_w ) {
+        fil_u->gum_w = new_m;
+        u3z(mim);
+        return;
+      }
+    }
+    else if ( ENOENT != errno ) {
+      u3l_log("error opening file (soft) %s: %s",
+              fil_u->pax_c, strerror(errno));
+      u3z(mim);
+      return;
+    }
+
+    fil_u->gum_w = _unix_write_file_hard(fil_u->pax_c, mim);
+
+    if ( fil_u->gum_w && (0 == stat(fil_u->pax_c, &buf_u)) ) {
+      _unix_far_keep(fil_u, &buf_u, fil_u->gum_w);
+    }
+    return;
+  }
+
+  fid_i = c3_open(fil_u->pax_c, O_RDONLY, 0644);
 
   if ( fid_i < 0 || fstat(fid_i, &buf_u) < 0 ) {
     if ( ENOENT == errno ) {
@@ -840,6 +1001,7 @@ _unix_watch_file(u3_unix* unx_u, u3_ufil* fil_u, u3_udir* par_u, c3_c* pax_c)
   fil_u->par_u = par_u;
   fil_u->nex_u = NULL;
   fil_u->gum_w = 0;
+  memset(&fil_u->far_u, 0, sizeof(fil_u->far_u));
 
   if ( par_u ) {
     fil_u->nex_u = par_u->kid_u;
@@ -927,6 +1089,44 @@ _unix_update_file(u3_unix* unx_u, u3_ufil* fil_u)
       u3l_log("error opening file %s: %s",
               fil_u->pax_c, strerror(errno));
       return u3_nul;
+    }
+  }
+
+  //  a file long enough to be a far atom goes to the store, and is
+  //  read only if it has changed since it was last seen
+  //
+  if (  (c3y == u3f_live())
+     && _(u3a_far_fits((c3_d)buf_u.st_size)) )
+  {
+    u3f_span spa_u;
+    c3_m     mug_m;
+
+    close(fid_i);
+
+    if (  _unix_far_same(fil_u, &buf_u)
+       && (fil_u->far_u.mug_m == fil_u->gum_w) )
+    {
+      return u3_nul;
+    }
+
+    if ( c3n == u3f_file(fil_u->pax_c, &spa_u, &mug_m) ) {
+      u3l_log("error reading file %s", fil_u->pax_c);
+      return u3_nul;
+    }
+
+    _unix_far_keep(fil_u, &buf_u, mug_m);
+
+    if ( mug_m == fil_u->gum_w ) {
+      return u3_nul;
+    }
+
+    {
+      c3_d    siz_d = c3_max((c3_d)buf_u.st_size, spa_u.len_d);
+      u3_noun pax   = _unix_string_to_path(unx_u, fil_u->pax_c);
+      u3_noun mim   = u3nt(c3__text, u3i_string("plain"), u3_nul);
+      u3_noun dat   = u3nt(mim, u3i_chub(siz_d), u3i_far(&spa_u, 1, mug_m));
+
+      return u3nc(u3nt(pax, u3_nul, dat), u3_nul);
     }
   }
 
