@@ -3126,7 +3126,133 @@ _test_stream_max(void)
 
   return ret;
 }
+
+/*
+**  a reader started again reads as a new one: on memory, and on a
+**  regular file at an offset, once it has read past the end; a pipe
+**  can't seek, and a font that has failed won't.
+*/
+static int
+_test_stream_seek(void)
+{
+  int        ret = 1;
+  FILE    *fil_u = tmpfile();
+  int         fd, pip[2];
+  uint8_t    src[400], buf[96], pre[7] = { 1, 2, 3, 4, 5, 6, 7 };
+  uint64_t   len, i;
+  uint8_t   *byt;
+  ur_bsw_t   bsw;
+  ur_bsr_t     a, b;
+  ur_font_t font;
+
+  if ( !fil_u ) {
+    fprintf(stderr, "stream seek: tmpfile failed; skipping\r\n");
+    return 1;
+  }
+
+  fd = fileno(fil_u);
+
+  for ( i = 0; i < sizeof(src); i++ ) {
+    src[i] = (uint8_t)(i * 151);
+  }
+
+  ur_bsw_init(&bsw, 0, 1);
+  _stream_write(&bsw, 0x9e3779b97f4a7c15ULL, src);
+  ur_bsw_done(&bsw, &len, &byt);
+
+  //  memory, twice over
+  //
+  ur_bsr_init(&b, len, byt);
+
+  for ( i = 0; i < 2; i++ ) {
+    ur_bsr_skip_any(&b, (len << 3) + 100);
+
+    if ( ur_bsr_restart(&b) || b.bits || !ur_bsr_sane(&b) ) {
+      fprintf(stderr, "stream seek: memory restart fail\r\n");
+      ret = 0;
+    }
+
+    ur_bsr_init(&a, len, byt);
+    ret &= _stream_read(&a, &b, 0x2545f4914f6cdd1dULL);
+  }
+
+  //  a file, after [pre]: with and without a length
+  //
+  if (  ((ssize_t)sizeof(pre) != pwrite(fd, pre, sizeof(pre), 0))
+     || ((ssize_t)len != pwrite(fd, byt, len, sizeof(pre))) )
+  {
+    fprintf(stderr, "stream seek: write fail\r\n");
+    ret = 0;
+  }
+
+  for ( i = 0; i < 2; i++ ) {
+    if ( (off_t)sizeof(pre) != lseek(fd, sizeof(pre), SEEK_SET) ) {
+      fprintf(stderr, "stream seek: seek fail\r\n");
+      ret = 0;
+    }
+
+    if ( i ) {
+      ur_font_fd_len(&font, fd, buf, 64, len);
+    }
+    else {
+      ur_font_fd(&font, fd, buf, 64);
+    }
+    ur_bsr_open(&b, &font);
+    ur_bsr_skip_any(&b, (len << 3) + 100);
+
+    if (  ur_bsr_restart(&b) || b.bits || !ur_bsr_sane(&b)
+       || font.error || (len != font.size) )
+    {
+      fprintf(stderr, "stream seek: file restart fail (%d)\r\n", font.error);
+      ret = 0;
+    }
+
+    ur_bsr_init(&a, len, byt);
+    ret &= _stream_read(&a, &b, 0x2545f4914f6cdd1dULL);
+
+    if ( EINVAL != ur_font_seek(&font, len + 1) || font.error ) {
+      fprintf(stderr, "stream seek: past the end\r\n");
+      ret = 0;
+    }
+  }
+
+  //  a pipe: can't, and is none the worse for it
+  //
+  if ( 0 == pipe(pip) ) {
+    ur_font_fd(&font, pip[0], buf, 64);
+    ur_bsr_open(&b, &font);
+
+    if ( (ESPIPE != ur_bsr_restart(&b)) || font.error ) {
+      fprintf(stderr, "stream seek: pipe\r\n");
+      ret = 0;
+    }
+
+    close(pip[0]);
+    close(pip[1]);
+  }
+
+  //  failed: the error
+  //
+  ur_font_mem(&font, len, byt);
+  font.error = EIO;
+
+  if ( EIO != ur_font_seek(&font, 0) ) {
+    fprintf(stderr, "stream seek: failed font\r\n");
+    ret = 0;
+  }
+
+  free(byt);
+  fclose(fil_u);
+
+  return ret;
+}
 #else
+static int
+_test_stream_seek(void)
+{
+  return 1;
+}
+
 static int
 _test_stream_fd(void)
 {
@@ -3179,6 +3305,7 @@ _test_stream(void)
        & _test_cue_short()
        & _test_stream_fd()
        & _test_stream_fd_len()
+       & _test_stream_seek()
        & _test_stream_err()
        & _test_stream_own()
        & _test_stream_move()

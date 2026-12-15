@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 static const uint8_t _zeros[64];
@@ -43,6 +45,23 @@ _font_draw_mem(ur_font_t *font)
   ur_font_end(font);
 }
 
+/*
+**  memory: the bytes are at [ptr].
+*/
+static int
+_font_seek_mem(ur_font_t *font, uint64_t off)
+{
+  const uint8_t *byt = font->ptr;
+
+  font->start  = byt;
+  font->end    = byt + font->size;
+  font->cursor = byt + off;
+  font->base   = 0;
+  font->draw   = _font_draw_mem;
+
+  return 0;
+}
+
 void
 ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt)
 {
@@ -54,8 +73,10 @@ ur_font_mem(ur_font_t *font, uint64_t len, const uint8_t *byt)
   font->done   = 1;
   font->error  = 0;
   font->draw   = _font_draw_mem;
-  font->ptr    = 0;
+  font->seek   = _font_seek_mem;
+  font->ptr    = (void*)byt;
   font->fd     = -1;
+  font->org    = 0;
   font->buf    = 0;
   font->cap    = 0;
 }
@@ -107,9 +128,37 @@ _font_draw_fd(ur_font_t *font)
   }
 }
 
+/*
+**  a descriptor on a regular file: the window is emptied, and the
+**  next draw reads from [off].
+*/
+static int
+_font_seek_fd(ur_font_t *font, uint64_t off)
+{
+  uint64_t pos = font->org + off;
+  off_t    ofs = (off_t)pos;
+
+  if ( (pos < off) || (ofs < 0) || ((uint64_t)ofs != pos) ) {
+    return EINVAL;
+  }
+
+  if ( -1 == lseek(font->fd, ofs, SEEK_SET) ) {
+    return errno;
+  }
+
+  font->start = font->cursor = font->end = font->buf;
+  font->base  = off;
+  font->draw  = _font_draw_fd;
+
+  return 0;
+}
+
 void
 ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap)
 {
+  struct stat buf_u;
+  off_t       org;
+
   assert( cap );
 
   memset(font, 0, sizeof(*font));
@@ -119,6 +168,16 @@ ur_font_fd(ur_font_t *font, int fd, uint8_t *buf, size_t cap)
   font->fd    = fd;
   font->buf   = buf;
   font->cap   = cap;
+
+  //  only a regular file reads the same bytes again
+  //
+  if (  (0 == fstat(fd, &buf_u))
+     && S_ISREG(buf_u.st_mode)
+     && (0 <= (org = lseek(fd, 0, SEEK_CUR))) )
+  {
+    font->org  = (uint64_t)org;
+    font->seek = _font_seek_fd;
+  }
 }
 
 void
@@ -129,6 +188,31 @@ ur_font_fd_len(ur_font_t *font, int fd, uint8_t *buf, size_t cap,
 
   font->size = len;
   font->done = 1;
+}
+
+int
+ur_font_seek(ur_font_t *font, uint64_t off)
+{
+  int err;
+
+  if ( font->error ) {
+    return font->error;
+  }
+  else if ( !font->seek ) {
+    return ESPIPE;
+  }
+  else if ( font->done && (off > font->size) ) {
+    return EINVAL;
+  }
+  else if ( (err = font->seek(font, off)) ) {
+    //  the input has ended: zeros from here on
+    //
+    font->error  = err;
+    font->cursor = font->end;
+    ur_font_end(font);
+  }
+
+  return err;
 }
 
 /*

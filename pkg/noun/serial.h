@@ -81,6 +81,11 @@
         c3_d
         u3s_ram_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
 
+      /* u3s_Cue_two: the least input, in bytes, that a cue reads
+      **              twice when it can (see cue_rank.h). tests lower it.
+      */
+        extern c3_d u3s_Cue_two;
+
       /* u3s_cue_xeno(): cue bytes onto the home road: u3_none if they
       **                 aren't a jam. its tables are in the yards
       **                 (crib.h), and off the loom past their ceilings.
@@ -96,6 +101,10 @@
       **   fails if the font has an [error] when the cue is done, even
       **   if a noun was read: check [error] to tell a failed read from
       **   a bad jam.
+      **
+      **   a font that knows its length and can seek (a file) is read
+      **   twice if it is long (u3s_Cue_two): the bytes must not change
+      **   while it is.
       **
       **   NB: use a font that knows its length where the input is not
       **   trusted. an atom that says it is longer than the rest of the

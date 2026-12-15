@@ -95,6 +95,13 @@ void
 ur_bsr_open(ur_bsr_t *bsr, ur_font_t *font);
 
 /*
+**  start the reader again from its first bit, if its font can seek
+**  (see ur_font_seek()): 0, or an errno.
+*/
+int
+ur_bsr_restart(ur_bsr_t *bsr);
+
+/*
 **  validate bitstream-reader invariants.
 */
 ur_bool_t
