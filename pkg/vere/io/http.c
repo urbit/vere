@@ -1664,6 +1664,126 @@ _http_cancel_respond(u3_hreq* req_u)
   }
 }
 
+/*  request bodies sent with a content-length, and long enough to be
+**  far atoms (see noun/far.h): h2o gives them to us as they arrive
+**  (see ext/h2o/patches/h2o-2.2.6/lib/http1.c), and they're written to
+**  a file, never held. others are buffered by h2o whole.
+*/
+struct st_h2o_http1_entity_sink_t {
+  void* (*open)(h2o_req_t* rec_u, size_t len_i);
+  int   (*write)(void* ptr_v, const char* byt_c, size_t len_i);
+};
+extern const struct st_h2o_http1_entity_sink_t* h2o_http1_entity_sink;
+
+/* u3_hsin: a request body on its way to a file.
+*/
+typedef struct _u3_hsin {
+  struct _u3_hsin* nex_u;
+  h2o_req_t*       rec_u;             //  the request
+  u3f_pour*        por_u;             //  the file, until it's whole
+  c3_d             len_d;             //  the body's length
+  u3_weak          dat;               //  the atom, once it's made
+} u3_hsin;
+
+static u3_hsin* _http_sin_u;
+
+/* _http_sink_dispose(): the request is gone, and its body with it.
+*/
+static void
+_http_sink_dispose(void* ptr_v)
+{
+  u3_hsin*  sin_u = ptr_v;
+  u3_hsin** pre_u;
+
+  for ( pre_u = &_http_sin_u; *pre_u; pre_u = &(*pre_u)->nex_u ) {
+    if ( *pre_u == sin_u ) {
+      *pre_u = sin_u->nex_u;
+      break;
+    }
+  }
+
+  if ( sin_u->por_u ) {
+    u3f_pour_drop(sin_u->por_u);
+  }
+  if ( u3_none != sin_u->dat ) {
+    u3z(sin_u->dat);
+  }
+}
+
+static void*
+_http_sink_open(h2o_req_t* rec_u, size_t len_i)
+{
+  u3_hsin* sin_u;
+  u3f_pour* por_u;
+
+  if (  (c3n == u3f_live())
+     || (c3n == u3a_far_fits((c3_d)len_i))
+     || !(por_u = u3f_pour_open()) )
+  {
+    return 0;
+  }
+
+  sin_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*sin_u),
+                               _http_sink_dispose);
+  sin_u->rec_u = rec_u;
+  sin_u->por_u = por_u;
+  sin_u->len_d = len_i;
+  sin_u->dat   = u3_none;
+  sin_u->nex_u = _http_sin_u;
+  _http_sin_u  = sin_u;
+
+  return sin_u;
+}
+
+static int
+_http_sink_write(void* ptr_v, const char* byt_c, size_t len_i)
+{
+  u3_hsin* sin_u = ptr_v;
+
+  return ( c3y == u3f_pour_add(sin_u->por_u, (const c3_y*)byt_c, len_i) )
+         ? 0 : -1;
+}
+
+static const struct st_h2o_http1_entity_sink_t _http_sink_u = {
+  _http_sink_open, _http_sink_write
+};
+
+/* _http_sink_octs(): the (unit octs) of a request's body, if it went
+**   to a file; u3_none if it didn't.
+*/
+static u3_weak
+_http_sink_octs(h2o_req_t* rec_u)
+{
+  u3_hsin* sin_u;
+
+  for ( sin_u = _http_sin_u; sin_u; sin_u = sin_u->nex_u ) {
+    if ( sin_u->rec_u == rec_u ) {
+      break;
+    }
+  }
+  if ( !sin_u ) {
+    return u3_none;
+  }
+
+  if ( sin_u->por_u ) {
+    u3f_pour* por_u = sin_u->por_u;
+    u3f_span  spa_u;
+    c3_m      mug_m;
+
+    sin_u->por_u = 0;
+
+    if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+      u3l_log("http: request body could not be stored");
+      sin_u->dat = 0;
+    }
+    else {
+      sin_u->dat = u3i_far(&spa_u, 1, mug_m);
+    }
+  }
+
+  return u3nt(u3_nul, u3i_chub(sin_u->len_d), u3k(sin_u->dat));
+}
+
 /* _http_rec_to_httq(): convert h2o_req_t to httq
 */
 static u3_weak
@@ -1684,7 +1804,11 @@ _http_rec_to_httq(h2o_req_t* rec_u)
                   _http_vec_to_atom(rec_u->authority)),
              hed);
 
-  u3_noun bod = _http_vec_to_octs(rec_u->entity);
+  u3_weak bod = _http_sink_octs(rec_u);
+
+  if ( u3_none == bod ) {
+    bod = _http_vec_to_octs(rec_u->entity);
+  }
 
   return u3nq(med, url, hed, bod);
 }
@@ -2319,10 +2443,13 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
   h2o_u->fig_u.server_name = h2o_iovec_init(
                                H2O_STRLIT("urbit/vere-" URBIT_VERSION));
 
+  h2o_http1_entity_sink = &_http_sink_u;
+
   //  the largest request: what a word can count. a body long enough to
   //  be a far atom is not kept in the loom (see noun/far.h)
   //
-  //    XX h2o holds the whole body until it's complete
+  //    XX h2o holds the whole body of a request that's chunked, or
+  //    over http/2, until it's complete
   //
   h2o_u->fig_u.max_request_entity_size = ( sizeof(size_t) > 4 )
                                        ? (1ULL << 40)
