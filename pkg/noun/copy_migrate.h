@@ -163,6 +163,17 @@ U3C_SYM(_atom)(U3C_OLD_NOUN old)
 {
   U3C_OLD_ATOM_T *old_u = (U3C_OLD_ATOM_T *)U3C_OLD_TO_PTR(old);
 
+  //  a far atom (see u3a_far): what its words hold is bytes, the same at
+  //  either word size, and the files they name stay where they are. made
+  //  anew, it's counted by the new home road
+  //
+  if ( old_u->len_w >> ((8 * sizeof(old_u->len_w)) - 1) ) {
+    const u3a_far* far_u = (const u3a_far*)(const void*)old_u->buf_w;
+
+    return u3a_far_make(far_u->spa_u, (c3_w)far_u->num_d,
+                        (c3_m)old_u->mug_w);
+  }
+
 #if U3C_ATOM_MODE == U3C_ATOM_SAME
   c3_w            old_w = (c3_w)old_u->len_w;
   c3_w           *nov_w = U3C_NEW_A_WALLOC(old_w + c3_wiseof(U3C_NEW_ATOM_T));

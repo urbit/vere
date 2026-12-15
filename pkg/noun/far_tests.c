@@ -1179,6 +1179,66 @@ _test_edit(void)
   c3_free(byt_y);
 }
 
+static c3_y _intr_y[300000];
+
+/* _intr_fun(): make, slice, join, read and jam far atoms, until cut
+**   short.
+*/
+static u3_noun
+_intr_fun(u3_noun arg)
+{
+  c3_w i_w = 0;
+
+  while ( 1 ) {
+    u3_atom a, b, c, d, e;
+
+    _intr_y[i_w++ % sizeof(_intr_y)] ^= 0x5a;
+    _intr_y[sizeof(_intr_y) - 1] |= 1;
+
+    a = u3i_bytes(sizeof(_intr_y), _intr_y);
+    b = u3qc_cut(3, 100, 200000, a);
+    c = u3qc_cat(3, b, a);
+    d = u3qc_cut(0, 5, 1000000, c);
+    e = u3qe_jam(d);
+
+    (void)u3r_mug(c);
+    (void)u3r_byte(123456, c);
+
+    u3z(a); u3z(b); u3z(c); u3z(d); u3z(e);
+  }
+  return u3_nul;
+}
+
+/* _test_intr(): cut short anywhere, a computation leaves no descriptor
+**   open, no temporary, and no count changed.
+*/
+static void
+_test_intr(void)
+{
+  c3_w fid_w = _fds();
+  c3_w hom_w = _files(hom_c);
+  c3_d nam_d = _named();
+  c3_w i_w;
+
+  u3f_Min_d = 4096;
+  memset(_intr_y, 0x33, sizeof(_intr_y));
+
+  for ( i_w = 0; i_w < 40; i_w++ ) {
+    u3_noun pro = u3m_soft(1 + (i_w * 3), _intr_fun, u3_nul);
+
+    _check( c3__alrm == u3h(pro) );
+    u3z(pro);
+
+    _check( fid_w == _fds() );
+    _check( 0 == _files(tmp_c) );
+    _check( hom_w == _files(hom_c) );
+    _check( nam_d == _named() );
+  }
+
+  u3m_grab(u3_none);
+  _check( 0 == u3a_sweep_leaked() );
+}
+
 /* _test_audit(): a count that's wrong is found by the collector, and
 **   set right.
 */
@@ -1271,6 +1331,7 @@ main(int argc, char* argv[])
   _test_atom();
   _test_name();
   _test_edit();
+  _test_intr();
   _test_audit();
 
   u3C.wag_h |= u3o_leak_crash;
