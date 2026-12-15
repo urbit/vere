@@ -226,6 +226,7 @@ class Ship:
         cmd = [self.args.bin, '-t', '--lite-boot', '--fake', self.name,
                '--bootstrap', self.args.pill, '--pier', self.pier]
         cmd += self.args.urbit_arg
+        self.mark = 0
         self.logf = open(self.log, 'wb')
         self.king = subprocess.Popen(cmd, stdin=subprocess.PIPE,
                                      stdout=self.logf, stderr=subprocess.STDOUT,
