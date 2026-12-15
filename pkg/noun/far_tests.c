@@ -935,6 +935,16 @@ _test_atom(void)
     _check( c3y == u3r_sing(e, f) );
     _check( c3y == u3r_sing(e, u3h(c)) );
     _check( ((wid_d + 1023) >> 10) == u3qb_lent(u3t(u3t(c))) );
+
+    //  +spine is the root and proof of +build
+    //
+    {
+      u3_noun g = _jet(u3we_lss_spine, u3nc(u3i_chub(wid_d), u3k(a)));
+
+      _check( c3y == u3r_sing(u3h(g), u3h(c)) );
+      _check( c3y == u3r_sing(u3t(g), u3h(u3t(c))) );
+      u3z(g);
+    }
     u3z(c); u3z(d); u3z(e); u3z(f);
   }
 

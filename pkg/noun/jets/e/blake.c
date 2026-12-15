@@ -327,10 +327,14 @@
     if ( (hit_w + 1) < _lss_bits(tre_u->lev_d) ) {
       c3_d     low_d = tre_u->lev_d & ((1ULL << (hit_w + 1)) - 1);
       c3_d     i_d   = tre_u->lev_d - (low_d + (1ULL << hit_w));
-      u3_noun* par   = &tre_u->par[i_d];
+      //  no pairs are kept for +spine
+      //
+      if ( tre_u->par ) {
+        u3_noun* par = &tre_u->par[i_d];
 
-      u3z(*par);
-      *par = u3nt(u3_nul, u3i_bytes(32, par_y), u3i_bytes(32, par_y + 32));
+        u3z(*par);
+        *par = u3nt(u3_nul, u3i_bytes(32, par_y), u3i_bytes(32, par_y + 32));
+      }
     }
     else {
       if ( !tre_u->pof_w ) {
@@ -403,8 +407,11 @@
     return c3y;
   }
 
+  /* _cqe_lss_build(): +build:lss, or +spine:lss without [par_t]: the
+  **   root and the proof, and no pair for each leaf.
+  */
   static u3_weak
-  _cqe_lss_build(u3_atom wid, u3_atom dat)
+  _cqe_lss_build(u3_atom wid, u3_atom dat, c3_t par_t)
   {
     c3_d wid_d, num_d;
 
@@ -421,12 +428,13 @@
       c3_y out_y[32];
 
       urcrypt_blake3_hash(0, out_y, (c3_y*)_cqe_blake3_iv_y, 0, 32, out_y);
-      return u3nt(u3i_bytes(32, out_y), u3_nul, u3_nul);
+      return par_t ? u3nt(u3i_bytes(32, out_y), u3_nul, u3_nul)
+                   : u3nc(u3i_bytes(32, out_y), u3_nul);
     }
 
     num_d = (wid_d + 1023) >> 10;
 
-    if ( num_d > (c3_w_max / sizeof(u3_noun)) ) {
+    if ( par_t && (num_d > (c3_w_max / sizeof(u3_noun))) ) {
       return u3m_bail(c3__meme);
     }
 
@@ -439,7 +447,7 @@
       c3_w       hit_w, top_w;
       u3_noun    pof = u3_nul, par = u3_nul;
 
-      tre_u->par = u3a_calloc((c3_w)num_d, sizeof(u3_noun));
+      tre_u->par = par_t ? u3a_calloc((c3_w)num_d, sizeof(u3_noun)) : 0;
 
       if ( num_w ) {
         if ( c3n == u3f_scan(spa_u, num_w, _lss_scan, tre_u) ) {
@@ -484,6 +492,11 @@
         pof = u3nc(u3i_bytes(32, tre_u->pof_y[--tre_u->pof_w]), pof);
       }
 
+      if ( !par_t ) {
+        u3a_free(tre_u);
+        return u3nc(u3i_bytes(32, rut_y), pof);
+      }
+
       while ( num_d ) {
         par = u3nc(tre_u->par[--num_d], par);
       }
@@ -505,6 +518,20 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3l_punt("lss_build", _cqe_lss_build(wid, dat));
+      return u3l_punt("lss_build", _cqe_lss_build(wid, dat, 1));
+    }
+  }
+
+  u3_noun
+  u3we_lss_spine(u3_noun cor)
+  {
+    u3_noun msg = u3x_at(u3x_sam, cor);
+    u3_noun wid, dat;
+
+    if ( u3r_cell(msg, &wid, &dat) || u3ud(wid) || u3ud(dat) ) {
+      return u3m_bail(c3__exit);
+    }
+    else {
+      return u3l_punt("lss_spine", _cqe_lss_build(wid, dat, 0));
     }
   }

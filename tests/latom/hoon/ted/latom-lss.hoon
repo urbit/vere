@@ -117,10 +117,11 @@
   ::
   =/  msg  (rap 23 (reap (rsh [0 20] n.dat) (~(raw og n.dat) (bex 23))))
   =.  n.dat  (met 3 msg)
-  =/  lss  (build:lss n.dat^msg)
+  =/  tre  (build:lss n.dat^msg)
   %-  pure:m
-  !>  :+  ?&  =(root.lss (blake3:blake:crypto 32 n.dat^msg))
-              =((lent pairs.lss) (div (add n.dat 1.023) 1.024))
+  !>  :+  ?&  =(root.tre (blake3:blake:crypto 32 n.dat^msg))
+              =((lent pairs.tre) (div (add n.dat 1.023) 1.024))
+              =((spine:lss n.dat^msg) [root proof]:tre)
           ==
         =((jam-shax [1 msg]) (shax (jam [1 msg])))
       n.dat
@@ -128,6 +129,7 @@
 =/  non  [msg n.dat msg]
 %-  pure:m
 !>  :+  ?&  =((build:lss n.dat^msg) (build:slow n.dat^msg))
+            =((spine:lss n.dat^msg) [root proof]:(build:slow n.dat^msg))
             =((build:lss (add 5 n.dat)^msg) (build:slow (add 5 n.dat)^msg))
         ==
       =((jam-shax non) (shax (jam non)))

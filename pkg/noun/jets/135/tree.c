@@ -807,9 +807,11 @@ static u3j_core _135_hex_blake3_impl_d[] =
   };
 
 static u3j_harm _135_hex_lss_build_a[] = {{".2", u3we_lss_build, c3y}, {}};
+static u3j_harm _135_hex_lss_spine_a[] = {{".2", u3we_lss_spine, c3y}, {}};
 
 static u3j_core _135_hex_lss_d[] =
   { { "build", 7, _135_hex_lss_build_a, 0, no_hashes },
+    { "spine", 7, _135_hex_lss_spine_a, 0, no_hashes },
     {}
   };
 
