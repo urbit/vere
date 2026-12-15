@@ -101,9 +101,10 @@ u3qc_rip(u3_atom a,
     return u3m_bail(c3__fail);
   }
 
-  //  items of a word or less
+  //  items of a word or less. the shift is a word's: at 64 bits, [a]
+  //  can be 32 or more, past the width of an int
   //
-  if ( b <= (u3a_word_bits >> a) ) {
+  if ( b <= ((c3_w)u3a_word_bits >> a) ) {
     return _word_rip((c3_g)(b << a), c);
   }
 
