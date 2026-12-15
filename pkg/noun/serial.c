@@ -1005,14 +1005,48 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
           else {
             c3_d red_d = c3_min(len_d, ur_bsr_left(red_u));
 
-            u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
-            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+            //  an atom long enough to be far is written out as it's
+            //  read, and never held
+            //
+            if ( _(u3a_far_fits((red_d + 0x7) >> 3)) ) {
+              u3f_pour* por_u = u3f_pour_open();
+              c3_y      buf_y[1 << 15];
+              c3_d      lef_d = red_d;
 
-            if ( red_d != len_d ) {
-              ur_bsr_skip_any(red_u, len_d - red_d);
+              if ( !por_u ) {
+                return ur_cue_meme;
+              }
+
+              while ( lef_d ) {
+                c3_d now_d = c3_min(lef_d, (c3_d)sizeof(buf_y) << 3);
+                c3_d byt_d = (now_d + 0x7) >> 3;
+
+                buf_y[byt_d - 1] = 0;
+                ur_bsr_bytes_any(red_u, now_d, buf_y);
+
+                if ( c3n == u3f_pour_add(por_u, buf_y, byt_d) ) {
+                  u3f_pour_drop(por_u);
+                  return ur_cue_meme;
+                }
+                lef_d -= now_d;
+              }
+
+              if ( red_d != len_d ) {
+                ur_bsr_skip_any(red_u, len_d - red_d);
+              }
+
+              *out = u3i_pour(por_u);
             }
+            else {
+              u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
+              ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
 
-            *out = u3i_slab_mint_bytes(&sab_u);
+              if ( red_d != len_d ) {
+                ur_bsr_skip_any(red_u, len_d - red_d);
+              }
+
+              *out = u3i_slab_mint_bytes(&sab_u);
+            }
           }
         }
 

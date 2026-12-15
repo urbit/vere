@@ -63,7 +63,10 @@
       typedef struct _u3_meat {
         struct _u3_meat* nex_u;
         c3_d             len_d;
-        c3_y             hun_y[0];
+        c3_y*            hun_y;             //  the message: [byt_y], or
+        c3_i             fid_i;             //  a file's mapping (else -1)
+        c3_c*            pax_c;             //  and its path
+        c3_y             byt_y[0];
       } u3_meat;
 
     /* u3_mess_type: in-process message type.
@@ -79,7 +82,7 @@
         u3_mess_type     sat_e;             //  msg type
         union {                             //
           struct {                          //  awaiting header:
-            c3_y         hed_y[5];          //    header bytes
+            c3_y         hed_y[9];          //    header bytes
             c3_y         has_y;             //    length
           } hed_u;                          //
           struct {                          //  awaiting body
@@ -1230,6 +1233,17 @@
 
     /**  Stream messages.
     **/
+      /* u3_newt_meat_free(): dispose a message.
+      */
+        void
+        u3_newt_meat_free(u3_meat* met_u);
+
+      /* u3_newt_spool_set(): set the length at which a message is
+      **   received into a file (tests); 0 reads it again.
+      */
+        void
+        u3_newt_spool_set(c3_d pol_d);
+
       /* u3_newt_decode(): decode a (partial) length-prefixed byte buffer
       */
         c3_o

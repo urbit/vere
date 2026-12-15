@@ -9,6 +9,13 @@
 **  little-endian byte count. after that is the indicated number
 **  of bytes, which are the +jam of a noun.
 **
+**  a message too long for 32 bits has the tag 0x1 and a 64-bit
+**  count: 9 bytes of framing. nothing shorter is sent that way,
+**  so a peer that never sees 4GB sees no difference.
+**
+**  a long message is received into a file, not into memory, and
+**  read through a mapping (see _newt_spool_d).
+**
 **  the implementation is relatively inefficient and could
 **  lose a few copies, mallocs, etc.
 */
@@ -26,18 +33,109 @@ _newt_mess_head(u3_mess* mes_u)
   mes_u->hed_u.has_y = 0;
 }
 
+/* the length at which a message is received into a file.
+**
+**   U3_NEWT_SPOOL in the environment sets it (tests). read once; 0
+**   until then.
+*/
+static c3_d _newt_spool_d;
+static c3_d _newt_spool_n;
+
+static c3_d
+_newt_spool(void)
+{
+  if ( !_newt_spool_d ) {
+    c3_c* pol_c = getenv("U3_NEWT_SPOOL");
+    c3_d  pol_d = pol_c ? strtoull(pol_c, 0, 10) : 0;
+
+    _newt_spool_d = pol_d ? pol_d : (1ULL << 26);
+  }
+  return _newt_spool_d;
+}
+
+/* u3_newt_spool_set(): set the length at which a message is received
+**   into a file (tests); 0 reads it again.
+*/
+void
+u3_newt_spool_set(c3_d pol_d)
+{
+  _newt_spool_d = pol_d;
+}
+
+/* u3_newt_meat_free(): dispose a message.
+*/
+void
+u3_newt_meat_free(u3_meat* met_u)
+{
+  if ( -1 != met_u->fid_i ) {
+    if ( met_u->hun_y ) {
+      munmap(met_u->hun_y, met_u->len_d);
+    }
+    close(met_u->fid_i);
+    c3_unlink(met_u->pax_c);
+    c3_free(met_u->pax_c);
+  }
+  c3_free(met_u);
+}
+
+/* _newt_meat_new(): a message of [len_d] bytes to receive: in memory,
+**   or in a file if it's long (or if memory can't be had).
+*/
+static u3_meat*
+_newt_meat_new(c3_d len_d)
+{
+  u3_meat* met_u;
+
+  if ( len_d >= _newt_spool() ) {
+    const c3_c* dir_c = u3_Host.dir_c ? u3_Host.dir_c : getenv("TMPDIR");
+    size_t      siz_i;
+
+    if ( !dir_c ) dir_c = "/tmp";
+
+    met_u = c3_calloc(sizeof(*met_u));
+    siz_i = strlen(dir_c) + 64;
+    met_u->pax_c = c3_malloc(siz_i);
+    snprintf(met_u->pax_c, siz_i, "%s/%snewt-%d-%" PRIu64,
+             dir_c, u3_Host.dir_c ? ".urb/" : "",
+             (c3_i)getpid(), ++_newt_spool_n);
+
+    met_u->fid_i = c3_open(met_u->pax_c, O_RDWR | O_CREAT | O_TRUNC, 0600);
+
+    if ( -1 == met_u->fid_i ) {
+      fprintf(stderr, "newt: spool %s: %s\r\n",
+                      met_u->pax_c, strerror(errno));
+      c3_free(met_u->pax_c);
+      c3_free(met_u);
+      return 0;
+    }
+  }
+  else {
+    met_u = c3_malloc(len_d + sizeof(*met_u));
+    met_u->fid_i = -1;
+    met_u->pax_c = 0;
+    met_u->hun_y = met_u->byt_y;
+  }
+
+  met_u->nex_u = 0;
+  met_u->len_d = len_d;
+  return met_u;
+}
+
 /* _newt_mess_tail(): await msg body.
 */
-static void
+static c3_o
 _newt_mess_tail(u3_mess* mes_u, c3_d len_d)
 {
-  u3_meat* met_u = c3_malloc(len_d + sizeof(*met_u));
-  met_u->nex_u   = 0;
-  met_u->len_d   = len_d;
+  u3_meat* met_u = _newt_meat_new(len_d);
+
+  if ( !met_u ) {
+    return c3n;
+  }
 
   mes_u->sat_e = u3_mess_tail;
   mes_u->tal_u.has_d = 0;
   mes_u->tal_u.met_u = met_u;
+  return c3y;
 }
 
 /* _newt_meat_plan(): enqueue complete msg.
@@ -74,7 +172,7 @@ _newt_meat_poke(u3_moat* mot_u)
         mot_u->ent_u = 0;
       }
 
-      c3_free(met_u);
+      u3_newt_meat_free(met_u);
     }
   }
 }
@@ -103,7 +201,11 @@ u3_newt_decode(u3_moat* mot_u, c3_y* buf_y, c3_d len_d)
       case u3_mess_head: {
         c3_y* hed_y = mes_u->hed_u.hed_y;
         c3_y  has_y = mes_u->hed_u.has_y;
-        c3_y  ned_y = sizeof(mes_u->hed_u.hed_y) - has_y;
+        //  the tag, first, says how long the header is
+        //
+        c3_y  tag_y = has_y ? hed_y[0] : buf_y[0];
+        c3_y  hed_w = ( 0x1 == tag_y ) ? 9 : 5;
+        c3_y  ned_y = hed_w - has_y;
         c3_y  cop_y = c3_min(ned_y, len_d);
 
         memcpy(hed_y + has_y, buf_y, cop_y);
@@ -124,15 +226,24 @@ u3_newt_decode(u3_moat* mot_u, c3_y* buf_y, c3_d len_d)
                      | (((c3_d)hed_y[3]) << 16)
                      | (((c3_d)hed_y[4]) << 24);
 
+          if ( 0x1 == hed_y[0] ) {
+            met_d |= (((c3_d)hed_y[5]) << 32)
+                  |  (((c3_d)hed_y[6]) << 40)
+                  |  (((c3_d)hed_y[7]) << 48)
+                  |  (((c3_d)hed_y[8]) << 56);
+          }
+
           //  check for version tag and nonzero length
           //
-          if ( 0x0 != hed_y[0] || !met_d ) {
+          if ( (0x1 < hed_y[0]) || !met_d ) {
             return c3n;
           }
 
           //  await body
           //
-          _newt_mess_tail(mes_u, met_d);
+          if ( c3n == _newt_mess_tail(mes_u, met_d) ) {
+            return c3n;
+          }
         }
       } break;
 
@@ -142,7 +253,39 @@ u3_newt_decode(u3_moat* mot_u, c3_y* buf_y, c3_d len_d)
         c3_d     ned_d = met_u->len_d - has_d;
         c3_d     cop_d = c3_min(ned_d, len_d);
 
-        memcpy(met_u->hun_y + has_d, buf_y, cop_d);
+        if ( -1 == met_u->fid_i ) {
+          memcpy(met_u->hun_y + has_d, buf_y, cop_d);
+        }
+        else {
+          c3_d wit_d = 0;
+
+          while ( wit_d < cop_d ) {
+            ssize_t ret_i = pwrite(met_u->fid_i, buf_y + wit_d,
+                                   cop_d - wit_d, has_d + wit_d);
+
+            if ( ret_i < 0 ) {
+              if ( EINTR == errno ) continue;
+              fprintf(stderr, "newt: spool %s: %s\r\n",
+                              met_u->pax_c, strerror(errno));
+              return c3n;
+            }
+            wit_d += (c3_d)ret_i;
+          }
+
+          //  whole: read through a mapping from here on
+          //
+          if ( cop_d == ned_d ) {
+            void* map_v = mmap(0, met_u->len_d, PROT_READ, MAP_SHARED,
+                               met_u->fid_i, 0);
+
+            if ( MAP_FAILED == map_v ) {
+              fprintf(stderr, "newt: spool map %s: %s\r\n",
+                              met_u->pax_c, strerror(errno));
+              return c3n;
+            }
+            met_u->hun_y = map_v;
+          }
+        }
         buf_y += cop_d;
         len_d -= cop_d;
         ned_d -= cop_d;
@@ -269,7 +412,7 @@ u3_newt_moat_stop(u3_moat* mot_u, u3_moor_bail bal_f)
   //  dispose in-process message
   //
   if ( u3_mess_tail == mot_u->mes_u.sat_e ) {
-    c3_free(mot_u->mes_u.tal_u.met_u);
+    u3_newt_meat_free(mot_u->mes_u.tal_u.met_u);
     _newt_mess_head(&mot_u->mes_u);
   }
 
@@ -280,7 +423,7 @@ u3_newt_moat_stop(u3_moat* mot_u, u3_moor_bail bal_f)
 
     while ( met_u ) {
       nex_u = met_u->nex_u;
-      c3_free(met_u);
+      u3_newt_meat_free(met_u);
       met_u = nex_u;
     }
 
@@ -329,7 +472,7 @@ typedef struct _n_req {
   uv_write_t wri_u;
   u3_mojo*   moj_u;
   c3_y*      buf_y;         //  message, on its last piece only (else 0)
-  c3_y       hed_y[5];
+  c3_y       hed_y[9];
 } n_req;
 
 /* the most bytes handed to the stream in one write.
@@ -397,11 +540,14 @@ u3_newt_mojo_stop(u3_mojo* moj_u, u3_moor_bail bal_f)
   uv_close((uv_handle_t*)&moj_u->pyp_u, _mojo_stop_cb);
 }
 
-/* the largest message a frame carries: its length is four bytes.
+/* the largest message a frame carries: its length is eight bytes, and
+** a jam's length in bits is 64 bits.
 **
 **   U3_NEWT_MAX in the environment lowers it, to test what happens
 **   past it without a 4 GB message. read once; 0 until then.
 */
+#define _newt_top  (1ULL << 60)
+
 static c3_d _newt_max_d;
 
 /* u3_newt_max(): the largest message a frame carries.
@@ -413,9 +559,9 @@ u3_newt_max(void)
     c3_c* max_c = getenv("U3_NEWT_MAX");
     c3_d  max_d = max_c ? strtoull(max_c, 0, 10) : 0;
 
-    _newt_max_d = ( max_d && (max_d < 0xffffffffULL) )
+    _newt_max_d = ( max_d && (max_d < _newt_top) )
                   ? max_d
-                  : 0xffffffffULL;
+                  : _newt_top;
   }
 
   return _newt_max_d;
@@ -426,7 +572,7 @@ u3_newt_max(void)
 void
 u3_newt_max_set(c3_d max_d)
 {
-  _newt_max_d = c3_min(max_d, 0xffffffffULL);
+  _newt_max_d = c3_min(max_d, _newt_top);
 }
 
 /* u3_newt_fits(): yes if a frame can carry [len_d] bytes.
@@ -507,14 +653,19 @@ u3_newt_send(u3_mojo* moj_u, c3_d len_d, c3_y* byt_y)
       req_u->buf_y = 0;
 
       if ( !las_u ) {
-        req_u->hed_y[0] = 0x0;
+        c3_t wyd_t = ( len_d > 0xffffffffULL );
+
+        req_u->hed_y[0] = wyd_t ? 0x1 : 0x0;
         req_u->hed_y[1] = ( len_d        & 0xff);
         req_u->hed_y[2] = ((len_d >>  8) & 0xff);
         req_u->hed_y[3] = ((len_d >> 16) & 0xff);
         req_u->hed_y[4] = ((len_d >> 24) & 0xff);
+        req_u->hed_y[5] = ((len_d >> 32) & 0xff);
+        req_u->hed_y[6] = ((len_d >> 40) & 0xff);
+        req_u->hed_y[7] = ((len_d >> 48) & 0xff);
+        req_u->hed_y[8] = ((len_d >> 56) & 0xff);
 
-        buf_u[num_h++] = uv_buf_init((c3_c*)req_u->hed_y,
-                                     sizeof(req_u->hed_y));
+        buf_u[num_h++] = uv_buf_init((c3_c*)req_u->hed_y, wyd_t ? 9 : 5);
       }
 
       buf_u[num_h++] = uv_buf_init((c3_c*)byt_y + off_d, cut_d);

@@ -432,7 +432,7 @@ _test_newt_sick_vers(void)
 
   //  construct message with invalid version
   //
-  buf_y[0] = 0x1;  // invalid version (should be 0x0)
+  buf_y[0] = 0x2;  // invalid version (0x0, or 0x1 for a wide length)
   buf_y[1] = 0x1;  // length = 1
   buf_y[2] = 0x0;
   buf_y[3] = 0x0;
@@ -546,8 +546,80 @@ _test_newt_size_edge(void)
   //  cleanup
   //
   if ( mot_u.mes_u.tal_u.met_u ) {
-    c3_free(mot_u.mes_u.tal_u.met_u);
+    u3_newt_meat_free(mot_u.mes_u.tal_u.met_u);
   }
+}
+
+/* _test_newt_spool(): a long message is received into a file, and a
+**   message past 32 bits of length has a header of its own.
+*/
+static c3_w  _spool_got_w;
+static c3_y* _spool_exp_y;
+
+static c3_o
+_spool_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
+{
+  if ( (300000 == len_d) && (0 == memcmp(byt_y, _spool_exp_y, len_d)) ) {
+    _spool_got_w++;
+  }
+  return c3y;
+}
+
+static void
+_test_newt_spool(void)
+{
+  u3_moat mot_u;
+  c3_y    hed_y[9] = { 0x1, 0xe0, 0x93, 0x04, 0, 0, 0, 0, 0 };
+  c3_y*   byt_y    = c3_malloc(300000);
+  c3_w    i_w;
+
+  for ( i_w = 0; i_w < 300000; i_w++ ) {
+    byt_y[i_w] = (c3_y)(i_w * 7);
+  }
+  _spool_exp_y = byt_y;
+
+  memset(&mot_u, 0, sizeof(u3_moat));
+  u3_newt_spool_set(1 << 16);
+
+  //  the wide header, in two pieces, then the body in several: 300000
+  //  bytes is past the 64K at which this test spools
+  //
+  if (  (c3n == u3_newt_decode(&mot_u, hed_y, 3))
+     || (c3n == u3_newt_decode(&mot_u, hed_y + 3, 6))
+     || (u3_mess_tail != mot_u.mes_u.sat_e)
+     || (300000 != mot_u.mes_u.tal_u.met_u->len_d)
+     || (-1 == mot_u.mes_u.tal_u.met_u->fid_i) )
+  {
+    fprintf(stderr, "newt spool: header fail\n");
+    exit(1);
+  }
+
+  if (  (c3n == u3_newt_decode(&mot_u, byt_y, 1000))
+     || (c3n == u3_newt_decode(&mot_u, byt_y + 1000, 199000))
+     || (c3n == u3_newt_decode(&mot_u, byt_y + 200000, 100000))
+     || (u3_mess_head != mot_u.mes_u.sat_e)
+     || !mot_u.ext_u
+     || (0 != memcmp(mot_u.ext_u->hun_y, byt_y, 300000)) )
+  {
+    fprintf(stderr, "newt spool: body fail\n");
+    exit(1);
+  }
+
+  {
+    c3_c* pax_c = strdup(mot_u.ext_u->pax_c);
+
+    u3_newt_meat_free(mot_u.ext_u);
+
+    if ( 0 == access(pax_c, F_OK) ) {
+      fprintf(stderr, "newt spool: file left behind\n");
+      exit(1);
+    }
+    c3_free(pax_c);
+  }
+
+  c3_free(byt_y);
+  u3_newt_spool_set(0);
+  (void)_spool_poke;
 }
 
 /* the cap: messages a frame can't carry
@@ -590,13 +662,14 @@ _cap_read(uv_file fid_i, c3_y* buf_y, c3_w len_w)
 static void
 _test_newt_cap(void)
 {
-  //  the cap is the frame's: four bytes of length
+  //  the cap is the frame's: eight bytes of length, and a jam's bits
   //
   u3_newt_max_set(0);
 
   if (  (c3y != u3_newt_fits(0xffffffffULL))
-     || (c3n != u3_newt_fits(0x100000000ULL))
-     || (0xffffffffULL != u3_newt_max()) )
+     || (c3y != u3_newt_fits(0x100000000ULL))
+     || (c3n != u3_newt_fits(1ULL << 61))
+     || ((1ULL << 60) != u3_newt_max()) )
   {
     fprintf(stderr, "newt cap: default cap wrong\n");
     exit(1);
@@ -662,11 +735,11 @@ _test_newt_cap(void)
       exit(1);
     }
 
-    //  past four bytes of length: the buffer is never read
+    //  past what a frame can say: the buffer is never read
     //
     u3_newt_max_set(0);
 
-    if (  (c3n != u3_newt_send(&moj_u, 0x100000000ULL, c3_calloc(1)))
+    if (  (c3n != u3_newt_send(&moj_u, (1ULL << 60) + 1, c3_calloc(1)))
        || (2 != tes_u.bal_w)
        || (UV_E2BIG != tes_u.err_i) )
     {
@@ -811,6 +884,7 @@ main(int argc, char* argv[])
   _test_newt_sick_vers();
   _test_newt_vast_size();
   _test_newt_size_edge();
+  _test_newt_spool();
   _test_newt_cap();
   _test_newt_pieces();
 
