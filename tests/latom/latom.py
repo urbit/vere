@@ -706,6 +706,95 @@ def s_mars_edit(c, n, t):
     return dt, ''
 
 
+def lick_open(sh, name, timeout, agent='hood'):
+    """connect to a %lick port's socket in the pier."""
+    cwd = os.getcwd()
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        # the port is under the name of the agent that spun it
+        os.chdir(os.path.join(sh.pier, '.urb', 'dev', agent))   # sun_path is short
+        s.settimeout(timeout)
+        s.connect(name)
+    finally:
+        os.chdir(cwd)
+    return s
+
+
+def frame_len(s):
+    """read a frame's header; produce the length of its body."""
+    def rd(k):
+        d = bytearray()
+        while len(d) < k:
+            x = s.recv(k - len(d))
+            if not x:
+                raise EOFError('closed')
+            d += x
+        return bytes(d)
+    hed = rd(5)
+    if hed[0] == 1:
+        hed += rd(4)
+    return int.from_bytes(hed[1:], 'little')
+
+
+def s_lick_out(c, n, t):
+    """a thread spins a %lick port and spits an n-byte atom to it; count
+    the bytes at the socket."""
+    sok = os.path.join(c.zod.pier, '.urb', 'dev', 'spider', 'latom')
+    res = {}
+
+    def go():
+        try:
+            res['got'] = c.zod.khan('latom-spit', n, timeout=t)
+        except Exception as e:
+            res['err'] = e
+    thr = threading.Thread(target=go, daemon=True)
+    t0 = time.time()
+    thr.start()
+    c.wait_for(lambda: os.path.exists(sok) or 'err' in res, 30)
+    if 'err' in res:
+        raise res['err']
+    s = lick_open(c.zod, 'latom', t, 'spider')
+    try:
+        lef = frame_len(s)
+        got = lef
+        while lef > 0:
+            x = s.recv(min(lef, 4 * MB))
+            if not x:
+                raise EOFError('lick closed with %d bytes to go' % lef)
+            lef -= len(x)
+        dt = time.time() - t0
+    finally:
+        s.close()
+    thr.join(30)
+    if not (n <= got <= n + 64):
+        raise RuntimeError('got a %d-byte message for a %d-byte atom' % (got, n))
+    return dt, 'with 5s of waiting'
+
+
+def s_lick_in(c, n, t):
+    """send an n-byte atom into a %lick port, and see that the ship takes it."""
+    c.zod.hood('+hood/pass [%l %spin /latom]')
+    c.wait_for(lambda: os.path.exists(os.path.join(c.zod.pier, '.urb', 'dev', 'hood', 'latom')), 30)
+    s = lick_open(c.zod, 'latom', t)
+    eve = c.zod.log_bytes()
+    try:
+        tot, chunks = jam_chunks((cord('noun'), Ones(n)))
+        t0 = time.time()
+        if tot >= (1 << 32):
+            s.sendall(b'\x01' + tot.to_bytes(8, 'little'))
+        else:
+            s.sendall(b'\x00' + tot.to_bytes(4, 'little'))
+        for chunk in chunks:
+            s.sendall(chunk)
+        # the %soak is an event: the ship answers once it has been through
+        c.wait_for(lambda: c.try_khan(c.zod, 'latom-len', 5) == 1, t, [c.zod])
+        dt = time.time() - t0
+    finally:
+        s.close()
+    c.zod.check()
+    return dt, ''
+
+
 def s_iris_fetch(c, n, t):
     t0 = time.time()
     got = c.zod.khan('latom-fetch', cord('http://127.0.0.1:%d/%d' % (c.origin.port, n)), timeout=t)
@@ -781,6 +870,8 @@ SCENARIOS = {
     'clay-mount':        (s_clay_mount,    False, False, BIG, 'clay file -> |mount (%ergo)'),
     'conn-result':       (s_conn_result,   False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'thread product -> conn socket'),
     'conn-arg':          (s_conn_arg,      False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'conn socket -> thread argument'),
+    'lick-out':          (s_lick_out,      False, False, BIG, '%spit an atom to a %lick socket'),
+    'lick-in':           (s_lick_in,       False, False, BIG, 'an atom into a %lick socket'),
     'mars-edit':         (s_mars_edit,     False, False, BIG, 'make, join, slice and sew an atom inside mars'),
     'restart':           (s_restart,       False, False, '16M 1G', 'commit, stop, start, read back'),
     'chop':              (s_chop,          False, False, '16M 1G', 'commit, roll twice, chop, read back'),
