@@ -95,7 +95,7 @@ _met_pair(c3_g* las_g,
   return _met_list(a_g, sep_w, b_p, u3_nul);
 }
 
-/* _met_list(): the list [b_p] as far as [end]: its tail, or nothing.
+/* _met_list(): the list [b_p] as vat as [end]: its tail, or nothing.
 */
 static c3_w
 _met_list(c3_g    a_g,
@@ -222,7 +222,7 @@ _fax_pair(u3i_slab* sab_u,
   return _fax_list(sab_u, a_g, sep_w, b_p, u3_nul);
 }
 
-/* _fax_list(): the list [b_p] as far as [end]: its tail, or nothing.
+/* _fax_list(): the list [b_p] as vat as [end]: its tail, or nothing.
 */
 static c3_w
 _fax_list(u3i_slab* sab_u,
@@ -346,14 +346,14 @@ u3wg_plot_met(u3_noun cor)
 }
 
 /* _fax_far(): c3y if the element [i] of a list of blocks of [a_g],
-**   which are whole bytes, is bytes of a far atom (see far.h): [far],
+**   which are whole bytes, is bytes of a far atom (see far.h): [vat],
 **   and how many.
 */
 static c3_t
-_fax_far(c3_g a_g, u3_noun i, u3_atom* far, c3_d* byt_d)
+_fax_far(c3_g a_g, u3_noun i, u3_atom* vat, c3_d* byt_d)
 {
   if ( c3y == u3a_is_atom(i) ) {
-    *far   = i;
+    *vat   = i;
     *byt_d = u3r_met_d(a_g, i) << (a_g - 3);
     return u3r_is_far(i);
   }
@@ -361,7 +361,7 @@ _fax_far(c3_g a_g, u3_noun i, u3_atom* far, c3_d* byt_d)
     u3_noun i_i = u3h(i);
     u3_noun t_i = u3t(i);
 
-    *far = t_i;
+    *vat = t_i;
     return (c3y == u3a_is_atom(i_i))
         && u3r_is_far(t_i)
         && u3r_bloq_bytes(a_g, i_i, byt_d);
@@ -398,7 +398,7 @@ _fax_flat(c3_g a_g, u3_noun b_p)
   return u3_nul == b_p;
 }
 
-/* _fax_part: some of a list of blocks of [a_g]: from [run] as far as
+/* _fax_part: some of a list of blocks of [a_g]: from [run] as vat as
 **   [end].
 */
 typedef struct {
@@ -443,10 +443,10 @@ _fax_count(u3_noun a_p, u3_noun b_p, c3_w* lis_w, c3_w* far_w)
 
   if ( 3 == a_p ) {
     for ( t = b_p; c3y == u3du(t); t = u3t(t) ) {
-      u3_atom far;
+      u3_atom vat;
       c3_d    byt_d;
 
-      if ( _fax_far(3, u3h(t), &far, &byt_d) ) {
+      if ( _fax_far(3, u3h(t), &vat, &byt_d) ) {
         (*far_w)++;
       }
     }
@@ -529,16 +529,16 @@ _fax_join(_fax_bond* fab_u, u3_noun a_p, u3_noun b_p)
     u3_noun t;
 
     for ( t = b_p; u3_nul != t; t = u3t(t) ) {
-      u3_atom far;
+      u3_atom vat;
       c3_d    byt_d;
 
-      if ( (3 == a_g) && _fax_far(3, u3h(t), &far, &byt_d) ) {
+      if ( (3 == a_g) && _fax_far(3, u3h(t), &vat, &byt_d) ) {
         //  the part before it, if empty, still ends on a whole byte
         //
         fab_u->par_u[fab_u->num_w++] = (_fax_part){ a_g, run, t };
         _fax_flush(fab_u, 1);
 
-        u3i_bond_atom(&fab_u->bon_u, far, 0, byt_d);
+        u3i_bond_atom(&fab_u->bon_u, vat, 0, byt_d);
         fab_u->byt_d += byt_d;
         run = u3t(t);
       }
