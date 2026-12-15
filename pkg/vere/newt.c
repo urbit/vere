@@ -54,6 +54,22 @@ _newt_spool(void)
   return _newt_spool_d;
 }
 
+/* _newt_tmp(): where a file goes with no pier to put it in, as in a
+**   test: the system's temporary folder.
+*/
+static const c3_c*
+_newt_tmp(void)
+{
+#ifdef U3_OS_windows
+  const c3_c* dir_c = getenv("TEMP");
+
+  if ( !dir_c ) dir_c = getenv("TMP");
+  return dir_c ? dir_c : ".";
+#else
+  return "/tmp";
+#endif
+}
+
 /* u3_newt_spool_set(): set the length at which a message is received
 **   into a file (tests); 0 reads it again.
 */
@@ -91,7 +107,7 @@ _newt_meat_new(c3_d len_d)
     const c3_c* dir_c = u3_Host.dir_c ? u3_Host.dir_c : getenv("TMPDIR");
     size_t      siz_i;
 
-    if ( !dir_c ) dir_c = "/tmp";
+    if ( !dir_c ) dir_c = _newt_tmp();
 
     met_u = c3_calloc(sizeof(*met_u));
     siz_i = strlen(dir_c) + 64;
@@ -802,7 +818,7 @@ u3_newt_send_noun_with(u3_mojo* moj_u,
     size_t      siz_i;
     c3_o        ret_o;
 
-    if ( !dir_c ) dir_c = "/tmp";
+    if ( !dir_c ) dir_c = _newt_tmp();
 
     siz_i = strlen(dir_c) + 64;
     fil_u->moj_u = moj_u;
