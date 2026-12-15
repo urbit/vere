@@ -250,6 +250,11 @@ static struct {
                                 //  their microseconds, those recovered
   c3_d   flt_d[2][2];           //  page faults (minor, major) so far, at
                                 //  the last save's end and this save's start
+  c3_d   map_d[5];              //  the last save's mapping: shared (1)
+                                //  or private, kept (1) or mapped whole,
+                                //  pages copied out of the shared
+                                //  mapping since the save before, runs
+                                //  and pages mapped again
   c3_y*  alf_y;                 //  [pag] page records and allocation:
                                 //        1: dirtied by a free's page
                                 //           record this interval
@@ -624,8 +629,9 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
                  _ce_meas.lon_d, _ce_meas_us() - bef_d);
 
   //  ...and page faults, minor then major: between the last save and
-  //  this one (a save maps the image again, so everything the ship
-  //  uses is faulted back in), then during this save
+  //  this one (a save that maps the whole image again drops every page,
+  //  so everything the ship uses is faulted back in), then during this
+  //  save
   //
   {
     c3_d now_d[2];
@@ -959,6 +965,18 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
       }
     }
   }
+  //  m: the loom's mapping at this save: the image mapped shared (1,
+  //  macOS) or privately (0), the mapping kept but for the pages
+  //  the patch wrote (1) or the whole image mapped again (0), pages
+  //  copied out of the shared mapping since the last save, and the
+  //  runs and pages mapped again when kept
+  //
+  fprintf(fil_u, "m %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 "\n",
+                 _ce_meas.map_d[0], _ce_meas.map_d[1], _ce_meas.map_d[2],
+                 _ce_meas.map_d[3], _ce_meas.map_d[4]);
+  memset(_ce_meas.map_d, 0, sizeof(_ce_meas.map_d));
+
   fflush(fil_u);
 
   memset(_ce_meas.tal_d, 0, sizeof(_ce_meas.tal_d));
@@ -3387,13 +3405,79 @@ _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
   _ce_loom_track(pgs_w, u3P.pag_w - pgs_w);
 }
 #else
+/* _ce_kep: the last save, if it kept the loom's mapping: the runs of
+**          pages mapped again, and their pages.
+*/
+static struct {
+  c3_w run_w;
+  c3_w rem_w;
+} _ce_kep;
+
+/* _ce_loom_mapf_past(): loom pages [pgs_w, old_w), past an image a
+**                       save shrank to [pgs_w] pages: anonymous, or the
+**                       ephemeral file, writable. the count of them.
+*/
+static c3_w
+_ce_loom_mapf_past(c3_w pgs_w, c3_w old_w)
+{
+  c3_w dif_w;
+
+  //  past the image: anonymous, or the ephemeral file
+  //
+  _ce_shr_mark(pgs_w, u3P.pag_w - pgs_w, 0);
+
+  if ( old_w <= pgs_w ) {
+    return 0;
+  }
+
+  dif_w = old_w - pgs_w;
+
+  if ( u3C.wag_h & u3o_swap ) {
+    if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
+                            _ce_len(dif_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_FIXED | MAP_SHARED),
+                            u3P.eph_i, _ce_len(pgs_w)) )
+    {
+      fprintf(stderr, "loom: ephemeral mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
+                      pgs_w, old_w, strerror(errno));
+      u3_assert(0);
+    }
+  }
+  else {
+    if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
+                            _ce_len(dif_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                            -1, 0) )
+    {
+      fprintf(stderr, "loom: anonymous mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
+                      pgs_w, old_w, strerror(errno));
+      u3_assert(0);
+    }
+  }
+
+#ifdef U3_GUARD_PAGE
+  //  protect guard page if clobbered
+  //
+  //    NB: < pgs_w is precluded by assertion in u3e_save()
+  //
+  if ( u3P.gar_w < old_w ) {
+    fprintf(stderr, "loom: guard on remap\r\n");
+    u3_assert( !_ce_ward_protect() );
+  }
+#endif
+
+  return dif_w;
+}
+
 /* _ce_loom_mapf(): map [pgs_w] of [fid_i] into the bottom of memory
 **                        (and ephemeralize [old_w - pgs_w] after if needed).
 */
 static void
 _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
 {
-  c3_w dif_w = 0;
+  c3_w dif_w;
 
   if ( pgs_w ) {
     c3_i mfd_i = _ce_image_mfd(fid_i);
@@ -3413,49 +3497,82 @@ _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
     _ce_shr_mark(0, pgs_w, shr_t);
   }
 
-  //  past the image: anonymous, or the ephemeral file
-  //
-  _ce_shr_mark(pgs_w, u3P.pag_w - pgs_w, 0);
+  dif_w = _ce_loom_mapf_past(pgs_w, old_w);
 
-  if ( old_w > pgs_w ) {
-    dif_w = old_w - pgs_w;
+  _ce_loom_track(pgs_w, dif_w);
+}
 
-    if ( u3C.wag_h & u3o_swap ) {
-      if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
-                              _ce_len(dif_w),
-                              (PROT_READ | PROT_WRITE),
-                              (MAP_FIXED | MAP_SHARED),
-                              u3P.eph_i, _ce_len(pgs_w)) )
-      {
-        fprintf(stderr, "loom: ephemeral mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
-                        pgs_w, old_w, strerror(errno));
-        u3_assert(0);
-      }
-    }
-    else {
-      if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
-                              _ce_len(dif_w),
-                              (PROT_READ | PROT_WRITE),
-                              (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
-                              -1, 0) )
-      {
-        fprintf(stderr, "loom: anonymous mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
-                        pgs_w, old_w, strerror(errno));
-        u3_assert(0);
-      }
-    }
+/* _ce_loom_mapf_dirty(): after a patch of [fid_i]'s first [pgs_w]
+**                        pages is applied: map the dirty ones among them
+**                        from the image again, read-only, and leave the
+**                        rest of the mapping as it is (then as
+**                        _ce_loom_mapf() past the image).
+**
+**   a clean page of the image is mapped from it already, read-only, and
+**   the patch didn't write it. a dirty one is anonymous memory (copied
+**   out of a shared mapping, or a private mapping's own copy, or past
+**   the image before this save), the ephemeral file's, or, after
+**   u3e_yolo(), a private mapping's page: each now matches the image
+**   but for free pages, which a patch skips, and is mapped from it as a
+**   save that maps the whole image would. so the loom keeps its
+**   resident pages, and a save no longer drops them all for the ship to
+**   fault back.
+**
+**   the image must be the file the loom maps: after a fresh image (a
+**   new file), _ce_loom_mapf().
+*/
+static void
+_ce_loom_mapf_dirty(c3_i fid_i, c3_w pgs_w, c3_w old_w)
+{
+  c3_i mfd_i = _ce_image_mfd(fid_i);
+  c3_t shr_t = (mfd_i != fid_i);
+  c3_w i_w, j_w, dif_w;
 
-#ifdef U3_GUARD_PAGE
-    //  protect guard page if clobbered
+  _ce_kep.run_w = 0;
+  _ce_kep.rem_w = 0;
+
+  for ( i_w = 0; i_w < pgs_w; i_w = j_w ) {
+    c3_w blk_w = i_w >> u3a_chub_bits_log;
+    c3_w bit_w = i_w & (u3a_chub_bits-1);
+
+    //  a whole word of clean pages at once
     //
-    //    NB: < pgs_w is precluded by assertion in u3e_save()
-    //
-    if ( u3P.gar_w < old_w ) {
-      fprintf(stderr, "loom: guard on remap\r\n");
-      u3_assert( !_ce_ward_protect() );
+    if ( !bit_w && !u3P.dit_d[blk_w] ) {
+      j_w = i_w + u3a_chub_bits;
+      continue;
     }
-#endif
+
+    j_w = i_w + 1;
+
+    if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w)) ) {
+      continue;
+    }
+
+    while (  (j_w < pgs_w)
+          && (u3P.dit_d[j_w >> u3a_chub_bits_log]
+              & ((c3_d)1 << (j_w & (u3a_chub_bits-1)))) )
+    {
+      j_w++;
+    }
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            PROT_READ,
+                            (MAP_FIXED | (shr_t ? MAP_SHARED : MAP_PRIVATE)),
+                            mfd_i, (off_t)_ce_len(i_w)) )
+    {
+      fprintf(stderr, "loom: file-backed mmap failed (%" PRIc3_w
+                      " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, shr_t);
+    _ce_kep.run_w++;
+    _ce_kep.rem_w += j_w - i_w;
   }
+
+  dif_w = _ce_loom_mapf_past(pgs_w, old_w);
 
   _ce_loom_track(pgs_w, dif_w);
 }
@@ -3778,7 +3895,11 @@ _ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
   - Sync the image file.
   - Delete the patchfile and free it.
 
-  Then reset the pages' dirty bits and protection flags.
+  Then reset the pages' dirty bits and protection flags. After a patch
+  the loom keeps its mapping, and only the pages the patch wrote are
+  mapped from the image again (`_ce_loom_mapf_dirty`), so the pages the
+  ship uses stay resident; after a fresh image (a new file), or on
+  windows, the whole image is mapped again.
 
   Once we've written the dirty pages to disk, we *could* handle the rest
   of the checkpointing process in a separate thread, but we'd need to
@@ -3790,6 +3911,7 @@ u3e_save(u3_post low_p, u3_post hig_p)
   c3_w old_w = u3P.img_u.pgs_w;
   c3_w sav_w, sip_w;
   c3_d bef_d;
+  c3_t kep_t = 0;
 
   if ( u3C.wag_h & u3o_dryrun ) {
     return;
@@ -3822,8 +3944,26 @@ u3e_save(u3_post low_p, u3_post hig_p)
        || (c3n == _ce_save_fresh(nor_w, sav_w, &sip_w)) )
     {
       _ce_save_patch(nor_w, sav_w, &sip_w);
+
+      //  the loom maps the same file: keep the mapping, but for the
+      //  pages the patch wrote (windows drops the view to apply it)
+      //
+#ifndef U3_OS_windows
+      kep_t = !(u3C.wag_h & u3o_no_demand);
+#endif
     }
   }
+
+#ifndef U3_OS_windows
+  //  before the dirty bits are reset (and checked, below)
+  //
+  _ce_kep.run_w = 0;
+  _ce_kep.rem_w = 0;
+
+  if ( kep_t ) {
+    _ce_loom_mapf_dirty(u3P.img_u.fid_i, u3P.img_u.pgs_w, old_w);
+  }
+#endif
 
 #ifdef U3_SNAPSHOT_VALIDATION
   {
@@ -3849,9 +3989,21 @@ u3e_save(u3_post low_p, u3_post hig_p)
     _ce_loom_protect(u3P.img_u.pgs_w, old_w);
 #endif
   }
-  else {
+  else if ( !kep_t ) {
     _ce_loom_mapf(u3P.img_u.fid_i, u3P.img_u.pgs_w, old_w);
   }
+
+#ifndef U3_OS_windows
+  if ( _ce_meas.on_t ) {
+#ifdef U3_OS_osx
+    _ce_meas.map_d[0] = ( -1 != _ce_shr.rof_i );
+    _ce_meas.map_d[2] = _ce_shr.unf_w;
+#endif
+    _ce_meas.map_d[1] = kep_t;
+    _ce_meas.map_d[3] = _ce_kep.run_w;
+    _ce_meas.map_d[4] = _ce_kep.rem_w;
+  }
+#endif
 
   _ce_meas_save(sav_w, sip_w, bef_d);
 
@@ -3861,6 +4013,16 @@ u3e_save(u3_post low_p, u3_post hig_p)
                     _ce_shr.unf_w);
   }
   _ce_shr.unf_w = 0;
+#endif
+
+#ifndef U3_OS_windows
+  if ( u3C.wag_h & u3o_verbose ) {
+    if ( kep_t ) {
+      fprintf(stderr, "sync: mapping kept, %" PRIc3_w " pages mapped"
+                      " again in %" PRIc3_w " runs\r\n",
+                      _ce_kep.rem_w, _ce_kep.run_w);
+    }
+  }
 #endif
 
   u3e_toss(low_p, hig_p);
