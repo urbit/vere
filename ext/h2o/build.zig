@@ -379,6 +379,22 @@ pub fn build(b: *std.Build) !void {
         h2o.root_module.addCMacro("H2O_NO_UNIX_SOCKETS", "");
     }
 
+    const common_flags = &[_][]const u8{
+        "-fno-sanitize=all",
+        "-std=c99",
+        "-g3",
+        "-O2",
+        "-pthread",
+        "-DH2O_USE_LIBUV",
+        "-DH2O_USE_PICOTLS",
+        if (t.os.tag == .linux) "-D_GNU_SOURCE" else "",
+    };
+    // The TLS read adapter includes the pinned socket implementation.
+    h2o.addIncludePath(h2o_c.path("lib"));
+    h2o.addCSourceFile(.{
+        .file = patches.path("h2o-2.2.6/lib/cttp_tls.c"),
+        .flags = common_flags,
+    });
     h2o.addCSourceFiles(.{
         .root = h2o_c.path("lib"),
         .files = &.{
@@ -391,7 +407,6 @@ pub fn build(b: *std.Build) !void {
             "common/memory.c",
             "common/multithread.c",
             // "common/serverutil.c",
-            "common/socket.c",
             "common/socketpool.c",
             "common/string.c",
             "common/time.c",
@@ -451,16 +466,7 @@ pub fn build(b: *std.Build) !void {
             "http2/stream.c",
             "tunnel.c",
         },
-        .flags = &.{
-            "-fno-sanitize=all",
-            "-std=c99",
-            "-g3",
-            "-O2",
-            "-pthread",
-            "-DH2O_USE_LIBUV",
-            "-DH2O_USE_PICOTLS",
-            if (t.os.tag == .linux) "-D_GNU_SOURCE" else "",
-        },
+        .flags = common_flags,
     });
 
     h2o.installHeadersDirectory(h2o_c.path("include"), "", .{});
