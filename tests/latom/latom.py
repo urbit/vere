@@ -102,9 +102,10 @@ class Big:
 
 
 def jam_chunks(n):
-    """jam a noun whose last leaf may be Ones(n), as (total length, chunks)"""
+    """jam a noun, one of whose leaves may be Ones(n), as (total length, chunks)"""
     big = None
     pre = []             # (bit length, int) before the large payload
+    post = []            # and after it
 
     def go(n):
         nonlocal big
@@ -117,24 +118,27 @@ def jam_chunks(n):
             pre.append((1, 0))
             pre.append((c + c, (1 << c) | ((b & ((1 << (c - 1)) - 1)) << (c + 1))))
         elif isinstance(n, int):
-            assert big is None, 'the large atom must be the last leaf'
             l, v = _mat(n)
-            pre.append((l + 1, v << 1))
+            (pre if big is None else post).append((l + 1, v << 1))
         else:
-            assert big is None, 'the large atom must be the last leaf'
-            pre.append((2, 1))
+            (pre if big is None else post).append((2, 1))
             go(n[0])
             go(n[1])
     go(n)
-    out, pos = 0, 0
-    for l, v in pre:
-        out |= v << pos
-        pos += l
+
+    def pack(bits):
+        out, pos = 0, 0
+        for l, v in bits:
+            out |= v << pos
+            pos += l
+        return out, pos
+    out, pos = pack(pre)
     if big is None:
         byt = out.to_bytes((pos + 7) // 8, 'little')
         return len(byt), [byt]
+    tail, tlen = pack(post)
     ones = 8 * big.n
-    total = (pos + ones + 7) // 8
+    total = (pos + ones + tlen + 7) // 8
     full, part = pos >> 3, pos & 7
     head = bytearray(out.to_bytes((pos + 7) // 8, 'little'))
     if part:
@@ -142,6 +146,8 @@ def jam_chunks(n):
         head[full] |= ((1 << take) - 1) << part
         ones -= take
     mid, last = ones >> 3, ones & 7
+    # the ones that don't fill a byte, then what follows the payload
+    end = ((1 << last) - 1) | (tail << last)
 
     def gen():
         yield bytes(head)
@@ -151,8 +157,8 @@ def jam_chunks(n):
             k = min(left, MB)
             yield blk[:k]
             left -= k
-        if last:
-            yield bytes([(1 << last) - 1])
+        if last + tlen:
+            yield end.to_bytes((last + tlen + 7) // 8, 'little')
     return total, gen()
 
 
@@ -257,9 +263,9 @@ class Ship:
                                      stdout=self.logf, stderr=subprocess.STDOUT,
                                      start_new_session=True)
 
-    def start(self):
+    def start(self, more=()):
         """start the ship again from its pier."""
-        cmd = [self.args.bin, '-t', self.pier] + self.args.urbit_arg
+        cmd = [self.args.bin, '-t', self.pier] + self.args.urbit_arg + list(more)
         self.logf = open(self.log, 'ab')
         self.logf.write(b'\n---- start ----\n')
         self.logf.flush()
@@ -699,6 +705,31 @@ def s_migrate(c, n, t):
     return time.time() - t0, 'there and back'
 
 
+def s_inject(c, n, t):
+    """stop the ship; start it with -I and the jam of an event that puts an
+    n-byte file in clay; see that clay has it."""
+    nam = 'inj%d' % n
+    ovo = ((cord('c'), (cord('sync'), 0)),
+           (cord('into'), (cord('base'), (1,
+            ((path('/latom/%s/atom' % nam),
+              (0, (path('/application/octet-stream'), (n, Ones(n))))), 0)))))
+    jam = os.path.join(c.work, 'inject.jam')
+    _, chunks = jam_chunks(ovo)
+    with open(jam, 'wb') as f:
+        for x in chunks:
+            f.write(x)
+    try:
+        c.zod.stop()
+        t0 = time.time()
+        c.zod.start(['-I', jam])
+        c.zod.wait_live()
+        want = (cord('base'), path('/latom/%s/atom' % nam))
+        c.wait_for(lambda: c.try_khan(c.zod, 'latom-size', want) == n, t, [c.zod])
+        return time.time() - t0, 'with the restart'
+    finally:
+        os.remove(jam)
+
+
 def s_chop(c, n, t):
     """commit a file; roll and chop until the epoch it arrived in is gone;
     read it back; check that each epoch holds the far files of the next."""
@@ -932,6 +963,7 @@ SCENARIOS = {
     'kernel-jets':       (s_kernel_jets,   False, False, '4K 100K 1M 64M 1G 4G', '+build:lss, +jam-shax vs their formulas'),
     'restart':           (s_restart,       False, False, '16M 1G', 'commit, stop, start, read back'),
     'migrate':           (s_migrate,       False, False, '16M 1G', 'commit; restart under the other word size, and back'),
+    'inject':            (s_inject,        False, False, '16M 1G', 'an event from a file at start (-I) -> clay'),
     'chop':              (s_chop,          False, False, '16M 1G', 'commit, roll twice, chop, read back'),
     'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),
     'mesa-poke':         (s_poke,          True,  True,  NET, 'poke nec -> zod over mesa'),
