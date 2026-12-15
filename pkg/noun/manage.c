@@ -856,6 +856,22 @@ STATIC_ASSERT( U3N_VERLAT < (1U << 5), "5-bit bytecode version" );
 STATIC_ASSERT( ((u3m_road_min / 2) > u3a_heap_init_no),
                "a road's room for its first heap" );
 
+/* _migrate_v6(): a version 5 home road, of the same word size, is
+**   made version 6: one that may hold far atoms (see u3a_far), and
+**   counts their files in [far_p]. nothing moves: [far_p] was a word of
+**   the futureproof buffer, zero in every version 5 loom, and zero is
+**   no files. what changes is that a binary from before far atoms will
+**   refuse the loom by its version.
+*/
+static void
+_migrate_v6(void)
+{
+  u3_assert( !u3R->far_p );
+
+  u3H->ver_d = U3V_VER6;
+  fprintf(stderr, "loom: migrated from version 5 to 6\r\n");
+}
+
 /* _find_home(): in restored image, point to home road.
 */
 static void
@@ -863,7 +879,9 @@ _find_home(void)
 {
   c3_d ver_d = *((c3_d*)u3_Loom);
 
-  if ( ver_d != U3V_VERLAT ) {
+  //  version 5 becomes 6 in place, below: see _migrate_v6()
+  //
+  if ( (ver_d != U3V_VERLAT) && (ver_d != U3V_VER5) ) {
     fprintf(stderr, "loom: checkpoint version mismatch: "
                     "have %" PRIu64 ", need %" PRIu64 "\r\n",
                     ver_d, U3V_VERLAT);
@@ -902,6 +920,10 @@ _find_home(void)
     //  where it's wrong
     //
     u3R->mat_p = u3R->cap_p = top_p;
+  }
+
+  if ( U3V_VER5 == ver_d ) {
+    _migrate_v6();
   }
 
   for (c3_w i_w = 0; i_w < c3_array_len(u3R->fut_w); i_w++) {

@@ -147,6 +147,21 @@ _disk_commit_start(u3_disk* log_u)
                                           _disk_commit_after_cb);
 }
 
+/* _disk_migrate_late(): refuse to change the word size of a snapshot
+**   that isn't of the latest version: the copy is written against one
+**   layout, not every one there has been.
+*/
+static void
+_disk_migrate_late(c3_d lom_d, const c3_c* wid_c)
+{
+  fprintf(stderr, "loom: the %s snapshot is version %" PRIu64 ", and can "
+                  "only be converted from version %" PRIu64 ".\r\n"
+                  "boot the ship once with a %s vere of this release, "
+                  "then retry\r\n",
+                  wid_c, lom_d, (c3_d)U3V_VERLAT, wid_c);
+  exit(1);
+}
+
 /* _disk_far_home(): the epoch's far files (see far.h) are in its
 **   folder; temporaries, emptied the first time, in the pier's.
 */
@@ -2104,6 +2119,10 @@ _disk_migrate_h(c3_c* dir_c, c3_d eve_d)
     u3_assert(0);
   }
 
+  if ( U3V_VERLAT != lom_d ) {
+    _disk_migrate_late(lom_d, "64-bit");
+  }
+
   {
     c3_m sig_m;
 
@@ -2186,9 +2205,10 @@ _disk_migrate_loom(c3_c* dir_c, c3_d eve_d)
   //
   c3_d lom_d = *((c3_d *)u3_Loom_h);
 
-  if ( U3V_VER5 != lom_d ) {
-    fprintf(stderr, "loom: unknown stale loom version: %" PRIu64 "\r\n", lom_d);
-    u3_assert(0);
+  //  a change of word size is only defined from the latest version
+  //
+  if ( U3V_VERLAT != lom_d ) {
+    _disk_migrate_late(lom_d, "32-bit");
   }
 
   {
