@@ -1455,6 +1455,21 @@ u3f_size(const u3f_span* spa_u, c3_w num_w)
   return len_d;
 }
 
+/* u3f_open(): the file named [rut_y], open to read: the caller's to
+**   close. -1 if it can't be.
+*/
+c3_i
+u3f_open(const c3_y* rut_y)
+{
+  c3_i fid_i;
+
+  u3m_hold();
+  fid_i = _far_seek(rut_y);
+  u3m_hold_done();
+
+  return fid_i;
+}
+
 /* u3f_hand_init(), u3f_hand_done(): a file kept open between reads.
 */
 void

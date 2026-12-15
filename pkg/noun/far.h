@@ -224,6 +224,13 @@
                  c3_d            len_d,
                  c3_y*           buf_y);
 
+      /* u3f_open(): the file named [rut_y], open to read: the caller's
+      **   to close. -1 if it can't be. for one who reads it elsewhere
+      **   than here (a thread of a driver's).
+      */
+        c3_i
+        u3f_open(const c3_y* rut_y);
+
       /* u3f_hand: a file kept open between reads, for one who reads
       **   many small pieces (a driver's stream): it holds a descriptor
       **   from its first read until u3f_hand_done().
