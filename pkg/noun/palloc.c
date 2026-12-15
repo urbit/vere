@@ -734,6 +734,19 @@ _imalloc(c3_w len_w)
   return _alloc_words(c3_max(len_w, u3a_minimum));
 }
 
+/* _pages_more(): c3y if the run of pages from [pag_w] has more than
+**   [siz_w]: the next is a page of the heap, and not the first of a
+**   run. the directory's last slot can be the heap's last page: what
+**   follows it isn't the directory's to read.
+*/
+static inline c3_t
+_pages_more(const u3p(u3a_crag) *dir_u, c3_w pag_w, c3_w siz_w)
+{
+  c3_w nex_w = pag_w + (HEAP.dir_ws * (c3_ws)siz_w);
+
+  return (nex_w < HEAP.len_w) && (u3a_rest_pg == dir_u[nex_w]);
+}
+
 static inline c3_w
 _pages_size(c3_w pag_w)
 {
@@ -743,7 +756,7 @@ _pages_size(c3_w pag_w)
   //  head-page 0 in a south road can only have a size of 1
   //
   if ( pag_w || !HEAP.off_ws ) {
-    while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
+    while( _pages_more(dir_u, pag_w, siz_w) ) {
       siz_w++;
     }
   }
@@ -790,7 +803,7 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
     //  head-page 0 in a south road can only have a size of 1
     //
     if ( pag_w || !HEAP.off_ws ) {
-      while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
+      while( _pages_more(dir_u, pag_w, siz_w) ) {
         dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
         siz_w++;
       }
