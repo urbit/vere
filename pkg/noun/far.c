@@ -790,6 +790,7 @@ _far_span_scan(const u3f_span* spa_u,
       u3m_hold_done();
 
       if ( -1 == wok_u->fid_i ) {
+        fprintf(stderr, "far: scan: %s\r\n", strerror(errno));
         ret_o = c3n;
       }
 
