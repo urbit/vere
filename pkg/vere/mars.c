@@ -1863,7 +1863,13 @@ _mars_sift_pill(u3_noun  pil,
   {
     //  XX use faster cue
     //
+#ifdef U3_OS_windows
+    _putenv_s("U3_BAIL_TRACE", "1");  //  XX temporary
+#endif
     u3_noun pro = u3m_soft(0, u3ke_cue, u3k(pil_p));
+#ifdef U3_OS_windows
+    _putenv_s("U3_BAIL_TRACE", "");
+#endif
     u3_noun mot, tag, dat;
 
     if (  (c3n == u3r_trel(pro, &mot, &tag, &dat))
