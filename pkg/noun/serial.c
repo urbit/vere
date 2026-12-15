@@ -236,6 +236,37 @@ _cs_jam_far(ur_bsw_t* rit_u, u3a_atom* vat_u)
   ur_bsw_atom_far(rit_u, _cs_far_bit | (len_d << 3), len_d << 3, buf_y);
 }
 
+/* _cs_cue_pour(): the atom of the next [bit_d] bits, long enough to
+**   be far (see far.h): written out as it's read, and never held.
+**   u3_none if it can't be.
+*/
+static u3_weak
+_cs_cue_pour(ur_bsr_t* red_u, c3_d bit_d)
+{
+  u3f_pour* por_u = u3f_pour_open();
+  c3_y      buf_y[1 << 15];
+
+  if ( !por_u ) {
+    return u3_none;
+  }
+
+  while ( bit_d ) {
+    c3_d now_d = c3_min(bit_d, (c3_d)sizeof(buf_y) << 3);
+    c3_d byt_d = (now_d + 0x7) >> 3;
+
+    buf_y[byt_d - 1] = 0;
+    ur_bsr_bytes_any(red_u, now_d, buf_y);
+
+    if ( c3n == u3f_pour_add(por_u, buf_y, byt_d) ) {
+      u3f_pour_drop(por_u);
+      return u3_none;
+    }
+    bit_d -= now_d;
+  }
+
+  return u3i_pour(por_u);
+}
+
 /* _cs_cue_far(): the far atom named by the [bit_d] bits at [buf_y];
 **   u3_none if they aren't a name, or a file isn't there.
 */
@@ -1125,34 +1156,13 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
             //  read, and never held
             //
             if ( _(u3a_far_fits((red_d + 0x7) >> 3)) ) {
-              u3f_pour* por_u = u3f_pour_open();
-              c3_y      buf_y[1 << 15];
-              c3_d      lef_d = red_d;
-
-              if ( !por_u ) {
+              if ( u3_none == (*out = _cs_cue_pour(red_u, red_d)) ) {
                 return ur_cue_meme;
-              }
-
-              while ( lef_d ) {
-                c3_d now_d = c3_min(lef_d, (c3_d)sizeof(buf_y) << 3);
-                c3_d byt_d = (now_d + 0x7) >> 3;
-
-                buf_y[byt_d - 1] = 0;
-                ur_bsr_bytes_any(red_u, now_d, buf_y);
-
-                if ( c3n == u3f_pour_add(por_u, buf_y, byt_d) ) {
-                  u3f_pour_drop(por_u);
-                  return ur_cue_meme;
-                }
-                lef_d -= now_d;
-
               }
 
               if ( red_d != len_d ) {
                 ur_bsr_skip_any(red_u, len_d - red_d);
               }
-
-              *out = u3i_pour(por_u);
             }
             else {
               u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
@@ -1464,14 +1474,23 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
           c3_d     red_d = c3_min(len_d, ur_bsr_left(red_u));
           u3i_slab sab_u;
 
-          u3i_slab_init(&sab_u, 0, red_d);
-          ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+          //  an atom long enough to be far is written out as it's
+          //  read, and never held
+          //
+          if ( _(u3a_far_fits((red_d + 0x7) >> 3)) ) {
+            if ( u3_none == (vat = _cs_cue_pour(red_u, red_d)) ) {
+              return u3m_bail(c3__meme);
+            }
+          }
+          else {
+            u3i_slab_init(&sab_u, 0, red_d);
+            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
+            vat = u3i_slab_mint_bytes(&sab_u);
+          }
 
           if ( red_d != len_d ) {
             ur_bsr_skip_any(red_u, len_d - red_d);
           }
-
-          vat = u3i_slab_mint_bytes(&sab_u);
         }
 
         return _cs_cue_put(har_p, bit_d, vat);
@@ -1480,12 +1499,34 @@ _cs_cue_bytes_next(u3a_pile*     pil_u,
   }
 }
 
+static u3_noun
+_cs_cue_read(ur_bsr_t* red_u);
+
 /* u3s_cue_bytes(): cue bytes onto the loom.
 */
 u3_noun
 u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
 {
-  ur_bsr_t      red_u;
+  ur_bsr_t red_u;
+
+  //  init bitstream-reader
+  //
+  _cs_cue_need(ur_bsr_init(&red_u, len_d, byt_y));
+
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
+  //  XX: not 63?
+  if ( 0x7ffffffffffffffULL < len_d ) {
+    return u3m_bail(c3__meme);
+  }
+
+  return _cs_cue_read(&red_u);
+}
+
+/* _cs_cue_read(): cue what [red_u] reads onto the loom.
+*/
+static u3_noun
+_cs_cue_read(ur_bsr_t* red_u)
+{
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   u3p(u3h_root) har_p;
@@ -1499,19 +1540,9 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   //
   har_p = u3h_new();
 
-  //  init bitstream-reader
-  //
-  _cs_cue_need(ur_bsr_init(&red_u, len_d, byt_y));
-
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //  XX: not 63?
-  if ( 0x7ffffffffffffffULL < len_d ) {
-    return u3m_bail(c3__meme);
-  }
-
   //  advance into stream
   //
-  ref = _cs_cue_bytes_next(&pil_u, har_p, &red_u);
+  ref = _cs_cue_bytes_next(&pil_u, har_p, red_u);
 
   //  process cell results
   //
@@ -1523,7 +1554,7 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        ref        = _cs_cue_bytes_next(&pil_u, har_p, &red_u);
+        ref        = _cs_cue_bytes_next(&pil_u, har_p, red_u);
         fam_u      = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -1542,12 +1573,45 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   return ref;
 }
 
+/* _cs_far_font: a far atom's bytes, read a window at a time (see
+**   far.h): nothing is open between two of them.
+*/
+typedef struct {
+  const u3a_far* far_u;
+  c3_y*          buf_y;
+} _cs_far_font;
+
+#define _cs_far_wind  (1 << 20)
+
+static void
+_cs_far_draw(ur_font_t* fon_u)
+{
+  _cs_far_font* fot_u = fon_u->ptr;
+  c3_d          off_d = ur_font_tell(fon_u);
+  c3_d          now_d = c3_min(fon_u->size - off_d, (c3_d)_cs_far_wind);
+
+  if ( !now_d ) {
+    ur_font_end(fon_u);
+  }
+  else if ( c3n == u3f_read(fot_u->far_u->spa_u,
+                            (c3_w)fot_u->far_u->num_d,
+                            off_d, now_d, fot_u->buf_y) )
+  {
+    fon_u->error = EIO;
+    ur_font_end(fon_u);
+  }
+  else {
+    fon_u->base  = off_d;
+    fon_u->start = fon_u->cursor = fot_u->buf_y;
+    fon_u->end   = fot_u->buf_y + now_d;
+  }
+}
+
 /* u3s_cue_atom(): cue atom.
 */
 u3_noun
 u3s_cue_atom(u3_atom a)
 {
-  c3_w  len_w = u3r_met(3, a);
   c3_y* byt_y;
 
   // XX assumes little-endian
@@ -1557,14 +1621,42 @@ u3s_cue_atom(u3_atom a)
    }
    else {
     u3a_atom* vat_u = u3a_to_ptr(a);
-    c3_d      len_d;
 
-    byt_y = u3a_atom_far(vat_u)
-          ? (c3_y*)u3r_far_bytes(vat_u, &len_d)
-          : (c3_y*)vat_u->buf_w;
+    //  a far atom is read as it's cued, and never mapped
+    //
+    if ( u3a_atom_far(vat_u) ) {
+      _cs_far_font fot_u = { u3a_far_of(vat_u), u3a_malloc(_cs_far_wind) };
+      ur_font_t    fon_u = {0};
+      ur_bsr_t     red_u;
+      u3_noun      pro;
+
+      fon_u.start = fon_u.cursor = fon_u.end = fot_u.buf_y;
+      fon_u.size  = fot_u.far_u->len_d;
+      fon_u.done  = 1;
+      fon_u.draw  = _cs_far_draw;
+      fon_u.ptr   = &fot_u;
+      fon_u.fd    = -1;
+
+      //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
+      //
+      if ( 0x7ffffffffffffffULL < fon_u.size ) {
+        return u3m_bail(c3__meme);
+      }
+
+      ur_bsr_open(&red_u, &fon_u);
+      pro = _cs_cue_read(&red_u);
+      u3a_free(fot_u.buf_y);
+
+      if ( fon_u.error ) {
+        return u3m_bail(c3__fail);
+      }
+      return pro;
+    }
+
+    byt_y = (c3_y*)vat_u->buf_w;
   }
 
-  return u3s_cue_bytes((c3_d)len_w, byt_y);
+  return u3s_cue_bytes((c3_d)u3r_met(3, a), byt_y);
 }
 
 /* _cs_etch_ud_size(): output length in @ud for given mpz_t.

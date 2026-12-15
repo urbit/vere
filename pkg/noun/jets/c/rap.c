@@ -10,7 +10,7 @@
   u3qc_rap(u3_atom a,
            u3_noun b)
   {
-    if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
+    if ( !_(u3a_is_cat(a)) || (a >= 64) ) {
       return u3m_bail(c3__fail);
     }
     else {
@@ -41,6 +41,10 @@
           }
           return u3i_bond_mint(&bon_u);
         }
+      }
+
+      if ( a >= u3a_word_bits ) {
+        return u3m_bail(c3__fail);
       }
 
       /* Measure and validate the slab required.

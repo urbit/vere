@@ -712,6 +712,19 @@ def s_mars_edit(c, n, t):
     return dt, ''
 
 
+def s_kernel_jets(c, n, t):
+    """+build:lss and +jam-shax of n bytes, against their formulas up to a
+    megabyte and against each other past it. needs a kernel with their hints
+    (see README): on another the thread doesn't build, and this fails."""
+    big = n > MB
+    t0 = time.time()
+    got = c.zod.khan('latom-lss', (n, 0 if big else 1), timeout=t)
+    dt = time.time() - t0
+    if got != (0, (0, n)):
+        raise RuntimeError('got %r' % (got,))
+    return dt, ''
+
+
 def lick_open(sh, name, timeout, agent='hood'):
     """connect to a %lick port's socket in the pier."""
     cwd = os.getcwd()
@@ -879,6 +892,7 @@ SCENARIOS = {
     'lick-out':          (s_lick_out,      False, False, BIG, '%spit an atom to a %lick socket'),
     'lick-in':           (s_lick_in,       False, False, BIG, 'an atom into a %lick socket'),
     'mars-edit':         (s_mars_edit,     False, False, BIG, 'make, join, slice and sew an atom inside mars'),
+    'kernel-jets':       (s_kernel_jets,   False, False, '4K 100K 1M 64M 1G 4G', '+build:lss, +jam-shax vs their formulas'),
     'restart':           (s_restart,       False, False, '16M 1G', 'commit, stop, start, read back'),
     'chop':              (s_chop,          False, False, '16M 1G', 'commit, roll twice, chop, read back'),
     'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),

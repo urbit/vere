@@ -11,7 +11,7 @@ u3qc_lsh(u3_atom a,
          u3_atom b,
          u3_atom c)
 {
-  if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
+  if ( !_(u3a_is_cat(a)) || (a >= 64) ) {
     return u3m_bail(c3__fail);
   }
   //  whole bytes before a far atom, or enough of them that the result
@@ -34,7 +34,7 @@ u3qc_lsh(u3_atom a,
     u3i_bond_atom(&bon_u, c, 0, u3r_met_d(3, c));
     return u3i_bond_mint(&bon_u);
   }
-  else if ( !_(u3a_is_cat(b)) ) {
+  else if ( !_(u3a_is_cat(b)) || (a >= u3a_word_bits) ) {
     return u3m_bail(c3__fail);
   }
   else {

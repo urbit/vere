@@ -390,10 +390,10 @@ _cu_all_to_loom(ur_root_t* rot_u, ur_nref ken, ur_nvec_t* cod_u)
     lom_u.vat = calloc(fil_d, sizeof(u3_atom));
 
     for ( i_d = 0; i_d < fil_d; i_d++ ) {
-      u3_weak far = _cu_far_atom(len_d[i_d], byt_y[i_d]);
+      u3_weak pro = _cu_far_atom(len_d[i_d], byt_y[i_d]);
 
-      lom_u.vat[i_d] = ( u3_none != far )
-                       ? far
+      lom_u.vat[i_d] = ( u3_none != pro )
+                       ? pro
                        : u3i_bytes(len_d[i_d], byt_y[i_d]);
     }
   }

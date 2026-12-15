@@ -224,6 +224,32 @@
                  c3_d            len_d,
                  c3_y*           buf_y);
 
+      /* u3f_hand: a file kept open between reads, for one who reads
+      **   many small pieces (a driver's stream): it holds a descriptor
+      **   from its first read until u3f_hand_done().
+      */
+        typedef struct {
+          c3_y rut_y[32];                 //  the file's name
+          c3_i fid_i;                     //  or -1
+        } u3f_hand;
+
+        void
+        u3f_hand_init(u3f_hand* han_u);
+
+        void
+        u3f_hand_done(u3f_hand* han_u);
+
+      /* u3f_read_with(): as u3f_read(), with the file last read from
+      **   kept open in [han_u].
+      */
+        c3_o
+        u3f_read_with(u3f_hand*       han_u,
+                      const u3f_span* spa_u,
+                      c3_w            num_w,
+                      c3_d            off_d,
+                      c3_d            len_d,
+                      c3_y*           buf_y);
+
       /* u3f_scan(): the bytes of [num_w] spans, in order, to [fun_f],
       **   a piece at a time; c3n from it, or from a read, ends the scan
       **   and is produced.

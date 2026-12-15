@@ -244,6 +244,7 @@ typedef struct _u3_mesa_line {
   u3_auth_data aut_u;  //  message authenticator
   c3_d         tob_d;  //  number of bytes in whole message
   c3_d         dat_d;  //  bytes of fragment data in this frame
+  u3f_hand     han_u;  //  its file, open while it's read from
   u3_atom      pac;    //  the frame (ours): its data is read from it,
   c3_d         off_d;  //    from here (1024 bytes per fragment), and
                        //    never copied: it may be a far atom
@@ -261,8 +262,9 @@ _mesa_line_read(u3_mesa_line* lin_u, c3_d cur_d, c3_h len_h, c3_y* buf_y)
   if ( u3r_is_far(lin_u->pac) ) {
     u3a_far* far_u = u3a_far_of((u3a_atom*)u3a_to_ptr(lin_u->pac));
 
-    if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
-                         lin_u->off_d + cur_d, len_h, buf_y) )
+    if ( c3n == u3f_read_with(&lin_u->han_u, far_u->spa_u,
+                              (c3_w)far_u->num_d,
+                              lin_u->off_d + cur_d, len_h, buf_y) )
     {
       u3l_log("mesa: jumbo frame read failed");
       memset(buf_y, 0, len_h);
@@ -278,6 +280,7 @@ static void u3_free_line( u3_mesa_line* lin_u )
 {
   // CTAG_WAIT, CTAG_BLOCK
   if ( lin_u > (u3_mesa_line*)2 ) {
+    u3f_hand_done(&lin_u->han_u);
     u3z(lin_u->pac);
     arena_free(&lin_u->are_u);
   }
@@ -362,9 +365,6 @@ typedef struct _u3_pend_req {
   u3_mesa_pict*          pic_u; // preallocated request packet
   u3_pact_stat*          wat_u; // ((mop @ud packet-state) lte)
   u3_bitset              was_u; // ((mop @ud ?) lte)
-  c3_c*                  pek_c;
-  c3_h                   pek_h;
-  c3_d                   pek_d;
   //  stats TODO: use
   c3_d                   beg_d; // date when request began
   c3_o                   ver_o; // authenticator verified, buffers allocated
@@ -687,6 +687,7 @@ _mesa_del_request_cb(uv_handle_t* han_u) {
   //  .req_u itself lives in .are_u: free it last
   //
   arena_free(&req_u->bod_u);
+  c3_free(req_u->mis_u);
   arena_free(&req_u->are_u);
 }
 
@@ -1074,34 +1075,18 @@ _mesa_send_modal(u3_peer* per_u, uv_buf_t buf_u, u3_pit_addr* las_u)
 }
 
 
+/* _mesa_peek_etch(): the request's peek for fragment [fra_d], into
+**   [buf_y] (PACT_SIZE bytes): made when it's sent, as sending copies
+**   it, and never kept.
+*/
 static uv_buf_t
-_mesa_peek_buf(c3_c* pek_c, c3_d fra_d, c3_h pek_h)
-// 43
+_mesa_peek_etch(u3_pend_req* req_u, c3_d fra_d, c3_y* buf_y)
 {
-  if (fra_d <= 0xff) {
-    return uv_buf_init(pek_c+(fra_d*pek_h), pek_h);
-  }
-  if (fra_d <= 0xffff) {
-    return uv_buf_init(
-      pek_c + (0x100 * pek_h) + ((fra_d - 0x100) * (pek_h + 1)),
-      pek_h + 1
-    );
-  }
-  if (fra_d <= 0xffffff) {
-    return uv_buf_init(
-      pek_c + (0x100 * pek_h) +
-      ((fra_d - 0x100) * (pek_h + 1)) +
-      ((fra_d - 0x10000) * (pek_h + 3)),
-      pek_h + 3
-    );
-  }
-  return uv_buf_init(
-    pek_c + (0xff * pek_h) +
-    ((fra_d - 0x100) * (pek_h + 1)) +
-    ((fra_d - 0x10000) * (pek_h + 3)) +
-    ((fra_d - 0x1000000ULL) * (pek_h + 7)),
-    pek_h + 7
-  );
+  u3_mesa_pact* pac_u = &req_u->pic_u->pac_u;
+
+  pac_u->pek_u.nam_u.fra_d = fra_d;
+  return uv_buf_init((c3_c*)buf_y,
+                     mesa_etch_pact_to_buf(buf_y, PACT_SIZE, pac_u));
 }
 
 static void
@@ -1116,7 +1101,8 @@ _try_resend(u3_pend_req* req_u, c3_d nex_d)
     if ( (c3n == bitset_has(&req_u->was_u, i_d)) &&
         (now_d - req_u->wat_u[i_d].sen_d > req_u->gag_u->rto_h) ) {
       los_o = c3y;
-      uv_buf_t buf_u = _mesa_peek_buf(req_u->pek_c, i_d, req_u->pek_h);
+      c3_y     buf_y[PACT_SIZE];
+      uv_buf_t buf_u = _mesa_peek_etch(req_u, i_d, buf_y);
       _mesa_send_modal(req_u->per_u, buf_u, NULL);
       _mesa_req_pact_resent(req_u, &pac_u->pek_u.nam_u, now_d);
     }
@@ -1248,6 +1234,7 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
   }
 
   lss_pair* par_u = NULL;
+  lss_pair  pur_u;
 
   if ( !req_u->pax_c ) {
     memcpy(req_u->dat_y + (siz_w * nam_u->fra_d), dat_u->fra_y, dat_u->len_h);
@@ -1262,13 +1249,19 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
   }
 
   if ( dat_u->aut_u.typ_e == AUTH_PAIR ) {
-    par_u = &req_u->mis_u[nam_u->fra_d];
+    par_u = &pur_u;
     memcpy((*par_u)[0], dat_u->aut_u.has_y[0], sizeof(lss_hash));
     memcpy((*par_u)[1], dat_u->aut_u.has_y[1], sizeof(lss_hash));
   }
 
   if ( req_u->los_u->counter != nam_u->fra_d ) {
-    // insert into misordered queue
+    // insert into misordered queue: its pair is kept until it's
+    // verified, and only then (the pairs are zeros, in pages that
+    // aren't there until they're written)
+    //
+    if ( par_u ) {
+      memcpy(&req_u->mis_u[nam_u->fra_d], par_u, sizeof(lss_pair));
+    }
     req_u->out_d--;
     bitset_put(&req_u->was_u, nam_u->fra_d);
 
@@ -1971,6 +1964,7 @@ _mesa_page_scry_jumbo_cb(void* vod_p, u3_noun res)
     lin_u->tob_d = dat_u->tob_d;
     lin_u->dat_d = dat_d;
     lin_u->pac   = u3k(pac);
+    u3f_hand_init(&lin_u->han_u);
     lin_u->off_d = off_d;
     lin_u->len_d = len_d;
     lin_u->tip_y = new(&lin_u->are_u, c3_y, len_d ? len_d : 1);
@@ -2139,13 +2133,8 @@ _mesa_request_next_fragments(u3_mesa* sam_u,
     if ( fra_d >= req_u->tof_d ) {
       break;
     }
-    nex_u->pac_u.pek_u.nam_u.fra_d = fra_d;
-    uv_buf_t buf_u = _mesa_peek_buf(req_u->pek_c, nex_d+i, req_u->pek_h);
-    if (buf_u.base < req_u->pek_c) {
-        u3l_log("peek overflow, dying, fragment %" PRIc3_d, nex_d+i);
-        abort();
-    }
-    mesa_etch_pact_to_buf((c3_y*)buf_u.base, buf_u.len, &nex_u->pac_u);
+    c3_y     buf_y[PACT_SIZE];
+    uv_buf_t buf_u = _mesa_peek_etch(req_u, fra_d, buf_y);
     _mesa_req_pact_sent(req_u, fra_d, now_d);
 
     _mesa_send_modal(req_u->per_u, buf_u, NULL);
@@ -2168,9 +2157,8 @@ _mesa_req_pact_alloc(u3_pend_req* req_u)
   {
     static c3_d num_d;
     c3_t fil_t = (c3y == u3f_live()) && _(u3a_far_fits(req_u->tob_d));
-    c3_d siz_d = ((sizeof(lss_pair) + sizeof(u3_pact_stat)) * (req_u->tof_d + 2))
+    c3_d siz_d = (sizeof(u3_pact_stat) * (req_u->tof_d + 2))
                + (req_u->tof_d >> 3)
-               + req_u->pek_d
                + 8192;
 
     if ( fil_t ) {
@@ -2201,11 +2189,16 @@ _mesa_req_pact_alloc(u3_pend_req* req_u)
     req_u->dat_y = fil_t ? 0 : new(&req_u->bod_u, c3_y, req_u->tob_d);
   }
 
-  req_u->mis_u = new(&req_u->bod_u, lss_pair, req_u->tof_d);
-  memset(req_u->mis_u, 0, sizeof(lss_pair)*req_u->tof_d);
+  //  the pairs of fragments that came out of order: zeros, in pages
+  //  that aren't there until one is written
+  //
+  req_u->mis_u = calloc(req_u->tof_d + 1, sizeof(lss_pair));
+
+  if ( !req_u->mis_u ) {
+    return c3n;
+  }
   req_u->wat_u = new(&req_u->bod_u, u3_pact_stat, req_u->tof_d + 2);
   bitset_init(&req_u->was_u, req_u->tof_d, &req_u->bod_u);
-  req_u->pek_c = new(&req_u->bod_u, c3_c, req_u->pek_d);
 
   req_u->ver_o = c3y;
   return c3y;
@@ -2259,17 +2252,9 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
     u3_assert( gag_u != NULL );
   }
 
-  u3_mesa_pact exa_u;
-  exa_u.hed_u.typ_y = PACT_PEEK;
-  exa_u.pek_u.nam_u = *nam_u;
-  exa_u.pek_u.nam_u.fra_d = 0;
-  exa_u.pek_u.nam_u.nit_o = c3n;
-  exa_u.pek_u.nam_u.aut_o = c3n;
-  c3_h pek_h = mesa_size_pact(&exa_u);
   c3_d tof_d = mesa_num_leaves(dat_u->tob_d);
   c3_d pof_d = lss_proof_size(tof_d);
   c3_d pairs_d = c3_bits_chub(pof_d);
-  c3_d pek_d = dat_u->tob_d;
 
   if ( dat_u->len_h != pof_d*sizeof(lss_hash) ) {
     return; // TODO: handle like other auth failures
@@ -2353,10 +2338,6 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
   lss_root(root, pof_u, pof_d);
   req_u->los_u = new(&req_u->are_u, lss_verifier, 1);
   lss_verifier_init(req_u->los_u, 0, req_u->tof_d, pof_u, &req_u->are_u);
-
-  req_u->pek_h = pek_h;
-  req_u->pek_d = pek_d;
-  req_u->pek_c = 0;
 
   req_u->per_u = per_u;
 

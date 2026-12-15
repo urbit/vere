@@ -13,11 +13,14 @@
     if ( 0 == b ) {
       return 0;
     }
-    else if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-      return u3m_bail(c3__fail);;
+    //  a block longer than any atom
+    //
+    else if ( !_(u3a_is_cat(a)) || (a >= 64) ) {
+      return 1;
     }
     else {
-      //  whatever the length: a far atom's needn't fit a word
+      //  whatever the length, and the block's: a far atom's length
+      //  needn't fit a word, and a block may be longer than one
       //
       return u3i_chub(u3r_met_d((c3_g)a, b));
     }

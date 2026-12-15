@@ -1770,6 +1770,78 @@ u3r_chop_words(c3_g  met_g,
   }
 }
 
+/* _cr_chop_far(): as u3r_chop_words(), from a far atom (see far.h):
+**   its bytes are read a window at a time, and never mapped.
+*/
+static void
+_cr_chop_far(c3_g            met_g,
+             c3_w            fum_w,
+             c3_w            wid_w,
+             c3_w            tou_w,
+             c3_w*           dst_w,
+             const u3a_atom* vat_u)
+{
+  const u3a_far* far_u = u3a_far_of(vat_u);
+  c3_d           end_d = far_u->len_d << 3;
+
+  //  nothing past the atom's end: zeros change nothing
+  //
+  if (  (met_g > 60)
+     || ((c3_d)fum_w > ((c3_d_max >> 1) >> met_g))
+     || (((c3_d)fum_w << met_g) >= end_d) )
+  {
+    return;
+  }
+  else {
+    c3_d hav_d = (end_d - ((c3_d)fum_w << met_g)
+                  + ((1ULL << met_g) - 1)) >> met_g;
+
+    if ( (c3_d)wid_w > hav_d ) {
+      wid_w = (c3_w)hav_d;
+    }
+  }
+
+  if ( !wid_w ) {
+    return;
+  }
+
+  {
+    //  a megabyte at a time, or a block if that's more
+    //
+    c3_w  per_w = (met_g >= 23) ? 1 : c3_min(wid_w, (c3_w)1 << (23 - met_g));
+    c3_d  cap_d = ((((c3_d)per_w << met_g) + 7) >> 3) + 1;
+    c3_w  cap_w = (c3_w)((cap_d + sizeof(c3_w) - 1) / sizeof(c3_w));
+    c3_w  sak_w[64];
+    c3_w* buf_w = (cap_w <= 64) ? sak_w : u3a_malloc((c3_z)cap_w * sizeof(c3_w));
+
+    while ( wid_w ) {
+      c3_w now_w = c3_min(wid_w, per_w);
+      c3_d pos_d = (c3_d)fum_w << met_g;
+      c3_d ned_d = ((pos_d & 7) + ((c3_d)now_w << met_g) + 7) >> 3;
+      c3_w ned_w = (c3_w)((ned_d + sizeof(c3_w) - 1) / sizeof(c3_w));
+
+      buf_w[ned_w - 1] = 0;
+
+      if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                           pos_d >> 3, ned_d, (c3_y*)buf_w) )
+      {
+        u3m_bail(c3__fail);
+      }
+
+      u3r_chop_words(met_g, (c3_w)((pos_d & 7) >> met_g), now_w, tou_w,
+                     dst_w, ned_w, buf_w);
+
+      fum_w += now_w;
+      tou_w += now_w;
+      wid_w -= now_w;
+    }
+
+    if ( buf_w != sak_w ) {
+      u3a_free(buf_w);
+    }
+  }
+}
+
 /* u3r_chop():
 **
 **   Into the bloq space of `met`, from position `fum` for a
@@ -1794,14 +1866,18 @@ u3r_chop(c3_g  met_g,
     src_w = &src;
   }
   else {
-    u3r_peek src_u_v;
-    const u3r_peek* src_u = u3r_look(&src_u_v, u3a_to_ptr(src));
+    u3a_atom* vat_u = u3a_to_ptr(src);
 
     u3_assert(u3_none != src);
     u3_assert(_(u3a_is_atom(src)));
 
-    len_w = src_u->len_w;
-    src_w = (c3_w*)src_u->buf_w;
+    if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+      _cr_chop_far(met_g, fum_w, wid_w, tou_w, dst_w, vat_u);
+      return;
+    }
+
+    len_w = vat_u->len_w;
+    src_w = vat_u->buf_w;
   }
 
   u3r_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, len_w, src_w);

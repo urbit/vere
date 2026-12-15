@@ -841,6 +841,61 @@ _test_atom(void)
     u3z(c); u3z(d); u3z(key);
   }
 
+  //  a plot of whole bytes with a far atom in it is the plot of its
+  //  loom twin, and holds no file of its own for the atom's bytes; and
+  //  the fields hewn from one are the twin's
+  //
+  {
+    u3_noun hed = u3nt(u3nc('s', 0), 0,
+                       u3nt(u3nc(2, 1), u3nc(2, 2), u3nt(u3nc(4, 9), 0, 0)));
+    u3_noun pla = u3nq(u3k(hed), u3nc(4, 0x1234),
+                       u3nc(u3i_chub(len_d + 3), u3k(a)),
+                       u3nt(0xffee, u3k(a), 0));
+    u3_noun plb = u3nq(hed, u3nc(4, 0x1234),
+                       u3nc(u3i_chub(len_d + 3), u3k(b)),
+                       u3nt(0xffee, u3k(b), 0));
+    u3_noun sam = u3nq(5, 1000, u3i_chub(len_d - 2000), u3nc(7, 0));
+    u3_noun c   = u3qg_plot_fax(3, pla);
+    u3_noun e   = u3qc_hew(3, 1, a, sam);
+    u3_noun d, f;
+
+    u3f_Min_d = 0;
+    d = u3qg_plot_fax(3, plb);
+    f = u3qc_hew(3, 1, b, sam);
+    u3f_Min_d = 4096;
+
+    _check( c3y == _far(u3h(c)) );
+    _check( c3y == u3r_sing(c, d) );
+    _check( c3y == u3r_sing(e, f) );
+    _check( c3y == _far(u3h(u3t(u3t(u3h(e))))) );
+    u3z(c); u3z(d); u3z(e); u3z(f); u3z(sam);
+
+    //  plots in a row, one of them of bits; and fields in bits
+    //
+    {
+      u3_noun bit = u3nc(0, u3nt(u3nc(4, 9), u3nc(13, 0x123), 0));
+      u3_noun paa = u3nc(u3nc(u3nc(3, pla), u3k(bit)),
+                         u3nc(3, u3nt(u3nc(2, 0x99), u3k(a), 0)));
+      u3_noun pab = u3nc(u3nc(u3nc(3, plb), bit),
+                         u3nc(3, u3nt(u3nc(2, 0x99), u3k(b), 0)));
+
+      sam = u3nq(40, 8000, u3i_chub((len_d - 2000) * 8), u3nc(56, 0));
+      c   = u3qg_plot_fax(u3h(paa), u3t(paa));
+      e   = u3qc_hew(0, 8, a, sam);
+
+      u3f_Min_d = 0;
+      d = u3qg_plot_fax(u3h(pab), u3t(pab));
+      f = u3qc_hew(0, 8, b, sam);
+      u3f_Min_d = 4096;
+
+      _check( c3y == _far(u3h(c)) );
+      _check( c3y == u3r_sing(c, d) );
+      _check( c3y == u3r_sing(e, f) );
+      _check( c3y == _far(u3h(u3t(u3t(u3h(e))))) );
+      u3z(c); u3z(d); u3z(e); u3z(f); u3z(paa); u3z(pab); u3z(sam);
+    }
+  }
+
   //  the blake3 tree of a far message is its loom twin's, and its
   //  root is the message's hash, read by window or not
   //
@@ -1102,9 +1157,9 @@ _test_name(void)
 /* _same(): check that a jet made of a far atom what it makes of the
 **   same atom in the loom. both are lost.
 */
-#define _same(far, lom)                                           \
+#define _same(fat, lom)                                           \
   do {                                                            \
-    u3_noun _f = (far);                                           \
+    u3_noun _f = (fat);                                           \
     u3_noun _l = (lom);                                           \
     _check( c3y == u3r_sing(_f, _l) );                            \
     _check( u3r_mug(_f) == u3r_mug(_l) );                         \

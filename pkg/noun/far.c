@@ -954,6 +954,7 @@ _far_slab_map(u3f_slab* sab_u, c3_d len_d)
 c3_o
 u3f_slab_open(u3f_slab* sab_u, c3_d len_d)
 {
+
   struct _u3f_work* wok_u = _far_work_file();
 
   sab_u->buf_y = 0;
@@ -1454,6 +1455,39 @@ u3f_size(const u3f_span* spa_u, c3_w num_w)
   return len_d;
 }
 
+/* u3f_hand_init(), u3f_hand_done(): a file kept open between reads.
+*/
+void
+u3f_hand_init(u3f_hand* han_u)
+{
+  memset(han_u, 0, sizeof(*han_u));
+  han_u->fid_i = -1;
+}
+
+void
+u3f_hand_done(u3f_hand* han_u)
+{
+  if ( -1 != han_u->fid_i ) {
+    close(han_u->fid_i);
+    han_u->fid_i = -1;
+  }
+}
+
+/* _far_hand_seek(): the file named [rut_y], open in [han_u].
+*/
+static c3_i
+_far_hand_seek(u3f_hand* han_u, const c3_y* rut_y)
+{
+  if (  (-1 == han_u->fid_i)
+     || (0 != memcmp(han_u->rut_y, rut_y, sizeof(han_u->rut_y))) )
+  {
+    u3f_hand_done(han_u);
+    han_u->fid_i = _far_seek(rut_y);
+    memcpy(han_u->rut_y, rut_y, sizeof(han_u->rut_y));
+  }
+  return han_u->fid_i;
+}
+
 /* u3f_read(): [len_d] bytes at [off_d] of the spans, into [buf_y].
 */
 c3_o
@@ -1462,6 +1496,20 @@ u3f_read(const u3f_span* spa_u,
          c3_d            off_d,
          c3_d            len_d,
          c3_y*           buf_y)
+{
+  return u3f_read_with(0, spa_u, num_w, off_d, len_d, buf_y);
+}
+
+/* u3f_read_with(): as u3f_read(), with the file last read from kept
+**   open in [han_u], if it's given.
+*/
+c3_o
+u3f_read_with(u3f_hand*       han_u,
+              const u3f_span* spa_u,
+              c3_w            num_w,
+              c3_d            off_d,
+              c3_d            len_d,
+              c3_y*           buf_y)
 {
   c3_w i_w;
 
@@ -1486,11 +1534,12 @@ u3f_read(const u3f_span* spa_u,
         //  XX a read this long holds signals this long
         //
         u3m_hold();
-        fid_i = _far_seek(spa_u[i_w].rut_y);
+        fid_i = han_u ? _far_hand_seek(han_u, spa_u[i_w].rut_y)
+                      : _far_seek(spa_u[i_w].rut_y);
         ret_o = ( -1 == fid_i )
                 ? c3n
                 : _far_pread(fid_i, buf_y, now_d, spa_u[i_w].off_d + off_d);
-        if ( -1 != fid_i ) {
+        if ( !han_u && (-1 != fid_i) ) {
           close(fid_i);
         }
         u3m_hold_done();
