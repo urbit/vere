@@ -820,6 +820,27 @@ _test_atom(void)
     u3z(c); u3z(d); u3z(e); u3z(f); u3z(g); u3z(h);
   }
 
+  //  ciphered a piece at a time, the cipher is the same
+  //
+  {
+    u3_noun key = u3i_string("a key of thirty-two bytes, or so");
+    u3_noun sam = u3nc(8, u3nq(u3k(key), 0x1234567, 5,
+                               u3nc(u3i_chub(len_d + 77), u3k(a))));
+    u3_noun sab = u3nc(8, u3nq(u3k(key), 0x1234567, 5,
+                               u3nc(u3i_chub(len_d + 77), u3k(b))));
+    u3_noun c   = _jet(u3we_chacha_crypt, sam);
+    u3_noun d;
+
+    u3f_Min_d = 0;
+    d = _jet(u3we_chacha_crypt, sab);
+    u3f_Min_d = 4096;
+
+    _check( c3y == _far(u3t(c)) );
+    _check( c3n == _far(u3t(d)) );
+    _check( c3y == u3r_sing(c, d) );
+    u3z(c); u3z(d); u3z(key);
+  }
+
   //  jam is the jam of the bytes, and cue gives them back far
   //
   {
