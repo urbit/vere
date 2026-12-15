@@ -565,6 +565,34 @@ _cs_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y, c3_t far_t)
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
 }
 
+/* u3s_jam_xeno_sink(): jam into a sink, the bytes of +jam: for a jam
+**   too long to hold. a far atom's bytes are read a piece at a time.
+**   produces the length in bits; the sink's error says if it's whole.
+*/
+c3_d
+u3s_jam_xeno_sink(u3_noun a, struct ur_sink_s* sik_u)
+{
+  _cs_jam_back jam_u = {0};
+  c3_d         bit_d;
+
+  //  a road of its own: see u3s_jam_xeno()
+  //
+  u3m_hate(0);
+
+  jam_u.val_t = 1;
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  ur_bsw_open(&jam_u.rit_u, sik_u);
+
+  _cs_jam_walk(&jam_u, a);
+
+  bit_d = ur_bsw_shut(&jam_u.rit_u);
+  c3_free(jam_u.tab_u);
+  u3m_love(u3_nul);
+
+  return bit_d;
+}
+
 /* u3s_ram_xeno_fd(): jam by pointer, to a file: for a jam too long to
 **   hold. [len_d] is its length in bytes. c3n if a write failed.
 */

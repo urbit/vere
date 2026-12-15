@@ -59,6 +59,15 @@
         c3_d
         u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
 
+      /* u3s_jam_xeno_sink(): jam into a sink, the bytes of +jam: for a
+      **   jam too long to hold. produces the length in bits; the sink's
+      **   error says if it's whole.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
+
       /* u3s_ram_xeno_fd(): jam by pointer, to a file: for a jam too
       **   long to hold. [len_d] is its length in bytes. c3n if a write
       **   failed.

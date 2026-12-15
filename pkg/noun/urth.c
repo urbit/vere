@@ -15,8 +15,62 @@
 #include "options.h"
 #include "retrieve.h"
 #include "serial.h"
+#include "ent/ent.h"
 #include "ur/ur.h"
 #include "vortex.h"
+
+/*  far atoms off the loom. one is stood for by an atom of bytes no
+**  noun has: 64 random ones, made when first wanted and never written
+**  anywhere, then its mug, its u3a_far, and a 1 (so that its length is
+**  the length it was given).
+*/
+#define _cu_far_len  64
+#define _cu_far_max  (_cu_far_len + 4 + sizeof(u3a_far)             \
+                      + (u3f_span_max * sizeof(u3f_span)) + 1)
+
+static const c3_y*
+_cu_far_mark(void)
+{
+  static c3_y rad_y[_cu_far_len];
+  static c3_t rad_t;
+
+  if ( !rad_t ) {
+    u3_assert( 0 == ent_getentropy(rad_y, sizeof(rad_y)) );
+    rad_t = 1;
+  }
+  return rad_y;
+}
+
+/* _cu_far_atom(): the far atom that [len_d] bytes at [byt_y] stand
+**   for, or u3_none if they're an atom's own.
+*/
+static u3_weak
+_cu_far_atom(c3_d len_d, const c3_y* byt_y)
+{
+  c3_d    min_d = _cu_far_len + 4 + sizeof(u3a_far) + sizeof(u3f_span) + 1;
+  u3a_far far_u;
+  c3_h    mug_h;
+
+  if (  (len_d < min_d)
+     || (len_d > _cu_far_max)
+     || (0 != memcmp(byt_y, _cu_far_mark(), _cu_far_len)) )
+  {
+    return u3_none;
+  }
+
+  memcpy(&mug_h, byt_y + _cu_far_len, 4);
+  memcpy(&far_u, byt_y + _cu_far_len + 4, sizeof(far_u));
+
+  u3_assert( len_d == (min_d + ((far_u.num_d - 1) * sizeof(u3f_span))) );
+
+  {
+    u3f_span spa_u[u3f_span_max];
+
+    memcpy(spa_u, byt_y + _cu_far_len + 4 + sizeof(far_u),
+           far_u.num_d * sizeof(u3f_span));
+    return u3a_far_make(spa_u, (c3_w)far_u.num_d, mug_h);
+  }
+}
 
 /* _cu_atom_to_ref(): allocate indirect atom off-loom.
 */
@@ -26,13 +80,21 @@ _cu_atom_to_ref(ur_root_t* rot_u, u3a_atom* vat_u)
   ur_nref ref;
   c3_d  val_d;
 
-  //  XX a far atom is copied whole
+  //  a far atom (see u3a_far) isn't copied off the loom: its files
+  //  stay where they are, and what stands for it is where they are
   //
   if ( u3a_atom_far(vat_u) ) {
-    c3_d        len_d;
-    const c3_y* byt_y = u3r_far_bytes(vat_u, &len_d);
+    u3a_far* far_u = u3a_far_of(vat_u);
+    c3_d     len_d = sizeof(*far_u) + (far_u->num_d * sizeof(u3f_span));
+    c3_y     buf_y[_cu_far_max];
+    c3_h     mug_h = (c3_h)vat_u->mug_w;
 
-    return ur_coin_bytes(rot_u, len_d, (c3_y*)byt_y);
+    memcpy(buf_y, _cu_far_mark(), _cu_far_len);
+    memcpy(buf_y + _cu_far_len, &mug_h, 4);
+    memcpy(buf_y + _cu_far_len + 4, far_u, len_d);
+    buf_y[_cu_far_len + 4 + len_d] = 1;
+
+    return ur_coin_bytes(rot_u, _cu_far_len + 4 + len_d + 1, buf_y);
   }
 
   switch ( vat_u->len_w ) {
@@ -328,7 +390,11 @@ _cu_all_to_loom(ur_root_t* rot_u, ur_nref ken, ur_nvec_t* cod_u)
     lom_u.vat = calloc(fil_d, sizeof(u3_atom));
 
     for ( i_d = 0; i_d < fil_d; i_d++ ) {
-      lom_u.vat[i_d] = u3i_bytes(len_d[i_d], byt_y[i_d]);
+      u3_weak far = _cu_far_atom(len_d[i_d], byt_y[i_d]);
+
+      lom_u.vat[i_d] = ( u3_none != far )
+                       ? far
+                       : u3i_bytes(len_d[i_d], byt_y[i_d]);
     }
   }
 
@@ -697,13 +763,23 @@ _cu_rock_path_make(c3_c* dir_c, c3_d eve_d, c3_c** out_c)
   return c3y;
 }
 
+/* _cu_rock_cold(): cons an entry of the cold jet state onto a list.
+*/
+static void
+_cu_rock_cold(u3_noun kev, void* ptr_v)
+{
+  u3_noun* lis = ptr_v;
+
+  *lis = u3nc(u3k(kev), *lis);
+}
+
 /* _cu_rock_save(): jam [roc] into the rock file.
 **
 **    the jam is written as it is made, under a temporary name:
 **    the rock has its name only once it is whole, and on disk.
 */
 static c3_o
-_cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
+_cu_rock_save(c3_c* dir_c, c3_d eve_d, u3_noun roc)
 {
   c3_c* nam_c;
   c3_c* tmp_c;
@@ -744,8 +820,11 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
     ur_sink_t sin_u;
     c3_i      err_i;
 
+    //  from the loom, so that a far atom's bytes are in the rock
+    //  with the rest, read from its files a piece at a time
+    //
     ur_sink_fd(&sin_u, fid_i, buf_y, len_w);
-    ur_jam_sink(rot_u, roc, &sin_u);
+    u3s_jam_xeno_sink(roc, &sin_u);
     err_i = ur_sink_sync(&sin_u);
 
     c3_free(buf_y);
@@ -846,31 +925,24 @@ u3u_cram(c3_c* dir_c, c3_d eve_d)
   {
     ur_root_t* rot_u;
     ur_nvec_t  cod_u;
-    ur_nref      ken = _cu_realloc(stderr, &rot_u, &cod_u);
+    (void)_cu_realloc(stderr, &rot_u, &cod_u);
 
+    //  the rock is the kernel and the cold jet state, as the loom has
+    //  them again
+    //
     {
-      ur_nref roc = u3_nul;
-      c3_d  max_d = cod_u.fill;
-      c3_d    i_d;
+      u3_noun roc = u3_nul;
 
-      //  cons vector of cold jet-state entries onto a list
-      //
-      for ( i_d = 0; i_d < max_d; i_d++) {
-        roc = ur_cons(rot_u, cod_u.refs[i_d], roc);
-      }
+      u3h_walk_with(u3R->jed.cod_p, _cu_rock_cold, &roc);
 
-      {
-        c3_c* has_c = "hashboard";
-        ur_nref has = ur_coin_bytes(rot_u, strlen(has_c), (c3_y*)has_c);
-        roc = ur_cons(rot_u, has, roc);
-      }
-
-      roc = ur_cons(rot_u, ur_coin64(rot_u, c3__arvo),
-                           ur_cons(rot_u, ken, roc));
+      roc = u3nt(c3__arvo,
+                 u3k(u3A->roc),
+                 u3nc(u3i_string("hashboard"), roc));
 
       //  jam into the pier
       //
-      ret_o = _cu_rock_save(dir_c, eve_d, rot_u, roc);
+      ret_o = _cu_rock_save(dir_c, eve_d, roc);
+      u3z(roc);
     }
 
     //  dispose off-loom structures
