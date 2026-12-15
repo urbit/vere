@@ -810,12 +810,29 @@ _cs_jam_mint_pour(ur_sink_t* sik_u, c3_d wan_d)
   sik_u->ptr = min_u;
 }
 
+/* u3s_jam_sink(): +jam of [a] into [sik_u], with the caller's road
+**   for its table. produces the length in bits.
+*/
+c3_d
+u3s_jam_sink(u3_noun a, ur_sink_t* sik_u)
+{
+  _jam_xeno_t jam_u = {0};
+
+  ur_bsw_open(&jam_u.rit_u, sik_u);
+  jam_u.har_p = u3h_new();
+
+  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
+
+  u3h_free(jam_u.har_p);
+
+  return ur_bsw_shut(&jam_u.rit_u);
+}
+
 /* u3s_jam_mint(): the jam of [a]: +jam.
 */
 u3_atom
 u3s_jam_mint(u3_noun a)
 {
-  _jam_xeno_t  jam_u = {0};
   _cs_jam_mint min_u = {0};
   ur_sink_t    sik_u = {0};
   u3i_slab*    sab_u = &min_u.sab_u;
@@ -829,14 +846,7 @@ u3s_jam_mint(u3_noun a)
   sik_u.ptr   = &min_u;
   sik_u.fd    = -1;
 
-  ur_bsw_open(&jam_u.rit_u, &sik_u);
-  jam_u.har_p = u3h_new();
-
-  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
-
-  u3h_free(jam_u.har_p);
-
-  ur_bsw_shut(&jam_u.rit_u);
+  u3s_jam_sink(a, &sik_u);
   fil_d = (c3_d)(sik_u.cursor - sik_u.start);
 
   if ( min_u.por_u ) {

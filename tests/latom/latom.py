@@ -223,6 +223,11 @@ class Ship:
 
     def boot(self):
         shutil.rmtree(self.pier, ignore_errors=True)
+        base = getattr(self.args, 'pier_base', None)
+        if base and os.path.isdir(os.path.join(base, self.name)):
+            shutil.copytree(os.path.join(base, self.name), self.pier, symlinks=True)
+            open(self.log, 'wb').close()
+            return self.start()
         cmd = [self.args.bin, '-t', '--lite-boot', '--fake', self.name,
                '--bootstrap', self.args.pill, '--pier', self.pier]
         cmd += self.args.urbit_arg
@@ -262,7 +267,8 @@ class Ship:
                 out[int(d[2:])] = set(os.listdir(far)) if os.path.isdir(far) else set()
         return out
 
-    def wait_live(self, timeout=300):
+    def wait_live(self, timeout=None):
+        timeout = timeout or getattr(self.args, 'boot_timeout', 300)
         end = time.time() + timeout
         while time.time() < end:
             if self.king.poll() is not None:
@@ -1364,6 +1370,10 @@ def main():
     r.add_argument('--timeout-base', type=float, default=120)
     r.add_argument('--timeout-per-mb', type=float, default=1.5)
     r.add_argument('--timeout-max', type=float, default=900)
+    r.add_argument('--pier-base',
+                   help='directory of stopped piers (zod, nec) to copy instead of booting from the pill')
+    r.add_argument('--boot-timeout', type=float, default=300,
+                   help='seconds a ship has to boot: more with --urbit-arg=--arvo')
     r.add_argument('--urbit-arg', action='append', default=[], help='extra argument for urbit, repeatable')
     r.add_argument('--keep', action='store_true', help='keep the piers afterwards')
     r.add_argument('--fresh', action='store_true',

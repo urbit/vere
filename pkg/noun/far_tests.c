@@ -841,6 +841,60 @@ _test_atom(void)
     u3z(c); u3z(d); u3z(key);
   }
 
+  //  the blake3 tree of a far message is its loom twin's, and its
+  //  root is the message's hash, read by window or not
+  //
+  {
+    c3_d    wid_d = len_d + 77;
+    u3_noun c     = _jet(u3we_lss_build, u3nc(u3i_chub(wid_d), u3k(a)));
+    u3_noun d, e, f, cor;
+
+    //  the hash's key is blake3's first chaining value
+    //
+    {
+      static const c3_y iv_y[32] = {
+        0x67, 0xe6, 0x09, 0x6a, 0x85, 0xae, 0x67, 0xbb,
+        0x72, 0xf3, 0x6e, 0x3c, 0x3a, 0xf5, 0x4f, 0xa5,
+        0x7f, 0x52, 0x0e, 0x51, 0x8c, 0x68, 0x05, 0x9b,
+        0xab, 0xd9, 0x83, 0x1f, 0x19, 0xcd, 0xe0, 0x5b
+      };
+      u3_noun iv = u3i_bytes(32, iv_y);
+
+      //  [bat [out msg] bat [cv flags] ctx]
+      //
+      cor = u3nt(0, u3nc(32, u3nc(u3i_chub(wid_d), u3k(a))),
+                 u3nt(0, u3nc(u3k(iv), 0), 0));
+      e   = u3we_blake3_hash(cor);
+      u3z(cor);
+
+      cor = u3nt(0, u3nc(32, u3nc(u3i_chub(wid_d), u3k(b))),
+                 u3nt(0, u3nc(iv, 0), 0));
+      u3f_Min_d = 0;
+      f = u3we_blake3_hash(cor);
+      d = _jet(u3we_lss_build, u3nc(u3i_chub(wid_d), u3k(b)));
+      u3f_Min_d = 4096;
+      u3z(cor);
+    }
+
+    _check( c3y == u3r_sing(c, d) );
+    _check( c3y == u3r_sing(e, f) );
+    _check( c3y == u3r_sing(e, u3h(c)) );
+    _check( ((wid_d + 1023) >> 10) == u3qb_lent(u3t(u3t(c))) );
+    u3z(c); u3z(d); u3z(e); u3z(f);
+  }
+
+  //  the hash of a jam is the hash of the jam, which is never made
+  //
+  {
+    u3_noun non = u3nt(u3k(a), 7, u3k(a));
+    u3_atom jam = u3qe_jam(non);
+    u3_atom c   = _jet(u3we_shax, jam);
+    u3_atom d   = _jet(u3we_jam_shax, non);
+
+    _check( c3y == u3r_sing(c, d) );
+    u3z(c); u3z(d);
+  }
+
   //  jam is the jam of the bytes, and cue gives them back far
   //
   {

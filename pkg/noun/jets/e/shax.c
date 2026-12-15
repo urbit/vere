@@ -6,6 +6,7 @@
 
 #include "noun.h"
 #include "urcrypt.h"
+#include "ur/ur.h"
 #include <nettle/sha2.h>
 
 
@@ -37,45 +38,13 @@
     return c3y;
   }
 
-  /* _cqe_sha_far(): the spans of [len_d] bytes of [dat], if it's a far
-  **   atom: at [spa_u], which holds one more than an atom can have, for
-  **   zeros past its end. produces their count, or 0.
-  */
-  static c3_w
-  _cqe_sha_far(u3_atom dat, c3_d len_d, u3f_span* spa_u)
-  {
-    if ( c3y == u3a_is_pug(dat) ) {
-      u3a_atom* vat_u = u3a_to_ptr(dat);
-
-      if ( u3a_atom_far(vat_u) ) {
-        u3a_far* far_u = u3a_far_of(vat_u);
-        c3_w     num_w = (c3_w)far_u->num_d;
-        c3_d     hav_d = 0;
-        c3_w     i_w;
-
-        for ( i_w = 0; (i_w < num_w) && (hav_d < len_d); i_w++ ) {
-          spa_u[i_w] = far_u->spa_u[i_w];
-          spa_u[i_w].len_d = c3_min(spa_u[i_w].len_d, len_d - hav_d);
-          hav_d += spa_u[i_w].len_d;
-        }
-
-        if ( hav_d < len_d ) {
-          memset(&spa_u[i_w], 0, sizeof(*spa_u));
-          spa_u[i_w++].len_d = len_d - hav_d;
-        }
-        return i_w;
-      }
-    }
-    return 0;
-  }
-
   /* _cqe_sha_256(), _cqe_sha_512(): hash [len_d] bytes of [dat].
   */
   static void
   _cqe_sha_256(u3_atom dat, c3_d len_d, c3_y* out_y)
   {
     u3f_span spa_u[u3f_span_max + 1];
-    c3_w     num_w = _cqe_sha_far(dat, len_d, spa_u);
+    c3_w     num_w = u3r_spans(dat, len_d, spa_u);
 
     if ( num_w ) {
       struct sha256_ctx ctx_u;
@@ -100,7 +69,7 @@
   _cqe_sha_512(u3_atom dat, c3_d len_d, c3_y* out_y)
   {
     u3f_span spa_u[u3f_span_max + 1];
-    c3_w     num_w = _cqe_sha_far(dat, len_d, spa_u);
+    c3_w     num_w = u3r_spans(dat, len_d, spa_u);
 
     if ( num_w ) {
       struct sha512_ctx ctx_u;
@@ -174,6 +143,55 @@
     urcrypt_shas(sal_y, sal_w, ruz_y, ruz_w, out_y);
     u3a_free(sal_y);
     u3a_free(ruz_y);
+    return u3i_bytes(32, out_y);
+  }
+
+  /*  +jam-shax: the sha-256 of a noun's jam, hashed as it's written:
+  **  the jam is never held, or stored.
+  */
+    typedef struct {
+      struct sha256_ctx ctx_u;
+      c3_d              len_d;            //  bytes hashed
+      c3_y              buf_y[1 << 16];
+    } _cqe_jam_shax;
+
+  static void
+  _cqe_jam_shax_pour(ur_sink_t* sik_u, c3_d wan_d)
+  {
+    _cqe_jam_shax* jam_u = sik_u->ptr;
+    c3_d           fil_d = (c3_d)(sik_u->cursor - sik_u->start);
+
+    sha256_update(&jam_u->ctx_u, fil_d, sik_u->start);
+    jam_u->len_d  += fil_d;
+    sik_u->base   += fil_d;
+    sik_u->cursor  = sik_u->start;
+  }
+
+  u3_noun
+  u3we_jam_shax(u3_noun cor)
+  {
+    u3_noun        a     = u3x_at(u3x_sam, cor);
+    _cqe_jam_shax* jam_u = u3a_malloc(sizeof(*jam_u));
+    ur_sink_t      sik_u = {0};
+    c3_y           out_y[32];
+    c3_d           len_d;
+
+    sha256_init(&jam_u->ctx_u);
+    jam_u->len_d = 0;
+
+    sik_u.start = sik_u.cursor = jam_u->buf_y;
+    sik_u.end   = sik_u.start + sizeof(jam_u->buf_y);
+    sik_u.pour  = _cqe_jam_shax_pour;
+    sik_u.ptr   = jam_u;
+    sik_u.fd    = -1;
+
+    //  the jam is an atom: no zero bytes follow its last bit
+    //
+    len_d = (u3s_jam_sink(a, &sik_u) + 7) >> 3;
+    sha256_update(&jam_u->ctx_u, len_d - jam_u->len_d, sik_u.start);
+    sha256_digest(&jam_u->ctx_u, out_y);
+    u3a_free(jam_u);
+
     return u3i_bytes(32, out_y);
   }
 

@@ -229,6 +229,13 @@
         const c3_y*
         u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y);
 
+      /* u3r_spans(): the spans of [len_d] bytes of [a], if it's a far
+      **   atom: at [spa_u], which holds one more than an atom can have,
+      **   for zeros past its end. produces their count, or 0.
+      */
+        c3_w
+        u3r_spans(u3_atom a, c3_d len_d, u3f_span* spa_u);
+
       /* u3r_met_d(): as u3r_met(), whatever the length.
       */
         c3_d

@@ -1042,6 +1042,38 @@ u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y)
   return *fre_y;
 }
 
+/* u3r_spans(): the spans of [len_d] bytes of [a], if it's a far
+**   atom: at [spa_u], which holds one more than an atom can have, for
+**   zeros past its end. produces their count, or 0.
+*/
+c3_w
+u3r_spans(u3_atom a, c3_d len_d, u3f_span* spa_u)
+{
+  if ( c3y == u3a_is_pug(a) ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    if ( u3a_atom_far(vat_u) ) {
+      u3a_far* far_u = u3a_far_of(vat_u);
+      c3_w     num_w = (c3_w)far_u->num_d;
+      c3_d     hav_d = 0;
+      c3_w     i_w;
+
+      for ( i_w = 0; (i_w < num_w) && (hav_d < len_d); i_w++ ) {
+        spa_u[i_w] = far_u->spa_u[i_w];
+        spa_u[i_w].len_d = c3_min(spa_u[i_w].len_d, len_d - hav_d);
+        hav_d += spa_u[i_w].len_d;
+      }
+
+      if ( hav_d < len_d ) {
+        memset(&spa_u[i_w], 0, sizeof(*spa_u));
+        spa_u[i_w++].len_d = len_d - hav_d;
+      }
+      return i_w;
+    }
+  }
+  return 0;
+}
+
 /* u3r_met_d(): as u3r_met(), whatever the length.
 */
 c3_d

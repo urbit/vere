@@ -441,7 +441,7 @@ _main_getopt(c3_i argc, c3_c** argv)
       //  special args
       //
       case c3__bloq: {
-        if (_main_readw(optarg, 30, &arg_h)) {
+        if (_main_readw(optarg, 63, &arg_h)) {
           return c3n;
         } else u3_Host.ops_u.jum_y = arg_h;
         if ( 13 > u3_Host.ops_u.jum_y ) {

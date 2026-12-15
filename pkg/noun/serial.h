@@ -36,6 +36,15 @@
         u3_atom
         u3s_jam_mint(u3_noun a);
 
+      /* u3s_jam_sink(): +jam of [a] into [sik_u], a piece at a time,
+      **   with the caller's road for its table. produces the length in
+      **   bits: the sink may hold zero bytes past it.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_sink(u3_noun a, struct ur_sink_s* sik_u);
+
       /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation: +jam's
       **                 bytes. it takes no references, and leaves
       **                 nothing on the caller's road but the mugs and
