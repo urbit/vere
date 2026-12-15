@@ -27,7 +27,7 @@
 
         while (  (c3y == u3du(cab))
               && (c3y == u3du(u3h(cab)))
-              && (c3y == u3a_is_cat(u3h(u3h(cab))))
+              && (c3y == u3ud(u3h(u3h(cab))))
               && (c3y == u3ud(u3t(u3h(cab)))) )
         {
           far_t = far_t || u3r_is_far(u3t(u3h(cab)));

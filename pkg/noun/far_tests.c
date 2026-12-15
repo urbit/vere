@@ -1112,6 +1112,19 @@ _test_edit(void)
   //
   _same( u3qc_lsh(3, 777, a),  u3qc_lsh(3, 777, b) );
   _same( u3qc_lsh(6, 1000, a), u3qc_lsh(6, 1000, b) );
+  //  shifted far enough to be far
+  //
+  {
+    u3_atom e = u3qc_lsh(3, 100000, sma);
+    u3_atom f;
+
+    _check( c3y == _far(e) );
+    u3f_Min_d = 0;
+    f = u3qc_lsh(3, 100000, sma);
+    u3f_Min_d = 4096;
+    _check( c3n == _far(f) );
+    _same( e, f );
+  }
   _same( u3qc_cat(3, a, c),    u3qc_cat(3, b, d) );
   _same( u3qc_cat(3, sma, a),  u3qc_cat(3, sma, b) );
   _same( u3qc_cat(3, a, sma),  u3qc_cat(3, b, sma) );

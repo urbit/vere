@@ -721,6 +721,24 @@ u3m_file(c3_c* pas_c)
     u3l_log("%s: %s", pas_c, strerror(errno));
     return u3m_bail(c3__fail);
   }
+  //  a file long enough to be a far atom goes to the store (see far.h),
+  //  and isn't read into memory
+  //
+  if (  (c3y == u3f_live())
+     && _(u3a_far_fits((c3_d)buf_b.st_size)) )
+  {
+    u3f_span spa_u;
+    c3_m     mug_m;
+
+    close(fid_i);
+
+    if ( c3n == u3f_file(pas_c, &spa_u, &mug_m) ) {
+      u3l_log("%s: could not be stored", pas_c);
+      return u3m_bail(c3__fail);
+    }
+    return u3i_far(&spa_u, 1, mug_m);
+  }
+
   fln_w = buf_b.st_size;
   pad_y = c3_malloc(buf_b.st_size);
 

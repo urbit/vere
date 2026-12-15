@@ -1006,14 +1006,36 @@ u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m)
     return c3y;
   }
 
+  //  hashed a stretch at a time, letting each stretch's pages go: they
+  //  are the file's, and needn't stay in memory
+  //
   {
     blake3_hasher has_u;
+    _far_murk     mur_u;
+    c3_d          off_d = 0;
 
     blake3_hasher_init(&has_u);
-    blake3_hasher_update(&has_u, sab_u->buf_y, len_d);
+    _far_murk_init(&mur_u, 0xcafebabe);
+
+    while ( off_d < len_d ) {
+      c3_d now_d = c3_min(len_d - off_d, 1ULL << 26);
+
+      blake3_hasher_update(&has_u, sab_u->buf_y + off_d, now_d);
+      _far_murk_add(&mur_u, sab_u->buf_y + off_d, now_d);
+#if defined(MADV_DONTNEED) && !defined(U3_OS_windows)
+      if ( !(off_d & 0xffff) ) {
+        madvise(sab_u->buf_y + off_d, now_d, MADV_DONTNEED);
+      }
+#endif
+      off_d += now_d;
+    }
+
     blake3_hasher_finalize(&has_u, spa_u->rut_y, u3f_root_len);
+
+    if ( !(*mug_m = _far_murk_done(&mur_u)) ) {
+      *mug_m = u3r_mug_bytes(sab_u->buf_y, len_d);
+    }
   }
-  *mug_m = u3r_mug_bytes(sab_u->buf_y, len_d);
 
   u3m_hold();
   munmap(wok_u->map_y, wok_u->map_d);

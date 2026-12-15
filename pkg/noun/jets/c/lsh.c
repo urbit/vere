@@ -14,22 +14,28 @@ u3qc_lsh(u3_atom a,
   if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
     return u3m_bail(c3__fail);
   }
-  else if ( !_(u3a_is_cat(b)) ) {
-    return u3m_bail(c3__fail);
-  }
-  //  whole bytes before a far atom: zeros, and its files
+  //  whole bytes before a far atom, or enough of them that the result
+  //  is one: zeros, which are no file's, and the atom
   //
-  else if ( (a >= 3) && u3r_is_far(c) ) {
+  else if (  (a >= 3) && (0 != c)
+          && (  u3r_is_far(c)
+             || ( !_(u3a_is_cat(b)) && _(u3ud(b)) )
+             || ( _(u3a_is_cat(b))
+               && _(u3a_far_fits((c3_d)b << (a - 3))) ) ) )
+  {
     u3i_bond bon_u;
     c3_d     pad_d;
 
     if ( !u3r_bloq_bytes((c3_g)a, b, &pad_d) ) {
-      return u3m_bail(c3__exit);
+      return u3m_bail(c3__fail);
     }
     u3i_bond_init(&bon_u);
     u3i_bond_atom(&bon_u, 0, 0, pad_d);
     u3i_bond_atom(&bon_u, c, 0, u3r_met_d(3, c));
     return u3i_bond_mint(&bon_u);
+  }
+  else if ( !_(u3a_is_cat(b)) ) {
+    return u3m_bail(c3__fail);
   }
   else {
     c3_g a_g   = a;
