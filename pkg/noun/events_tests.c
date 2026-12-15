@@ -829,9 +829,11 @@ _test_image_fresh(void)
 #ifndef U3_OS_windows
 /* _test_loom_map(): the loom mapped from an image. a page made writable
 **   by a fault keeps what it held and is copied out first, so the image
-**   doesn't see the write (on macOS the image was mapped shared); pages
-**   past an image a save shrank are writable and dirty; u3e_yolo() makes
-**   the whole loom writable without writing the image.
+**   doesn't see the write (on macOS the image was mapped shared); a save
+**   that keeps the mapping maps the dirty pages from the image again and
+**   leaves the rest as they were; pages past an image the save shrank are
+**   writable and dirty; u3e_yolo() makes the whole loom writable without
+**   writing the image.
 **
 **   the image is the loom's own first pages, so mapping it changes
 **   nothing; the loom is put back as it was at the end. nothing here may
@@ -859,8 +861,8 @@ _test_loom_map(void)
   u3_assert( pgs_w >= 8 );
   u3_assert( u3P.gar_w > pgs_w );
 
-  //  a, b, c, d: written; e: never touched; the last two: past the
-  //  image, once it shrinks
+  //  a, b: a dirty run; e: never touched; c: written, then taken for
+  //  clean; d: dirty alone; the last two: past the image, once it shrinks
   //
   a_w = pgs_w - 7;
   b_w = a_w + 1;
@@ -934,13 +936,71 @@ _test_loom_map(void)
     }
   }
 
+  //  the save: the dirty pages are written into the image (as a patch
+  //  applies them); c's dirty bit is cleared, so that a remap of it
+  //  would show (the image doesn't hold what it was written)
+  //
+  {
+    c3_w pag_w[3] = { a_w, b_w, d_w };
+
+    for ( i_w = 0; i_w < 3; i_w++ ) {
+      c3_w p_w = pag_w[i_w];
+      u3_assert( _ce_page == pwrite(fid_i, _ce_ptr(p_w), _ce_page, _ce_len(p_w)) );
+    }
+
+    u3P.dit_d[c_w >> u3a_chub_bits_log] &= ~((c3_d)1 << (c_w & (u3a_chub_bits-1)));
+  }
+
+  _ce_loom_mapf_dirty(fid_i, pgs_w, pgs_w);
+
+  u3_assert( 2 == _ce_kep.run_w );
+  u3_assert( 3 == _ce_kep.rem_w );
+
+  for ( i_w = 0; i_w < pgs_w; i_w++ ) {
+    u3_assert( !(u3P.dit_d[i_w >> u3a_chub_bits_log]
+                 & ((c3_d)1 << (i_w & (u3a_chub_bits-1)))) );
+
+    if ( c_w == i_w ) {
+      memset(chk_y, 0xc2, _ce_page);
+      u3_assert( 0 == memcmp(_ce_ptr(i_w), chk_y, _ce_page) );
+#ifdef U3_OS_osx
+      u3_assert( !_ce_shr_has(i_w) );
+#endif
+    }
+    else {
+      u3_assert( _ce_page == pread(fid_i, chk_y, _ce_page, _ce_len(i_w)) );
+      u3_assert( 0 == memcmp(_ce_ptr(i_w), chk_y, _ce_page) );
+#ifdef U3_OS_osx
+      u3_assert( _ce_shr_has(i_w) );
+#endif
+    }
+  }
+
+  //  a page mapped again faults again (and on macOS is shared again:
+  //  the fault copies it out)
+  //
+  {
+#ifdef U3_OS_osx
+    c3_w unf_w = _ce_shr.unf_w;
+#endif
+
+    u3_assert( u3e_flaw_good == u3e_fault(0, 0, (u3_post)a_w << u3a_page) );
+#ifdef U3_OS_osx
+    u3_assert( (unf_w + 1) == _ce_shr.unf_w );
+    u3_assert( !_ce_shr_has(a_w) );
+#endif
+  }
+
   //  a save that shrinks the image by two pages: they are writable,
   //  dirty and not shared
   //
   u3_assert( 0 == ftruncate(fid_i, _ce_len(pgs_w - 2)) );
   u3P.img_u.pgs_w = pgs_w - 2;
 
-  _ce_loom_mapf(fid_i, pgs_w - 2, pgs_w);
+  _ce_loom_mapf_dirty(fid_i, pgs_w - 2, pgs_w);
+
+  u3_assert( 1 == _ce_kep.run_w );
+  u3_assert( 1 == _ce_kep.rem_w );
 
   for ( i_w = pgs_w - 2; i_w < pgs_w; i_w++ ) {
     u3_assert( u3P.dit_d[i_w >> u3a_chub_bits_log]
