@@ -3247,7 +3247,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
           break;
         }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
@@ -3389,7 +3389,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           break;
         }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
