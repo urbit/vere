@@ -1498,14 +1498,23 @@ main(int argc, char* argv[])
   u3f_home(hom_c);
   u3f_Min_d = u3f_min_default;
 
+  fprintf(stderr, "far_tests: %s\r\n", "pour");
   _test_pour();
+  fprintf(stderr, "far_tests: %s\r\n", "zero");
   _test_zero();
+  fprintf(stderr, "far_tests: %s\r\n", "slab");
   _test_slab();
+  fprintf(stderr, "far_tests: %s\r\n", "keep");
   _test_keep();
+  fprintf(stderr, "far_tests: %s\r\n", "span");
   _test_span();
+  fprintf(stderr, "far_tests: %s\r\n", "host");
   _test_host();
+  fprintf(stderr, "far_tests: %s\r\n", "link");
   _test_link();
+  fprintf(stderr, "far_tests: %s\r\n", "back");
   _test_back();
+  fprintf(stderr, "far_tests: %s\r\n", "full");
   _test_full();
 
   //  with a loom
@@ -1513,10 +1522,15 @@ main(int argc, char* argv[])
   u3m_init(1 << 24);
   u3m_pave(c3y);
 
+  fprintf(stderr, "far_tests: %s\r\n", "atom");
   _test_atom();
+  fprintf(stderr, "far_tests: %s\r\n", "name");
   _test_name();
+  fprintf(stderr, "far_tests: %s\r\n", "edit");
   _test_edit();
+  fprintf(stderr, "far_tests: %s\r\n", "intr");
   _test_intr();
+  fprintf(stderr, "far_tests: %s\r\n", "audit");
   _test_audit();
 
   u3C.wag_h |= u3o_leak_crash;

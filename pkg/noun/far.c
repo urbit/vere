@@ -1420,7 +1420,18 @@ u3f_sync_work(u3f_debt* det_u)
   c3_w i_w;
 
   for ( i_w = 0; i_w < det_u->num_w; i_w++ ) {
+#ifdef U3_OS_windows
+    //  windows flushes only what's open to write, and opens no
+    //  read-only file that way
+    //
+    c3_i fid_i;
+
+    chmod(det_u->pax_c[i_w], 0600);
+    fid_i = c3_open(det_u->pax_c[i_w], O_RDWR | O_CLOEXEC);
+    chmod(det_u->pax_c[i_w], 0400);
+#else
     c3_i fid_i = c3_open(det_u->pax_c[i_w], O_RDONLY | O_CLOEXEC);
+#endif
 
     if ( (-1 == fid_i) || (0 != c3_sync(fid_i)) ) {
       fprintf(stderr, "far: sync %s: %s\r\n",
@@ -1825,6 +1836,18 @@ u3f_save(const u3f_span* spa_u,
   }
 
   u3m_hold();
+  //  windows renames no file that's open, nor onto one that's there
+  //
+  if ( -1 != wok_u->fid_i ) {
+    close(wok_u->fid_i);
+    wok_u->fid_i = -1;
+  }
+#ifdef U3_OS_windows
+  if ( c3y == ret_o ) {
+    chmod(pax_c, 0600);
+    c3_unlink(pax_c);
+  }
+#endif
   if ( (c3y == ret_o) && (0 != c3_rename(wok_u->pax_c, pax_c)) ) {
     ret_o = c3n;
   }
