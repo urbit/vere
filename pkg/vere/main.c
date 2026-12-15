@@ -3267,7 +3267,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "a:c:e:k:l:p:r:s:t:z:",
+                   "a:c:e:l:p:r:s:t:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
@@ -3401,7 +3401,7 @@ _cw_work(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "a:c:d:e:i:k:l:n:p:r:s:t:u:w:z:",
+                   "a:c:d:e:i:l:n:p:r:s:t:u:w:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
@@ -3454,7 +3454,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           break;
         }
         case 'u': {  //  play-until
-          if ( 1 != sscanf(optarg, "%" PRIu64, &eve_d) ) {
+          if ( 1 != sscanf(optarg, "%" SCNu64, &eve_d) ) {
             fprintf(stderr, "mars: -n (--replay-to) invalid number '%s'\r\n", optarg);
           }
           break;
