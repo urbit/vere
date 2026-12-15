@@ -1320,22 +1320,6 @@ _cm_bail_bare(u3_noun how)
 c3_i
 u3m_bail(u3_noun how)
 {
-#ifdef U3_OS_windows
-  //  XX temporary: where a bail is from, as offsets in the image
-  //
-  if ( getenv("U3_BAIL_TRACE") ) {
-    void*          fam_v[12];
-    unsigned short num_s = CaptureStackBackTrace(0, 12, fam_v, 0);
-    unsigned short i_s;
-
-    fprintf(stderr, "bail-trace %x:", (unsigned)how);
-    for ( i_s = 0; i_s < num_s; i_s++ ) {
-      fprintf(stderr, " %llx", (unsigned long long)((c3_y*)fam_v[i_s]
-                                - (c3_y*)GetModuleHandleA(0)));
-    }
-    fprintf(stderr, "\r\n");
-  }
-#endif
   //  printf some metadata
   //
   switch ( how ) {

@@ -1863,30 +1863,13 @@ _mars_sift_pill(u3_noun  pil,
   {
     //  XX use faster cue
     //
-#ifdef U3_OS_windows
-    _putenv_s("U3_BAIL_TRACE", "1");  //  XX temporary
-#endif
     u3_noun pro = u3m_soft(0, u3ke_cue, u3k(pil_p));
-#ifdef U3_OS_windows
-    _putenv_s("U3_BAIL_TRACE", "");
-#endif
     u3_noun mot, tag, dat;
 
     if (  (c3n == u3r_trel(pro, &mot, &tag, &dat))
        || (u3_blip != mot) )
     {
       u3m_p("mot", u3h(pro));
-      {
-        c3_y hed_y[16] = {0};
-
-        u3r_bytes(0, 16, hed_y, pil_p);
-        fprintf(stderr, "boot: pill: far %d, %" PRIu64 " bytes, mug %x, head "
-                        "%02x%02x%02x%02x%02x%02x%02x%02x\r\n",
-                        (int)u3r_is_far(pil_p), (c3_d)u3r_met_d(3, pil_p),
-                        (unsigned)u3r_mug(pil_p),
-                        hed_y[0], hed_y[1], hed_y[2], hed_y[3],
-                        hed_y[4], hed_y[5], hed_y[6], hed_y[7]);
-      }
       fprintf(stderr, "boot: failed: unable to parse pill\r\n");
       return c3n;
     }

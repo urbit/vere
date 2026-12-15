@@ -1407,9 +1407,6 @@ _test_intr(void)
 
   u3f_Min_d = 4096;
   memset(_intr_y, 0x33, sizeof(_intr_y));
-#ifdef U3_OS_windows
-  _putenv_s("U3_BAIL_TRACE", "1");  //  XX temporary
-#endif
 
   for ( i_w = 0; i_w < 40; i_w++ ) {
     u3_noun pro = u3m_soft(1 + (i_w * 3), _intr_fun, u3_nul);

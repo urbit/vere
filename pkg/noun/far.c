@@ -389,9 +389,29 @@ _far_pread(c3_i fid_i, c3_y* buf_y, c3_d len_d, c3_d off_d)
     //  anywhere, on windows (see rsignal_post_longjmp()): one that
     //  comes now is raised when the call is back
     //
+#ifdef U3_OS_windows
+    //  nor does the kernel write to a page of the loom that isn't there
+    //  yet: those come from a handler of ours, which a fault in the
+    //  kernel doesn't reach, and the read fails. so the bytes are read
+    //  to the stack, and copied from it
+    //
+    {
+      c3_y bon_y[_far_wind];
+      c3_d now_d = c3_min(len_d, (c3_d)sizeof(bon_y));
+
+      u3m_hold();
+      ret_i = pread(fid_i, bon_y, now_d, (off_t)off_d);
+      u3m_hold_done();
+
+      if ( ret_i > 0 ) {
+        memcpy(buf_y, bon_y, (size_t)ret_i);
+      }
+    }
+#else
     u3m_hold();
     ret_i = pread(fid_i, buf_y, len_d, (off_t)off_d);
     u3m_hold_done();
+#endif
 
     if ( ret_i < 0 ) {
       if ( EINTR == errno ) continue;
@@ -1623,6 +1643,9 @@ u3f_read_with(u3f_hand*       han_u,
         u3m_hold_done();
 
         if ( c3n == ret_o ) {
+          if ( -1 != fid_i ) {
+            fprintf(stderr, "far: read: %s\r\n", strerror(errno));
+          }
           return c3n;
         }
       }
