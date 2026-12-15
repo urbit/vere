@@ -21,6 +21,11 @@
     /*  Noun serialization. All noun arguments RETAINED.
     */
 
+      /* u3s_init(): draw the key of the jam's hashes. once a process.
+      */
+        void
+        u3s_init(void);
+
       /* u3s_jam(): jam into a slab.
       **
       **   returns the length in bits; [sab_u] holds the bytes, with zeros
