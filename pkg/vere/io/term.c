@@ -581,6 +581,17 @@ _term_it_save(u3_noun pax, u3_noun pad)
   c3_free(pax_c);
 }
 
+/* _term_it_save_jam(): save the jam of [som] by path. RETAIN [som].
+*/
+static void
+_term_it_save_jam(u3_noun pax, u3_noun som)
+{
+  c3_c* pax_c = _term_it_path(pax);
+
+  u3_unix_save_jam(pax_c, som);
+  c3_free(pax_c);
+}
+
 /* _term_ovum_plan(): plan term ovums, configuring spinner.
 */
 static u3_ovum*
@@ -1399,7 +1410,7 @@ _term_ef_blit(u3_utty* uty_u,
       u3_noun pax, dat;
       u3x_cell(u3t(blt), &pax, &dat);
 
-      _term_it_save(u3k(pax), u3qe_jam(dat));
+      _term_it_save_jam(u3k(pax), dat);
     } break;
 
     case c3__url: {
@@ -1446,7 +1457,7 @@ _term_ef_blit_lame(u3_utty* uty_u,
       u3_noun pax, dat;
       u3x_cell(u3t(blt), &pax, &dat);
 
-      _term_it_save(u3k(pax), u3qe_jam(dat));
+      _term_it_save_jam(u3k(pax), dat);
     } break;
   }
 

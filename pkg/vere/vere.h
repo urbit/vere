@@ -1163,6 +1163,12 @@
         void
         u3_unix_save(c3_c* pax_c, u3_atom pad);
 
+      /* u3_unix_save_jam(): save the jam of [som] by path, as
+      **                     u3_unix_save(), or bail. RETAIN [som].
+      */
+        void
+        u3_unix_save_jam(c3_c* pax_c, u3_noun som);
+
       /* u3_unix_cane(): true iff (unix) path is canonical.
       */
         c3_t

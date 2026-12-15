@@ -902,9 +902,8 @@ _test_jam_dag(c3_w n_w)
   return x;
 }
 
-/* _test_xeno_same(): u3s_jam_xeno() of [a] gives +jam's bytes, and leaves
-**   the yards as they were. +jam is computed after, since its own table
-**   unifies what it compares.
+/* _test_xeno_same(): u3s_jam_xeno() of [a] gives u3s_jam()'s bytes, and
+**   leaves the yards as they were.
 */
 static c3_i
 _test_xeno_same(const c3_c* cap_c, u3_noun a)
@@ -936,7 +935,7 @@ _test_xeno_same(const c3_c* cap_c, u3_noun a)
 
 /* _test_jam_apart(): [x y w v] for x and y equal, and built apart, with
 **   cell children; w equal to their heads, and v to their tails, also
-**   apart. comparing them unifies, and frees what was unified away.
+**   apart.
 */
 static u3_noun
 _test_jam_apart(c3_t swp_t)
@@ -974,37 +973,41 @@ _test_jam_junior(u3_noun arg)
   return ret_i ? c3y : c3n;
 }
 
-/* _test_jam_road(): u3s_jam_xeno() compares on a road of its own: equal
-**   nouns built apart are unified there, their old values lost only when
-**   the road exits, and every jam gives +jam's bytes.
+/* _test_jam_road(): u3s_jam_xeno() numbers the noun: equal nouns built
+**   apart are written once and left apart, and every jam gives u3s_jam()'s
+**   bytes.
 */
 static c3_i
 _test_jam_road(void)
 {
   c3_i ret_i = 1;
 
-  //  whichever copy comes first, the table's keys stay live: the losses
-  //  wait on the home lose list
+  //  whichever copy comes first, nothing is unified
   //
   {
     c3_t swp_t;
 
     for ( swp_t = 0; swp_t < 2; swp_t++ ) {
       u3_noun a     = _test_jam_apart(swp_t);
+      u3_noun x     = u3h(a);
+      u3_noun y     = u3h(u3t(a));
       c3_d    put_d = u3e_Meter.wlp_d[0];
 
       ret_i &= _test_xeno_same(swp_t ? "apart, swapped" : "apart", a);
 
-      if ( put_d == u3e_Meter.wlp_d[0] ) {
-        fprintf(stderr, "\033[31mjam xeno apart: no loss deferred\033[0m\r\n");
+      if (  (put_d != u3e_Meter.wlp_d[0])
+         || (x != u3h(a)) || (y != u3h(u3t(a)))
+         || (u3h(x) == u3h(y)) || (u3t(x) == u3t(y)) )
+      {
+        fprintf(stderr, "\033[31mjam xeno apart: unified\033[0m\r\n");
         ret_i = 0;
       }
       u3z(a);
     }
   }
 
-  //  two DAGs of 2^64 leaves, built apart: unification from the jam's
-  //  road keeps the comparison linear, or it would never finish
+  //  two DAGs of 2^64 leaves, built apart: the numbering is linear in
+  //  the cells, or it would never finish
   //
   {
     u3_noun a = u3nc(_test_jam_dag(64), _test_jam_dag(64));
@@ -2093,8 +2096,9 @@ _test_jam_fill(u3_noun arg)
 }
 
 /* _test_jam_ceiling(): more numbers than the scratch yard has room
-**   for: a %meme, with the yard's end put back; and the same noun
-**   jams once there's room. the numbers use the yard to its end.
+**   for: on an inner road a %meme, with the yard's end put back; at
+**   home, off the loom; and the same noun jams once there's room. the
+**   numbers use the yard to its end.
 */
 static c3_i
 _test_jam_ceiling(void)
@@ -2161,6 +2165,18 @@ _test_jam_ceiling(void)
       ret_i = 0;
     }
     u3z(sam);
+  }
+
+  //  at home, past the ceiling: the numbers move off the loom (a %meme
+  //  there would end the process), and the yard is put back
+  //
+  u3m_yard_size(4096 * 3 * sizeof(c3_d), 0);
+
+  ret_i &= _test_jam_same("over the ceiling, at home", 0, som);
+
+  if ( u3a_Yard_wok.use_i ) {
+    fprintf(stderr, "\033[31mjam ceiling: home yard in use\033[0m\r\n");
+    ret_i = 0;
   }
 
   u3m_yard_size(0, 0);

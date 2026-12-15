@@ -325,9 +325,7 @@ _jam_soft(u3_funk fun_f, u3_noun arg)
   return tim_d;
 }
 
-/* _jam_row(): time the jams of one shape, each on a noun of its own:
-**             u3s_jam_xeno() makes the equal cells it finds one cell,
-**             and a noun jammed after it is a smaller one.
+/* _jam_row(): time the jams of one shape, each on a noun of its own.
 */
 static void
 _jam_row(const c3_c* lab_c, c3_w kin_w, c3_w siz_w, c3_w rep_w)
