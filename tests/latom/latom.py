@@ -763,11 +763,7 @@ def frame_len(s):
 def s_lick_out(c, n, t):
     """a thread spins a %lick port and spits an n-byte atom to it; count
     the bytes at the socket."""
-    sok = os.path.join(c.zod.pier, '.urb', 'dev', 'spider', 'latom')
     res = {}
-    # the port of a size before this one: wait for this one's
-    if os.path.exists(sok):
-        os.unlink(sok)
 
     def go():
         try:
@@ -777,10 +773,19 @@ def s_lick_out(c, n, t):
     thr = threading.Thread(target=go, daemon=True)
     t0 = time.time()
     thr.start()
-    c.wait_for(lambda: os.path.exists(sok) or 'err' in res, 30)
-    if 'err' in res:
-        raise res['err']
-    s = lick_open(c.zod, 'latom', t, 'spider')
+    # the socket of a size before this one may still be there, with
+    # nobody listening: connect until this one's port is up
+    end = time.time() + 30
+    while True:
+        if 'err' in res:
+            raise res['err']
+        try:
+            s = lick_open(c.zod, 'latom', t, 'spider')
+            break
+        except (FileNotFoundError, ConnectionRefusedError):
+            if time.time() > end:
+                raise
+            time.sleep(0.25)
     try:
         lef = frame_len(s)
         got = lef
