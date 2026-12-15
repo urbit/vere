@@ -3,12 +3,14 @@
 Pushes payloads of increasing size through each I/O path of a fake ship and
 records, for every (scenario, size):
 
-- whether the payload arrived whole (`ok`, `fail`, `timeout`, `crash`);
+- whether the payload arrived whole (`ok`, `fail`, `timeout`, `crash`), or did
+  but past a bound on memory or the log (`over`);
 - wall time and throughput;
 - peak resident memory of the king and the serf;
 - growth of the event log.
 
-Each scenario stops at the first size that does not work, so a run finds the
+Each scenario stops at the first size that does not work (an `over` goes
+on), so a run finds the
 practical limit of every path as well as its cost below that limit.
 
 ## Run it
@@ -54,6 +56,7 @@ Useful options:
 | `--work DIR` | scratch directory for piers (default `/tmp/latom-work`) |
 | `--fresh` | boot fresh ships for every size, not once per scenario |
 | `--timeout-base`, `--timeout-per-mb`, `--timeout-max` | per-test time limit |
+| `--max-rss 512`, `--max-log 4` | megabytes a king or serf, or the event log, may grow by in a test; past it the result is `over` |
 | `--pier-base DIR` | copy stopped piers `DIR/zod` and `DIR/nec` instead of booting from the pill |
 | `--boot-timeout 1800` | seconds a ship has to boot; more when its kernel is built at boot |
 

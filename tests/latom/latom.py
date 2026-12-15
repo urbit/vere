@@ -930,6 +930,7 @@ def run(args):
     ver = subprocess.run([args.bin, '--version'], capture_output=True, text=True)
     version = (ver.stdout + ver.stderr).splitlines()[0] if (ver.stdout + ver.stderr) else '?'
     out = open(args.out, 'a')
+    bad = 0
 
     def emit(row):
         row.update(label=args.label, version=version, when=int(time.time()))
@@ -953,6 +954,7 @@ def run(args):
                 c.up(two, mesa)
             except Exception as e:
                 emit(dict(scenario=name, size=0, result='setup', note=str(e)[:200]))
+                bad += 1
                 continue
             for k, n in enumerate(todo):
                 if args.fresh and k:
@@ -960,6 +962,7 @@ def run(args):
                         c.up(two, mesa)
                     except Exception as e:
                         emit(dict(scenario=name, size=n, result='setup', note=str(e)[:200]))
+                        bad += 1
                         break
                 t = timeout_for(n, args)
                 ships = c.ships(two)
@@ -991,8 +994,22 @@ def run(args):
                     row['log_delta'] = c.zod.log_bytes() - log0
                 except Exception:
                     pass
+                # the bounds a payload's size must not move: what a process
+                # holds over what it held before, and what the log grew by
+                if 'ok' == row['result']:
+                    over = []
+                    if args.max_rss is not None:
+                        for who in ['zod.king', 'zod.serf'] + (['nec.king', 'nec.serf'] if two else []):
+                            grew = (peak[who] - base[who]) / MB
+                            if grew > args.max_rss:
+                                over.append('%s +%.0fM' % (who, grew))
+                    if args.max_log is not None and row.get('log_delta', 0) / MB > args.max_log:
+                        over.append('log +%.0fM' % (row['log_delta'] / MB))
+                    if over:
+                        row.update(result='over', note=(row['note'] + ' ' if row['note'] else '') + 'over: ' + ', '.join(over))
+                bad += row['result'] != 'ok'
                 emit(row)
-                if row['result'] != 'ok':
+                if row['result'] not in ('ok', 'over'):
                     break
     finally:
         c.down()
@@ -1004,6 +1021,7 @@ def run(args):
         if not args.keep:
             for sh in (c.zod, c.nec):
                 shutil.rmtree(sh.pier, ignore_errors=True)
+    return bad
 
 
 # ---------------------------------------------------------------- report
@@ -1397,6 +1415,10 @@ def main():
     r.add_argument('--timeout-base', type=float, default=120)
     r.add_argument('--timeout-per-mb', type=float, default=1.5)
     r.add_argument('--timeout-max', type=float, default=900)
+    r.add_argument('--max-rss', type=float,
+                   help='megabytes a king or serf may grow by during a test; more is result "over"')
+    r.add_argument('--max-log', type=float,
+                   help='megabytes the event log may grow by during a test; more is result "over"')
     r.add_argument('--pier-base',
                    help='directory of stopped piers (zod, nec) to copy instead of booting from the pill')
     r.add_argument('--boot-timeout', type=float, default=300,
@@ -1428,7 +1450,7 @@ def main():
         args.bin = os.path.abspath(args.bin)
         args.pill = os.path.abspath(args.pill)
         args.out = args.out or os.path.join(HERE, 'results', args.label + '.jsonl')
-        run(args)
+        sys.exit(1 if run(args) else 0)
 
 
 if __name__ == '__main__':
