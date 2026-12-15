@@ -1375,6 +1375,33 @@ _cw_eval_get_newt(FILE* fil_u, c3_d* len_d)
   return byt_y;
 }
 
+/* _cw_eval_slog(): print hint output (hod is [priority tank]) to stderr,
+**                  since stdout carries the product.
+*/
+static void
+_cw_eval_slog(u3_noun hod)
+{
+  u3_noun pri, tan;
+  c3_h    pri_h;
+
+  if (  (c3y == u3r_cell(hod, &pri, &tan))
+     && (c3y == u3r_safe_half(pri, &pri_h)) )
+  {
+    c3_o dem_o = u3_Host.ops_u.dem;
+
+    //  u3_pier_tank() prints to stderr in daemon mode
+    //
+    u3_Host.ops_u.dem = c3y;
+    u3_pier_tank(0, pri_h, u3k(tan));
+    u3_Host.ops_u.dem = dem_o;
+  }
+  else {
+    u3l_log("%%bad-slog");
+  }
+
+  u3z(hod);
+}
+
 /* _cw_eval(): initialize and run the hoon evaluator
 */
 static void
@@ -1480,6 +1507,8 @@ _cw_eval(c3_i argc, c3_c* argv[])
       u3l_log("lite: boot failed");
       exit(1);
     }
+
+    u3C.slog_f = _cw_eval_slog;
   }
 
   fprintf(stderr, "eval (");
