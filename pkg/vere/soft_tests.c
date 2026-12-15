@@ -79,10 +79,7 @@ static u3_noun _pil;            //  the ivory pill
 static u3_noun
 _cue_pill(void)
 {
-  u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
-  u3_weak      pil   = u3s_cue_xeno_with(sil_u, u3_Ivory_pill_len,
-                                         u3_Ivory_pill);
-  u3s_cue_xeno_done(sil_u);
+  u3_weak pil = u3s_cue_xeno(u3_Ivory_pill_len, u3_Ivory_pill);
 
   if ( u3_none == pil ) {
     fprintf(stderr, "soft: cue ivory failed\r\n");

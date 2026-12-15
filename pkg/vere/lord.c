@@ -58,7 +58,6 @@ _lord_stop_cb(void*       ptr_v,
   void (*exit_f)(void*) = god_u->cb_u.exit_f;
   void* exit_v = god_u->cb_u.ptr_v;
 
-  u3s_cue_xeno_done(god_u->sil_u);
   c3_free(god_u);
 
   if ( exit_f ) {
@@ -517,7 +516,7 @@ _lord_on_plea(void* ptr_v, c3_d len_d, c3_y* byt_y)
   u3t_event_trace("king ipc cue", 'B');
 #endif
 
-  jar = u3s_cue_xeno_with(god_u->sil_u, len_d, byt_y);
+  jar = u3s_cue_xeno(len_d, byt_y);
 
 #ifdef LORD_TRACE_CUE
   u3t_event_trace("king ipc cue", 'E');
@@ -1161,10 +1160,6 @@ u3_lord_init(c3_c* pax_c, c3_h wag_h, c3_d key_d[4], u3_lord_cb cb_u)
   u3t_trace_open(god_u->pax_c);
 #endif
 
-  {
-    god_u->sil_u = u3s_cue_xeno_init();
-  }
-
   //  start reading from proc
   //
   {
@@ -1186,7 +1181,6 @@ typedef struct _lord_boot {
   uv_process_t         cub_u;           //  process handle
   uv_process_options_t ops_u;           //  process configuration
   uv_stdio_container_t cod_u[3];        //  process options
-  u3_cue_xeno*         sil_u;           //  cue handle
   u3_mojo              inn_u;           //  client's stdin
   u3_moat              out_u;           //  client's stdout
   c3_h                 wag_h;           //  config flags
@@ -1211,7 +1205,6 @@ _lord_on_serf_boot_exit_cb(void*       ptr_v,
 
   ptr_v = bot_u->ptr_v;
 
-  u3s_cue_xeno_done(bot_u->sil_u);
   c3_free(bot_u);
 
   if ( done_f ) {
@@ -1261,7 +1254,7 @@ _lord_on_plea_boot(void* ptr_v, c3_d len_d, c3_y* byt_y)
 {
   _lord_boot* bot_u = ptr_v;
 
-  u3_weak jar = u3s_cue_xeno_with(bot_u->sil_u, len_d, byt_y);
+  u3_weak jar = u3s_cue_xeno(len_d, byt_y);
   u3_noun tag, dat;
 
   if ( u3_none == jar ) {
@@ -1433,10 +1426,6 @@ u3_lord_boot(c3_c* pax_c,
   }
 
   bot_u->cub_u.data = bot_u;
-
-  {
-    bot_u->sil_u = u3s_cue_xeno_init();
-  }
 
   //  start reading from proc
   //

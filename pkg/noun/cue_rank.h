@@ -27,23 +27,20 @@
 **
 **    a small input's tables are the ones in the struct. past that:
 **
-**      - a cue onto the road ([yar_t]) keeps its slots in the scratch
-**        yard and its pages in the result yard (see crib.h), where
-**        each grows in place: both are made in order and only grow at
-**        the end. the larger table goes in the larger yard: where the
-**        input is dense with tokens the slots are, a noun for each
-**        token (up to 16 bytes for each byte of input at 32 bits, 32
-**        at 64), against at most 1.5 bytes of pages (96 bytes for
-**        each 512 bits that a token begins in). the cue is a scope of
-**        each yard, on any road. past a yard's ceiling, a cue on an
-**        inner road is a %meme; at home, where nothing unwinds, the
-**        table moves off the loom.
+**      - the slots are in the scratch yard and the pages in the
+**        result yard (see crib.h), where each grows in place: both are
+**        made in order and only grow at the end. the larger table goes
+**        in the larger yard: where the input is dense with tokens the
+**        slots are, a noun for each token (up to 16 bytes for each byte
+**        of input at 32 bits, 32 at 64), against at most 1.5 bytes of
+**        pages (96 bytes for each 512 bits that a token begins in). the
+**        cue is a scope of each yard, on any road. past a yard's
+**        ceiling, a cue on an inner road is a %meme; at home, where
+**        nothing unwinds, the table moves off the loom.
 **      - the tiers, small and made only past a gap, double: on the
 **        road's heap on an inner road, where a bail leaves them to the
 **        road; off the loom at home ([ext_t]), where the heap is the
 **        image.
-**      - a handle's tables are off the loom, and kept from one cue to
-**        the next.
 */
 
 #ifndef U3_CUE_RANK_H
@@ -95,7 +92,6 @@ typedef struct {
   c3_w           hei_w;                   //  tiers; 0 until there is a gap
   c3_w           tie_w;                   //  tiers that have had a table
   c3_t           ext_t;                   //  the tables are off the loom
-  c3_t           yar_t;                   //  slots and pages in the yards
   c3_t           iny_t[2];                //  slots, pages: in a yard now
   c3_z           end_z[2];                //  that yard's end under them
   _cs_rank_tier  tir_u[_CS_RANK_TIERS];
@@ -119,7 +115,6 @@ _cs_rank_init(_cs_rank* ran_u, c3_t ext_t)
   ran_u->hei_w = 0;
   ran_u->tie_w = 0;
   ran_u->ext_t = ext_t;
-  ran_u->yar_t = 0;
   ran_u->iny_t[0] = ran_u->iny_t[1] = 0;
 }
 
@@ -129,16 +124,6 @@ static inline u3a_yard*
 _cs_rank_yard(c3_w tab_w)
 {
   return tab_w ? &u3a_Yard_res : &u3a_Yard_wok;
-}
-
-/* _cs_rank_wipe(): no nouns, in the tables there are.
-*/
-static inline void
-_cs_rank_wipe(_cs_rank* ran_u)
-{
-  ran_u->pal_w = 0;
-  ran_u->sol_w = 0;
-  ran_u->hei_w = 0;
 }
 
 /* _cs_rank_free(): free a table, unless it is one in the struct.
@@ -250,7 +235,7 @@ _cs_rank_wide(_cs_rank* ran_u,
   //  slots and pages in their yards, until one has no room: then a
   //  %meme on an inner road, and off the loom at home
   //
-  if ( ran_u->yar_t && (tab_w < 2) ) {
+  if ( tab_w < 2 ) {
     if ( ran_u->iny_t[tab_w] || (old_v == loc_v) ) {
       new_v = _cs_rank_yard_wide(ran_u, tab_w, old_v, len_w,
                                  *cap_w, new_w, wid_z);

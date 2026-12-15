@@ -157,7 +157,6 @@
     u3_auto           car_u;            //  driver
     c3_h              sev_l;            //  instance number
     struct _u3_shan*  san_u;            //  server reference
-    u3_cue_xeno*      sil_u;            //  cue handle
     c3_o              kan_o;            //  %khan present?
     struct _u3_cran*  ran_u;            //  requests, closed chans' included
   } u3_conn;
@@ -775,7 +774,7 @@ _conn_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   c3_i      err_i = 0;
   c3_c*     err_c;
 
-  jar = u3s_cue_xeno_with(con_u->sil_u, len_d, byt_y);
+  jar = u3s_cue_xeno(len_d, byt_y);
   if ( u3_none == jar ) {
     err_i = -1; err_c = "cue-none";
     goto _moor_poke_out;
@@ -1149,7 +1148,6 @@ _conn_io_exit(u3_auto* car_u)
     con_u->ran_u = 0;
   }
 
-  u3s_cue_xeno_done(con_u->sil_u);
   c3_free(con_u);
 }
 
@@ -1191,7 +1189,6 @@ u3_conn_io_init(u3_pier* pir_u)
     return NULL;
   }
   con_u = c3_calloc(sizeof(*con_u));
-  con_u->sil_u = u3s_cue_xeno_init();
   con_u->kan_o = c3n;
   car_u = &con_u->car_u;
   car_u->nam_m = c3__conn;

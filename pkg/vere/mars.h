@@ -43,7 +43,6 @@
         } sav_u;                          //
         u3_moat*     inn_u;               //  input stream
         u3_mojo*     out_u;               //  output stream
-        u3_cue_xeno* sil_u;               //  cue handle
         enum {                            //  state
           u3_mars_work_e = 0,             //    working
           u3_mars_save_e = 1,             //    snapshotting

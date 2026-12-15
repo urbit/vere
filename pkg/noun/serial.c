@@ -453,157 +453,6 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   return bit_d;
 }
 
-/* _cs_cue: stack frame for tracking intermediate cell results
-*/
-typedef struct _cs_cue {
-  u3_weak hed;  //  head of a cell or u3_none
-  u3_atom wid;  //  bitwidth of [hed] or 0
-  u3_atom cur;  //  bit-cursor position
-} _cs_cue;
-
-/* _cs_rub: rub, TRANSFER [cur], RETAIN [a]
-*/
-static inline u3_noun
-_cs_rub(u3_atom cur, u3_atom a)
-{
-  u3_noun pro = u3qe_rub(cur, a);
-  u3z(cur);
-  return pro;
-}
-
-/* _cs_cue_next(): advance into [a], reading next value
-**                 TRANSFER [cur], RETAIN [a]
-*/
-static inline u3_noun
-_cs_cue_next(u3a_pile*     pil_u,
-             u3p(u3h_root) har_p,
-             u3_atom         cur,
-             u3_atom           a,
-             u3_atom*        wid)
-{
-  while ( 1 ) {
-    //  read tag bit at cur
-    //
-    c3_y tag_y = u3qc_cut(0, cur, 1, a);
-
-    //  low bit unset, (1 + cur) points to an atom
-    //
-    //    produce atom and the width we read
-    //
-    if ( 0 == tag_y ) {
-      u3_noun bur = _cs_rub(u3i_vint(cur), a);
-      u3_noun pro = u3k(u3t(bur));
-
-      u3h_put(har_p, cur, u3k(pro));
-      *wid = u3qa_inc(u3h(bur));
-
-      u3z(bur);
-      return pro;
-    }
-    else {
-      //  read tag bit at (1 + cur)
-      //
-      {
-        u3_noun x = u3qa_inc(cur);
-        tag_y = u3qc_cut(0, x, 1, a);
-        u3z(x);
-      }
-
-      //  next bit set, (2 + cur) points to a backref
-      //
-      //    produce referenced value and the width we read
-      //
-      if ( 1 == tag_y ) {
-        u3_noun bur = _cs_rub(u3ka_add(2, cur), a);
-        u3_noun pro = u3x_good(u3h_get(har_p, u3t(bur)));
-
-        *wid = u3qa_add(2, u3h(bur));
-
-        u3z(bur);
-        return pro;
-      }
-      //  next bit unset, (2 + cur) points to the head of a cell
-      //
-      //    push a head-frame onto the road stack and read the head
-      //
-      else {
-        _cs_cue* fam_u = u3a_push(pil_u);
-
-        //  NB: fam_u->wid unused in head-frame
-        //
-        fam_u->hed = u3_none;
-        fam_u->cur = cur;
-
-        cur = u3qa_add(2, cur);
-        continue;
-      }
-    }
-  }
-}
-
-u3_noun
-u3s_cue(u3_atom a)
-{
-  //  pro:   cue'd noun product
-  //  wid:   bitwidth read to produce [pro]
-  //  fam_u: stack frame
-  //  har_p: backreference table
-  //  pil_u: stack control structure
-  //
-  u3_noun         pro;
-  u3_atom         wid;
-  _cs_cue*      fam_u;
-  u3p(u3h_root) har_p = u3h_new();
-  u3a_pile      pil_u;
-
-  //  initialize stack control
-  //
-  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
-
-  //  commence cueing at bit-position 0
-  //
-  pro = _cs_cue_next(&pil_u, har_p, 0, a, &wid);
-
-  //  process cell results
-  //
-  if ( c3n == u3a_pile_done(&pil_u) ) {
-    fam_u = u3a_peek(&pil_u);
-
-    do {
-      //  head-frame: stash [pro] and [wid]; continue into the tail
-      //
-      if ( u3_none == fam_u->hed ) {
-        //  NB: fam_u->wid unused in head-frame
-        //
-        fam_u->hed = pro;
-        fam_u->wid = wid;
-
-        //  continue reading at the bit-position after [pro]
-        {
-          u3_noun cur = u3ka_add(2, u3qa_add(wid, fam_u->cur));
-          pro = _cs_cue_next(&pil_u, har_p, cur, a, &wid);
-        }
-
-        fam_u = u3a_peek(&pil_u);
-      }
-      //  tail-frame: cons cell, recalculate [wid], and pop the stack
-      //
-      else {
-        pro   = u3nc(fam_u->hed, pro);
-        u3h_put(har_p, fam_u->cur, u3k(pro));
-        u3z(fam_u->cur);
-        wid   = u3ka_add(2, u3ka_add(wid, fam_u->wid));
-        fam_u = u3a_pop(&pil_u);
-      }
-    } while ( c3n == u3a_pile_done(&pil_u) );
-  }
-
-  u3z(wid);
-  u3h_free(har_p);
-
-  return pro;
-}
-
 /*
 **  stack frame for recording head vs tail iteration
 **
@@ -615,13 +464,14 @@ typedef struct _cue_frame_s {
   c3_w  sot_w;  //  the cell's slot (see cue_rank.h)
 } _cue_frame_t;
 
-/* _cs_cue_xeno_next(): read next value from bitstream, dictionary off-loom.
+/* _cs_cue_next(): read the next token: a cell begun (a frame pushed),
+**                 or a noun whole in [out].
 */
-static inline ur_cue_res_e
-_cs_cue_xeno_next(u3a_pile* pil_u,
-                  ur_bsr_t* red_u,
-                  _cs_rank* ran_u,
-                  u3_noun*    out)
+static inline __attribute__((always_inline)) ur_cue_res_e
+_cs_cue_next(u3a_pile* pil_u,
+             _cs_rank* ran_u,
+             ur_bsr_t* red_u,
+             u3_noun*    out)
 {
   while ( 1 ) {
     c3_d         bit_d = red_u->bits;
@@ -667,313 +517,6 @@ _cs_cue_xeno_next(u3a_pile* pil_u,
       }
 
       case ur_jam_atom: {
-        //  the token carries values of up to 62 bits
-        //
-        if ( 62 >= tok_u.len ) {
-          *out = ( (u3a_word_bits-1) >= tok_u.len )
-               ? (u3_noun)tok_u.val
-               : u3i_chub(tok_u.val);
-        }
-        else {
-          c3_d     len_d = tok_u.len;
-          c3_d     byt_d = (len_d + 0x7) >> 3;
-          u3i_slab sab_u;
-
-          if ( c3_w_max < byt_d) {
-            return ur_cue_meme;
-          }
-          //  read no more than the stream has: the rest is zeros,
-          //  which the atom would lose anyway
-          //
-          else {
-            c3_d red_d = c3_min(len_d, ur_bsr_left(red_u));
-
-            u3i_slab_init(&sab_u, 3, (red_d + 0x7) >> 3);
-            ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
-
-            if ( red_d != len_d ) {
-              ur_bsr_skip_any(red_u, len_d - red_d);
-            }
-
-            *out = u3i_slab_mint_bytes(&sab_u);
-          }
-        }
-
-        {
-          c3_w sot_w = _cs_rank_open(ran_u, bit_d);
-
-          if ( _CS_RANK_NONE == sot_w ) {
-            u3z(*out);
-            return ur_cue_meme;
-          }
-
-          ran_u->sot[sot_w] = *out;
-        }
-        return ur_cue_good;
-      }
-    }
-  }
-}
-
-struct _u3_cue_xeno {
-  _cs_rank ran_u;
-};
-
-/* _cs_cue_xeno(): cue on-loom from an open reader,
-**                 with off-loom dictionary in handle.
-*/
-static u3_weak
-_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
-{
-  _cs_rank*     ran_u = &sil_u->ran_u;
-  u3a_pile      pil_u;
-  _cue_frame_t* fam_u;
-  ur_cue_res_e  res_e;
-  u3_noun         ref;
-
-  //  initialize stack control
-  //
-  u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
-
-  //  advance into stream
-  //
-  res_e = _cs_cue_xeno_next(&pil_u, red_u, ran_u, &ref);
-
-  //  process cell results
-  //
-  if (  (c3n == u3a_pile_done(&pil_u))
-     && (ur_cue_good == res_e) )
-  {
-    fam_u = u3a_peek(&pil_u);
-
-    do {
-      //  f is a head-frame; stash result and read the tail from the stream
-      //
-      if ( u3_none == fam_u->ref ) {
-        fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, red_u, ran_u, &ref);
-        fam_u = u3a_peek(&pil_u);
-      }
-      //  f is a tail-frame; pop the stack and continue
-      //
-      else {
-        ref   = u3nc(fam_u->ref, ref);
-        ran_u->sot[fam_u->sot_w] = ref;
-        fam_u = u3a_pop(&pil_u);
-      }
-    }
-    while (  (c3n == u3a_pile_done(&pil_u))
-          && (ur_cue_good == res_e) );
-  }
-
-  if ( ur_cue_good == res_e ) {
-    return ref;
-  }
-  //  on failure, unwind the stack and dispose of intermediate nouns
-  //
-  //    NB: the first read can fail with frames pushed,
-  //    so the top is looked up here
-  //
-  while ( c3n == u3a_pile_done(&pil_u) ) {
-    fam_u = u3a_peek(&pil_u);
-
-    if ( u3_none != fam_u->ref ) {
-      u3z(fam_u->ref);
-    }
-
-    u3a_drop(&pil_u);
-  }
-
-  return u3_none;
-}
-
-/* _cs_cue_xeno_bytes(): cue on-loom from bytes,
-**                       with off-loom dictionary in handle.
-*/
-static u3_weak
-_cs_cue_xeno_bytes(u3_cue_xeno* sil_u,
-                   c3_d         len_d,
-                   const c3_y*  byt_y)
-{
-  ur_bsr_t red_u;
-
-  //  init bitstream-reader
-  //
-  if ( ur_cue_good != ur_bsr_init(&red_u, len_d, byt_y) ) {
-    return u3_none;
-  }
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //
-  //  XX: not 63?
-  else if ( 0x7ffffffffffffffULL < len_d ) {
-    return u3_none;
-  }
-
-  return _cs_cue_xeno(sil_u, &red_u);
-}
-
-/* u3s_cue_xeno_init_with(): initialize a cue_xeno handle as specified.
-*/
-u3_cue_xeno*
-u3s_cue_xeno_init_with(c3_d pre_d, c3_d siz_d)
-{
-  u3_cue_xeno* sil_u;
-
-  sil_u = c3_calloc(sizeof(*sil_u));
-  _cs_rank_init(&sil_u->ran_u, 1);
-
-  //  room for [siz_d] nouns from the start
-  //
-  if (  (siz_d > sil_u->ran_u.soc_w)
-     && (siz_d <= (c3_w_max / 2)) )
-  {
-    sil_u->ran_u.sot   = c3_malloc((c3_z)siz_d * sizeof(u3_noun));
-    sil_u->ran_u.soc_w = (c3_w)siz_d;
-  }
-
-  return sil_u;
-}
-
-/* u3s_cue_xeno_init(): initialize a cue_xeno handle.
-*/
-u3_cue_xeno*
-u3s_cue_xeno_init(void)
-{
-  return u3s_cue_xeno_init_with(ur_fib10, ur_fib11);
-}
-
-/* u3s_cue_xeno_init(): cue on-loom, with off-loom dictionary in handle.
-*/
-u3_weak
-u3s_cue_xeno_with(u3_cue_xeno* sil_u,
-                  c3_d         len_d,
-                  const c3_y*  byt_y)
-{
-  u3_weak som;
-
-  u3_assert( &(u3H->rod_u) == u3R );
-
-  som = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
-  _cs_rank_wipe(&sil_u->ran_u);
-  return som;
-}
-
-/* u3s_cue_xeno_font(): cue on-loom from a font,
-**                      with off-loom dictionary in handle.
-*/
-u3_weak
-u3s_cue_xeno_font(u3_cue_xeno* sil_u, ur_font_t* fon_u)
-{
-  ur_bsr_t red_u;
-  u3_weak    som;
-
-  u3_assert( &(u3H->rod_u) == u3R );
-
-  ur_bsr_open(&red_u, fon_u);
-
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms,
-  //  which can be said in advance only of a font that knows its length
-  //
-  if ( fon_u->done && ((0x7ffffffffffffffULL << 3) < ur_bsr_left(&red_u)) ) {
-    return u3_none;
-  }
-
-  som = _cs_cue_xeno(sil_u, &red_u);
-  _cs_rank_wipe(&sil_u->ran_u);
-
-  //  a font that failed has served zeros for what it could not read,
-  //  and the unchecked reads (an atom's bytes) took them
-  //
-  if ( fon_u->error && (u3_none != som) ) {
-    u3z(som);
-    som = u3_none;
-  }
-
-  return som;
-}
-
-/* u3s_cue_xeno_init(): dispose cue_xeno handle.
-*/
-void
-u3s_cue_xeno_done(u3_cue_xeno* sil_u)
-{
-  _cs_rank_done(&sil_u->ran_u);
-  c3_free(sil_u);
-}
-
-/* u3s_cue_xeno(): cue on-loom, with off-loom dictionary.
-*/
-u3_weak
-u3s_cue_xeno(c3_d        len_d,
-             const c3_y* byt_y)
-{
-  u3_cue_xeno* sil_u;
-  u3_weak        som;
-
-  u3_assert( &(u3H->rod_u) == u3R );
-
-  sil_u = u3s_cue_xeno_init();
-  som   = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
-  u3s_cue_xeno_done(sil_u);
-  return som;
-}
-
-/* _cs_cue_need(): bail on ur_cue_* read failures.
-*/
-static inline void
-_cs_cue_need(ur_cue_res_e res_e)
-{
-  if ( ur_cue_good == res_e ) {
-    return;
-  }
-  else {
-    c3_m mot_m = (ur_cue_meme == res_e) ? c3__meme : c3__exit;
-    u3m_bail(mot_m);
-  }
-}
-
-/* _cs_cue_bytes_next(): read next value from bitstream.
-*/
-static inline __attribute__((always_inline)) u3_noun
-_cs_cue_bytes_next(u3a_pile* pil_u,
-                   _cs_rank* ran_u,
-                   ur_bsr_t* red_u)
-{
-  while ( 1 ) {
-    c3_d         bit_d = red_u->bits;
-    ur_cue_tok_t tok_u;
-
-    _cs_cue_need(ur_bsr_next(red_u, &tok_u));
-
-    switch ( tok_u.tag ) {
-      default: u3_assert(0);
-
-      case ur_jam_cell: {
-        c3_w          sot_w = _cs_rank_open(ran_u, bit_d);
-        _cue_frame_t* fam_u;
-
-        if ( _CS_RANK_NONE == sot_w ) {
-          return u3m_bail(c3__meme);
-        }
-
-        fam_u = u3a_push(pil_u);
-        fam_u->ref   = u3_none;
-        fam_u->sot_w = sot_w;
-        continue;
-      }
-
-      case ur_jam_back: {
-        //  XX: not 63?
-        if ( 62 < tok_u.len ) {
-          return u3m_bail(c3__meme);
-        }
-        else {
-          u3_weak bak = _cs_rank_at(ran_u, tok_u.val);
-          return u3k(u3x_good(bak));
-        }
-      }
-
-      case ur_jam_atom: {
         u3_atom vat;
 
         //  the token carries values of up to 62 bits
@@ -991,6 +534,10 @@ _cs_cue_bytes_next(u3a_pile* pil_u,
           c3_d     red_d = c3_min(len_d, ur_bsr_left(red_u));
           u3i_slab sab_u;
 
+          if ( c3_w_max < ((red_d + 0x7) >> 3) ) {
+            return ur_cue_meme;
+          }
+
           u3i_slab_init(&sab_u, 0, red_d);
           ur_bsr_bytes_any(red_u, red_d, sab_u.buf_y);
 
@@ -1005,56 +552,53 @@ _cs_cue_bytes_next(u3a_pile* pil_u,
           c3_w sot_w = _cs_rank_open(ran_u, bit_d);
 
           if ( _CS_RANK_NONE == sot_w ) {
-            return u3m_bail(c3__meme);
+            u3z(vat);
+            return ur_cue_meme;
           }
 
           ran_u->sot[sot_w] = vat;
         }
-        return vat;
+
+        *out = vat;
+        return ur_cue_good;
       }
     }
   }
 }
 
-/* u3s_cue_bytes(): cue bytes onto the loom.
+/* _cs_cue(): cue onto the road from an open reader: the noun, or
+**            u3_none and the failure in [res_e]. its tables are in the
+**            yards, the tiers on an inner road's heap or off the loom
+**            at home (see cue_rank.h).
+**
+**   past a yard's ceiling, a cue on an inner road bails (%meme); at
+**   home its table moves off the loom. any other failure frees what
+**   the cue had made and returns.
 */
-u3_noun
-u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
+static u3_weak
+_cs_cue(ur_bsr_t* red_u, ur_cue_res_e* res_e)
 {
-  ur_bsr_t      red_u;
   u3a_pile      pil_u;
   _cue_frame_t* fam_u;
   _cs_rank      ran_u;
+  ur_cue_res_e  rez_e;
   u3_noun         ref;
-  c3_o          don_o;
+  c3_o          don_o = c3y;
 
   //  initialize stack control
   //
   u3a_pile_prep(&pil_u, sizeof(*fam_u), __alignof__(*fam_u));
 
-  //  initialize the table for dereferencing backrefs: slots and pages
-  //  in the yards; the tiers on an inner road's heap, so that a bail
-  //  leaves them to the road, or off the loom at home
-  //
   _cs_rank_init(&ran_u, ( &(u3H->rod_u) == u3R ));
-  ran_u.yar_t = 1;
-
-  //  init bitstream-reader
-  //
-  _cs_cue_need(ur_bsr_init(&red_u, len_d, byt_y));
-
-  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms
-  //  XX: not 63?
-  if ( 0x7ffffffffffffffULL < len_d ) {
-    return u3m_bail(c3__meme);
-  }
 
   //  one call site for the read: it is inlined into this loop
   //
   do {
     //  advance into stream
     //
-    ref = _cs_cue_bytes_next(&pil_u, &ran_u, &red_u);
+    if ( ur_cue_good != (rez_e = _cs_cue_next(&pil_u, &ran_u, red_u, &ref)) ) {
+      break;
+    }
 
     //  process cell results
     //
@@ -1078,9 +622,127 @@ u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
   }
   while ( c3n == don_o );
 
+  if ( ur_cue_good != rez_e ) {
+    //  dispose of the heads read; the read can fail with frames pushed
+    //
+    while ( c3n == u3a_pile_done(&pil_u) ) {
+      fam_u = u3a_peek(&pil_u);
+
+      if ( u3_none != fam_u->ref ) {
+        u3z(fam_u->ref);
+      }
+
+      u3a_drop(&pil_u);
+    }
+
+    ref = u3_none;
+  }
+
   _cs_rank_done(&ran_u);
 
+  *res_e = rez_e;
   return ref;
+}
+
+/* _cs_cue_open(): a reader on [len_d] bytes at [byt_y], if a cue can
+**                 read them: the bit-cursor (and backreferences) must
+**                 fit in 62-bit direct atoms.
+*/
+static ur_cue_res_e
+_cs_cue_open(ur_bsr_t* red_u, c3_d len_d, const c3_y* byt_y)
+{
+  ur_cue_res_e res_e = ur_bsr_init(red_u, len_d, byt_y);
+
+  //  XX: not 63?
+  //
+  if ( (ur_cue_good == res_e) && (0x7ffffffffffffffULL < len_d) ) {
+    res_e = ur_cue_meme;
+  }
+
+  return res_e;
+}
+
+/* u3s_cue_xeno(): cue bytes onto the home road: u3_none if they aren't
+**                 a jam.
+*/
+u3_weak
+u3s_cue_xeno(c3_d        len_d,
+             const c3_y* byt_y)
+{
+  ur_bsr_t     red_u;
+  ur_cue_res_e res_e;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  if ( ur_cue_good != _cs_cue_open(&red_u, len_d, byt_y) ) {
+    return u3_none;
+  }
+
+  return _cs_cue(&red_u, &res_e);
+}
+
+/* u3s_cue_xeno_font(): cue onto the home road from a font.
+*/
+u3_weak
+u3s_cue_xeno_font(ur_font_t* fon_u)
+{
+  ur_bsr_t     red_u;
+  ur_cue_res_e res_e;
+  u3_weak        som;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  ur_bsr_open(&red_u, fon_u);
+
+  //  bit-cursor (and backreferences) must fit in 62-bit direct atoms,
+  //  which can be said in advance only of a font that knows its length
+  //
+  if ( fon_u->done && ((0x7ffffffffffffffULL << 3) < ur_bsr_left(&red_u)) ) {
+    return u3_none;
+  }
+
+  som = _cs_cue(&red_u, &res_e);
+
+  //  a font that failed has served zeros for what it could not read,
+  //  and the unchecked reads (an atom's bytes) took them
+  //
+  if ( fon_u->error && (u3_none != som) ) {
+    u3z(som);
+    som = u3_none;
+  }
+
+  return som;
+}
+
+/* _cs_cue_need(): bail on ur_cue_* read failures.
+*/
+static inline void
+_cs_cue_need(ur_cue_res_e res_e)
+{
+  if ( ur_cue_good == res_e ) {
+    return;
+  }
+  else {
+    c3_m mot_m = (ur_cue_meme == res_e) ? c3__meme : c3__exit;
+    u3m_bail(mot_m);
+  }
+}
+
+/* u3s_cue_bytes(): cue bytes onto the loom.
+*/
+u3_noun
+u3s_cue_bytes(c3_d len_d, const c3_y* byt_y)
+{
+  ur_bsr_t     red_u;
+  ur_cue_res_e res_e;
+  u3_weak        som;
+
+  _cs_cue_need(_cs_cue_open(&red_u, len_d, byt_y));
+
+  som = _cs_cue(&red_u, &res_e);
+  _cs_cue_need(res_e);
+
+  return som;
 }
 
 /* u3s_cue_atom(): cue atom.

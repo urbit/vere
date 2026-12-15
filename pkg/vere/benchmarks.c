@@ -390,16 +390,6 @@ _cue_bench(void)
     ber_d = _bench_ns();
 
     for ( i_w = 0; i_w < max_w; i_w++ ) {
-      u3z(u3s_cue(vat));
-    }
-
-    _bench_print("cue og:", _bench_ns() - ber_d);
-  }
-
-  {
-    ber_d = _bench_ns();
-
-    for ( i_w = 0; i_w < max_w; i_w++ ) {
       u3z(u3s_cue_atom(vat));
     }
 
@@ -429,8 +419,6 @@ _cue_bench(void)
     ber_d = _bench_ns();
 
     {
-      u3_cue_xeno* sil_u = u3s_cue_xeno_init();
-
       c3_d  len_d = u3r_met(3, vat);
       // XX assumes little-endian
       //
@@ -439,13 +427,11 @@ _cue_bench(void)
                   : (c3_y*)((u3a_atom*)u3a_to_ptr(vat))->buf_w;
 
       for ( i_w = 0; i_w < max_w; i_w++ ) {
-        u3z(u3s_cue_xeno_with(sil_u, len_d, byt_y));
+        u3z(u3s_cue_xeno(len_d, byt_y));
       }
-
-      u3s_cue_xeno_done(sil_u);
     }
 
-    _bench_print("cue xeno with:", _bench_ns() - ber_d);
+    _bench_print("cue xeno:", _bench_ns() - ber_d);
   }
 
   {
@@ -540,18 +526,6 @@ _cue_bench(void)
 }
 
 static u3_noun
-_cue_loop(u3_atom a)
-{
-  c3_w i_w, max_w = 20000;
-
-  for ( i_w = 0; i_w < max_w; i_w++ ) {
-    u3z(u3s_cue(a));
-  }
-
-  return u3_blip;
-}
-
-static u3_noun
 _cue_atom_loop(u3_atom a)
 {
   c3_w i_w, max_w = 20000;
@@ -570,14 +544,6 @@ _cue_soft_bench(void)
   u3_atom vat = u3ke_jam(_ames_writ_ex());
 
   fprintf(stderr, "\r\ncue virtual microbenchmark:\r\n");
-
-  {
-    ber_d = _bench_ns();
-
-    u3z(u3m_soft(0, _cue_loop, u3k(vat)));
-
-    _bench_print("cue virtual og:", _bench_ns() - ber_d);
-  }
 
   {
     ber_d = _bench_ns();
@@ -671,7 +637,7 @@ _alloc_cue_work(u3_noun arg)
   c3_w    i_w;
 
   for ( i_w = 0; i_w < rep_w; i_w++ ) {
-    u3z(u3s_cue(vat));
+    u3z(u3s_cue_atom(vat));
   }
 
   return u3_blip;

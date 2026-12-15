@@ -12,12 +12,6 @@
       */
         extern const c3_y u3s_dit_y[64];
 
-    /*  opaque handles
-    */
-      /* u3_cue_xeno: handle for cue-ing with an off-loom dictionary.
-      */
-        typedef struct _u3_cue_xeno u3_cue_xeno;
-
     /*  Noun serialization. All noun arguments RETAINED.
     */
 
@@ -87,30 +81,16 @@
         c3_d
         u3s_ram_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
 
-      /* u3s_cue(): cue [a]
-      */
-        u3_noun
-        u3s_cue(u3_atom a);
-
-      /* u3s_cue_xeno_init_with(): initialize a cue_xeno handle as specified.
-      */
-        u3_cue_xeno*
-        u3s_cue_xeno_init_with(c3_d pre_d, c3_d siz_d);
-
-      /* u3s_cue_xeno_init(): initialize a cue_xeno handle.
-      */
-        u3_cue_xeno*
-        u3s_cue_xeno_init(void);
-
-      /* u3s_cue_xeno_init(): cue on-loom, with off-loom dictionary in handle.
+      /* u3s_cue_xeno(): cue bytes onto the home road: u3_none if they
+      **                 aren't a jam. its tables are in the yards
+      **                 (crib.h), and off the loom past their ceilings.
       */
         u3_weak
-        u3s_cue_xeno_with(u3_cue_xeno* sil_u,
-                          c3_d         len_d,
-                          const c3_y*  byt_y);
+        u3s_cue_xeno(c3_d        len_d,
+                     const c3_y* byt_y);
 
-      /* u3s_cue_xeno_font(): cue on-loom from a font (see ur/stream.h),
-      **                      with off-loom dictionary in handle.
+      /* u3s_cue_xeno_font(): u3s_cue_xeno() from a font (see
+      **                      ur/stream.h).
       **
       **   reads from the font's cursor, and may read past the noun.
       **   fails if the font has an [error] when the cue is done, even
@@ -124,20 +104,12 @@
         struct ur_font_s;
 
         u3_weak
-        u3s_cue_xeno_font(u3_cue_xeno* sil_u, struct ur_font_s* fon_u);
+        u3s_cue_xeno_font(struct ur_font_s* fon_u);
 
-      /* u3s_cue_xeno_init(): dispose cue_xeno handle.
-      */
-        void
-        u3s_cue_xeno_done(u3_cue_xeno* sil_u);
-
-      /* u3s_cue_xeno(): cue on-loom, with off-loom dictionary.
-      */
-        u3_weak
-        u3s_cue_xeno(c3_d        len_d,
-                     const c3_y* byt_y);
-
-      /* u3s_cue_bytes(): cue bytes onto the loom.
+      /* u3s_cue_bytes(): u3s_cue_xeno() on any road, bailing (%exit,
+      **                  or %meme) if the bytes aren't a jam, or a
+      **                  table is past its yard's ceiling on an inner
+      **                  road.
       */
         u3_noun
         u3s_cue_bytes(c3_d len_d, const c3_y* byt_y);

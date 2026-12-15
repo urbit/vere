@@ -948,9 +948,6 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
   //    XX errors are fatal, barring a full "u3m_reboot"-type operation.
   //
   {
-    //  XX tune the initial dictionary size for less reallocation
-    //
-    u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib33, ur_fib34);
     c3_w         buf_w = 1 << 20;
     c3_y*        buf_y = c3_malloc(buf_w);
     ur_font_t    fon_u;
@@ -960,9 +957,8 @@ u3u_uncram(c3_c* dir_c, c3_d eve_d)
     //  read the rock as it is cued, through [buf_y]
     //
     ur_font_fd_len(&fon_u, fid_i, buf_y, buf_w, len_d);
-    ref = u3s_cue_xeno_font(sil_u, &fon_u);
+    ref = u3s_cue_xeno_font(&fon_u);
 
-    u3s_cue_xeno_done(sil_u);
     c3_free(buf_y);
     close(fid_i);
 
