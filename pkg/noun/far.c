@@ -383,7 +383,15 @@ static c3_o
 _far_pread(c3_i fid_i, c3_y* buf_y, c3_d len_d, c3_d off_d)
 {
   while ( len_d ) {
-    ssize_t ret_i = pread(fid_i, buf_y, len_d, (off_t)off_d);
+    ssize_t ret_i;
+
+    //  no signal moves a thread that's in the kernel and gets it
+    //  anywhere, on windows (see rsignal_post_longjmp()): one that
+    //  comes now is raised when the call is back
+    //
+    u3m_hold();
+    ret_i = pread(fid_i, buf_y, len_d, (off_t)off_d);
+    u3m_hold_done();
 
     if ( ret_i < 0 ) {
       if ( EINTR == errno ) continue;
@@ -406,7 +414,13 @@ static c3_o
 _far_pwrite(c3_i fid_i, const c3_y* buf_y, c3_d len_d, c3_d off_d)
 {
   while ( len_d ) {
-    ssize_t ret_i = pwrite(fid_i, buf_y, len_d, (off_t)off_d);
+    ssize_t ret_i;
+
+    //  held: see _far_pread()
+    //
+    u3m_hold();
+    ret_i = pwrite(fid_i, buf_y, len_d, (off_t)off_d);
+    u3m_hold_done();
 
     if ( ret_i < 0 ) {
       if ( EINTR == errno ) continue;
@@ -889,10 +903,18 @@ u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m)
   //  a hole at the end, of zeros that were bytes after all, isn't there
   //  until the file is that long
   //
-  if ( 0 != ftruncate(por_u->fid_i, (off_t)por_u->len_d) ) {
-    fprintf(stderr, "far: truncate: %s\r\n", strerror(errno));
-    _far_work_end(por_u, c3y);
-    return c3n;
+  {
+    c3_i ret_i;
+
+    u3m_hold();
+    ret_i = ftruncate(por_u->fid_i, (off_t)por_u->len_d);
+    u3m_hold_done();
+
+    if ( 0 != ret_i ) {
+      fprintf(stderr, "far: truncate: %s\r\n", strerror(errno));
+      _far_work_end(por_u, c3y);
+      return c3n;
+    }
   }
 
   return _far_name_it(por_u, spa_u->rut_y);
@@ -1126,7 +1148,13 @@ _far_work_hash(struct _u3f_work* wok_u, u3f_span* spa_u, c3_m* mug_m)
     c3_d        off_d = 0;
     c3_d        len_d, zer_d = 0;
 
-    if ( 0 != fstat(fid_i, &buf_u) ) {
+    c3_i        ret_i;
+
+    u3m_hold();
+    ret_i = fstat(fid_i, &buf_u);
+    u3m_hold_done();
+
+    if ( 0 != ret_i ) {
       _far_work_end(wok_u, c3y);
       return c3n;
     }
@@ -1828,10 +1856,12 @@ u3f_save(const u3f_span* spa_u,
       ret_o = _far_span_scan(spa_u, num_w, _far_save_scan, wok_u);
     }
 
-    if (  (c3y == ret_o)
-       && (0 != ftruncate(wok_u->fid_i, (off_t)len_d)) )
-    {
-      ret_o = c3n;
+    if ( c3y == ret_o ) {
+      u3m_hold();
+      if ( 0 != ftruncate(wok_u->fid_i, (off_t)len_d) ) {
+        ret_o = c3n;
+      }
+      u3m_hold_done();
     }
   }
 
@@ -1900,13 +1930,15 @@ u3f_mug_path(const c3_c* pax_c)
   struct _u3f_work* wok_u = _far_work_new();
   c3_y              buf_y[4096];
   struct stat       buf_u;
+  c3_i              sat_i;
   c3_m              mug_m = 0;
 
   u3m_hold();
   wok_u->fid_i = c3_open(pax_c, O_RDONLY | O_CLOEXEC);
+  sat_i = ( -1 != wok_u->fid_i ) ? fstat(wok_u->fid_i, &buf_u) : -1;
   u3m_hold_done();
 
-  if ( (-1 != wok_u->fid_i) && (0 == fstat(wok_u->fid_i, &buf_u)) ) {
+  if ( 0 == sat_i ) {
     c3_d len_d = (c3_d)buf_u.st_size;
     c3_o ret_o = c3y;
 
