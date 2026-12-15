@@ -1238,6 +1238,39 @@
         void
         u3_newt_meat_free(u3_meat* met_u);
 
+      /* u3_newt_send_noun(): jam [nun] by pointer and write it to the
+      **   stream; yes if queued. a long jam goes by way of a file, and
+      **   is never held whole. TRANSFER [nun].
+      */
+        c3_o
+        u3_newt_send_noun(u3_mojo* moj_u, u3_noun nun);
+
+      /* u3_newt_send_noun_with(): the same; if the message goes by way
+      **   of a file, [don_f] is called with [don_v] once all of it has
+      **   gone out.
+      */
+        c3_o
+        u3_newt_send_noun_with(u3_mojo* moj_u,
+                               u3_noun  nun,
+                               void   (*don_f)(void*),
+                               void*    don_v);
+
+      /* u3_newt_busy(): c3y if a message is going out from a file on
+      **   [moj_u].
+      */
+        c3_o
+        u3_newt_busy(u3_mojo* moj_u);
+
+      /* u3_newt_cue(): cue the message being delivered by [mot_u],
+      **   [len_d] bytes at [byt_y], with [sil_u]. one that was received
+      **   into a file is read from the file, and never in memory whole.
+      */
+        u3_weak
+        u3_newt_cue(u3_moat*            mot_u,
+                    struct _u3_cue_xeno* sil_u,
+                    c3_d                len_d,
+                    c3_y*               byt_y);
+
       /* u3_newt_spool_set(): set the length at which a message is
       **   received into a file (tests); 0 reads it again.
       */

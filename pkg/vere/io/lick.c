@@ -131,12 +131,7 @@ _lick_it_path(u3_noun pax)
 static void
 _lick_send_noun(u3_chan* can_u, u3_noun nun)
 {
-  c3_y* byt_y;
-  c3_d  len_d;
-
-  u3s_ram_xeno(nun, &len_d, &byt_y);
-  u3z(nun);
-  u3_newt_send((u3_mojo*)&can_u->mor_u, len_d, byt_y);
+  u3_newt_send_noun((u3_mojo*)&can_u->mor_u, nun);
 }
 
 /* _lick_mote_free(): u3_moat-shaped close callback.
@@ -180,7 +175,7 @@ _lick_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   gen_u = can_u->san_u->gen_u;
   lic_u = gen_u->lic_u;
 
-  put = u3s_cue_xeno_with(lic_u->sil_u, len_d, byt_y);
+  put = u3_newt_cue((u3_moat*)&can_u->mor_u, lic_u->sil_u, len_d, byt_y);
   if ( u3_none == put ) {
     can_u->mor_u.bal_f(can_u, -1, "cue-none");
     return c3y;

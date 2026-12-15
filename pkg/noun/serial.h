@@ -59,6 +59,19 @@
         c3_d
         u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
 
+      /* u3s_ram_xeno_fd(): jam by pointer, to a file: for a jam too
+      **   long to hold. [len_d] is its length in bytes. c3n if a write
+      **   failed.
+      */
+        c3_o
+        u3s_ram_xeno_fd(u3_noun a, c3_i fid_i, c3_d* len_d);
+
+      /* u3s_long(): c3y if the atoms of [a] come to [lim_d] bytes or
+      **   more, as far as its first [max_w] nouns say.
+      */
+        c3_o
+        u3s_long(u3_noun a, c3_d lim_d, c3_w max_w);
+
       /* u3s_jam_xeno_far(), u3s_ram_xeno_far(): as u3s_jam_xeno() and
       **   u3s_ram_xeno(), but a far atom is written as its name, and its
       **   files are kept (see far.h): for the king, mars and the event

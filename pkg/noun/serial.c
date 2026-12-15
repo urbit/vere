@@ -565,6 +565,84 @@ _cs_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y, c3_t far_t)
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
 }
 
+/* u3s_ram_xeno_fd(): jam by pointer, to a file: for a jam too long to
+**   hold. [len_d] is its length in bytes. c3n if a write failed.
+*/
+c3_o
+u3s_ram_xeno_fd(u3_noun a, c3_i fid_i, c3_d* len_d)
+{
+  _cs_jam_back jam_u = {0};
+  ur_sink_t    sik_u;
+  c3_y*        buf_y = c3_malloc(1 << 20);
+  c3_d         bit_d;
+  c3_i         err_i;
+
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+
+  ur_sink_fd(&sik_u, fid_i, buf_y, 1 << 20);
+  ur_bsw_open(&jam_u.rit_u, &sik_u);
+
+  _cs_jam_walk(&jam_u, a);
+
+  bit_d = ur_bsw_shut(&jam_u.rit_u);
+  err_i = ur_sink_sync(&sik_u);
+
+  c3_free(jam_u.tab_u);
+  c3_free(buf_y);
+
+  *len_d = (bit_d + 7) >> 3;
+  return err_i ? c3n : c3y;
+}
+
+/* u3s_long(): c3y if the atoms of [a] come to [lim_d] bytes or more,
+**   as far as its first [max_w] nouns say.
+*/
+c3_o
+u3s_long(u3_noun a, c3_d lim_d, c3_w max_w)
+{
+  u3a_yard* yar_u = &u3a_Yard_wok;
+  size_t    end_i = u3a_yard_here(yar_u);
+  size_t    bot_i;
+  c3_d      tot_d = 0;
+  c3_o      ret_o = c3n;
+  u3_noun*  top;
+
+  (void)u3a_yard_take(yar_u, 0, alignof(u3_noun));
+  bot_i = u3a_yard_here(yar_u);
+
+  while ( max_w-- ) {
+    if ( c3y == u3a_is_atom(a) ) {
+      if ( c3n == u3a_is_cat(a) ) {
+        tot_d += u3r_met_d(3, a);
+
+        if ( tot_d >= lim_d ) {
+          ret_o = c3y;
+          break;
+        }
+      }
+    }
+    else {
+      top = u3a_yard_take(yar_u, sizeof(u3_noun), alignof(u3_noun));
+      u3_assert( top );
+      *top = u3t(a);
+      a    = u3h(a);
+      continue;
+    }
+
+    if ( u3a_yard_here(yar_u) > bot_i ) {
+      u3a_yard_give(yar_u, sizeof(u3_noun));
+      a = *(u3_noun*)(void*)(yar_u->buf_y + u3a_yard_here(yar_u));
+    }
+    else {
+      break;
+    }
+  }
+
+  u3a_yard_back(yar_u, end_i);
+  return ret_o;
+}
+
 /* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
 */
 c3_d
@@ -1029,6 +1107,7 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
                   return ur_cue_meme;
                 }
                 lef_d -= now_d;
+
               }
 
               if ( red_d != len_d ) {
