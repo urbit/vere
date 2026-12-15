@@ -40,6 +40,13 @@ static c3_y are_y[524288];
 
 #define JUMBO_CACHE_MAX_SIZE 200000000 // 200 mb
 
+//  a jumbo frame is 2^jum_y bits (--jumbo-bloq): MESA_JUMBO_FRAGS
+//  fragments of a kilobyte. a message is asked for, and given to arvo,
+//  as one frame, so it's as long as a frame can be
+//
+#define MESA_JUMBO_BOQ    ((c3_y)u3_Host.ops_u.jum_y)
+#define MESA_JUMBO_FRAGS  (1ULL << (u3_Host.ops_u.jum_y - 13))
+
 #define PEEK_QUEUE_MAX       40
 #define POKE_QUEUE_MAX       30
 
@@ -235,20 +242,43 @@ typedef struct _u3_scry_handle {
 typedef struct _u3_mesa_line {
   u3_mesa_name nam_u;  //  full name for data, ready to serialize
   u3_auth_data aut_u;  //  message authenticator
-  c3_h         tob_h;  //  number of bytes in whole message
-  c3_h         dat_h;  //  size in bytes of dat_y
-  c3_h         len_h;  //  total allocated size, in bytes
+  c3_d         tob_d;  //  number of bytes in whole message
+  c3_d         dat_d;  //  bytes of fragment data in this frame
+  u3_atom      pac;    //  the frame (ours): its data is read from it,
+  c3_d         off_d;  //    from here (1024 bytes per fragment), and
+                       //    never copied: it may be a far atom
+  c3_d         len_d;  //  bytes allocated for what follows
   c3_y*        tip_y;  //  initial Merkle spine, nullable
-  c3_y*        dat_y;  //  fragment data (1024 bytes per fragment)
   c3_y*        haz_y;  //  hash pairs    (64 bytes per fragment)
   arena        are_u;
 } u3_mesa_line;
+
+/* _mesa_line_read(): [len_h] bytes of a frame's data from [cur_d].
+*/
+static void
+_mesa_line_read(u3_mesa_line* lin_u, c3_d cur_d, c3_h len_h, c3_y* buf_y)
+{
+  if ( u3r_is_far(lin_u->pac) ) {
+    u3a_far* far_u = u3a_far_of((u3a_atom*)u3a_to_ptr(lin_u->pac));
+
+    if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                         lin_u->off_d + cur_d, len_h, buf_y) )
+    {
+      u3l_log("mesa: jumbo frame read failed");
+      memset(buf_y, 0, len_h);
+    }
+  }
+  else {
+    u3r_bytes((c3_w)(lin_u->off_d + cur_d), len_h, buf_y, lin_u->pac);
+  }
+}
 
 
 static void u3_free_line( u3_mesa_line* lin_u )
 {
   // CTAG_WAIT, CTAG_BLOCK
   if ( lin_u > (u3_mesa_line*)2 ) {
+    u3z(lin_u->pac);
     arena_free(&lin_u->are_u);
   }
 }
@@ -304,7 +334,16 @@ typedef struct _u3_peer {
   u3_lane_state  ind_u;  //  indirect lane state
 } u3_peer;
 
+//  a message long enough to be a far atom (see noun/far.h) is received
+//  into a file, not into memory: its fragments are written where they
+//  go as they arrive, after room for the head of the jumbo frame that
+//  arvo is given, so that the frame is the file, and is never copied.
+//
+#define MESA_FILE_HEAD  4096
+
 typedef struct _u3_pend_req {
+  c3_c*                  pax_c; // the file's path, or 0 for memory ([dat_y])
+  c3_i                   fid_i; // the file, while it's open
   u3_peer*               per_u; // backpointer
   c3_d                   nex_d; // number of the next fragment to be sent
   c3_d                   tof_d; // total number of expected fragments
@@ -437,7 +476,7 @@ _log_mesa_data(u3_mesa_data dat_u)
 static inline c3_d
 _mesa_lop(c3_d fra_d)
 {
-  return fra_d & ~((1 << u3_Host.ops_u.jum_y) - 1);
+  return fra_d & ~(MESA_JUMBO_FRAGS - 1);
 }
 
 static c3_d
@@ -636,6 +675,15 @@ _mesa_get_request(u3_mesa* sam_u, u3_mesa_name* nam_u) {
 static void
 _mesa_del_request_cb(uv_handle_t* han_u) {
   u3_pend_req* req_u = han_u->data;
+
+  if ( req_u->pax_c ) {
+    if ( -1 != req_u->fid_i ) {
+      close(req_u->fid_i);
+    }
+    c3_unlink(req_u->pax_c);
+    c3_free(req_u->pax_c);
+  }
+
   //  .req_u itself lives in .are_u: free it last
   //
   arena_free(&req_u->bod_u);
@@ -946,7 +994,17 @@ typedef struct _u3_mesa_resend_data {
   uv_timer_t           tim_u;
   u3_mesa_request_data dat_u;
   c3_y                 ret_y;  //  number of remaining retries
+  c3_h                 gap_h;  //  milliseconds to the next
 } u3_mesa_resend_data;
+
+//  a request that isn't answered is sent again after a second, and then
+//  after twice as long each time: nine times, over about four minutes.
+//  the peer may be making what was asked for, and a long message takes
+//  long to make
+//
+#define MESA_RESEND_TRIES  9
+#define MESA_RESEND_FIRST  1000
+#define MESA_RESEND_MOST   64000
 
 
 static void
@@ -1102,7 +1160,17 @@ _mesa_burn_misorder_queue(u3_pend_req* req_u, c3_y boq_y, c3_h ack_h)
   c3_o res_o = c3y;
   for ( num_d = 0; (num_d + ack_h) < max_d; num_d++ ) {
     c3_h siz_h = (1 << (boq_y - 3));  // XX
+    c3_y  buf_y[1024];
     c3_y* fra_y = req_u->dat_y + (siz_h * (ack_h + num_d));
+
+    //  from the file, if that's where the message is
+    //
+    if ( req_u->pax_c ) {
+      memset(buf_y, 0, sizeof(buf_y));
+      (void)pread(req_u->fid_i, buf_y, sizeof(buf_y),
+                  MESA_FILE_HEAD + ((c3_d)siz_h * (ack_h + num_d)));
+      fra_y = buf_y;
+    }
     //  the last leaf holds the remainder, or a whole leaf when the
     //  message is an exact multiple of the leaf size
     //
@@ -1181,7 +1249,17 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
 
   lss_pair* par_u = NULL;
 
-  memcpy(req_u->dat_y + (siz_w * nam_u->fra_d), dat_u->fra_y, dat_u->len_h);
+  if ( !req_u->pax_c ) {
+    memcpy(req_u->dat_y + (siz_w * nam_u->fra_d), dat_u->fra_y, dat_u->len_h);
+  }
+  else if ( dat_u->len_h != pwrite(req_u->fid_i, dat_u->fra_y, dat_u->len_h,
+                                   MESA_FILE_HEAD
+                                   + ((c3_d)siz_w * nam_u->fra_d)) )
+  {
+    u3l_log("mesa: %s: %s", req_u->pax_c, strerror(errno));
+    _mesa_del_request(sam_u, nam_u);
+    return;
+  }
 
   if ( dat_u->aut_u.typ_e == AUTH_PAIR ) {
     par_u = &req_u->mis_u[nam_u->fra_d];
@@ -1402,7 +1480,8 @@ _mesa_resend_timer_cb(uv_timer_t* tim_u)
   _mesa_send_bufs(dat_u->sam_u, NULL, dat_u->buf_y, dat_u->len_h, las_u);
 
   if ( res_u->ret_y ) {
-    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, 1000, 0);
+    res_u->gap_h = c3_min(2 * res_u->gap_h, MESA_RESEND_MOST);
+    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, res_u->gap_h, 0);
   }
   else {
     _mesa_del_request(res_u->dat_u.sam_u, res_u->dat_u.nam_u);
@@ -1473,7 +1552,8 @@ _mesa_ef_send(u3_mesa* sam_u, u3_noun las, u3_noun pac)
       dat_u->len_h = len_w;
     }
     {
-      res_u->ret_y = 2;
+      res_u->ret_y = MESA_RESEND_TRIES;
+      res_u->gap_h = MESA_RESEND_FIRST;
       uv_timer_init(u3L, &res_u->tim_u);
     }
     _mesa_put_request(sam_u, nam_u, (u3_pend_req*)CTAG_WAIT);
@@ -1481,7 +1561,7 @@ _mesa_ef_send(u3_mesa* sam_u, u3_noun las, u3_noun pac)
 
     u3_pit_addr* las_u = _mesa_lanes_to_addrs(las, &res_u->are_u);
     _mesa_send_bufs(sam_u, NULL, buf_y, len_w, las_u);
-    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, 1000, 0);
+    uv_timer_start(&res_u->tim_u, _mesa_resend_timer_cb, res_u->gap_h, 0);
   }
 
   u3z(pac);
@@ -1636,7 +1716,7 @@ static u3_noun
 _name_to_jumbo_scry(u3_mesa_name* nam_u)
 {
   u3_noun rif = _dire_etch_ud(nam_u->rif_h);
-  u3_noun boq = _dire_etch_ud(31); // XX make configurable
+  u3_noun boq = _dire_etch_ud(MESA_JUMBO_BOQ);
   u3_noun fag = _dire_etch_ud(0); // XX 1
   u3_noun pax = _mesa_encode_path(nam_u->pat_s, (c3_y*)nam_u->pat_c);
 
@@ -1652,7 +1732,7 @@ static c3_h
 _name_to_jumbo_str(u3_mesa_name* nam_u, c3_y* buf_y)
 {
   u3_mesa_name tmp_u = *nam_u;
-  tmp_u.boq_y = 31;
+  tmp_u.boq_y = MESA_JUMBO_BOQ;
   tmp_u.fra_d = 0;
   tmp_u.nit_o = c3n;
 
@@ -1691,7 +1771,9 @@ _mesa_put_jumbo_cache(u3_mesa* sam_u, u3_mesa_name* nam_u, u3_mesa_line* lin_u)
       sam_u->jum_d = 0;
     }
 
-    sam_u->jum_d += lin_u->tob_h;
+    //  what the cache holds in memory: a frame's data stays in its atom
+    //
+    sam_u->jum_d += lin_u->len_d;
   }
 
   jum_map_itr itr_u = vt_insert(&sam_u->jum_u, str_u, lin_u);
@@ -1735,10 +1817,13 @@ _mesa_send_leaf(u3_mesa*      sam_u,
   u3_mesa_data* dat_u = &pac_u->pag_u.dat_u;
 
   nam_u->fra_d = fra_d;
-  c3_d i_d = fra_d - (lin_u->nam_u.fra_d * (1 << u3_Host.ops_u.jum_y));
+  c3_d i_d = fra_d - (lin_u->nam_u.fra_d * MESA_JUMBO_FRAGS);
   c3_d cur_d = i_d * 1024;
-  dat_u->fra_y = lin_u->dat_y + cur_d;
-  dat_u->len_h = c3_min(lin_u->dat_h - cur_d, 1024);
+  c3_y fra_y[1024];
+
+  dat_u->len_h = c3_min(lin_u->dat_d - cur_d, 1024);
+  dat_u->fra_y = fra_y;
+  _mesa_line_read(lin_u, cur_d, dat_u->len_h, fra_y);
 
   lss_pair* pair = ((lss_pair*)lin_u->haz_y) + i_d;
 
@@ -1771,7 +1856,7 @@ _mesa_send_piece(u3_mesa* sam_u, u3_mesa_line* lin_u, u3_mesa_name* nam_u, c3_d 
 
   u3_mesa_data* dat_u = &pac_u.pag_u.dat_u;
   {
-    dat_u->tob_d = lin_u->tob_h;
+    dat_u->tob_d = lin_u->tob_d;
     dat_u->aut_u = lin_u->aut_u;
     //  aut_u, len_w, and fra_y vary by fragment
   }
@@ -1835,60 +1920,74 @@ _mesa_page_scry_jumbo_cb(void* vod_p, u3_noun res)
 
   u3_mesa_line* lin_u;
   {
-    c3_w jumbo_w = u3r_met(3, pac);
-    c3_y* jumbo_y = c3_calloc(jumbo_w);
-    u3r_bytes(0, jumbo_w, jumbo_y, pac);
+    //  the frame's head is read; its data, a whole message, stays in
+    //  the atom
+    //
+    c3_y  hed_y[8192];
+    c3_d  jum_d = u3r_met_d(3, pac);
+    c3_h  hed_h = (c3_h)c3_min(jum_d, (c3_d)sizeof(hed_y));
+    c3_d  dat_d, off_d;
+
+    u3r_bytes(0, hed_h, hed_y, pac);
 
     u3_mesa_pact jum_u;
-    c3_c* err_c = mesa_sift_pact_from_buf(&jum_u, jumbo_y, jumbo_w);
+    c3_c* err_c = mesa_sift_jumbo(&jum_u, hed_y, hed_h, &dat_d, &off_d);
+
+    //  the atom ends where its data does, less any zeros there
+    //
+    if ( !err_c && (jum_d > (off_d + dat_d)) ) {
+      err_c = "trailing bytes";
+    }
     if ( err_c ) {
       u3l_log("mesa: jumbo frame parse failure: %s", err_c);
       arena_free(&han_u->are_u);
       u3z(res);
-      c3_free(jumbo_y);
       return;
     }
     u3_mesa_data* dat_u = &jum_u.pag_u.dat_u;
 
-    //  every 32-bit frame size below (tip/dat/haz/len, tob) is bounded by
-    //  the whole-message byte count; enforce it fits to rule out truncation
-    //
-    u3_assert( UINT32_MAX >= dat_u->tob_d );
-
     c3_d mev_d = mesa_num_leaves(dat_u->tob_d); // leaves in message
-    c3_h tip_h = // bytes in Merkle spine
+    c3_d tip_d = // bytes in Merkle spine
       (mev_d > 1 && jum_u.pag_u.nam_u.fra_d == 0)?
-      lss_proof_size(mev_d) * sizeof(lss_hash):
+      (c3_d)lss_proof_size(mev_d) * sizeof(lss_hash):
       0;
-    c3_h dat_h = dat_u->len_h; // bytes in fragment data in this jumbo frame
-    c3_h lev_h = mesa_num_leaves(dat_h); // number of leaves in this frame
-    c3_h haz_h = lev_h * sizeof(lss_pair); // bytes in hash pairs
-    c3_h len_h = tip_h + dat_h + haz_h;  //  bounded by tob_d (asserted above)
+    c3_d lev_d = mesa_num_leaves(dat_d); // number of leaves in this frame
+    c3_d haz_d = lev_d * sizeof(lss_pair); // bytes in hash pairs
+    c3_d len_d = tip_d + haz_d;
 
-    arena are_u = arena_create(sizeof(u3_mesa_line) + len_h + 2048);
+    arena are_u = arena_create(sizeof(u3_mesa_line) + len_d + 2048);
+
+    if ( !are_u.dat ) {
+      u3l_log("mesa: jumbo frame: no memory for %" PRIu64 " leaves", lev_d);
+      arena_free(&han_u->are_u);
+      u3z(res);
+      return;
+    }
 
     lin_u = new(&are_u, u3_mesa_line, 1);
     lin_u->are_u = are_u;
     _mesa_copy_name(&lin_u->nam_u, &jum_u.pek_u.nam_u, &lin_u->are_u);
     lin_u->aut_u = dat_u->aut_u;
-    lin_u->tob_h = dat_u->tob_d;
-    lin_u->dat_h = dat_h;
-    lin_u->len_h = len_h;
-    lin_u->tip_y = new(&lin_u->are_u, c3_y, len_h);
-    lin_u->dat_y = lin_u->tip_y + tip_h;
-    lin_u->haz_y = lin_u->dat_y + dat_h;
-    memcpy(lin_u->dat_y, dat_u->fra_y, dat_u->len_h);
+    lin_u->tob_d = dat_u->tob_d;
+    lin_u->dat_d = dat_d;
+    lin_u->pac   = u3k(pac);
+    lin_u->off_d = off_d;
+    lin_u->len_d = len_d;
+    lin_u->tip_y = new(&lin_u->are_u, c3_y, len_d ? len_d : 1);
+    lin_u->haz_y = lin_u->tip_y + tip_d;
 
     c3_y* haz_y = lin_u->haz_y;
-    while ( pas != u3_nul ) {
+    c3_y* end_y = haz_y + haz_d;
+
+    memset(haz_y, 0, haz_d);
+
+    while ( (pas != u3_nul) && (haz_y < end_y) ) {
       u3r_bytes(0, 64, haz_y, u3h(pas));
       haz_y += 64;
       pas = u3t(pas);
     }
 
-    u3r_bytes(0, tip_h, lin_u->tip_y, pof);
-    c3_free(jumbo_y);
-
+    u3r_bytes(0, (c3_w)tip_d, lin_u->tip_y, pof);
   }
 
   _mesa_put_jumbo_cache(sam_u, nam_u, lin_u);
@@ -2063,15 +2162,45 @@ _mesa_req_pact_alloc(u3_pend_req* req_u)
     return c3y;
   }
 
-  //  XX the factor of 5 predates this split, and is generous
+  //  what's kept for each fragment, and the message itself unless it
+  //  goes to a file
   //
-  req_u->bod_u = arena_create(5*req_u->tob_d);
+  {
+    static c3_d num_d;
+    c3_t fil_t = (c3y == u3f_live()) && _(u3a_far_fits(req_u->tob_d));
+    c3_d siz_d = ((sizeof(lss_pair) + sizeof(u3_pact_stat)) * (req_u->tof_d + 2))
+               + (req_u->tof_d >> 3)
+               + req_u->pek_d
+               + 8192;
 
-  if ( !req_u->bod_u.dat ) {
-    return c3n;
+    if ( fil_t ) {
+      size_t len_i = strlen(u3_Host.dir_c) + 64;
+
+      req_u->pax_c = c3_malloc(len_i);
+      snprintf(req_u->pax_c, len_i, "%s/.urb/far/urth/mesa-%d-%" PRIu64,
+               u3_Host.dir_c, (c3_i)getpid(), ++num_d);
+      req_u->fid_i = c3_open(req_u->pax_c, O_RDWR | O_CREAT | O_TRUNC, 0600);
+
+      if ( -1 == req_u->fid_i ) {
+        u3l_log("mesa: %s: %s", req_u->pax_c, strerror(errno));
+        c3_free(req_u->pax_c);
+        req_u->pax_c = 0;
+        return c3n;
+      }
+    }
+    else {
+      siz_d += req_u->tob_d;
+    }
+
+    req_u->bod_u = arena_create(siz_d);
+
+    if ( !req_u->bod_u.dat ) {
+      return c3n;
+    }
+
+    req_u->dat_y = fil_t ? 0 : new(&req_u->bod_u, c3_y, req_u->tob_d);
   }
 
-  req_u->dat_y = new(&req_u->bod_u, c3_y, req_u->tob_d);
   req_u->mis_u = new(&req_u->bod_u, lss_pair, req_u->tof_d);
   memset(req_u->mis_u, 0, sizeof(lss_pair)*req_u->tof_d);
   req_u->wat_u = new(&req_u->bod_u, u3_pact_stat, req_u->tof_d + 2);
@@ -2181,6 +2310,8 @@ _mesa_req_pact_init(u3_mesa* sam_u, u3_mesa_pict* pic_u, sockaddr_in lan_u, u3_p
   u3_pend_req* req_u = new(&are_u, u3_pend_req, 1);
   req_u->are_u = are_u;
   req_u->bod_u = (arena){0};
+  req_u->fid_i = -1;
+  req_u->pax_c = 0;
   req_u->ver_o = c3n;
   req_u->pic_u = new(&req_u->are_u, u3_mesa_pict, 1);
   req_u->pic_u->sam_u = sam_u;
@@ -2452,7 +2583,7 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
                       lon_u);
   //  TODO: check return value before continuing?
 
-  c3_y boq_y = 31;
+  c3_y boq_y = MESA_JUMBO_BOQ;
   // c3_o done_with_jumbo_frame = __(0 == req_u->hav_d % boq_y);
   c3_o done_with_jumbo_frame = __(req_u->hav_d == req_u->tof_d); // TODO: fix for non-message-sized jumbo frames
   if ( c3y == done_with_jumbo_frame ) {
@@ -2466,14 +2597,59 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
         pac_u->pag_u.nam_u.boq_y = boq_y;
         pac_u->pag_u.dat_u.tob_d = req_u->tob_d;
         pac_u->pag_u.nam_u.fra_d = (req_u->hav_d >> boq_y);
-        pac_u->pag_u.dat_u.len_h = req_u->tob_d;
-        pac_u->pag_u.dat_u.fra_y = req_u->dat_y;
         pac_u->pag_u.dat_u.aut_u = req_u->aut_u;
 
-        c3_y* buf_y = c3_calloc(mesa_size_pact(pac_u));
-        c3_h res_h = mesa_etch_pact_to_buf(buf_y, mesa_size_pact(pac_u), pac_u);
-        pac = u3i_bytes(res_h, buf_y);
-        c3_free(buf_y);
+        if ( !req_u->pax_c ) {
+          pac_u->pag_u.dat_u.len_h = req_u->tob_d;
+          pac_u->pag_u.dat_u.fra_y = req_u->dat_y;
+
+          c3_y* buf_y = c3_calloc(mesa_size_pact(pac_u));
+          c3_h res_h = mesa_etch_pact_to_buf(buf_y, mesa_size_pact(pac_u), pac_u);
+          pac = u3i_bytes(res_h, buf_y);
+          c3_free(buf_y);
+        }
+        //  the frame's head goes before the message in its file, which
+        //  the store takes whole: the frame is the file from the head on
+        //
+        else {
+          c3_y     hed_y[MESA_FILE_HEAD];
+          c3_h     hed_h;
+          u3f_span spa_u, cut_u[2];
+          c3_m     mug_m;
+          c3_w     num_w;
+
+          pac_u->pag_u.dat_u.len_h = 0;
+          pac_u->pag_u.dat_u.fra_y = 0;
+
+          //  etched twice: once to have what the mug in the head covers,
+          //  with the message, and then with the mug
+          //
+          hed_h = mesa_etch_jumbo(hed_y, sizeof(hed_y), pac_u, req_u->tob_d, 0);
+          mug_m = u3f_mug_fd(hed_y + 8, hed_h - 8, req_u->fid_i,
+                             MESA_FILE_HEAD, req_u->tob_d);
+          hed_h = mesa_etch_jumbo(hed_y, sizeof(hed_y), pac_u, req_u->tob_d,
+                                  mug_m);
+
+          if (  (hed_h != pwrite(req_u->fid_i, hed_y, hed_h,
+                                 MESA_FILE_HEAD - hed_h))
+             || (0 != close(req_u->fid_i)) )
+          {
+            u3l_log("mesa: %s: %s", req_u->pax_c, strerror(errno));
+            req_u->fid_i = -1;
+            _mesa_del_request(sam_u, &pac_u->pag_u.nam_u);
+            return;
+          }
+          req_u->fid_i = -1;
+
+          if ( c3n == u3f_take(req_u->pax_c, &spa_u, &mug_m) ) {
+            _mesa_del_request(sam_u, &pac_u->pag_u.nam_u);
+            return;
+          }
+
+          num_w = u3f_cut(&spa_u, 1, MESA_FILE_HEAD - hed_h,
+                          hed_h + req_u->tob_d, cut_u);
+          pac   = u3i_far(cut_u, num_w, 0);
+        }
       }
       cad = u3nt(c3__heer, lan, pac);
     }
@@ -2519,8 +2695,8 @@ _mesa_hear_peek(u3_mesa_pict* pic_u, sockaddr_in lan_u)
 
   if ( ( NULL != lin_u && (u3_mesa_line*)CTAG_BLOCK != lin_u)) {
 
-    c3_d i_d   = fra_d - (lin_u->nam_u.fra_d * (1 << u3_Host.ops_u.jum_y));
-    c3_d lev_d = mesa_num_leaves((c3_d)lin_u->dat_h);
+    c3_d i_d   = fra_d - (lin_u->nam_u.fra_d * MESA_JUMBO_FRAGS);
+    c3_d lev_d = mesa_num_leaves(lin_u->dat_d);
     if ( i_d >= lev_d ) {
       MESA_LOG(sam_u, STRANGE);
       return;

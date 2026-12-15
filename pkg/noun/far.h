@@ -182,6 +182,13 @@
         c3_o
         u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m);
 
+      /* u3f_take(): the host's file [pax_c], which must be on the
+      **   store's filesystem, becomes a file of the store: moved, not
+      **   copied.
+      */
+        c3_o
+        u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m);
+
       /* u3f_keep(): the file [rut_y] is to outlast u3f_tidy(): move it
       **   home, if it isn't there.
       */
@@ -271,6 +278,14 @@
       */
         c3_m
         u3f_mug_path(const c3_c* pax_c);
+
+      /* u3f_mug_fd(): the mug of the atom that is [pre_d] bytes at
+      **   [pre_y] and then [len_d] bytes at [off_d] of the open file
+      **   [fid_i]; 0 if they can't be read.
+      */
+        c3_m
+        u3f_mug_fd(const c3_y* pre_y, c3_d pre_d,
+                   c3_i fid_i, c3_d off_d, c3_d len_d);
 
       /* u3f_sing(): c3y if the two are the same bytes.
       */

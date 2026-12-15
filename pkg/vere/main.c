@@ -223,7 +223,7 @@ _main_init(void)
   u3_Host.ops_u.lut_y = 31;     /* aka  2G */
 #endif
   u3_Host.ops_u.lom_y = 31;
-  u3_Host.ops_u.jum_y = 23;     /* aka 1MB */
+  u3_Host.ops_u.jum_y = 40;     /* aka 128GB: a whole message */
 
   u3_Host.ops_u.siz_i =
 #if defined(U3_OS_windows)

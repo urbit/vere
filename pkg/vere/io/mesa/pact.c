@@ -316,6 +316,8 @@ typedef struct _u3_sifter {
   c3_d  bit_d; // for _etch_bits
   c3_y  off_y; // for _etch_bits
   c3_c* err_c;
+  c3_t  jum_t; // a jumbo frame: its data isn't sifted, and is
+  c3_d  jum_d; //   this long
 } u3_sifter;
 
 void
@@ -326,6 +328,9 @@ etcher_init(u3_etcher* ech_u, c3_y* buf_y, c3_h cap_h)
   ech_u->cap_h = cap_h;
   ech_u->bit_d = 0;
   ech_u->off_y = 0;
+  ech_u->jum_t = 0;
+  ech_u->jum_d = 0;
+  ech_u->jum_h = 0;
 }
 
 static void
@@ -336,6 +341,8 @@ sifter_init(u3_sifter* sif_u, c3_y* buf_y, c3_h len_h)
   sif_u->bit_d = 0;
   sif_u->off_y = 0;
   sif_u->err_c = NULL;
+  sif_u->jum_t = 0;
+  sif_u->jum_d = 0;
 }
 
 static void
@@ -681,7 +688,8 @@ _mesa_etch_data(u3_etcher* ech_u, u3_mesa_data* dat_u)
   met_u.bot_y = _mesa_make_chub_tag(dat_u->tob_d);
   met_u.aut_o = __(dat_u->aut_u.typ_e == AUTH_SIGN || dat_u->aut_u.typ_e == AUTH_HMAC);
   met_u.auv_o = __(dat_u->aut_u.typ_e == AUTH_SIGN || dat_u->aut_u.typ_e == AUTH_NONE);
-  c3_y nel_y = _mesa_met3_w(dat_u->len_h);
+  c3_d len_d = ech_u->jum_t ? ech_u->jum_d : dat_u->len_h;
+  c3_y nel_y = (c3_bits_chub(len_d) + 0x7) >> 3;
   met_u.men_y = c3_min(nel_y, 3);
   _etch_bits(ech_u, 2, met_u.bot_y);
   _etch_bits(ech_u, 1, met_u.aut_o);
@@ -707,8 +715,13 @@ _mesa_etch_data(u3_etcher* ech_u, u3_mesa_data* dat_u)
   if ( 3 == met_u.men_y ) {
     _etch_byte(ech_u, nel_y);
   }
-  _etch_var_word(ech_u, dat_u->len_h, nel_y);
-  _etch_bytes(ech_u, dat_u->fra_y, dat_u->len_h);
+  _etch_var_chub(ech_u, len_d, nel_y);
+
+  //  a jumbo frame's data is its caller's to add
+  //
+  if ( !ech_u->jum_t ) {
+    _etch_bytes(ech_u, dat_u->fra_y, dat_u->len_h);
+  }
 }
 
 static void
@@ -747,6 +760,20 @@ _mesa_sift_data(u3_sifter* sif_u, u3_mesa_data* dat_u)
   if ( 3 == met_u.men_y ) {
     nel_y = _sift_byte(sif_u);
   }
+  //  a jumbo frame's data is past what's sifted, and its length may be
+  //  past a packet's
+  //
+  if ( sif_u->jum_t ) {
+    if ( nel_y > 8 ) {
+      _sift_fail(sif_u, "jumbo length too long");
+      return;
+    }
+    sif_u->jum_d = _sift_var_chub(sif_u, nel_y);
+    dat_u->len_h = 0;
+    dat_u->fra_y = NULL;
+    return;
+  }
+
   dat_u->len_h = _sift_var_word(sif_u, nel_y);
   dat_u->fra_y = _sift_next(sif_u, dat_u->len_h);
 }
@@ -845,6 +872,8 @@ _mesa_etch_pact(u3_etcher* ech_u, u3_mesa_pact* pac_u)
   // use a separate etcher to make computing the mug easier
   u3_etcher pec_u;
   etcher_init(&pec_u, ech_u->buf_y + ech_u->len_h + 8, ech_u->cap_h - ech_u->len_h - 8);
+  pec_u.jum_t = ech_u->jum_t;
+  pec_u.jum_d = ech_u->jum_d;
 
   switch ( pac_u->hed_u.typ_y ) {
     case PACT_POKE: {
@@ -861,7 +890,11 @@ _mesa_etch_pact(u3_etcher* ech_u, u3_mesa_pact* pac_u)
     }
   }
   // now we can compute the mug and write the header
-  pac_u->hed_u.mug_h = u3r_mug_bytes(pec_u.buf_y, pec_u.len_h)
+  //    NB: a jumbo frame's mug covers data that isn't here
+  //
+  pac_u->hed_u.mug_h = ( ech_u->jum_t
+                         ? ech_u->jum_h
+                         : u3r_mug_bytes(pec_u.buf_y, pec_u.len_h) )
                      & 0xFFFFF;
   _mesa_etch_head(ech_u, &pac_u->hed_u);
 
@@ -895,7 +928,10 @@ _mesa_sift_pact(u3_sifter* sif_u, u3_mesa_pact* pac_u)
     }
   }
 
-  if ( !sif_u->err_c )
+  //  a jumbo frame's mug covers data that isn't here: it's ours, from
+  //  mars, and isn't checked
+  //
+  if ( !sif_u->err_c && !sif_u->jum_t )
   {
     c3_h mug_h = u3r_mug_bytes(mug_y, pre_h - sif_u->rem_h)
                & 0xFFFFF;
@@ -930,6 +966,45 @@ mesa_etch_pact_to_buf(c3_y* buf_y, c3_h cap_h, u3_mesa_pact *pac_u) {
     _mesa_check_pacts_equal(&poc_u, pac_u);
     mesa_free_pact(&poc_u);
   #endif
+
+  return ech_u.len_h;
+}
+
+/* mesa_sift_jumbo(): sift a jumbo frame up to its data (see mesa.h).
+*/
+c3_c*
+mesa_sift_jumbo(u3_mesa_pact *pac_u, c3_y* buf_y, c3_h len_h,
+                c3_d* dat_d, c3_d* off_d)
+{
+  u3_sifter sif_u;
+
+  sifter_init(&sif_u, buf_y, len_h);
+  sif_u.jum_t = 1;
+
+  _mesa_sift_pact(&sif_u, pac_u);
+
+  if ( !sif_u.err_c && (PACT_PAGE != pac_u->hed_u.typ_y) ) {
+    _sift_fail(&sif_u, "jumbo frame is not a page");
+  }
+
+  *dat_d = sif_u.jum_d;
+  *off_d = (c3_d)(sif_u.buf_y - buf_y);
+  return sif_u.err_c;
+}
+
+/* mesa_etch_jumbo(): etch a jumbo frame up to its data (see mesa.h).
+*/
+c3_h
+mesa_etch_jumbo(c3_y* buf_y, c3_h cap_h, u3_mesa_pact *pac_u,
+                c3_d dat_d, c3_h mug_h)
+{
+  u3_etcher ech_u;
+
+  etcher_init(&ech_u, buf_y, cap_h);
+  ech_u.jum_t = 1;
+  ech_u.jum_d = dat_d;
+  ech_u.jum_h = mug_h;
+  _mesa_etch_pact(&ech_u, pac_u);
 
   return ech_u.len_h;
 }

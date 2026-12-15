@@ -1105,6 +1105,57 @@ _far_clone(const c3_c* old_c, const c3_c* new_c)
 #endif
 }
 
+/* _far_work_hash(): [wok_u] holds a whole file, open: name it by its
+**   bytes, less its trailing zeros, which aren't an atom's.
+*/
+static c3_o
+_far_work_hash(struct _u3f_work* wok_u, u3f_span* spa_u, c3_m* mug_m)
+{
+  c3_y buf_y[_far_wind];
+  c3_i fid_i = wok_u->fid_i;
+  {
+    struct stat buf_u;
+    c3_d        off_d = 0;
+    c3_d        len_d, zer_d = 0;
+
+    if ( 0 != fstat(fid_i, &buf_u) ) {
+      _far_work_end(wok_u, c3y);
+      return c3n;
+    }
+    len_d = (c3_d)buf_u.st_size;
+
+    blake3_hasher_init(&wok_u->has_u);
+    _far_murk_init(&wok_u->mur_u, 0xcafebabe);
+
+    while ( off_d < len_d ) {
+      c3_d now_d = c3_min(len_d - off_d, sizeof(buf_y));
+      c3_d tal_d, dat_d;
+
+      if ( c3n == _far_pread(fid_i, buf_y, now_d, off_d) ) {
+        _far_work_end(wok_u, c3y);
+        return c3n;
+      }
+
+      tal_d = _far_tail(buf_y, now_d);
+      dat_d = now_d - tal_d;
+
+      if ( dat_d ) {
+        wok_u->zer_d = zer_d;
+        _far_pour_zero(wok_u);
+        zer_d = 0;
+
+        blake3_hasher_update(&wok_u->has_u, buf_y, dat_d);
+        _far_murk_add(&wok_u->mur_u, buf_y, dat_d);
+        wok_u->len_d += dat_d;
+      }
+      zer_d += tal_d;
+      off_d += now_d;
+    }
+  }
+
+  return u3f_pour_mint(wok_u, spa_u, mug_m);
+}
+
 /* u3f_file(): a file of the host's, as a file of the store.
 */
 c3_o
@@ -1113,7 +1164,6 @@ u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
   c3_y              buf_y[_far_wind];
   struct _u3f_work* wok_u;
   c3_o              clo_o;
-  c3_i              fid_i;
 
   if ( !_far_tmp_c ) {
     return c3n;
@@ -1184,50 +1234,38 @@ u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
     return c3n;
   }
 
-  //  hash the clone; its trailing zeros aren't the atom's
-  //
-  fid_i = wok_u->fid_i;
-  {
-    struct stat buf_u;
-    c3_d        off_d = 0;
-    c3_d        len_d, zer_d = 0;
+  return _far_work_hash(wok_u, spa_u, mug_m);
+}
 
-    if ( 0 != fstat(fid_i, &buf_u) ) {
-      _far_work_end(wok_u, c3y);
-      return c3n;
-    }
-    len_d = (c3_d)buf_u.st_size;
+/* u3f_take(): the host's file [pax_c], which must be on the store's
+**   filesystem, becomes a file of the store: moved, not copied.
+*/
+c3_o
+u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
+{
+  struct _u3f_work* wok_u;
 
-    blake3_hasher_init(&wok_u->has_u);
-    _far_murk_init(&wok_u->mur_u, 0xcafebabe);
-
-    while ( off_d < len_d ) {
-      c3_d now_d = c3_min(len_d - off_d, sizeof(buf_y));
-      c3_d tal_d, dat_d;
-
-      if ( c3n == _far_pread(fid_i, buf_y, now_d, off_d) ) {
-        _far_work_end(wok_u, c3y);
-        return c3n;
-      }
-
-      tal_d = _far_tail(buf_y, now_d);
-      dat_d = now_d - tal_d;
-
-      if ( dat_d ) {
-        wok_u->zer_d = zer_d;
-        _far_pour_zero(wok_u);
-        zer_d = 0;
-
-        blake3_hasher_update(&wok_u->has_u, buf_y, dat_d);
-        _far_murk_add(&wok_u->mur_u, buf_y, dat_d);
-        wok_u->len_d += dat_d;
-      }
-      zer_d += tal_d;
-      off_d += now_d;
-    }
+  if ( !_far_tmp_c ) {
+    return c3n;
   }
 
-  return u3f_pour_mint(wok_u, spa_u, mug_m);
+  wok_u = _far_work_new();
+
+  u3m_hold();
+  wok_u->pax_c = _far_temp_path();
+
+  if ( 0 == c3_rename(pax_c, wok_u->pax_c) ) {
+    chmod(wok_u->pax_c, 0600);
+    wok_u->fid_i = c3_open(wok_u->pax_c, O_RDWR | O_CLOEXEC);
+  }
+  u3m_hold_done();
+
+  if ( -1 == wok_u->fid_i ) {
+    fprintf(stderr, "far: take %s: %s\r\n", pax_c, strerror(errno));
+    _far_work_end(wok_u, c3n);
+    return c3n;
+  }
+  return _far_work_hash(wok_u, spa_u, mug_m);
 }
 
 /* u3f_keep(): the file [rut_y] is to outlast u3f_tidy().
@@ -1794,6 +1832,60 @@ u3f_mug_path(const c3_c* pax_c)
 
   _far_work_end(wok_u, c3n);
   return mug_m;
+}
+
+/* u3f_mug_fd(): the mug of the atom that is [pre_d] bytes at [pre_y]
+**   and then [len_d] bytes at [off_d] of the open file [fid_i]; 0 if
+**   they can't be read.
+*/
+c3_m
+u3f_mug_fd(const c3_y* pre_y, c3_d pre_d, c3_i fid_i, c3_d off_d, c3_d len_d)
+{
+  c3_y buf_y[_far_wind];
+  c3_h syd_h = 0xcafebabe;
+  c3_w i_w;
+
+  //  an atom doesn't end in zeros
+  //
+  while ( len_d ) {
+    c3_d now_d = c3_min(len_d, (c3_d)4096);
+    c3_d zer_d;
+
+    if ( c3n == _far_pread(fid_i, buf_y, now_d, off_d + len_d - now_d) ) {
+      return 0;
+    }
+    zer_d  = _far_tail(buf_y, now_d);
+    len_d -= zer_d;
+
+    if ( zer_d < now_d ) break;
+  }
+  if ( !len_d ) {
+    pre_d -= _far_tail(pre_y, pre_d);
+  }
+
+  for ( i_w = 0; i_w < 8; i_w++, syd_h++ ) {
+    _far_murk mur_u;
+    c3_d      red_d = 0;
+    c3_m      mug_m;
+
+    _far_murk_init(&mur_u, syd_h);
+    _far_murk_add(&mur_u, pre_y, pre_d);
+
+    while ( red_d < len_d ) {
+      c3_d now_d = c3_min(len_d - red_d, sizeof(buf_y));
+
+      if ( c3n == _far_pread(fid_i, buf_y, now_d, off_d + red_d) ) {
+        return 0;
+      }
+      _far_murk_add(&mur_u, buf_y, now_d);
+      red_d += now_d;
+    }
+
+    if ( (mug_m = _far_murk_done(&mur_u)) ) {
+      return mug_m;
+    }
+  }
+  return 0x7fff;
 }
 
 /* u3f_sing(): c3y if the two are the same bytes.
