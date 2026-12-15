@@ -566,6 +566,7 @@
             c3_d           tim_d;               //  nanoseconds in the write
             c3_y*          byt_y[100];          //  array of bytes
             size_t         siz_i[100];          //  array of lengths
+            u3f_debt*      far_u;               //  far files to sync first
           } sav_u;
         } u3_disk;
 

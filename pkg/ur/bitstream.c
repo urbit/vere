@@ -980,6 +980,18 @@ ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt)
   _bsw_mat_bytes(bsw, 1, 0, len, byt);
 }
 
+void
+ur_bsw_atom_far(ur_bsw_t *bsw, uint64_t len, uint64_t bits, const uint8_t *byt)
+{
+  uint8_t nel = ur_met0_64(len);
+
+  _bsw_need(bsw);
+  _bsw_put(bsw, 1, 0);
+  _bsw_bex_unsafe(bsw, nel);
+  _bsw_put64(bsw, nel - 1, len & _mask(nel - 1));
+  _bsw_bytes(bsw, bits, byt);
+}
+
 //  NB: words in memory are bytes in order on a little-endian host
 //
 void

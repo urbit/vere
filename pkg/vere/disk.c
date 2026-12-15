@@ -109,6 +109,18 @@ _disk_commit_cb(uv_work_t* ted_u)
   u3_disk* log_u = ted_u->data;
   c3_d     bef_d = uv_hrtime();
 
+  //  the files the events name are on disk before the events are
+  //
+  if (  log_u->sav_u.far_u
+     && (c3n == u3f_sync_work(log_u->sav_u.far_u)) )
+  {
+    log_u->sav_u.far_u = 0;
+    log_u->sav_u.ret_o = c3n;
+    log_u->sav_u.tim_d = uv_hrtime() - bef_d;
+    return;
+  }
+  log_u->sav_u.far_u = 0;
+
   log_u->sav_u.ret_o = u3_lmdb_save(log_u->mdb_u,
                                     log_u->sav_u.eve_d,
                                     log_u->sav_u.len_d,
@@ -127,11 +139,33 @@ _disk_commit_start(u3_disk* log_u)
 {
   u3_assert( c3n == log_u->sav_u.ted_o );
   log_u->sav_u.ted_o = c3y;
+  log_u->sav_u.far_u = u3f_sync_plan();
 
   //  queue asynchronous work to happen on another thread
   //
   uv_queue_work(u3L, &log_u->sav_u.ted_u, _disk_commit_cb,
                                           _disk_commit_after_cb);
+}
+
+/* _disk_far_home(): the epoch's far files (see far.h) are in its
+**   folder; temporaries, emptied the first time, in the pier's.
+*/
+static void
+_disk_far_home(u3_disk* log_u)
+{
+  c3_c pax_c[8193];
+
+  if ( c3n == u3f_live() ) {
+    const c3_c* min_c = getenv("U3_FAR_MIN");
+
+    snprintf(pax_c, sizeof(pax_c), "%s/.urb/far/mars", log_u->dir_u->pax_c);
+    u3f_init(pax_c, c3y);
+    u3f_Min_d = min_c ? strtoull(min_c, 0, 0) : u3f_min_default;
+  }
+
+  snprintf(pax_c, sizeof(pax_c), "%s/0i%" PRIc3_d "/far",
+           log_u->com_u->pax_c, log_u->epo_d);
+  u3f_home(pax_c);
 }
 
 /* u3_disk_etch(): serialize an event for persistence. RETAIN [eve]
@@ -157,7 +191,7 @@ u3_disk_etch(u3_disk* log_u,
     c3_d  len_d;
     c3_y* mat_y;
 
-    u3s_jam_xeno(eve, &len_d, &mat_y);
+    u3s_jam_xeno_far(eve, &len_d, &mat_y);
 
     len_i = 4 + len_d;
     dat_y = c3_malloc(len_i);
@@ -360,9 +394,19 @@ u3_disk_sift(u3_disk* log_u,
          ^ (dat_y[2] << 16)
          ^ (dat_y[3] << 24);
 
-  //  XX u3m_soft?
+  //  far atoms are in the log by name (see u3_disk_etch())
   //
-  *job = u3ke_cue(u3i_bytes(len_i - 4, dat_y + 4));
+  {
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+
+    u3s_cue_xeno_far(sil_u, 1);
+    *job = u3s_cue_xeno_with(sil_u, len_i - 4, dat_y + 4);
+    u3s_cue_xeno_done(sil_u);
+
+    if ( u3_none == *job ) {
+      return c3n;
+    }
+  }
 
 #ifdef DISK_TRACE_CUE
   u3t_event_trace("disk sift", 'E');
@@ -1104,6 +1148,24 @@ _disk_epoc_zero(c3_c* pax_c)
   return c3n;
 }
 
+/* _cd_far: an epoch's far files, on their way to the next.
+*/
+struct _cd_far {
+  c3_c old_c[8193];
+  c3_c new_c[8193];
+  c3_o ret_o;
+};
+
+static void
+_disk_far_link(const c3_y* rut_y, c3_d num_d, void* ptr_v)
+{
+  struct _cd_far* far_u = ptr_v;
+
+  if ( c3n == u3f_link(rut_y, far_u->old_c, far_u->new_c) ) {
+    far_u->ret_o = c3n;
+  }
+}
+
 /* _disk_epoc_roll: epoch rollover.
 */
 static c3_o
@@ -1136,6 +1198,50 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   if ( c3n == u3e_backup(chk_c, epo_c, c3y) ) {
     fprintf(stderr, "disk: copy epoch snapshot failed\r\n");
     goto fail1;
+  }
+
+  //  the far files the state names go on to the new epoch, by link:
+  //  what the old epoch held beside them ends with it. with no loom to
+  //  ask, all of them go
+  //
+  {
+    struct _cd_far far_u;
+
+    snprintf(far_u.old_c, sizeof(far_u.old_c), "%s/0i%" PRIc3_d "/far",
+             log_u->com_u->pax_c, lat_d);
+    snprintf(far_u.new_c, sizeof(far_u.new_c), "%s/far", epo_c);
+    far_u.ret_o = c3y;
+
+    if ( (0 != c3_mkdir(far_u.new_c, 0700)) && (EEXIST != errno) ) {
+      fprintf(stderr, "disk: create %s failed: %s\r\n",
+                      far_u.new_c, strerror(errno));
+      goto fail1;
+    }
+
+    if ( u3H ) {
+      u3a_far_each(_disk_far_link, &far_u);
+    }
+    else {
+      far_u.ret_o = u3f_link_all(far_u.old_c, far_u.new_c);
+    }
+
+#ifndef U3_OS_windows
+    {
+      c3_i far_i = c3_open(far_u.new_c, O_RDONLY);
+
+      if ( (-1 == far_i) || (-1 == c3_sync(far_i)) ) {
+        far_u.ret_o = c3n;
+      }
+      if ( -1 != far_i ) close(far_i);
+    }
+#endif
+
+    if ( c3n == far_u.ret_o ) {
+      fprintf(stderr, "disk: link far files to epoch %" PRIc3_d " failed\r\n",
+                      epo_d);
+      u3f_wipe(far_u.new_c);
+      goto fail1;
+    }
   }
 
 #ifndef U3_OS_windows
@@ -1232,6 +1338,7 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   //  load new epoch directory and set it in log_u
   log_u->epo_d = epo_d;
   log_u->ver_h = U3D_VERLAT;
+  _disk_far_home(log_u);
 
   //  success
   return c3y;
@@ -1256,6 +1363,15 @@ _disk_epoc_kill(u3_disk* log_u, c3_d epo_d)
   //  get epoch directory
   c3_c epo_c[8193];
   snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d, log_u->com_u->pax_c, epo_d);
+
+  //  its far files go with it: those the next epoch needs are linked
+  //  there (see _disk_epoc_roll())
+  {
+    c3_c far_c[8193];
+
+    snprintf(far_c, sizeof(far_c), "%s/far", epo_c);
+    u3f_wipe(far_c);
+  }
 
   //  delete files in epoch directory
   u3_dire* dir_u = u3_foil_folder(epo_c);
@@ -2249,6 +2365,7 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
   log_u->dun_d = ( 0 != las_d ) ? las_d : lat_d;
   log_u->sen_d = log_u->dun_d;
   log_u->epo_d = lat_d;
+  _disk_far_home(log_u);
 
   //  NB: by virtue of getting here, we know the *pier* version number is at least 3
   //  (ie, this is the epoch system)
@@ -2278,7 +2395,8 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
       return _epoc_good;
     } break;
 
-    case U3E_VER2: {
+    case U3E_VER2:
+    case U3E_VER3: {
       if ( u3_dlod_epoc == lod_e ) {
         c3_c chk_c[8193];
         snprintf(chk_c, 8193, "%s/.urb/chk", log_u->dir_u->pax_c);

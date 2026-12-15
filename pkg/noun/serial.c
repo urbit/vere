@@ -38,7 +38,7 @@ _cs_coin_chub(c3_d a_d)
 /* _cs_jam_xeno_atom(): encode in/direct atom in bitstream.
 */
 static inline void
-_cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
+_cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_d met_w, u3_atom a)
 {
   if ( c3y == u3a_is_cat(a) ) {
     //  XX need a ur_bsw_atom32()
@@ -50,7 +50,10 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_w met_w, u3_atom a)
     //  XX assumes little-endian
     //  XX need a ur_bsw_atom_words()
     //
-    c3_y*     byt_y = (c3_y*)vat_u->buf_w;
+    c3_d      len_d;
+    c3_y*     byt_y = u3a_atom_far(vat_u)
+                    ? (c3_y*)u3r_far_bytes(vat_u, &len_d)
+                    : (c3_y*)vat_u->buf_w;
     ur_bsw_atom_bytes(rit_u, (c3_d)met_w, byt_y);
   }
 }
@@ -82,7 +85,7 @@ _cs_jam_xeno_atom(u3_atom a, void* ptr_v)
   _jam_xeno_t* jam_u = ptr_v;
   ur_bsw_t*    rit_u = &(jam_u->rit_u);
   u3_weak        bak = u3h_git(jam_u->har_p, a);
-  c3_w         met_w = u3r_met(0, a);
+  c3_d         met_w = u3r_met_d(0, a);
 
   if ( u3_none == bak ) {
     u3h_put(jam_u->har_p, a, _cs_coin_chub(rit_u->bits));
@@ -157,8 +160,97 @@ typedef struct {
   c3_w          cap_w;  //  slots, a power of two
   c3_w          len_w;  //  slots filled
   c3_t          val_t;  //  keyed by value
+  c3_t          far_t;  //  far atoms by name
   ur_bsw_t      rit_u;  //  output
 } _cs_jam_back;
+
+/*  far atoms by name, for u3s_jam_xeno_far() and u3s_ram_xeno_far():
+**  what the king and mars send each other, and what the event log
+**  holds (see far.h).
+**
+**    a far atom is written as an atom whose length is _cs_far_bit plus
+**    the bits that follow it: its mug (4 bytes, 0 if it isn't known),
+**    then its u3a_far. no atom is that long, so a cue that isn't told
+**    to expect one (u3s_cue_xeno_far()) fails on it. its files are
+**    kept (u3f_keep()), for whoever reads the name.
+*/
+#define _cs_far_bit  (1ULL << 62)
+#define _cs_far_max  (4 + sizeof(u3a_far) + (u3f_span_max * sizeof(u3f_span)))
+
+/* _cs_jam_far(): encode a far atom by name.
+*/
+static void
+_cs_jam_far(ur_bsw_t* rit_u, u3a_atom* vat_u)
+{
+  u3a_far* far_u = u3a_far_of(vat_u);
+  c3_w     num_w = (c3_w)far_u->num_d;
+  c3_d     len_d = 4 + sizeof(*far_u) + (num_w * sizeof(u3f_span));
+  c3_y     buf_y[_cs_far_max];
+  c3_h     mug_h = (c3_h)vat_u->mug_w;
+  c3_w     i_w;
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    static const c3_y zer_y[u3f_root_len];
+
+    if (  (0 != memcmp(far_u->spa_u[i_w].rut_y, zer_y, u3f_root_len))
+       && (c3n == u3f_keep(far_u->spa_u[i_w].rut_y)) )
+    {
+      u3m_bail(c3__fail);
+    }
+  }
+
+  memcpy(buf_y, &mug_h, 4);
+  memcpy(buf_y + 4, far_u, len_d - 4);
+
+  ur_bsw_atom_far(rit_u, _cs_far_bit | (len_d << 3), len_d << 3, buf_y);
+}
+
+/* _cs_cue_far(): the far atom named by the [bit_d] bits at [buf_y];
+**   u3_none if they aren't a name, or a file isn't there.
+*/
+static u3_weak
+_cs_cue_far(const c3_y* buf_y, c3_d bit_d)
+{
+  c3_d     len_d = bit_d >> 3;
+  u3a_far  far_u;
+  u3f_span spa_u[u3f_span_max];
+  c3_h     mug_h;
+  c3_w     i_w;
+
+  if (  (bit_d & 7)
+     || (len_d < (4 + sizeof(far_u) + sizeof(u3f_span)))
+     || (len_d > _cs_far_max) )
+  {
+    return u3_none;
+  }
+
+  memcpy(&mug_h, buf_y, 4);
+  memcpy(&far_u, buf_y + 4, sizeof(far_u));
+
+  if (  !far_u.num_d
+     || (far_u.num_d > u3f_span_max)
+     || (len_d != (4 + sizeof(far_u) + (far_u.num_d * sizeof(u3f_span))))
+     || (mug_h >> 31) )
+  {
+    return u3_none;
+  }
+
+  memcpy(spa_u, buf_y + 4 + sizeof(far_u), far_u.num_d * sizeof(u3f_span));
+
+  if (  (far_u.len_d != u3f_size(spa_u, (c3_w)far_u.num_d))
+     || (far_u.len_d <= sizeof(c3_w)) )
+  {
+    return u3_none;
+  }
+
+  for ( i_w = 0; i_w < far_u.num_d; i_w++ ) {
+    if ( c3n == u3f_have(&spa_u[i_w]) ) {
+      return u3_none;
+    }
+  }
+
+  return u3a_far_make(spa_u, (c3_w)far_u.num_d, mug_h);
+}
 
 #define _CS_JAM_SLOTS  (1 << 10)
 
@@ -279,9 +371,23 @@ static inline void
 _cs_jam_back_atom(_cs_jam_back* jam_u, u3_atom a)
 {
   ur_bsw_t* rit_u = &(jam_u->rit_u);
-  c3_w      met_w = u3r_met(0, a);
-  c3_d      bak_d = _cs_jam_look(jam_u, a);
+  c3_d      met_w;
+  c3_d      bak_d;
   c3_w      bak_w;
+
+  //  never by reference: a name is short, and finding an equal atom
+  //  could mean reading both
+  //
+  if (  jam_u->far_t
+     && (c3y == u3a_is_pug(a))
+     && u3a_atom_far((u3a_atom*)u3a_to_ptr(a)) )
+  {
+    _cs_jam_far(rit_u, u3a_to_ptr(a));
+    return;
+  }
+
+  met_w = u3r_met_d(0, a);
+  bak_d = _cs_jam_look(jam_u, a);
 
   if ( bak_d ) {
     bak_d--;
@@ -363,12 +469,15 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
   }
 }
 
-/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
+/* _cs_jam_xeno(): jam with off-loom buffer (re-)allocation, far atoms
+**   by name if [far_t].
 */
-c3_d
-u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+static c3_d
+_cs_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y, c3_t far_t)
 {
   _cs_jam_back jam_u = {0};
+
+  jam_u.far_t = far_t;
 
   //  a road of its own, for what its comparisons unify (see above), and
   //  nothing else: the jam takes no memory from it. no trap: a bail
@@ -389,13 +498,31 @@ u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
 }
 
-/* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
+/* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation.
 */
 c3_d
-u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  return _cs_jam_xeno(a, len_d, byt_y, 0);
+}
+
+/* u3s_jam_xeno_far(): the same, far atoms by name.
+*/
+c3_d
+u3s_jam_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  return _cs_jam_xeno(a, len_d, byt_y, 1);
+}
+
+/* _cs_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation,
+**   far atoms by name if [far_t].
+*/
+static c3_d
+_cs_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y, c3_t far_t)
 {
   _cs_jam_back jam_u = {0};
 
+  jam_u.far_t = far_t;
   jam_u.cap_w = _CS_JAM_SLOTS;
   jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
   ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
@@ -405,6 +532,22 @@ u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   c3_free(jam_u.tab_u);
 
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+/* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
+*/
+c3_d
+u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  return _cs_ram_xeno(a, len_d, byt_y, 0);
+}
+
+/* u3s_ram_xeno_far(): the same, far atoms by name.
+*/
+c3_d
+u3s_ram_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y)
+{
+  return _cs_ram_xeno(a, len_d, byt_y, 1);
 }
 
 /* _cs_jam_slab_pour(): make room in the slab under a sink.
@@ -650,12 +793,18 @@ typedef struct _cue_frame_s {
   c3_d  bit_d;
 } _cue_frame_t;
 
+struct _u3_cue_xeno {
+  ur_dictn_t dic_u;
+  c3_t       far_t;                   //  far atoms by name are expected
+};
+
 /* _cs_cue_xeno_next(): read next value from bitstream, dictionary off-loom.
 */
 static inline ur_cue_res_e
 _cs_cue_xeno_next(u3a_pile*    pil_u,
                   ur_bsr_t*    red_u,
                   ur_dictn_t* dic_u,
+                  c3_t         far_t,
                   u3_noun*       out)
 {
   ur_root_t* rot_u = 0;
@@ -705,6 +854,23 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
                ? (u3_noun)tok_u.val
                : u3i_chub(tok_u.val);
         }
+        else if ( _cs_far_bit <= tok_u.len ) {
+          c3_d bit_d = tok_u.len ^ _cs_far_bit;
+          c3_y buf_y[_cs_far_max];
+
+          if (  !far_t
+             || (bit_d > (_cs_far_max << 3))
+             || (bit_d > ur_bsr_left(red_u)) )
+          {
+            return ur_cue_meme;
+          }
+
+          ur_bsr_bytes_any(red_u, bit_d, buf_y);
+
+          if ( u3_none == (*out = _cs_cue_far(buf_y, bit_d)) ) {
+            return ur_cue_back;
+          }
+        }
         else {
           c3_d     len_d = tok_u.len;
           c3_d     byt_d = (len_d + 0x7) >> 3;
@@ -737,9 +903,6 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
   }
 }
 
-struct _u3_cue_xeno {
-  ur_dictn_t dic_u;
-};
 
 /* _cs_cue_xeno(): cue on-loom from an open reader,
 **                 with off-loom dictionary in handle.
@@ -759,7 +922,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, sil_u->far_t, &ref);
 
   //  process cell results
   //
@@ -773,7 +936,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, sil_u->far_t, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -855,6 +1018,14 @@ u3_cue_xeno*
 u3s_cue_xeno_init(void)
 {
   return u3s_cue_xeno_init_with(ur_fib10, ur_fib11);
+}
+
+/* u3s_cue_xeno_far(): far atoms by name are expected, or aren't.
+*/
+void
+u3s_cue_xeno_far(u3_cue_xeno* sil_u, c3_t far_t)
+{
+  sil_u->far_t = far_t;
 }
 
 /* u3s_cue_xeno_init(): cue on-loom, with off-loom dictionary in handle.
@@ -1115,7 +1286,11 @@ u3s_cue_atom(u3_atom a)
    }
    else {
     u3a_atom* vat_u = u3a_to_ptr(a);
-    byt_y = (c3_y*)vat_u->buf_w;
+    c3_d      len_d;
+
+    byt_y = u3a_atom_far(vat_u)
+          ? (c3_y*)u3r_far_bytes(vat_u, &len_d)
+          : (c3_y*)vat_u->buf_w;
   }
 
   return u3s_cue_bytes((c3_d)len_w, byt_y);
@@ -1678,7 +1853,11 @@ u3s_sift_ud(u3_atom a)
    }
    else {
     u3a_atom* vat_u = u3a_to_ptr(a);
-    byt_y = (c3_y*)vat_u->buf_w;
+    c3_d      len_d;
+
+    byt_y = u3a_atom_far(vat_u)
+          ? (c3_y*)u3r_far_bytes(vat_u, &len_d)
+          : (c3_y*)vat_u->buf_w;
   }
 
   return u3s_sift_ud_bytes(len_w, byt_y);

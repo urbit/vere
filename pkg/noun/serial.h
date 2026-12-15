@@ -53,6 +53,23 @@
         c3_d
         u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
 
+      /* u3s_jam_xeno_far(), u3s_ram_xeno_far(): as u3s_jam_xeno() and
+      **   u3s_ram_xeno(), but a far atom is written as its name, and its
+      **   files are kept (see far.h): for the king, mars and the event
+      **   log, never for anything Hoon or another program reads.
+      */
+        c3_d
+        u3s_jam_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+        c3_d
+        u3s_ram_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+      /* u3s_cue_xeno_far(): far atoms by name are expected by [sil_u],
+      **   or aren't (as at first): one is otherwise a failure.
+      */
+        void
+        u3s_cue_xeno_far(u3_cue_xeno* sil_u, c3_t far_t);
+
       /* u3s_cue(): cue [a]
       */
         u3_noun
