@@ -791,6 +791,18 @@ _far_span_scan(const u3f_span* spa_u,
   return c3y;
 }
 
+/* u3f_scan(): the bytes of [num_w] spans, in order, to [fun_f]; c3n
+**   from it, or from a read, ends the scan and is produced.
+*/
+c3_o
+u3f_scan(const u3f_span* spa_u,
+         c3_w            num_w,
+         c3_o          (*fun_f)(void*, const c3_y*, c3_d),
+         void*           ptr_v)
+{
+  return _far_span_scan(spa_u, num_w, fun_f, ptr_v);
+}
+
 static c3_o
 _far_pour_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
 {
@@ -1440,21 +1452,29 @@ u3f_read(const u3f_span* spa_u,
   return c3y;
 }
 
-/* _far_maps_shed(): past the budget, let the maps' pages go: they come
-**   back from their files when next read.
+/* u3f_shed(): let the maps' pages go: they come back from their files
+**   when next read.
+*/
+void
+u3f_shed(void)
+{
+#if defined(MADV_DONTNEED) && !defined(U3_OS_windows)
+  _far_maps* map_u;
+
+  for ( map_u = _far_map_u; map_u; map_u = map_u->nex_u ) {
+    madvise(map_u->map_y, map_u->len_d, MADV_DONTNEED);
+  }
+#endif
+}
+
+/* _far_maps_shed(): past the budget, let the maps' pages go.
 */
 static void
 _far_maps_shed(void)
 {
-#if defined(MADV_DONTNEED) && !defined(U3_OS_windows)
   if ( _far_map_d > _far_shed ) {
-    _far_maps* map_u;
-
-    for ( map_u = _far_map_u; map_u; map_u = map_u->nex_u ) {
-      madvise(map_u->map_y, map_u->len_d, MADV_DONTNEED);
-    }
+    u3f_shed();
   }
-#endif
 }
 
 /* _far_map_file(): the file [rut_y], mapped read-only until u3f_tidy().
@@ -1892,7 +1912,10 @@ u3f_cat(u3f_span* spa_u, c3_w num_w)
   //  pour the smallest run together
   //
   if ( out_w > u3f_span_max ) {
-    c3_w      run_w = 1 + (out_w - u3f_span_max);
+    //  a run long enough that what replaces it, a file and the zeros
+    //  it ended in, leaves no more than the most
+    //
+    c3_w      run_w = 2 + (out_w - u3f_span_max);
     c3_w      bes_w = 0;
     c3_d      bes_d = ~0ULL;
     u3f_pour* por_u;

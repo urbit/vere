@@ -217,6 +217,22 @@
                  c3_d            len_d,
                  c3_y*           buf_y);
 
+      /* u3f_scan(): the bytes of [num_w] spans, in order, to [fun_f],
+      **   a piece at a time; c3n from it, or from a read, ends the scan
+      **   and is produced.
+      */
+        c3_o
+        u3f_scan(const u3f_span* spa_u,
+                 c3_w            num_w,
+                 c3_o          (*fun_f)(void*, const c3_y*, c3_d),
+                 void*           ptr_v);
+
+      /* u3f_shed(): let the maps' pages go: they come back from their
+      **   files when next read. after reading much of one.
+      */
+        void
+        u3f_shed(void);
+
       /* u3f_have(): c3y if the bytes of [spa_u] are there to read.
       */
         c3_o

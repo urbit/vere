@@ -30,6 +30,12 @@
         c3_d
         u3s_jam(u3i_slab* sab_u, u3_noun a);
 
+      /* u3s_jam_mint(): the jam of [a]: +jam. a result long enough to
+      **   be far is written as it's made, and never held.
+      */
+        u3_atom
+        u3s_jam_mint(u3_noun a);
+
       /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation: +jam's
       **                 bytes. it takes no references, and leaves
       **                 nothing on the caller's road but the mugs and

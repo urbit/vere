@@ -1007,6 +1007,41 @@ u3r_met(c3_y  a_y,
   return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
 }
 
+/* u3r_bytes_lend(): the first [len_d] bytes of [a], in place if they
+**   are all there.
+*/
+const c3_y*
+u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y)
+{
+  *fre_y = 0;
+
+  if ( c3y == u3a_is_pug(a) ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    if ( u3a_atom_far(vat_u) ) {
+      c3_d        hav_d;
+      const c3_y* byt_y = u3r_far_bytes(vat_u, &hav_d);
+
+      //  zeros follow them to an 8-byte boundary (see u3f_flat())
+      //
+      if ( len_d <= ((hav_d + 7) & ~7ULL) ) {
+        return byt_y;
+      }
+    }
+    else if ( len_d <= ((c3_d)vat_u->len_w * sizeof(c3_w)) ) {
+      return (const c3_y*)vat_u->buf_w;
+    }
+  }
+
+  if ( len_d > c3_w_max ) {
+    u3m_bail(c3__fail);
+  }
+
+  *fre_y = u3a_malloc((c3_w)len_d);
+  u3r_bytes(0, (c3_w)len_d, *fre_y, a);
+  return *fre_y;
+}
+
 /* u3r_met_d(): as u3r_met(), whatever the length.
 */
 c3_d

@@ -26,6 +26,9 @@
         .murmur3 = .{
             .path = "../../ext/murmur3",
         },
+        .nettle = .{
+            .path = "../../ext/nettle",
+        },
         .openssl = .{
             .path = "../../ext/openssl",
         },

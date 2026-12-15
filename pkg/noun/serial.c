@@ -35,6 +35,24 @@ _cs_coin_chub(c3_d a_d)
   return ( ((c3_d)u3a_direct_max) >= a_d ) ? a_d : u3i_chubs(1, &a_d);
 }
 
+/* _cs_jam_far_scan(): the next bytes of a far atom's bits.
+*/
+typedef struct {
+  ur_bsw_t* rit_u;
+  c3_d      bit_d;                    //  bits to go
+} _cs_jam_far_t;
+
+static c3_o
+_cs_jam_far_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
+{
+  _cs_jam_far_t* jaf_u = ptr_v;
+  c3_d           bit_d = c3_min(jaf_u->bit_d, len_d << 3);
+
+  ur_bsw_bytes(jaf_u->rit_u, bit_d, byt_y);
+  jaf_u->bit_d -= bit_d;
+  return c3y;
+}
+
 /* _cs_jam_xeno_atom(): encode in/direct atom in bitstream.
 */
 static inline void
@@ -50,10 +68,23 @@ _cs_jam_bsw_atom(ur_bsw_t* rit_u, c3_d met_w, u3_atom a)
     //  XX assumes little-endian
     //  XX need a ur_bsw_atom_words()
     //
-    c3_d      len_d;
-    c3_y*     byt_y = u3a_atom_far(vat_u)
-                    ? (c3_y*)u3r_far_bytes(vat_u, &len_d)
-                    : (c3_y*)vat_u->buf_w;
+    c3_y*     byt_y = (c3_y*)vat_u->buf_w;
+
+    //  a far atom's bytes are read a piece at a time
+    //
+    if ( u3a_atom_far(vat_u) ) {
+      u3a_far*    far_u = u3a_far_of(vat_u);
+      _cs_jam_far_t jaf_u = { rit_u, met_w };
+
+      ur_bsw_atom_far(rit_u, met_w, 0, 0);
+
+      if ( c3n == u3f_scan(far_u->spa_u, (c3_w)far_u->num_d,
+                           _cs_jam_far_scan, &jaf_u) )
+      {
+        u3m_bail(c3__fail);
+      }
+      return;
+    }
     ur_bsw_atom_bytes(rit_u, (c3_d)met_w, byt_y);
   }
 }
@@ -629,6 +660,95 @@ u3s_jam(u3i_slab* sab_u, u3_noun a)
   }
 
   return bit_d;
+}
+
+/* _cs_jam_mint: a jam into a slab that, once it would be long enough
+**   to be far, is the window of a pour.
+*/
+typedef struct {
+  u3i_slab  sab_u;
+  u3f_pour* por_u;
+} _cs_jam_mint;
+
+static void
+_cs_jam_mint_pour(ur_sink_t* sik_u, c3_d wan_d)
+{
+  _cs_jam_mint* min_u = sik_u->ptr;
+  u3i_slab*     sab_u = &min_u->sab_u;
+  c3_d          fil_d = (c3_d)(sik_u->cursor - sik_u->start);
+  c3_d          siz_d = (c3_d)(sik_u->end - sik_u->start);
+
+  //  a file, if growing the slab would make it one; then it grows no
+  //  more, and what's in it goes to the file whenever it fills
+  //
+  if (  !min_u->por_u
+     && !sab_u->_._far_u.wok_u
+     && _(u3a_far_fits(siz_d + (siz_d >> 1) + ur_sink_min)) )
+  {
+    if ( !(min_u->por_u = u3f_pour_open()) ) {
+      u3m_bail(c3__meme);
+    }
+  }
+
+  if ( min_u->por_u ) {
+    if ( c3n == u3f_pour_add(min_u->por_u, sik_u->start, fil_d) ) {
+      u3m_bail(c3__meme);
+    }
+    sik_u->base  += fil_d;
+    sik_u->cursor = sik_u->start;
+    return;
+  }
+
+  sik_u->ptr = sab_u;
+  _cs_jam_slab_pour(sik_u, wan_d);
+  sik_u->ptr = min_u;
+}
+
+/* u3s_jam_mint(): the jam of [a]: +jam.
+*/
+u3_atom
+u3s_jam_mint(u3_noun a)
+{
+  _jam_xeno_t  jam_u = {0};
+  _cs_jam_mint min_u = {0};
+  ur_sink_t    sik_u = {0};
+  u3i_slab*    sab_u = &min_u.sab_u;
+  c3_d         fil_d;
+
+  u3i_slab_bare(sab_u, 3, 2 * ur_sink_min);
+
+  sik_u.start = sik_u.cursor = sab_u->buf_y;
+  sik_u.end   = sik_u.start + ((c3_z)sab_u->len_w * u3a_word_bytes);
+  sik_u.pour  = _cs_jam_mint_pour;
+  sik_u.ptr   = &min_u;
+  sik_u.fd    = -1;
+
+  ur_bsw_open(&jam_u.rit_u, &sik_u);
+  jam_u.har_p = u3h_new();
+
+  u3a_walk_fore(a, &jam_u, _cs_jam_xeno_atom, _cs_jam_xeno_cell);
+
+  u3h_free(jam_u.har_p);
+
+  ur_bsw_shut(&jam_u.rit_u);
+  fil_d = (c3_d)(sik_u.cursor - sik_u.start);
+
+  if ( min_u.por_u ) {
+    if ( c3n == u3f_pour_add(min_u.por_u, sik_u.start, fil_d) ) {
+      return u3m_bail(c3__meme);
+    }
+    u3i_slab_free(sab_u);
+    return u3i_pour(min_u.por_u);
+  }
+
+  {
+    c3_w wor_w = (c3_w)((fil_d + (u3a_word_bytes - 1)) / u3a_word_bytes);
+
+    memset(sab_u->buf_y + fil_d, 0,
+           ((c3_z)wor_w * u3a_word_bytes) - (c3_z)fil_d);
+    sab_u->len_w = wor_w;
+  }
+  return u3i_slab_mint(sab_u);
 }
 
 /* _cs_cue: stack frame for tracking intermediate cell results

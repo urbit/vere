@@ -174,6 +174,38 @@
           return pek_u;
         }
 
+      /* u3r_is_far(): true if [a] is a far atom (see u3a_far).
+      */
+        static inline c3_t
+        u3r_is_far(u3_noun a)
+        {
+          return (c3y == u3a_is_pug(a))
+              && u3a_atom_far((u3a_atom*)u3a_to_ptr(a));
+        }
+
+      /* u3r_bloq_bytes(): the bytes of [num] blocks of size [a_g],
+      **   which is 3 or more, at [byt_d]. false if they're more than
+      **   could be counted: [byt_d] is then more than any atom has.
+      */
+        c3_o
+        u3r_safe_chub(u3_noun dat, c3_d* out_d);
+
+        static inline c3_t
+        u3r_bloq_bytes(c3_g a_g, u3_atom num, c3_d* byt_d)
+        {
+          c3_y sif_y = a_g - 3;
+          c3_d num_d;
+
+          if (  (c3n == u3r_safe_chub(num, &num_d))
+             || (num_d > ((c3_d_max >> 1) >> sif_y)) )
+          {
+            *byt_d = c3_d_max >> 1;
+            return 0;
+          }
+          *byt_d = num_d << sif_y;
+          return 1;
+        }
+
       /* u3r_bytes_peek(): the bytes of [vat_u], wherever they are: as
       **   u3r_look().
       */
@@ -187,6 +219,15 @@
           }
           return (const c3_y*)vat_u->buf_w;
         }
+
+      /* u3r_bytes_lend(): the first [len_d] bytes of [a], zeros past
+      **   its end: where they are, if they're all there to read, and
+      **   else in an allocation, which is set at [fre_y] for the caller
+      **   to u3a_free(). what's lent is good while [a] is, and the
+      **   event (see u3f_tidy()).
+      */
+        const c3_y*
+        u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y);
 
       /* u3r_met_d(): as u3r_met(), whatever the length.
       */
