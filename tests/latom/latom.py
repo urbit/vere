@@ -15,7 +15,7 @@ serf, and the growth of the event log.
 Only the standard library and `curl` are needed. One run at a time: fake
 galaxies use fixed ames ports.
 """
-import argparse, http.server, json, os, shutil, signal, socket, subprocess
+import argparse, hashlib, http.server, json, os, shutil, signal, socket, subprocess
 import sys, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -231,13 +231,43 @@ class Ship:
                                      stdout=self.logf, stderr=subprocess.STDOUT,
                                      start_new_session=True)
 
+    def start(self):
+        """start the ship again from its pier."""
+        cmd = [self.args.bin, '-t', self.pier] + self.args.urbit_arg
+        self.logf = open(self.log, 'ab')
+        self.logf.write(b'\n---- start ----\n')
+        self.logf.flush()
+        self.mark = os.path.getsize(self.log)
+        self.king = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                     stdout=self.logf, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+
+    def tool(self, *sub, timeout=900):
+        """run a subcommand (roll, chop, ...) on the stopped pier."""
+        r = subprocess.run([self.args.bin] + list(sub) + [self.pier],
+                           capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            raise RuntimeError('urbit %s: exit %d: %s' %
+                               (sub[0], r.returncode, (r.stdout + r.stderr).strip()[-200:]))
+        return r.stdout + r.stderr
+
+    def epochs(self):
+        """{epoch number: set of far file names} for the pier's epochs."""
+        log = os.path.join(self.pier, '.urb', 'log')
+        out = {}
+        for d in os.listdir(log):
+            if d.startswith('0i'):
+                far = os.path.join(log, d, 'far')
+                out[int(d[2:])] = set(os.listdir(far)) if os.path.isdir(far) else set()
+        return out
+
     def wait_live(self, timeout=300):
         end = time.time() + timeout
         while time.time() < end:
             if self.king.poll() is not None:
                 raise Dead('%s exited during boot' % self.name)
             try:
-                txt = open(self.log, 'rb').read()
+                txt = open(self.log, 'rb').read()[getattr(self, 'mark', 0):]
             except OSError:
                 txt = b''
             if b'): live' in txt and os.path.exists(self.ports_file()):
@@ -322,9 +352,11 @@ class Ship:
         try:
             tot, chunks = jam_chunks((7, (cord('fyrd'), (cord('base'), (cord(thread),
                                       (cord('noun'), (cord('noun'), arg)))))))
+            # a length past 32 bits has the tag 1 and 8 bytes
             if tot >= (1 << 32):
-                raise OverflowError('a %d-byte message does not fit the 32-bit frame length' % tot)
-            s.sendall(b'\x00' + tot.to_bytes(4, 'little'))
+                s.sendall(b'\x01' + tot.to_bytes(8, 'little'))
+            else:
+                s.sendall(b'\x00' + tot.to_bytes(4, 'little'))
             for chunk in chunks:
                 s.sendall(chunk)
 
@@ -337,6 +369,8 @@ class Ship:
                     d += x
                 return bytes(d)
             hed = rd(5)
+            if hed[0] == 1:
+                hed += rd(4)
             lef = int.from_bytes(hed[1:], 'little')
             # keep the front of the reply, count the rest: a large product
             # is the last thing in it, and only its length is wanted
@@ -462,6 +496,7 @@ class Ctx:
         self.nec = Ship('nec', 1, self.work, args)
         self.origin = Origin()
         self.payload = os.path.join(self.work, 'payload.bin')
+        self.far_min = int(os.environ.get('U3_FAR_MIN', 1 << 20))
 
     def ships(self, two):
         return [self.zod, self.nec] if two else [self.zod]
@@ -586,6 +621,90 @@ def s_http_range(c, n, t):
     return dt, 'repeat %.2fs' % (time.time() - t1)
 
 
+def range_hash(c, nam, n, t):
+    """the sha-256 of a 4MiB range from the middle of a committed file."""
+    code = c.zod.dojo('+code').strip().strip('"').replace('\\n', '')
+    jar = os.path.join(c.work, 'cookies')
+    out = os.path.join(c.work, 'range.bin')
+    curl(['-c', jar, '-d', 'password=' + code, '-o', '/dev/null', c.url('/~/login')], 30)
+    beg = (n // 2) & ~(4 * MB - 1)
+    end = min(beg + 4 * MB, n) - 1
+    curl(['-b', jar, '-H', 'Range: bytes=%d-%d' % (beg, end), '-o', out,
+          c.url('/_~_/=/=/=/cx/latom/%s/atom' % nam)], t)
+    dat = open(out, 'rb').read()
+    if len(dat) != end - beg + 1:
+        raise RuntimeError('range: got %d bytes, wanted %d' % (len(dat), end - beg + 1))
+    src = open(os.path.join(c.zod.pier, 'base', 'latom', nam + '.atom'), 'rb')
+    src.seek(beg)
+    if src.read(len(dat)) != dat:
+        raise RuntimeError('range: bytes differ from the file')
+    return hashlib.sha256(dat).hexdigest()
+
+
+def s_restart(c, n, t):
+    """commit a file, stop the ship, start it, and read the file back."""
+    nam, _ = c.commit_file(n, t)
+    h0 = range_hash(c, nam, n, t)
+    c.zod.stop()
+    t0 = time.time()
+    c.zod.start()
+    c.zod.wait_live()
+    dt = time.time() - t0
+    if range_hash(c, nam, n, t) != h0:
+        raise RuntimeError('the file changed across a restart')
+    return dt, 'restart'
+
+
+def s_chop(c, n, t):
+    """commit a file; roll and chop until the epoch it arrived in is gone;
+    read it back; check that each epoch holds the far files of the next."""
+    nam, _ = c.commit_file(n, t)
+    h0 = range_hash(c, nam, n, t)
+    first = set(c.zod.epochs())
+    t0 = time.time()
+    for _ in range(2):
+        c.zod.stop()
+        c.zod.tool('roll')
+        c.zod.start()
+        c.zod.wait_live()
+    c.zod.stop()
+    c.zod.tool('chop')
+    eps = c.zod.epochs()
+    c.zod.start()
+    c.zod.wait_live()
+    dt = time.time() - t0
+    if first & set(eps):
+        raise RuntimeError('chop left epochs %r' % sorted(first & set(eps)))
+    if range_hash(c, nam, n, t) != h0:
+        raise RuntimeError('the file changed across a chop')
+    big = [f for e in eps.values() for f in e
+           if os.path.getsize(os.path.join(c.zod.pier, '.urb', 'log', '0i%d' % max(eps), 'far', f)) >= n
+           ] if eps[max(eps)] else []
+    if n >= c.far_min and not big:
+        raise RuntimeError('no far file of %d bytes in epoch %d' % (n, max(eps)))
+    return dt, 'epochs %s' % ' '.join('%d:%d' % (e, len(eps[e])) for e in sorted(eps))
+
+
+def s_mars_edit(c, n, t):
+    """make, join, slice and sew an n-byte atom inside mars."""
+    t0 = time.time()
+    got = c.zod.khan('latom-edit', n, timeout=t)
+    dt = time.time() - t0
+    flat = []
+    while isinstance(got, tuple):
+        flat.append(got[0])
+        got = got[1]
+    flat.append(got)
+    want = [n, 2 * n, n - (n // 2), 2 * n, n + 1, 0xdeadbeef, 0xab, 0]
+    if flat != want:
+        raise RuntimeError('got %r, wanted %r' % (flat[:8], want))
+    tmp = os.path.join(c.zod.pier, '.urb', 'far', 'mars')
+    left = os.listdir(tmp) if os.path.isdir(tmp) else []
+    if left:
+        raise RuntimeError('%d temporaries left in %s' % (len(left), tmp))
+    return dt, ''
+
+
 def s_iris_fetch(c, n, t):
     t0 = time.time()
     got = c.zod.khan('latom-fetch', cord('http://127.0.0.1:%d/%d' % (c.origin.port, n)), timeout=t)
@@ -661,6 +780,9 @@ SCENARIOS = {
     'clay-mount':        (s_clay_mount,    False, False, BIG, 'clay file -> |mount (%ergo)'),
     'conn-result':       (s_conn_result,   False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'thread product -> conn socket'),
     'conn-arg':          (s_conn_arg,      False, False, '4K 64K 1M 16M 64M 128M 256M 512M 1G 2G 3G 4G', 'conn socket -> thread argument'),
+    'mars-edit':         (s_mars_edit,     False, False, BIG, 'make, join, slice and sew an atom inside mars'),
+    'restart':           (s_restart,       False, False, '16M 1G', 'commit, stop, start, read back'),
+    'chop':              (s_chop,          False, False, '16M 1G', 'commit, roll twice, chop, read back'),
     'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),
     'mesa-poke':         (s_poke,          True,  True,  NET, 'poke nec -> zod over mesa'),
     'clay-remote-ames':  (s_clay_remote,   True,  False, NET, 'nec reads a zod file over ames'),
