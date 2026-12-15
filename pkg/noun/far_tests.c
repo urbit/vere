@@ -653,13 +653,40 @@ _test_full(void)
   u3f_slab      sab_u;
   c3_m          mug_m;
   c3_y          red_y[8];
+  c3_i          gap_i[256];
+  c3_w          gap_w = 0;
 
   _check( c3y == _pour(byt_y, 100000, 4096, &spa_u, &mug_m) );
 
-  _check( 0 == getrlimit(RLIMIT_NOFILE, &old_u) );
-  new_u = old_u;
-  new_u.rlim_cur = fid_w;
-  _check( 0 == setrlimit(RLIMIT_NOFILE, &new_u) );
+  //  the limit is one past the highest descriptor open: any free one
+  //  below it is taken first, or the next open would get it
+  //
+  {
+    c3_i top_i = -1, fid_i;
+
+    for ( fid_i = 0; fid_i < 256; fid_i++ ) {
+      struct stat buf_u;
+
+      if ( 0 == fstat(fid_i, &buf_u) ) top_i = fid_i;
+    }
+
+    while ( 1 ) {
+      fid_i = open("/dev/null", O_RDONLY);
+      _check( -1 != fid_i );
+
+      if ( (-1 == fid_i) || (fid_i > top_i) ) {
+        if ( -1 != fid_i ) close(fid_i);
+        break;
+      }
+      gap_i[gap_w++] = fid_i;
+    }
+
+    fid_w = _fds();
+    _check( 0 == getrlimit(RLIMIT_NOFILE, &old_u) );
+    new_u = old_u;
+    new_u.rlim_cur = (rlim_t)(top_i + 1);
+    _check( 0 == setrlimit(RLIMIT_NOFILE, &new_u) );
+  }
 
   fprintf(stderr, "far_tests: expect errors: no descriptors\r\n");
 
@@ -673,6 +700,11 @@ _test_full(void)
   _check( 0 == setrlimit(RLIMIT_NOFILE, &old_u) );
 
   _check( fid_w == _fds() );
+
+  while ( gap_w ) {
+    close(gap_i[--gap_w]);
+  }
+
   _check( c3y == u3f_read(&spa_u, 1, 0, 8, red_y) );
   _check( 0 == memcmp(red_y, byt_y, 8) );
   _check( mug_m == u3f_mug(&spa_u, 1) );

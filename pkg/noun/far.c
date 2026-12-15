@@ -479,6 +479,13 @@ _far_name_it(struct _u3f_work* wok_u, const c3_y* rut_y)
 
   u3m_hold();
 
+  //  windows renames and removes no file that's open
+  //
+  if ( -1 != wok_u->fid_i ) {
+    close(wok_u->fid_i);
+    wok_u->fid_i = -1;
+  }
+
   if (  (_far_dir_c && (c3y == _far_have(_far_dir_c, rut_y)))
      || (c3y == _far_have(_far_tmp_c, rut_y)) )
   {
@@ -1297,13 +1304,21 @@ u3f_keep(const c3_y* rut_y)
     c3_c* tmp_c = _far_path(_far_tmp_c, rut_y);
     c3_c* pax_c = _far_path(_far_dir_c, rut_y);
 
-    if ( 0 != c3_rename(tmp_c, pax_c) ) {
-      fprintf(stderr, "far: keep %s: %s\r\n", pax_c, strerror(errno));
-      ret_o = c3n;
-    }
-    else {
+    if ( 0 == c3_rename(tmp_c, pax_c) ) {
       _far_temp_del(&_far_tem_u, rut_y);
       _far_temp_add(&_far_owe_u, rut_y);
+    }
+    //  windows renames no file that's mapped: it gets a second name, or
+    //  a copy, and the temporary stays until u3f_tidy()
+    //
+    else if (  (0 == c3_link(tmp_c, pax_c))
+            || (c3y == _far_clone(tmp_c, pax_c)) )
+    {
+      _far_temp_add(&_far_owe_u, rut_y);
+    }
+    else {
+      fprintf(stderr, "far: keep %s: %s\r\n", pax_c, strerror(errno));
+      ret_o = c3n;
     }
     c3_free(pax_c);
     c3_free(tmp_c);
