@@ -694,7 +694,7 @@ _cu_rock_path_make(c3_c* dir_c, c3_d eve_d, c3_c** out_c)
 **    the rock has its name only once it is whole, and on disk.
 */
 static c3_o
-_cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
+_cu_rock_save(c3_c* dir_c, c3_d eve_d, u3_noun roc)
 {
   c3_c* nam_c;
   c3_c* tmp_c;
@@ -736,7 +736,7 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
     c3_i      err_i;
 
     ur_sink_fd(&sin_u, fid_i, buf_y, len_w);
-    ur_jam_sink(rot_u, roc, &sin_u);
+    u3s_jam_xeno_sink(roc, &sin_u);
     err_i = ur_sink_sync(&sin_u);
 
     c3_free(buf_y);
@@ -817,62 +817,35 @@ _cu_rock_save(c3_c* dir_c, c3_d eve_d, ur_root_t* rot_u, ur_nref roc)
   return c3y;
 }
 
-/* u3u_cram(): globably deduplicate memory, and write a rock to disk.
+/* u3u_cram(): write a rock of the persistent state to disk.
+**
+**    the rock is +jam of [%arvo kernel %hashboard cold-jets], made by
+**    value from the loom as it is: nothing is reallocated, and
+**    nothing on the loom changes but mugs and the rock's own cells,
+**    which are freed.
 */
-#ifdef U3_MEMORY_DEBUG
 c3_o
 u3u_cram(c3_c* dir_c, c3_d eve_d)
 {
-  fprintf(stderr, "u3: unable to cram under U3_MEMORY_DEBUG\r\n");
-  return c3n;
-}
-#else
-c3_o
-u3u_cram(c3_c* dir_c, c3_d eve_d)
-{
-  c3_o ret_o;
+  u3_noun cod = u3_nul;
+  u3_noun roc;
+  c3_o  ret_o;
 
   u3_assert( &(u3H->rod_u) == u3R );
 
-  {
-    ur_root_t* rot_u;
-    ur_nvec_t  cod_u;
-    ur_nref      ken = _cu_realloc(stderr, &rot_u, &cod_u);
+  //  cold jet state, as a list
+  //
+  u3h_walk_with(u3R->jed.cod_p, _cj_warm_tap, &cod);
 
-    {
-      ur_nref roc = u3_nul;
-      c3_d  max_d = cod_u.fill;
-      c3_d    i_d;
+  roc = u3nt(c3__arvo, u3k(u3A->roc),
+             u3nc(u3i_string("hashboard"), cod));
 
-      //  cons vector of cold jet-state entries onto a list
-      //
-      for ( i_d = 0; i_d < max_d; i_d++) {
-        roc = ur_cons(rot_u, cod_u.refs[i_d], roc);
-      }
+  ret_o = _cu_rock_save(dir_c, eve_d, roc);
 
-      {
-        c3_c* has_c = "hashboard";
-        ur_nref has = ur_coin_bytes(rot_u, strlen(has_c), (c3_y*)has_c);
-        roc = ur_cons(rot_u, has, roc);
-      }
-
-      roc = ur_cons(rot_u, ur_coin64(rot_u, c3__arvo),
-                           ur_cons(rot_u, ken, roc));
-
-      //  jam into the pier
-      //
-      ret_o = _cu_rock_save(dir_c, eve_d, rot_u, roc);
-    }
-
-    //  dispose off-loom structures
-    //
-    ur_nvec_free(&cod_u);
-    ur_root_free(rot_u);
-  }
+  u3z(roc);
 
   return ret_o;
 }
-#endif
 
 /* u3u_open_read(): open the file at [pat_c] for reading, and measure it.
 **
