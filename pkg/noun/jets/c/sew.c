@@ -15,6 +15,32 @@ u3qc_sew(u3_atom a,
 {
   c3_w b_w, c_w, end_w;
   if (0 == c) return u3k(e);
+
+  //  whole bytes, of a far atom or into one: its files, around the
+  //  bytes sewn in, with nothing of its copied
+  //
+  if (  (c3y == u3a_is_cat(a))
+     && (a >= 3) && (a < u3a_word_bits)
+     && (u3r_is_far(e) || u3r_is_far(d)) )
+  {
+    u3i_bond bon_u;
+    c3_d     off_d, wid_d, len_d = u3r_met_d(3, e);
+
+    if (  !u3r_bloq_bytes((c3_g)a, b, &off_d)
+       || !u3r_bloq_bytes((c3_g)a, c, &wid_d) )
+    {
+      return u3_none;
+    }
+
+    u3i_bond_init(&bon_u);
+    u3i_bond_atom(&bon_u, e, 0, off_d);
+    u3i_bond_atom(&bon_u, d, 0, wid_d);
+
+    if ( len_d > (off_d + wid_d) ) {
+      u3i_bond_atom(&bon_u, e, off_d + wid_d, len_d - (off_d + wid_d));
+    }
+    return u3i_bond_mint(&bon_u);
+  }
   if ( !_(u3r_safe_word(b, &b_w)) ||
        !_(u3r_safe_word(c, &c_w)) ) {
     return u3_none;

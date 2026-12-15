@@ -14,6 +14,17 @@
     if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
       return u3m_bail(c3__fail);
     }
+    //  whole bytes, one of them a far atom's: nothing of its is copied
+    //
+    else if ( (a >= 3) && (u3r_is_far(b) || u3r_is_far(c)) ) {
+      u3i_bond bon_u;
+      c3_d     lew_d = u3r_met_d((c3_g)a, b) << (a - 3);
+
+      u3i_bond_init(&bon_u);
+      u3i_bond_atom(&bon_u, b, 0, lew_d);
+      u3i_bond_atom(&bon_u, c, 0, u3r_met_d(3, c));
+      return u3i_bond_mint(&bon_u);
+    }
     else {
       c3_g   a_g = a;
       c3_w   lew_w = u3r_met(a_g, b);

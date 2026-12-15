@@ -17,6 +17,16 @@
       return u3m_bail(c3__fail);
     }
 
+    //  whole bytes of a far atom: a slice, with nothing copied
+    //
+    if ( (a >= 3) && u3r_is_far(d) ) {
+      c3_d off_d, len_d;
+
+      u3r_bloq_bytes((c3_g)a, b, &off_d);
+      u3r_bloq_bytes((c3_g)a, c, &len_d);
+      return u3i_far_cut(d, off_d, len_d);
+    }
+
     {
       c3_g a_g   = a;
       c3_w len_w = u3r_met(a_g, d);

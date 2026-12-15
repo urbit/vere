@@ -17,6 +17,20 @@ u3qc_lsh(u3_atom a,
   else if ( !_(u3a_is_cat(b)) ) {
     return u3m_bail(c3__fail);
   }
+  //  whole bytes before a far atom: zeros, and its files
+  //
+  else if ( (a >= 3) && u3r_is_far(c) ) {
+    u3i_bond bon_u;
+    c3_d     pad_d;
+
+    if ( !u3r_bloq_bytes((c3_g)a, b, &pad_d) ) {
+      return u3m_bail(c3__exit);
+    }
+    u3i_bond_init(&bon_u);
+    u3i_bond_atom(&bon_u, 0, 0, pad_d);
+    u3i_bond_atom(&bon_u, c, 0, u3r_met_d(3, c));
+    return u3i_bond_mint(&bon_u);
+  }
   else {
     c3_g a_g   = a;
     c3_w b_w   = b;

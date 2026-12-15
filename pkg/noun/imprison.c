@@ -574,6 +574,222 @@ u3i_far(u3f_span* spa_u, c3_w num_w, c3_m mug_m)
   return u3a_far_make(spa_u, num_w, mug_m);
 }
 
+/* _ci_far_of(): where [a]'s bytes are, if it's a far atom.
+*/
+static inline u3a_far*
+_ci_far_of(u3_atom a)
+{
+  if ( c3y == u3a_is_pug(a) ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    if ( u3a_atom_far(vat_u) ) {
+      return u3a_far_of(vat_u);
+    }
+  }
+  return 0;
+}
+
+/* u3i_far_cut(): [len_d] bytes at [off_d] of the far atom [a].
+*/
+u3_atom
+u3i_far_cut(u3_atom a, c3_d off_d, c3_d len_d)
+{
+  u3a_far* far_u = _ci_far_of(a);
+  u3f_span spa_u[u3f_span_max];
+  c3_w     num_w;
+
+  u3_assert( far_u );
+
+  if ( !len_d || (off_d >= far_u->len_d) ) {
+    return 0;
+  }
+
+  len_d = c3_min(len_d, far_u->len_d - off_d);
+  num_w = u3f_cut(far_u->spa_u, (c3_w)far_u->num_d, off_d, len_d, spa_u);
+
+  return u3i_far(spa_u, num_w, 0);
+}
+
+/* u3i_bond_init(): begin.
+*/
+void
+u3i_bond_init(u3i_bond* bon_u)
+{
+  memset(bon_u, 0, sizeof(*bon_u));
+}
+
+/* _ci_bond_room(): room for [num_w] more spans.
+*/
+static void
+_ci_bond_room(u3i_bond* bon_u, c3_w num_w)
+{
+  if ( (bon_u->num_w + num_w) > bon_u->cap_w ) {
+    c3_w      cap_w = c3_max(2 * bon_u->cap_w, bon_u->num_w + num_w + 16);
+    u3f_span* spa_u = u3a_malloc(cap_w * sizeof(*spa_u));
+
+    if ( bon_u->spa_u ) {
+      memcpy(spa_u, bon_u->spa_u, bon_u->num_w * sizeof(*spa_u));
+      u3a_free(bon_u->spa_u);
+    }
+    bon_u->spa_u = spa_u;
+    bon_u->cap_w = cap_w;
+  }
+}
+
+/* _ci_bond_zero(): next, [len_d] zeros.
+*/
+static void
+_ci_bond_zero(u3i_bond* bon_u, c3_d len_d)
+{
+  if ( len_d ) {
+    _ci_bond_room(bon_u, 1);
+    memset(&bon_u->spa_u[bon_u->num_w], 0, sizeof(u3f_span));
+    bon_u->spa_u[bon_u->num_w++].len_d = len_d;
+  }
+}
+
+/* _ci_bond_flush(): the pending bytes of loom atoms are a piece.
+*/
+static void
+_ci_bond_flush(u3i_bond* bon_u)
+{
+  if ( bon_u->por_u ) {
+    u3f_pour* por_u = bon_u->por_u;
+    c3_d      por_d = bon_u->por_d;
+    u3f_span  spa_u;
+    c3_m      mug_m;
+
+    bon_u->por_u = 0;
+    bon_u->por_d = 0;
+
+    if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+      u3m_bail(c3__meme);
+    }
+
+    //  the file doesn't end in zeros; the piece may
+    //
+    if ( spa_u.len_d ) {
+      _ci_bond_room(bon_u, 1);
+      bon_u->spa_u[bon_u->num_w++] = spa_u;
+    }
+    _ci_bond_zero(bon_u, por_d - spa_u.len_d);
+  }
+}
+
+/* u3i_bond_atom(): next, [len_d] bytes at [off_d] of [a].
+*/
+void
+u3i_bond_atom(u3i_bond* bon_u, u3_atom a, c3_d off_d, c3_d len_d)
+{
+  u3a_far* far_u = _ci_far_of(a);
+
+  if ( !len_d ) {
+    return;
+  }
+
+  if ( far_u ) {
+    c3_d hav_d = 0;
+
+    _ci_bond_flush(bon_u);
+
+    if ( off_d < far_u->len_d ) {
+      c3_w num_w;
+
+      _ci_bond_room(bon_u, (c3_w)far_u->num_d);
+      num_w = u3f_cut(far_u->spa_u, (c3_w)far_u->num_d, off_d,
+                      c3_min(len_d, far_u->len_d - off_d),
+                      &bon_u->spa_u[bon_u->num_w]);
+      hav_d = u3f_size(&bon_u->spa_u[bon_u->num_w], num_w);
+      bon_u->num_w += num_w;
+    }
+    _ci_bond_zero(bon_u, len_d - hav_d);
+  }
+  else {
+    c3_d met_d = u3r_met_d(3, a);
+    c3_d hav_d = ( off_d < met_d ) ? c3_min(len_d, met_d - off_d) : 0;
+    c3_y buf_y[1 << 14];
+
+    if ( !bon_u->por_u && !(bon_u->por_u = u3f_pour_open()) ) {
+      u3m_bail(c3__meme);
+    }
+
+    bon_u->por_d += len_d;
+
+    while ( hav_d ) {
+      c3_d now_d = c3_min(hav_d, sizeof(buf_y));
+
+      u3r_bytes((c3_w)off_d, (c3_w)now_d, buf_y, a);
+
+      if ( c3n == u3f_pour_add(bon_u->por_u, buf_y, now_d) ) {
+        u3m_bail(c3__meme);
+      }
+      off_d += now_d;
+      hav_d -= now_d;
+      len_d -= now_d;
+    }
+
+    //  zeros past the atom's end
+    //
+    if ( len_d ) {
+      u3f_span zer_u;
+
+      memset(&zer_u, 0, sizeof(zer_u));
+      zer_u.len_d = len_d;
+
+      if ( c3n == u3f_pour_span(bon_u->por_u, &zer_u) ) {
+        u3m_bail(c3__meme);
+      }
+    }
+  }
+}
+
+/* u3i_bond_free(): give the pieces up.
+*/
+void
+u3i_bond_free(u3i_bond* bon_u)
+{
+  if ( bon_u->por_u ) {
+    u3f_pour_drop(bon_u->por_u);
+  }
+  if ( bon_u->spa_u ) {
+    u3a_free(bon_u->spa_u);
+  }
+  memset(bon_u, 0, sizeof(*bon_u));
+}
+
+/* u3i_bond_mint(): the atom of the pieces; ends [bon_u].
+*/
+u3_atom
+u3i_bond_mint(u3i_bond* bon_u)
+{
+  u3_atom pro;
+  c3_w    num_w;
+
+  _ci_bond_flush(bon_u);
+
+  if ( !bon_u->num_w ) {
+    u3i_bond_free(bon_u);
+    return 0;
+  }
+
+  if ( !(num_w = u3f_cat(bon_u->spa_u, bon_u->num_w)) ) {
+    u3i_bond_free(bon_u);
+    return u3m_bail(c3__meme);
+  }
+
+  //  an atom doesn't end in zeros
+  //
+  {
+    u3f_span spa_u[u3f_span_max];
+    c3_d     len_d = u3f_size(bon_u->spa_u, num_w);
+
+    num_w = u3f_cut(bon_u->spa_u, num_w, 0, len_d, spa_u);
+    u3i_bond_free(bon_u);
+    pro = u3i_far(spa_u, num_w, 0);
+  }
+  return pro;
+}
+
 /* u3i_pour(): the atom of a pour, which it ends.
 */
 u3_atom

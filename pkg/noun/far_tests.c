@@ -2,6 +2,7 @@
 
 #include "noun.h"
 #include "jets/q.h"
+#include "jets/w.h"
 #include "far.h"
 #include "blake3.h"
 
@@ -708,6 +709,18 @@ _far(u3_noun a)
            && u3a_atom_far((u3a_atom*)u3a_to_ptr(a)) );
 }
 
+/* _jet(): the product of a jet, as of a core with the sample [sam].
+*/
+static u3_noun
+_jet(u3_noun (*fun_f)(u3_noun), u3_noun sam)
+{
+  u3_noun cor = u3nt(0, sam, 0);
+  u3_noun pro = fun_f(cor);
+
+  u3z(cor);
+  return pro;
+}
+
 /* _test_atom(): a far atom is the atom of its bytes.
 */
 static void
@@ -788,6 +801,23 @@ _test_atom(void)
     _check( c3y == u3r_sing(e, f) );
     _check( c3n == _far(e) );
     u3z(c); u3z(d); u3z(e); u3z(f);
+  }
+
+  //  hashed a piece at a time, the hash is the same
+  //
+  {
+    u3_atom c = _jet(u3we_shax, u3k(a));
+    u3_atom d = _jet(u3we_shax, u3k(b));
+    u3_atom e = _jet(u3we_shay, u3nc(u3i_chub(len_d + 100), u3k(a)));
+    u3_atom f = _jet(u3we_shay, u3nc(u3i_chub(len_d + 100), u3k(b)));
+    u3_atom g = _jet(u3we_shal, u3nc(u3i_chub(len_d - 9), u3k(a)));
+    u3_atom h = _jet(u3we_shal, u3nc(u3i_chub(len_d - 9), u3k(b)));
+
+    _check( c3y == u3r_sing(c, d) );
+    _check( c3y == u3r_sing(e, f) );
+    _check( c3y == u3r_sing(g, h) );
+    _check( c3n == u3r_sing(c, e) );
+    u3z(c); u3z(d); u3z(e); u3z(f); u3z(g); u3z(h);
   }
 
   //  jam is the jam of the bytes, and cue gives them back far
@@ -994,6 +1024,161 @@ _test_name(void)
   c3_free(byt_y);
 }
 
+/* _same(): check that a jet made of a far atom what it makes of the
+**   same atom in the loom. both are lost.
+*/
+#define _same(far, lom)                                           \
+  do {                                                            \
+    u3_noun _f = (far);                                           \
+    u3_noun _l = (lom);                                           \
+    _check( c3y == u3r_sing(_f, _l) );                            \
+    _check( u3r_mug(_f) == u3r_mug(_l) );                         \
+    u3z(_f); u3z(_l);                                             \
+  } while (0)
+
+/* _test_edit(): the jets that take an atom apart and put atoms
+**   together make the same atoms of far ones, and copy nothing.
+*/
+static void
+_test_edit(void)
+{
+  c3_d    len_d = 200000;
+  c3_y*   byt_y = _fill(len_d, 47);
+  c3_w    hom_w, tmp_w;
+  u3_atom a, b, c, d, sma;
+
+  //  zeros inside, and where slices will end
+  //
+  memset(byt_y + 50000, 0, 30000);
+  memset(byt_y + 150000, 0, 100);
+
+  u3f_Min_d = 4096;
+  a = u3i_bytes(len_d, byt_y);
+  c = u3i_bytes(70001, byt_y + 3);
+  u3f_Min_d = 0;
+  b = u3i_bytes(len_d, byt_y);
+  d = u3i_bytes(70001, byt_y + 3);
+  u3f_Min_d = 4096;
+  sma = u3i_string("some bytes in the loom");
+
+  _check( (c3y == _far(a)) && (c3y == _far(c)) );
+  _check( (c3n == _far(b)) && (c3n == _far(d)) );
+
+  hom_w = _files(hom_c);
+  tmp_w = _files(tmp_c);
+
+  //  slices: far, and of no new file
+  //
+  {
+    u3_atom e = u3qc_cut(3, 1000, 100000, a);
+    u3_atom f = u3qc_rsh(3, 12345, a);
+    u3_atom g = u3qc_end(5, 30000, a);
+
+    _check( (c3y == _far(e)) && (c3y == _far(f)) && (c3y == _far(g)) );
+    _check( hom_w == _files(hom_c) );
+    _check( tmp_w == _files(tmp_c) );
+    u3z(e); u3z(f); u3z(g);
+  }
+
+  _same( u3qc_cut(3, 1000, 100000, a), u3qc_cut(3, 1000, 100000, b) );
+  _same( u3qc_cut(3, 40000, 30000, a), u3qc_cut(3, 40000, 30000, b) );
+  _same( u3qc_cut(3, 60000, 10000, a), u3qc_cut(3, 60000, 10000, b) );
+  _same( u3qc_cut(5, 100, 20000, a),   u3qc_cut(5, 100, 20000, b) );
+  _same( u3qc_cut(6, 7, 999999, a),    u3qc_cut(6, 7, 999999, b) );
+  _same( u3qc_cut(3, 0, len_d, a),     u3qc_cut(3, 0, len_d, b) );
+  _same( u3qc_cut(3, len_d, 5, a),     u3qc_cut(3, len_d, 5, b) );
+  _same( u3qc_cut(3, 199990, 50, a),   u3qc_cut(3, 199990, 50, b) );
+  _same( u3qc_cut(3, 10, 3, a),        u3qc_cut(3, 10, 3, b) );
+  _same( u3qc_end(3, 150050, a),       u3qc_end(3, 150050, b) );
+  _same( u3qc_end(4, 9999999, a),      u3qc_end(4, 9999999, b) );
+  _same( u3qc_end(3, 0, a),            u3qc_end(3, 0, b) );
+  _same( u3qc_rsh(3, 12345, a),        u3qc_rsh(3, 12345, b) );
+  _same( u3qc_rsh(5, 40000, a),        u3qc_rsh(5, 40000, b) );
+  _same( u3qc_rsh(3, len_d, a),        u3qc_rsh(3, len_d, b) );
+
+  //  a slice of a slice
+  //
+  {
+    u3_atom e = u3qc_cut(3, 1000, 150000, a);
+    u3_atom f = u3qc_cut(3, 1000, 150000, b);
+
+    _check( c3y == _far(e) );
+    _same( u3qc_cut(3, 500, 100000, e), u3qc_cut(3, 500, 100000, f) );
+    _same( u3qc_rsh(4, 30000, e),       u3qc_rsh(4, 30000, f) );
+    u3z(e); u3z(f);
+  }
+
+  //  joins: a far atom's bytes aren't copied
+  //
+  _same( u3qc_lsh(3, 777, a),  u3qc_lsh(3, 777, b) );
+  _same( u3qc_lsh(6, 1000, a), u3qc_lsh(6, 1000, b) );
+  _same( u3qc_cat(3, a, c),    u3qc_cat(3, b, d) );
+  _same( u3qc_cat(3, sma, a),  u3qc_cat(3, sma, b) );
+  _same( u3qc_cat(3, a, sma),  u3qc_cat(3, b, sma) );
+  _same( u3qc_cat(5, a, c),    u3qc_cat(5, b, d) );
+  _same( u3qc_cat(3, a, 0),    u3qc_cat(3, b, 0) );
+  _same( u3qc_cat(3, 0, a),    u3qc_cat(3, 0, b) );
+
+  {
+    u3_noun lis = u3nq(u3nc(1000, u3k(a)),
+                       u3nc(50, u3k(sma)),
+                       u3nc(300000, u3k(c)),
+                       u3nt(u3nc(7, 0), u3nc(60000, u3k(a)), u3_nul));
+    u3_noun lit = u3nq(u3nc(1000, u3k(b)),
+                       u3nc(50, u3k(sma)),
+                       u3nc(300000, u3k(d)),
+                       u3nt(u3nc(7, 0), u3nc(60000, u3k(b)), u3_nul));
+
+    _same( u3qc_can(3, lis), u3qc_can(3, lit) );
+    _same( u3qc_can(4, lis), u3qc_can(4, lit) );
+    u3z(lis); u3z(lit);
+  }
+
+  {
+    u3_noun lis = u3nq(u3k(a), u3k(sma), u3k(c), u3nc(u3k(a), u3_nul));
+    u3_noun lit = u3nq(u3k(b), u3k(sma), u3k(d), u3nc(u3k(b), u3_nul));
+
+    _same( u3qc_rap(3, lis), u3qc_rap(3, lit) );
+    _same( u3qc_rap(5, lis), u3qc_rap(5, lit) );
+    u3z(lis); u3z(lit);
+  }
+
+  //  sewn: into a far atom, and a far atom in
+  //
+  _same( u3qc_sew(3, 100, 22, sma, a),     u3qc_sew(3, 100, 22, sma, b) );
+  _same( u3qc_sew(3, 100, 5, sma, a),      u3qc_sew(3, 100, 5, sma, b) );
+  _same( u3qc_sew(3, 199995, 22, sma, a),  u3qc_sew(3, 199995, 22, sma, b) );
+  _same( u3qc_sew(3, 250000, 22, sma, a),  u3qc_sew(3, 250000, 22, sma, b) );
+  _same( u3qc_sew(3, 1000, 70001, c, a),   u3qc_sew(3, 1000, 70001, d, b) );
+  _same( u3qc_sew(4, 1000, 80000, c, a),   u3qc_sew(4, 1000, 80000, d, b) );
+  _same( u3qc_sew(3, 5, 70001, c, sma),    u3qc_sew(3, 5, 70001, d, sma) );
+
+  //  many pieces: still one atom
+  //
+  {
+    u3_atom e = u3k(a);
+    u3_atom f = u3k(b);
+    c3_w    i_w;
+
+    for ( i_w = 0; i_w < 100; i_w++ ) {
+      u3_atom g = u3qc_sew(3, 1000 + (i_w * 1500), 22, sma, e);
+      u3_atom h = u3qc_sew(3, 1000 + (i_w * 1500), 22, sma, f);
+
+      u3z(e); u3z(f);
+      e = g; f = h;
+    }
+    _check( c3y == _far(e) );
+    _same( e, f );
+  }
+
+  u3z(a); u3z(b); u3z(c); u3z(d); u3z(sma);
+  _check( 0 == _named() );
+
+  u3f_tidy();
+  _check( 0 == _files(tmp_c) );
+  c3_free(byt_y);
+}
+
 /* _test_audit(): a count that's wrong is found by the collector, and
 **   set right.
 */
@@ -1085,6 +1270,7 @@ main(int argc, char* argv[])
 
   _test_atom();
   _test_name();
+  _test_edit();
   _test_audit();
 
   u3C.wag_h |= u3o_leak_crash;

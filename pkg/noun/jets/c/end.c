@@ -13,6 +13,14 @@ u3qc_end(u3_atom a,
   if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
     return u3m_bail(c3__fail);
   }
+  //  whole bytes of a far atom: a slice, with nothing copied
+  //
+  else if ( (a >= 3) && u3r_is_far(c) ) {
+    c3_d len_d;
+
+    u3r_bloq_bytes((c3_g)a, b, &len_d);
+    return u3i_far_cut(c, 0, len_d);
+  }
   else {
     c3_g a_g   = a;
     c3_w len_w = u3r_met(a_g, c);

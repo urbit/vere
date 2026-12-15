@@ -18,6 +18,31 @@
       c3_w     tot_w = 0;
       u3i_slab sab_u;
 
+      //  whole bytes, some of them a far atom's: nothing of its is
+      //  copied. a list that isn't well-formed is left to fail below
+      //
+      if ( a >= 3 ) {
+        u3_noun cab = b;
+        c3_t    far_t = 0;
+
+        while ( (c3y == u3du(cab)) && (c3y == u3ud(u3h(cab))) ) {
+          far_t = far_t || u3r_is_far(u3h(cab));
+          cab   = u3t(cab);
+        }
+
+        if ( far_t && (0 == cab) ) {
+          u3i_bond bon_u;
+
+          u3i_bond_init(&bon_u);
+
+          for ( cab = b; 0 != cab; cab = u3t(cab) ) {
+            u3i_bond_atom(&bon_u, u3h(cab), 0,
+                          u3r_met_d(a_g, u3h(cab)) << (a_g - 3));
+          }
+          return u3i_bond_mint(&bon_u);
+        }
+      }
+
       /* Measure and validate the slab required.
       */
       {
