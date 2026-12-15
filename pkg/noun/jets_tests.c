@@ -1266,6 +1266,43 @@ _test_lug(void)
   return ret_i;
 }
 
+/* _test_rand(): xorshift64, a fixed sequence.
+*/
+static c3_d
+_test_rand(c3_d* sed_d)
+{
+  c3_d x_d = *sed_d;
+  x_d ^= x_d << 13;
+  x_d ^= x_d >> 7;
+  x_d ^= x_d << 17;
+  return *sed_d = x_d;
+}
+
+/* _test_rand_atom(): an atom of [len_w] words, its top word nonzero:
+**                    random, all ones, or alternating (kin_w).
+*/
+static u3_atom
+_test_rand_atom(c3_d* sed_d, c3_w len_w, c3_w kin_w)
+{
+  c3_w* buf_w = c3_malloc(len_w * sizeof(c3_w));
+  u3_atom pro;
+
+  for ( c3_w i_w = 0; i_w < len_w; i_w++ ) {
+    switch ( kin_w ) {
+      case 0:  buf_w[i_w] = (c3_w)_test_rand(sed_d); break;
+      case 1:  buf_w[i_w] = ~(c3_w)0; break;
+      default: buf_w[i_w] = (i_w & 1) ? 0 : ~(c3_w)0; break;
+    }
+  }
+  if ( !buf_w[len_w - 1] ) {
+    buf_w[len_w - 1] = 1;
+  }
+
+  pro = u3i_words(len_w, buf_w);
+  c3_free(buf_w);
+  return pro;
+}
+
 /* _test_tree(): +by and +in jets on nouns that aren't maps or sets.
 **
 **   a jet returns what its formula returns and crashes where it
