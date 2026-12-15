@@ -675,6 +675,30 @@ def s_restart(c, n, t):
     return dt, 'restart'
 
 
+def s_migrate(c, n, t):
+    """commit a file; restart under the binary of the other word size
+    (--other-bin), which migrates the loom, and read it back; restart under
+    the first, which migrates it again, and read it back."""
+    other = getattr(c.zod.args, 'other_bin', None)
+    if not other:
+        raise RuntimeError('needs --other-bin')
+    nam, _ = c.commit_file(n, t)
+    h0 = range_hash(c, nam, n, t)
+    mine = c.zod.args.bin
+    t0 = time.time()
+    try:
+        for bin in (other, mine):
+            c.zod.stop()
+            c.zod.args.bin = bin
+            c.zod.start()
+            c.zod.wait_live()
+            if range_hash(c, nam, n, t) != h0:
+                raise RuntimeError('the file changed under %s' % bin)
+    finally:
+        c.zod.args.bin = mine
+    return time.time() - t0, 'there and back'
+
+
 def s_chop(c, n, t):
     """commit a file; roll and chop until the epoch it arrived in is gone;
     read it back; check that each epoch holds the far files of the next."""
@@ -907,6 +931,7 @@ SCENARIOS = {
     'mars-edit':         (s_mars_edit,     False, False, BIG, 'make, join, slice and sew an atom inside mars'),
     'kernel-jets':       (s_kernel_jets,   False, False, '4K 100K 1M 64M 1G 4G', '+build:lss, +jam-shax vs their formulas'),
     'restart':           (s_restart,       False, False, '16M 1G', 'commit, stop, start, read back'),
+    'migrate':           (s_migrate,       False, False, '16M 1G', 'commit; restart under the other word size, and back'),
     'chop':              (s_chop,          False, False, '16M 1G', 'commit, roll twice, chop, read back'),
     'ames-poke':         (s_poke,          True,  False, NET, 'poke nec -> zod over ames'),
     'mesa-poke':         (s_poke,          True,  True,  NET, 'poke nec -> zod over mesa'),
@@ -1419,6 +1444,7 @@ def main():
                    help='megabytes a king or serf may grow by during a test; more is result "over"')
     r.add_argument('--max-log', type=float,
                    help='megabytes the event log may grow by during a test; more is result "over"')
+    r.add_argument('--other-bin', help='urbit binary of the other word size, for migrate')
     r.add_argument('--pier-base',
                    help='directory of stopped piers (zod, nec) to copy instead of booting from the pill')
     r.add_argument('--boot-timeout', type=float, default=300,

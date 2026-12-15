@@ -57,6 +57,7 @@ Useful options:
 | `--fresh` | boot fresh ships for every size, not once per scenario |
 | `--timeout-base`, `--timeout-per-mb`, `--timeout-max` | per-test time limit |
 | `--max-rss 512`, `--max-log 4` | megabytes a king or serf, or the event log, may grow by in a test; past it the result is `over` |
+| `--other-bin URBIT` | the binary of the other word size: `migrate` restarts a ship under it and back |
 | `--pier-base DIR` | copy stopped piers `DIR/zod` and `DIR/nec` instead of booting from the pill |
 | `--boot-timeout 1800` | seconds a ship has to boot; more when its kernel is built at boot |
 
