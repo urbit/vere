@@ -498,7 +498,6 @@ _mesa_encode_path(c3_h len_h, c3_y* buf_y)
       if ( 47 == car_y ) {
         tem_h = buf_y - fub_y - 1;
         u3i_slab_bare(&sab_u, 3, tem_h);
-        sab_u.buf_w[sab_u.len_w - 1] = 0;
         memcpy(sab_u.buf_y, fub_y, tem_h);
 
         *lit  = u3i_defcons(&hed, &tel);

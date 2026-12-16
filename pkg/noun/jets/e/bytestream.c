@@ -143,7 +143,6 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     u3i_slab sab_u;
 
     u3i_slab_bare(&sab_u, 3, (c3_d)p_octs_a_w + lem_w);
-    sab_u.buf_w[sab_u.len_w - 1] = 0;
 
     memcpy(sab_u.buf_y, sea_y, len_w);
     memset(sab_u.buf_y + len_w, 0, lead_w);
@@ -236,8 +235,6 @@ _qe_bytestream_can_octs(u3_noun octs_list) {
   u3i_slab sab_u;
   u3i_slab_bare(&sab_u, 3, buf_len_w);
   c3_y* buf_y = sab_u.buf_y;
-
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   c3_y* sea_y;
   u3_atom p_octs, q_octs;
@@ -585,7 +582,6 @@ _qe_bytestream_read_octs(u3_atom n, u3_atom pos, u3_noun octs)
   else {
     u3i_slab sab_u;
     u3i_slab_bare(&sab_u, 3, n_w);
-    sab_u.buf_w[sab_u.len_w - 1]  = 0;
 
     memcpy(sab_u.buf_y, sea_y + pos_w, red_w);
 
@@ -646,7 +642,6 @@ _qe_peek_octs(c3_w n_w, c3_w pos_w, c3_w p_octs_w, c3_y* sea_y,
     my_len_w = reb_w;
   }
   u3i_slab_bare(&sab_u, 3, my_len_w);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
   memcpy(sab_u.buf_y, sea_y + pos_w, my_len_w);
 
   return u3nc(u3i_word(n_w), u3i_slab_moot(&sab_u));

@@ -16,7 +16,6 @@ u3qe_en_base16(u3_atom len, u3_atom dat)
     u3i_slab sab_u;
 
     u3i_slab_bare(&sab_u, 4, len_w);
-    sab_u.buf_w[sab_u.len_w - 1] = 0;
 
     {
       c3_y* buf_y = sab_u.buf_y;
@@ -114,7 +113,6 @@ u3qe_de_base16(u3_atom inp)
   u3i_slab sab_u;
 
   u3i_slab_bare(&sab_u, 3, len_w);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   //  even byte-length input can be parsed in aligned, 16-bit increments,
   //  but odd byte-length input cannot, and is expressed more simply in bytes.

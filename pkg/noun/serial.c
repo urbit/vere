@@ -1246,7 +1246,6 @@ u3s_etch_ud(u3_atom a)
 
   len_i = _cs_etch_ud_size(a_mp);
   u3i_slab_bare(&sab_u, 3, len_i);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   _cs_etch_ud_bytes(a_mp, len_i, sab_u.buf_y);
 
@@ -1334,7 +1333,6 @@ u3s_etch_ux(u3_atom a)
   c3_w     len_w = 2 + las_w + (sep_w * 5);          //  output bytes
   u3i_slab sab_u;
   u3i_slab_bare(&sab_u, 3, len_w);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   _cs_etch_ux_bytes(a, sep_w, sab_u.buf_y + len_w - 1);
 
@@ -1434,7 +1432,6 @@ u3s_etch_uv(u3_atom a)
   size_t   len_i = _cs_etch_uv_size(a, &max_w);
 
   u3i_slab_bare(&sab_u, 3, len_i);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   _cs_etch_uv_bytes(a, max_w, sab_u.buf_y + len_i - 1);
 
@@ -1528,7 +1525,6 @@ u3s_etch_uw(u3_atom a)
   size_t   len_i = _cs_etch_uw_size(a, &max_w);
 
   u3i_slab_bare(&sab_u, 3, len_i);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
 
   _cs_etch_uw_bytes(a, max_w, sab_u.buf_y + len_i - 1);
 
