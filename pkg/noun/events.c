@@ -113,6 +113,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef U3_OS_osx
+#include <pthread.h>
+#include <signal.h>
+#endif
+
 #ifdef U3_OS_windows
 #include "wloom.h"
 #include <psapi.h>
@@ -3598,6 +3603,127 @@ u3e_toss(u3_post low_p, u3_post hig_p)
   _ce_toss_pages(nor_w, sou_w);
 }
 
+#ifdef U3_OS_osx
+/* _ce_ahead: the image read-ahead's thread.
+*/
+static struct {
+  c3_i fid_i;                           //  a dup() of the image
+  c3_d len_d;                           //  bytes to read
+  c3_d beg_d;                           //  start, u3e_measure_ms()
+} _ce_ahead_u;
+
+/* _ce_image_ahead_main(): read the image's bytes in order, and drop them.
+*/
+static void*
+_ce_image_ahead_main(void* arg_v)
+{
+  c3_z  win_z = (c3_z)8 << 20;
+  c3_y* buf_y = malloc(win_z);
+  c3_d  off_d = 0;
+  c3_i  err_i = 0;
+
+  if ( !buf_y ) {
+    err_i = ENOMEM;
+  }
+  else {
+    while ( off_d < _ce_ahead_u.len_d ) {
+      c3_z    red_z = (c3_z)c3_min((c3_d)win_z, _ce_ahead_u.len_d - off_d);
+      ssize_t ret_i = pread(_ce_ahead_u.fid_i, buf_y, red_z, (off_t)off_d);
+
+      if ( 0 > ret_i ) {
+        if ( EINTR == errno ) continue;
+        err_i = errno;
+        break;
+      }
+      else if ( 0 == ret_i ) {
+        break;
+      }
+
+      off_d += (c3_d)ret_i;
+    }
+
+    free(buf_y);
+  }
+
+  close(_ce_ahead_u.fid_i);
+
+  if ( err_i ) {
+    fprintf(stderr, "boot: read-ahead stopped after %" PRIu64 " MB: %s\r\n",
+                    off_d >> 20, strerror(err_i));
+  }
+  else {
+    fprintf(stderr, "boot: read ahead %" PRIu64 " MB in %" PRIu64 " ms\r\n",
+                    off_d >> 20, u3e_measure_ms() - _ce_ahead_u.beg_d);
+  }
+
+  return 0;
+}
+#endif
+
+/* _ce_image_ahead(): read the image into the page cache ahead of the
+**   loom's faults on its mapping, for an offline operation that reads
+**   every live page (u3o_read_ahead).
+**
+**   on macOS, the advisory calls read synchronously (madvise(MADV_WILLNEED)
+**   on the mapping) or take most of the read's time on the caller's thread
+**   (fcntl(F_RDADVISE)), so a detached thread pread()s the file through a
+**   descriptor of its own. it touches no loom memory, and blocks every
+**   signal, whose handlers belong to the main thread. elsewhere on POSIX,
+**   posix_fadvise() starts the reads and returns. on Windows, nothing.
+**
+**   the read-ahead is a hint: a failure is logged, and the operation
+**   pages the image in through its faults, as it would without it.
+*/
+static void
+_ce_image_ahead(void)
+{
+#if defined(U3_OS_osx)
+  sigset_t  all_u, old_u;
+  pthread_t thr_u;
+  c3_i      ret_i;
+
+  _ce_ahead_u.len_d = (c3_d)_ce_len(u3P.img_u.pgs_w);
+  _ce_ahead_u.beg_d = u3e_measure_ms();
+
+  if ( -1 == (_ce_ahead_u.fid_i = dup(u3P.img_u.fid_i)) ) {
+    fprintf(stderr, "boot: read-ahead: dup: %s\r\n", strerror(errno));
+    return;
+  }
+
+  sigfillset(&all_u);
+
+  if ( (ret_i = pthread_sigmask(SIG_SETMASK, &all_u, &old_u)) ) {
+    fprintf(stderr, "boot: read-ahead: mask: %s\r\n", strerror(ret_i));
+    close(_ce_ahead_u.fid_i);
+    return;
+  }
+
+  ret_i = pthread_create(&thr_u, 0, _ce_image_ahead_main, 0);
+
+  {
+    c3_i rez_i = pthread_sigmask(SIG_SETMASK, &old_u, 0);
+    //  restoring the mask we read cannot fail
+    //
+    u3_assert( !rez_i );
+  }
+
+  if ( ret_i ) {
+    fprintf(stderr, "boot: read-ahead: thread: %s\r\n", strerror(ret_i));
+    close(_ce_ahead_u.fid_i);
+    return;
+  }
+
+  pthread_detach(thr_u);
+#elif !defined(U3_OS_windows)
+  c3_i ret_i = posix_fadvise(u3P.img_u.fid_i, 0,
+                             (off_t)_ce_len(u3P.img_u.pgs_w),
+                             POSIX_FADV_WILLNEED);
+  if ( ret_i ) {
+    fprintf(stderr, "boot: read-ahead: advise: %s\r\n", strerror(ret_i));
+  }
+#endif
+}
+
 /* u3e_live(): start the checkpointing system.
 */
 c3_o
@@ -3776,6 +3902,11 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
         }
         else {
           _ce_loom_mapf(u3P.img_u.fid_i, u3P.img_u.pgs_w, 0);
+
+          if ( u3C.wag_h & u3o_read_ahead ) {
+            _ce_image_ahead();
+          }
+
           u3l_log("boot: protected loom");
         }
       }
