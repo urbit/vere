@@ -147,7 +147,12 @@
         /* u3i_vint(): increment [a].
         */
           u3_atom
-          u3i_vint(u3_noun a);
+          u3i_vint_imp(u3_noun a);
+
+#         define u3i_vint(a) ({                                                 \
+            u3_noun __a = a;                                                    \
+            ( __a < u3a_direct_max ) ? __a + 1 : u3i_vint_imp(__a);        \
+          })
 
         /* u3i_cell_cold(): u3i_cell() out of line: the home road, an
         **                  empty cell cache, the profiling build.
