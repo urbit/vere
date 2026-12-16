@@ -47,7 +47,7 @@
           return 0;
         }
 
-        u3i_slab_init(&sab_u, a_g, tot_w);
+        u3i_slab_bare(&sab_u, a_g, tot_w);
       }
 
       /* Chop the list atoms in.
@@ -76,6 +76,12 @@
 
     a = u3h(u3h(u3t(cor)));
     b = u3t(u3h(u3t(cor)));
+
+    //  the formula reads the bloq only to place an item
+    //
+    if ( u3_nul == b ) {
+      return 0;
+    }
 
     if ( (c3n == u3ud(a)) )
     {

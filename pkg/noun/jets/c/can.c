@@ -46,7 +46,7 @@
           return 0;
         }
 
-        u3i_slab_init(&sab_u, a_g, tot_w);
+        u3i_slab_bare(&sab_u, a_g, tot_w);
       }
 
       /* Chop the list atoms in.

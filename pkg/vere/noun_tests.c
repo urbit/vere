@@ -345,6 +345,7 @@ _test_chop_smol(c3_c* cap_c, c3_y val_y)
               fprintf(stderr, "[0x%" PRIxc3_w " 0x%" PRIxc3_w "] ", a_w[out_w], b_w[out_w]);
             }
             fprintf(stderr, "\r\n");
+            ret_i = 0;
           }
         }
       }
@@ -444,6 +445,7 @@ _test_chop_huge(c3_c* cap_c, c3_y val_y)
               fprintf(stderr, "[0x%" PRIxc3_w " 0x%" PRIxc3_w "] ", a_w[out_w], b_w[out_w]);
             }
             fprintf(stderr, "\r\n");
+            ret_i = 0;
           }
         }
       }
@@ -453,12 +455,240 @@ _test_chop_huge(c3_c* cap_c, c3_y val_y)
   return ret_i;
 }
 
-/* _test_u3r_chop(): bit slice XOR
+/* _test_chop_rng(): xorshift64, a fixed sequence.
+*/
+static c3_d
+_test_chop_rng(c3_d* sed_d)
+{
+  c3_d x_d = *sed_d;
+  x_d ^= x_d << 13;
+  x_d ^= x_d >> 7;
+  x_d ^= x_d << 17;
+  return *sed_d = x_d;
+}
+
+/* _test_chop_bit(): bit [i_d] of [buf_w] ([len_w] words), zero past the end.
+*/
+static c3_w
+_test_chop_bit(const c3_w* buf_w, c3_w len_w, c3_d i_d)
+{
+  c3_d wor_d = i_d >> u3a_word_bits_log;
+  return ( wor_d >= len_w )
+         ? 0
+         : (buf_w[wor_d] >> (i_d & (u3a_word_bits - 1))) & 1;
+}
+
+#define CHOP_DST 24  //  destination words, guards included
+
+/* _test_chop_one(): one case of u3r_chop_words() (or of u3r_chop() on
+**                   [src], when it isn't u3_none) against a bit-by-bit
+**                   copy, into a random destination: the span is set,
+**                   every bit outside it checked to be left alone.
+*/
+static c3_i
+_test_chop_one(c3_d*   sed_d,
+               c3_g    met_g,
+               c3_w    fum_w,
+               c3_w    wid_w,
+               c3_w    tou_w,
+               c3_w    len_w,
+               const c3_w* src_w,
+               u3_weak src)
+{
+  c3_w a_w[CHOP_DST], b_w[CHOP_DST];
+  c3_d tou_d = (c3_d)tou_w << met_g;
+  c3_d wid_d = (c3_d)wid_w << met_g;
+  c3_d i_d;
+
+  //  one guard word below the destination, some above
+  //
+  for ( i_d = 0; i_d < CHOP_DST; i_d++ ) {
+    a_w[i_d] = (c3_w)_test_chop_rng(sed_d);
+  }
+
+  u3_assert( (u3a_word_bits + tou_d + wid_d)
+             <= ((c3_d)(CHOP_DST - 1) << u3a_word_bits_log) );
+
+  memcpy(b_w, a_w, sizeof(a_w));
+
+  for ( i_d = 0; i_d < wid_d; i_d++ ) {
+    c3_d j_d = u3a_word_bits + tou_d + i_d;
+    c3_w*  b = &b_w[j_d >> u3a_word_bits_log];
+    c3_g   o = j_d & (u3a_word_bits - 1);
+    //  a position whose bits overflow is past any end
+    //
+    unsigned __int128 pos_x = ((unsigned __int128)fum_w << met_g) + i_d;
+    c3_w bit_w = ( pos_x >> 64 )
+                 ? 0
+                 : _test_chop_bit(src_w, len_w, (c3_d)pos_x);
+
+    *b = (*b & ~((c3_w)1 << o)) | (bit_w << o);
+  }
+
+  if ( u3_none == src ) {
+    u3r_chop_words(met_g, fum_w, wid_w, tou_w, a_w + 1, len_w, src_w);
+  }
+  else {
+    u3r_chop(met_g, fum_w, wid_w, tou_w, a_w + 1, src);
+  }
+
+  if ( 0 != memcmp(a_w, b_w, sizeof(a_w)) ) {
+    fprintf(stderr, "test: chop %s: met_g=%u fum_w=%" PRIc3_w
+                    " wid_w=%" PRIc3_w " tou_w=%" PRIc3_w " len_w=%" PRIc3_w "\r\n",
+                    ( u3_none == src ) ? "words" : "atom",
+                    met_g, fum_w, wid_w, tou_w, len_w);
+    return 0;
+  }
+
+  return 1;
+}
+
+/* _test_chop_rand(): u3r_chop_words() and u3r_chop() against a
+**                    bit-by-bit copy, over random sources, every bloq
+**                    up to four words, and positions past the end.
+*/
+static c3_i
+_test_chop_rand(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0x9e3779b97f4a7c15ULL;
+  c3_w src_w[6];
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < 200000; i_w++ ) {
+    c3_g met_g = _test_chop_rng(&sed_d) % (u3a_word_bits_log + 3);
+    c3_w len_w = _test_chop_rng(&sed_d) % 7;
+    c3_w bon_w = ( met_g < u3a_word_bits_log )
+                 ? (len_w << (u3a_word_bits_log - met_g))
+                 : (len_w >> (met_g - u3a_word_bits_log));
+    //  destination room, in bits, for [tou_w + wid_w] bloqs
+    //
+    c3_d max_d = (c3_d)(CHOP_DST - 2) << u3a_word_bits_log;
+    c3_d bot_d = max_d >> met_g;
+    c3_w tou_w, wid_w, fum_w, j_w;
+
+    for ( j_w = 0; j_w < 6; j_w++ ) {
+      src_w[j_w] = (c3_w)_test_chop_rng(&sed_d);
+      //  sparse and dense words too
+      //
+      switch ( _test_chop_rng(&sed_d) & 3 ) {
+        case 0: src_w[j_w] = 0; break;
+        case 1: src_w[j_w] = ~(c3_w)0; break;
+        default: break;
+      }
+    }
+
+    tou_w = _test_chop_rng(&sed_d) % (bot_d + 1);
+    wid_w = _test_chop_rng(&sed_d) % (bot_d - tou_w + 1);
+    fum_w = _test_chop_rng(&sed_d) % (bon_w + 3);
+
+    //  far past the end, where a position's bits overflow
+    //
+    if ( 0 == (i_w & 63) ) {
+      fum_w = ~(c3_w)0 - (c3_w)(_test_chop_rng(&sed_d) % 4);
+    }
+
+    ret_i &= _test_chop_one(&sed_d, met_g, fum_w, wid_w, tou_w,
+                            len_w, src_w, u3_none);
+
+    //  a direct atom through u3r_chop()
+    //
+    {
+      u3_atom src = src_w[0] & (~(c3_w)0 >> 1);
+      ret_i &= _test_chop_one(&sed_d, met_g, fum_w, wid_w, tou_w,
+                              src ? 1 : 0, &src, src);
+    }
+
+    //  an indirect one
+    //
+    if ( len_w && (src_w[len_w - 1] >> (u3a_word_bits - 1)) ) {
+      u3_atom src = u3i_words(len_w, src_w);
+      ret_i &= _test_chop_one(&sed_d, met_g, fum_w, wid_w, tou_w,
+                              len_w, src_w, src);
+      u3z(src);
+    }
+  }
+
+  return ret_i;
+}
+
+/* _test_slab_bare(): a bare slab written bloq by bloq mints the atom of
+**                    those bloqs, whatever its memory held before.
+*/
+static c3_i
+_test_slab_bare(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0x2545f4914f6cdd1dULL;
+  c3_w src_w[4];
+  c3_g met_g;
+  c3_w len_w, i_w;
+
+  for ( i_w = 0; i_w < 4; i_w++ ) {
+    src_w[i_w] = (c3_w)_test_chop_rng(&sed_d) | ((c3_w)1 << (u3a_word_bits - 1));
+  }
+
+  u3_atom src = u3i_words(4, src_w);
+
+  for ( met_g = 0; met_g <= u3a_word_bits_log + 1; met_g++ ) {
+    c3_w max_w = ( met_g <= u3a_word_bits_log )
+                 ? (4 << (u3a_word_bits_log - met_g))
+                 : 2;
+
+    for ( len_w = 0; len_w <= max_w; len_w++ ) {
+      c3_w     exp_w[4] = {0};
+      c3_d     bit_d = (c3_d)len_w << met_g;
+      u3i_slab sab_u;
+      u3_atom  pro, exp;
+      c3_d     j_d;
+
+      //  leave garbage where the slab will be
+      //
+      {
+        u3i_slab dir_u;
+        u3i_slab_init(&dir_u, u3a_word_bits_log, 8);
+        memset(dir_u.buf_w, 0xff, 8 * sizeof(c3_w));
+        u3i_slab_free(&dir_u);
+      }
+
+      u3i_slab_bare(&sab_u, met_g, len_w);
+
+      for ( j_d = 0; j_d < len_w; j_d++ ) {
+        u3r_chop(met_g, j_d, 1, j_d, sab_u.buf_w, src);
+      }
+
+      pro = u3i_slab_mint(&sab_u);
+
+      for ( j_d = 0; j_d < bit_d; j_d++ ) {
+        exp_w[j_d >> u3a_word_bits_log] |=
+          _test_chop_bit(src_w, 4, j_d) << (j_d & (u3a_word_bits - 1));
+      }
+
+      exp = u3i_words(4, exp_w);
+
+      if ( c3n == u3r_sing(exp, pro) ) {
+        fprintf(stderr, "test: slab bare: met_g=%u len_w=%" PRIc3_w "\r\n",
+                        met_g, len_w);
+        ret_i = 0;
+      }
+
+      u3z(pro);
+      u3z(exp);
+    }
+  }
+
+  u3z(src);
+  return ret_i;
+}
+
+/* _test_chop(): bit slices
 */
 static c3_i
 _test_chop()
 {
   return _test_u3r_chop()
+       & _test_chop_rand()
+       & _test_slab_bare()
        & _test_chop_smol("chop smol zeros", 0x0)
        & _test_chop_smol("chop smol ones", 0xff)
        & _test_chop_smol("chop smol alt 1", 0xaa)
