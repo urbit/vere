@@ -3357,6 +3357,7 @@ u3m_boot(c3_c* dir_c, size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();
@@ -3416,6 +3417,7 @@ u3m_boot_lite(size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();

@@ -1328,10 +1328,10 @@ _pier_dump_wall(FILE* fil_u, u3_noun wol)
   u3z(wol);
 }
 
-/* u3_pier_tank(): dump single tank.
+/* _pier_tank(): dump a tank (or none), then C text (or none) after it.
 */
-void
-u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac)
+static void
+_pier_tank(c3_h tab_h, c3_h pri_h, u3_weak tac, const c3_c* str_c)
 {
   c3_h  col_h = u3_term_get_blew(0).col_h;
   FILE* fil_u = u3_term_io_hija();
@@ -1361,37 +1361,51 @@ u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac)
   }
 
   c3_t bad_t = 0;
-  //  if we have no arvo kernel and can't evaluate nock
-  //  only print %leaf tanks and bare cords
+
+  //  render the tank narrower by the text that follows it
   //
-  if ( 0 == u3A->roc ) {
-    if ( _(u3a_is_atom(tac)) ) {
-      //  bare cord slog (e.g. %bout timing reports from _n_hilt_hind);
-      //  print the bytes directly.
-      //
-      c3_c* str_c = u3r_string(tac);
-      fprintf(fil_u, "%s", str_c);
-      c3_free(str_c);
-    }
-    else if ( c3__leaf == u3h(tac) ) {
-      _pier_dump_tape(fil_u, u3k(u3t(tac)));
+  if ( str_c && (u3_none != tac) ) {
+    c3_h len_h = (c3_h)strlen(str_c) + 2;
+    col_h = ( col_h > (len_h + 20) ) ? (col_h - len_h) : 20;
+  }
+
+  if ( u3_none != tac ) {
+    //  if we have no arvo kernel and can't evaluate nock
+    //  only print %leaf tanks and bare cords
+    //
+    if ( 0 == u3A->roc ) {
+      if ( _(u3a_is_atom(tac)) ) {
+        //  bare cord slog (e.g. %bout timing reports from _n_hilt_hind);
+        //  print the bytes directly.
+        //
+        c3_c* cor_c = u3r_string(tac);
+        fprintf(fil_u, "%s", cor_c);
+        c3_free(cor_c);
+      }
+      else if ( c3__leaf == u3h(tac) ) {
+        _pier_dump_tape(fil_u, u3k(u3t(tac)));
+      }
+      else {
+        fprintf(fil_u, "pier: malformed tank\r\n");
+      }
     }
     else {
-      fprintf(fil_u, "pier: malformed tank\r\n");
+      u3_noun low = u3dc("(slum soft wash)", u3nc(tab_h, col_h), u3k(tac));
+      u3_noun wol;
+      if (c3y == u3r_cell(low, NULL, &wol)) {
+        u3k(wol); u3z(low);
+        _pier_dump_wall(fil_u, wol);
+      }
+      else {
+        // low == u3_nul, no need to lose it
+        //
+        bad_t = 1;
+      }
     }
   }
-  else {
-    u3_noun low = u3dc("(slum soft wash)", u3nc(tab_h, col_h), u3k(tac));
-    u3_noun wol;
-    if (c3y == u3r_cell(low, NULL, &wol)) {
-      u3k(wol); u3z(low);
-      _pier_dump_wall(fil_u, wol);
-    }
-    else {
-      // low == u3_nul, no need to lose it
-      //
-      bad_t = 1;
-    }
+
+  if ( str_c ) {
+    fprintf(fil_u, "%s%s", ( u3_none == tac ) ? "" : ": ", str_c);
   }
 
   if ( c3n == u3_Host.ops_u.tem ) {
@@ -1401,11 +1415,30 @@ u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac)
   fflush(fil_u);
 
   u3_term_io_loja(0, fil_u);
-  u3z(tac);
+
+  if ( u3_none != tac ) {
+    u3z(tac);
+  }
   
   if ( bad_t ) {
     u3l_log("%%slog-bad-tank");
   }
+}
+
+/* u3_pier_tank(): dump single tank.
+*/
+void
+u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac)
+{
+  _pier_tank(tab_h, pri_h, tac, 0);
+}
+
+/* u3_pier_tank_text(): dump C text after a caption tank (or none).
+*/
+void
+u3_pier_tank_text(c3_h tab_h, c3_h pri_h, u3_weak cap, const c3_c* str_c)
+{
+  _pier_tank(tab_h, pri_h, cap, str_c);
 }
 
 /* u3_pier_punt(): dump tank list.
