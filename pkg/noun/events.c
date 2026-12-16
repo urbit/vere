@@ -1872,13 +1872,27 @@ _ce_image_rof(c3_i fid_i)
 /* _ce_image_mfd(): the descriptor to map the image open as [fid_i]
 **                  from: its read-only twin, to map shared; or [fid_i],
 **                  to map privately (no twin).
+**
+**   an image with no name (a dry run's new one, unlinked once open)
+**   can't be opened again, and is mapped privately: nothing writes it,
+**   so the mapping keeps no copies of its pages.
 */
 static c3_i
 _ce_image_mfd(c3_i fid_i)
 {
-  c3_i rof_i;
+  struct stat buf_u;
+  c3_i        rof_i;
 
   if ( !_ce_shr.shr_d ) {
+    return fid_i;
+  }
+
+  if ( !fstat(fid_i, &buf_u) && !buf_u.st_nlink ) {
+    if ( -1 != _ce_shr.rof_i ) {
+      close(_ce_shr.rof_i);
+      _ce_shr.rof_i = -1;
+    }
+
     return fid_i;
   }
 
