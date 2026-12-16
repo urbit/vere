@@ -1351,6 +1351,13 @@ u3_noun
 u3qc_po_ins(u3_noun a)
 {
   c3_y byt_y[3];
+
+  //  the formula compares all of [a] with each syllable
+  //
+  if ( u3r_met(3, a) > 3 ) {
+    return u3_nul;
+  }
+
   u3r_bytes(0, 3, byt_y, a);
 
   return u3_po_find_prefix(byt_y[0], byt_y[1], byt_y[2]);
@@ -1362,8 +1369,10 @@ u3wcp_ins(u3_noun cor)
   u3_noun a;
   u3x_mean(cor, {u3x_sam, &a});
 
+  //  no syllable is a cell
+  //
   if ( c3n == u3ud(a) ) {
-    return u3m_bail(c3__fail);
+    return u3_nul;
   }
 
   return u3qc_po_ins(a);
@@ -1373,6 +1382,13 @@ u3_noun
 u3qc_po_ind(u3_noun a)
 {
   c3_y byt_y[3];
+
+  //  the formula compares all of [a] with each syllable
+  //
+  if ( u3r_met(3, a) > 3 ) {
+    return u3_nul;
+  }
+
   u3r_bytes(0, 3, byt_y, a);
 
   return u3_po_find_suffix(byt_y[0], byt_y[1], byt_y[2]);
@@ -1384,8 +1400,10 @@ u3wcp_ind(u3_noun cor)
   u3_noun a;
   u3x_mean(cor, {u3x_sam, &a});
 
+  //  no syllable is a cell
+  //
   if ( c3n == u3ud(a) ) {
-    return u3m_bail(c3__fail);
+    return u3_nul;
   }
 
   return u3qc_po_ind(a);
