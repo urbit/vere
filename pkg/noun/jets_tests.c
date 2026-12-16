@@ -1941,6 +1941,187 @@ _ord_spine(c3_w n_w, c3_w pat_w, u3_noun end)
   return pro;
 }
 
+/* _test_mul_one(): u3qa_mul() against mpz_mul(), both orders.
+*/
+static c3_i
+_test_mul_one(u3_atom a, u3_atom b)
+{
+  c3_i    ret_i = 1;
+  mpz_t   a_mp, b_mp;
+  u3_atom exp, ab, ba;
+
+  u3r_mp(a_mp, a);
+  u3r_mp(b_mp, b);
+  mpz_mul(a_mp, a_mp, b_mp);
+  mpz_clear(b_mp);
+  exp = u3i_mp(a_mp);
+
+  ab = u3qa_mul(a, b);
+  ba = u3qa_mul(b, a);
+
+  if ( (c3n == u3r_sing(exp, ab)) || (c3n == u3r_sing(exp, ba)) ) {
+    fprintf(stderr, "test jets: mul: %" PRIc3_w " by %" PRIc3_w " words\r\n",
+                    u3r_met(u3a_word_bits_log, a), u3r_met(u3a_word_bits_log, b));
+    ret_i = 0;
+  }
+
+  u3z(exp); u3z(ab); u3z(ba);
+  return ret_i;
+}
+
+/* _test_mul(): +mul's driver against GMP's mpz_mul(): direct atoms,
+**              and indirect ones of 1 to 1,500 words, past the
+**              thresholds where mpn_mul() changes algorithm.
+*/
+static c3_i
+_test_mul(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0x6a09e667f3bcc909ULL;
+  c3_w len_w[] = { 1, 2, 3, 4, 5, 8, 17, 33, 64, 100, 300, 1500 };
+  c3_w num_w   = sizeof(len_w) / sizeof(len_w[0]);
+  u3_atom dir_u[] = { 0, 1, 2, 3, 0x7fff, u3a_direct_max, u3a_direct_max - 1 };
+
+  for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+    for ( c3_w j_w = i_w; j_w < num_w; j_w++ ) {
+      for ( c3_w kin_w = 0; kin_w < 3; kin_w++ ) {
+        u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], kin_w);
+        u3_atom b = _test_rand_atom(&sed_d, len_w[j_w], (kin_w + 1) % 3);
+
+        ret_i &= _test_mul_one(a, b);
+        u3z(a); u3z(b);
+      }
+    }
+
+    for ( c3_w d_w = 0; d_w < sizeof(dir_u) / sizeof(dir_u[0]); d_w++ ) {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], 0);
+      ret_i &= _test_mul_one(a, dir_u[d_w]);
+      u3z(a);
+    }
+  }
+
+  for ( c3_w i_w = 0; i_w < sizeof(dir_u) / sizeof(dir_u[0]); i_w++ ) {
+    for ( c3_w j_w = 0; j_w < sizeof(dir_u) / sizeof(dir_u[0]); j_w++ ) {
+      ret_i &= _test_mul_one(dir_u[i_w], dir_u[j_w]);
+    }
+  }
+
+  return ret_i;
+}
+
+/* _test_divide_one(): +div, +mod and +dvr's drivers against mpz.
+*/
+static c3_i
+_test_divide_one(u3_atom a, u3_atom b)
+{
+  c3_i    ret_i = 1;
+  mpz_t   a_mp, b_mp, q_mp, r_mp;
+  u3_atom eq, er, q, r, qr;
+
+  u3r_mp(a_mp, a);
+  u3r_mp(b_mp, b);
+  mpz_init(q_mp);
+  mpz_init(r_mp);
+  mpz_tdiv_qr(q_mp, r_mp, a_mp, b_mp);
+  mpz_clear(a_mp);
+  mpz_clear(b_mp);
+  eq = u3i_mp(q_mp);
+  er = u3i_mp(r_mp);
+
+  q  = u3qa_div(a, b);
+  r  = u3qa_mod(a, b);
+  qr = u3qc_dvr(a, b);
+
+  if (  (c3n == u3r_sing(eq, q))
+     || (c3n == u3r_sing(er, r))
+     || (c3n == u3r_sing(eq, u3h(qr)))
+     || (c3n == u3r_sing(er, u3t(qr))) )
+  {
+    fprintf(stderr, "test jets: divide: %" PRIc3_w " by %" PRIc3_w " words\r\n",
+                    u3r_met(u3a_word_bits_log, a), u3r_met(u3a_word_bits_log, b));
+    ret_i = 0;
+  }
+
+  u3z(eq); u3z(er); u3z(q); u3z(r); u3z(qr);
+  return ret_i;
+}
+
+/* _test_divide(): +div, +mod and +dvr against mpz: direct atoms, one-word
+**                 divisors (the top bit set or not), longer ones, and
+**                 dividends shorter than, equal to and just over the
+**                 divisor.
+*/
+static c3_i
+_test_divide(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0xbb67ae8584caa73bULL;
+  c3_w len_w[] = { 1, 2, 3, 4, 5, 17, 64, 300 };
+  c3_w num_w   = sizeof(len_w) / sizeof(len_w[0]);
+  u3_atom dir_u[] = { 1, 2, 3, 7, 0x7fff, u3a_direct_max - 1, u3a_direct_max };
+  c3_w    dir_w   = sizeof(dir_u) / sizeof(dir_u[0]);
+
+  for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+    for ( c3_w j_w = 0; j_w < num_w; j_w++ ) {
+      for ( c3_w kin_w = 0; kin_w < 3; kin_w++ ) {
+        u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], kin_w);
+        u3_atom b = _test_rand_atom(&sed_d, len_w[j_w], (kin_w + 2) % 3);
+
+        ret_i &= _test_divide_one(a, b);
+        ret_i &= _test_divide_one(b, a);
+        ret_i &= _test_divide_one(a, a);
+        u3z(a); u3z(b);
+      }
+    }
+
+    //  equal lengths, differing only in the lowest word
+    //
+    {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], 0);
+      u3_atom one = 1;
+      u3_atom b = u3qa_add(a, one);
+      ret_i &= _test_divide_one(a, b);
+      ret_i &= _test_divide_one(b, a);
+      u3z(a); u3z(b);
+    }
+
+    for ( c3_w d_w = 0; d_w < dir_w; d_w++ ) {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], d_w % 3);
+      ret_i &= _test_divide_one(a, dir_u[d_w]);
+      ret_i &= _test_divide_one(dir_u[d_w], a);
+      u3z(a);
+    }
+  }
+
+  //  a one-word divisor with its top bit set (indirect at 32 bits)
+  //
+  {
+    c3_w top_w = ((c3_w)1 << (u3a_word_bits - 1)) | 0x12345;
+    u3_atom b = u3i_words(1, &top_w);
+
+    for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], 0);
+      ret_i &= _test_divide_one(a, b);
+      ret_i &= _test_divide_one(b, a);
+      u3z(a);
+    }
+    for ( c3_w d_w = 0; d_w < dir_w; d_w++ ) {
+      ret_i &= _test_divide_one(b, dir_u[d_w]);
+      ret_i &= _test_divide_one(dir_u[d_w], b);
+    }
+    u3z(b);
+  }
+
+  for ( c3_w i_w = 0; i_w < dir_w; i_w++ ) {
+    for ( c3_w j_w = 0; j_w < dir_w; j_w++ ) {
+      ret_i &= _test_divide_one(dir_u[i_w], dir_u[j_w]);
+    }
+    ret_i &= _test_divide_one(0, dir_u[i_w]);
+  }
+
+  return ret_i;
+}
+
 /* _test_order(): +aor and +dor against the arms: random pairs, copies,
 **   single changes, and deep pairs equal down to one place.
 */
@@ -2088,6 +2269,16 @@ _test_jets(void)
 
   if ( !_test_order() ) {
     fprintf(stderr, "test jets: order: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_mul() ) {
+    fprintf(stderr, "test jets: mul: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_divide() ) {
+    fprintf(stderr, "test jets: divide: failed\r\n");
     ret_i = 0;
   }
 
