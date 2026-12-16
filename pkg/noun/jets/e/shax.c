@@ -188,8 +188,10 @@
 
     //  a seed or length not an atom: the formula exits
     //
-    if (  (c3n == u3r_mean(cor, {u3x_sam, &b}, {30, &a}))
-       || (c3n == u3ud(a))
+    b = u3h(u3t(cor));
+    a = u3h(u3t(u3t(u3t(cor))));
+
+    if (  (c3n == u3ud(a))
        || (c3n == u3ud(b)) )
     {
       return u3m_bail(c3__exit);

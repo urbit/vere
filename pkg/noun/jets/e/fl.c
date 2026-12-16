@@ -364,10 +364,12 @@
   {
     u3_noun a, b, c, d, e;
 
+    a = u3h(u3t(cor));
+    b = u3h(u3t(u3t(u3t(cor))));
+
     //  a sample or options of another shape: the formula decides
     //
-    if (  (c3n == u3r_mean(cor, {u3x_sam, &a}, {30, &b}))
-       || (c3n == u3r_trel(a, &c, &d, &e))
+    if (  (c3n == u3r_trel(a, &c, &d, &e))
        || (c3n == u3ud(c))
        || (c3n == u3ud(e))
        || !_fl_ea_ok(d)
@@ -480,10 +482,12 @@
   {
     u3_noun a, b;
 
+    a = u3h(u3t(cor));
+    b = u3h(u3t(u3t(u3t(cor))));
+
     //  a sample or options of another shape: the formula decides
     //
-    if (  (c3n == u3r_mean(cor, {u3x_sam, &a}, {30, &b}))
-       || !_fl_ea_ok(a)
+    if (  !_fl_ea_ok(a)
        || !_fl_opt_ok(b) )
     {
       return u3_none;

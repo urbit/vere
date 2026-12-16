@@ -206,8 +206,11 @@ u3wea_siva_en(u3_noun cor)
   //  a key or text not an atom, or data not a list of atoms: the
   //  formula exits
   //
-  if (  (c3n == u3r_mean(cor, {u3x_sam, &txt}, {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  txt = u3h(u3t(cor));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(txt))
      || !_cqea_ads_ok(ads) )
   {
@@ -241,9 +244,13 @@ u3wea_siva_de(u3_noun cor)
   //  a key, iv, length or text not an atom, or data not a list of
   //  atoms: the formula exits
   //
-  if (  (c3n == u3r_mean(cor, {12, &iv}, {26, &len}, {27, &txt},
-                              {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  iv = u3h(u3h(u3t(cor)));
+  len = u3h(u3t(u3h(u3t(cor))));
+  txt = u3t(u3t(u3h(u3t(cor))));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(iv))
      || (c3n == u3ud(len))
      || (c3n == u3ud(txt))
@@ -278,8 +285,11 @@ u3wea_sivb_en(u3_noun cor)
   //  a key or text not an atom, or data not a list of atoms: the
   //  formula exits
   //
-  if (  (c3n == u3r_mean(cor, {u3x_sam, &txt}, {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  txt = u3h(u3t(cor));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(txt))
      || !_cqea_ads_ok(ads) )
   {
@@ -313,9 +323,13 @@ u3wea_sivb_de(u3_noun cor)
   //  a key, iv, length or text not an atom, or data not a list of
   //  atoms: the formula exits
   //
-  if (  (c3n == u3r_mean(cor, {12, &iv}, {26, &len}, {27, &txt},
-                              {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  iv = u3h(u3h(u3t(cor)));
+  len = u3h(u3t(u3h(u3t(cor))));
+  txt = u3t(u3t(u3h(u3t(cor))));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(iv))
      || (c3n == u3ud(len))
      || (c3n == u3ud(txt))
@@ -349,8 +363,11 @@ u3wea_sivc_en(u3_noun cor)
   //  a key or text not an atom, or data not a list of atoms: the
   //  formula exits
   //
-  if (  (c3n == u3r_mean(cor, {u3x_sam, &txt}, {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  txt = u3h(u3t(cor));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(txt))
      || !_cqea_ads_ok(ads) )
   {
@@ -384,9 +401,13 @@ u3wea_sivc_de(u3_noun cor)
   //  a key, iv, length or text not an atom, or data not a list of
   //  atoms: the formula exits
   //
-  if (  (c3n == u3r_mean(cor, {12, &iv}, {26, &len}, {27, &txt},
-                              {60, &key}, {61, &ads}))
-     || (c3n == u3ud(key))
+  iv = u3h(u3h(u3t(cor)));
+  len = u3h(u3t(u3h(u3t(cor))));
+  txt = u3t(u3t(u3h(u3t(cor))));
+  key = u3h(u3h(u3t(u3t(u3t(cor)))));
+  ads = u3t(u3h(u3t(u3t(u3t(cor)))));
+
+  if (  (c3n == u3ud(key))
      || (c3n == u3ud(iv))
      || (c3n == u3ud(len))
      || (c3n == u3ud(txt))

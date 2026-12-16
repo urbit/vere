@@ -144,12 +144,13 @@
   u3_noun
   u3we_blake3_chunk_output(u3_noun cor)
   {
-    u3_noun counter, wid, dat, key, flags;
+    u3_noun counter, msg, wid, dat, key, flags;
 
     //  a counter, message, key or flags not atoms: the formula decides
     //
-    if (  (c3n == u3r_mean(cor, {12, &counter}, {26, &wid}, {27, &dat},
-                                {60, &key}, {61, &flags}))
+    if (  (c3n == u3r_cell(u3h(u3t(cor)), &counter, &msg))
+       || (c3n == u3r_cell(msg, &wid, &dat))
+       || (c3n == u3r_cell(u3h(u3t(u3t(u3t(cor)))), &key, &flags))
        || (c3n == u3ud(counter))
        || (c3n == u3ud(wid))
        || (c3n == u3ud(dat))

@@ -23,7 +23,7 @@
 
     //  a sample not a cell: the formula exits
     //
-    if ( c3n == u3r_mean(cor, {u3x_sam_2, &pac}, {u3x_sam_3, &con}) ) {
+    if ( c3n == u3r_cell(u3h(u3t(cor)), &pac, &con) ) {
       return u3m_bail(c3__exit);
     } else {
       return u3qf_core(pac, con);
