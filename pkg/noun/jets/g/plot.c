@@ -159,6 +159,10 @@ _met_list(c3_g    a_g,
             return u3m_bail(c3__fail);
           }
 
+          //  the formula's +fax takes (end [a.p p.i.b.p] q.i.b.p) of it
+          //
+          u3x_atom(t_i);
+
           met_w  = (c3_w)i_i;
           sep_w  = _plot_add(sep_w, met_w);
         }

@@ -91,7 +91,7 @@
     u3_noun zac;
 
     u3x_cell(tub, &p_tub, &q_tub);
-    if ( c3n == u3du(q_tub) ) {
+    if ( u3_nul == q_tub ) {
       return _fail(tub);
     }
     else {
@@ -118,7 +118,7 @@
     u3_noun p_vex, q_vex;
 
     u3x_cell(vex, &p_vex, &q_vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
     } else {
       u3_noun uq_vex = u3t(q_vex);
@@ -134,7 +134,7 @@
       u3x_cell(yit, &p_yit, &q_yit);
       yur = _last(_p(vex), p_yit);
 
-      if ( c3n == u3du(q_yit) ) {
+      if ( u3_nul == q_yit ) {
         ret = u3nc(yur, u3k(q_vex));
       }
       else {
@@ -191,7 +191,7 @@
 
     u3x_cell(vex, &p_vex, &q_vex);
 
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return vex;
     }
     else {
@@ -236,7 +236,7 @@
 
     u3x_cell(vex, &p_vex, &q_vex);
 
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return vex;
     }
     else {
@@ -285,7 +285,7 @@
     u3_noun p_vex, q_vex;
 
     u3x_cell(vex, &p_vex, &q_vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
     } else {
       u3_noun uq_vex = u3t(q_vex);
@@ -300,7 +300,7 @@
       u3x_cell(yit, &p_yit, &q_yit);
       yur = _last(_p(vex), p_yit);
 
-      if ( c3n == u3du(q_yit) ) {
+      if ( u3_nul == q_yit ) {
         ret = u3nc(yur, u3k(q_yit));
       }
       else {
@@ -377,8 +377,14 @@
     u3_noun p_vex, q_vex;
 
     u3x_cell(vex, &p_vex, &q_vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
+    }
+    //  the formula's ;~(pfix bus sab) reads sab's sample when it runs,
+    //  whether or not bus parses
+    //
+    else if ( u3_none == u3r_at(u3x_sam, sab) ) {
+      return u3m_bail(c3__exit);
     }
     else {
       u3_noun uq_vex = u3t(q_vex);
@@ -393,7 +399,7 @@
       u3x_cell(yit, &p_yit, &q_yit);
       yur = _last(_p(vex), p_yit);
 
-      if ( c3n == u3du(q_yit) ) {
+      if ( u3_nul == q_yit ) {
         ret = u3nc(yur, u3_nul);
       }
       else {
@@ -408,7 +414,7 @@
         goy = _last(yur, p_wam);
         u3z(yur);
 
-        if ( c3n == u3du(q_wam) ) {
+        if ( u3_nul == q_wam ) {
           ret = u3nc(goy, u3_nul);
         } else {
           u3_noun uq_wam = u3t(q_wam);
@@ -456,7 +462,7 @@
 
     u3x_cell(vex, &p_vex, &q_vex);
 
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return vex;
     }
     else {
@@ -512,7 +518,7 @@
 
     u3x_cell(tub, &p_tub, &q_tub);
 
-    if ( c3n == u3du(q_tub) ) {
+    if ( u3_nul == q_tub ) {
       return _fail(tub);
     }
     else {
@@ -548,14 +554,14 @@
 
     u3x_cell(tub, &p_tub, &q_tub);
 
-    if ( c3n == u3du(q_tub) ) {
+    if ( u3_nul == q_tub ) {
       return _fail(tub);
     }
     else {
-      u3_noun iq_tub = u3h(q_tub);
-
-      while ( c3y == u3du(bud) ) {
-        if ( c3y == u3r_sing(u3h(bud), iq_tub) ) {
+      //  the formula reads i.q.tub only to compare it with a char of bud
+      //
+      while ( u3_nul != bud ) {
+        if ( c3y == u3r_sing(u3h(bud), u3h(q_tub)) ) {
           return _next(tub);
         }
         bud = u3t(bud);
@@ -585,7 +591,7 @@
     u3_noun q_vex;
 
     q_vex = u3t(vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
     }
     else {
@@ -625,7 +631,7 @@
     u3_noun p_vex, q_vex;
 
     u3x_cell(vex, &p_vex, &q_vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
     }
     else {
@@ -641,7 +647,7 @@
       u3x_cell(yit, &p_yit, &q_yit);
       yur = _last(_p(vex), p_yit);
 
-      if ( c3n == u3du(q_yit) ) {
+      if ( u3_nul == q_yit ) {
         ret = u3nc(yur, u3k(q_yit));
       }
       else {
@@ -678,7 +684,7 @@
     u3_noun q_vex;
 
     q_vex = u3t(vex);
-    if ( c3y == u3du(q_vex) ) {
+    if ( u3_nul != q_vex ) {
       return u3k(vex);
     } else {
       u3_noun roq = u3n_kick_on(u3k(sab));
@@ -712,7 +718,7 @@
     u3_noun q_vex;
 
     q_vex = u3t(vex);
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return u3k(vex);
     }
     else {
@@ -728,7 +734,7 @@
       u3x_cell(yit, &p_yit, &q_yit);
       yur = _last(_p(vex), p_yit);
 
-      if ( c3n == u3du(q_yit) ) {
+      if ( u3_nul == q_yit ) {
         ret = u3nc(yur, u3_nul);
       }
       else {
@@ -766,7 +772,7 @@
 
     u3x_cell(tub, &p_tub, &q_tub);
 
-    if ( c3n == u3du(q_tub) ) {
+    if ( u3_nul == q_tub ) {
       return _fail(tub);
     }
     else {
@@ -814,7 +820,7 @@
 
     u3x_cell(vex, &p_vex, &q_vex);
 
-    if ( c3n == u3du(q_vex) ) {
+    if ( u3_nul == q_vex ) {
       return vex;
     }
     else {
@@ -883,7 +889,9 @@
     u3_noun p_tub, q_tub;
 
     u3x_cell(tub, &p_tub, &q_tub);
-    if ( c3n == u3du(q_tub) ) {
+    //  the formula reads i.q.tub only with a parser to try
+    //
+    if ( (u3_nul == q_tub) || (u3_nul == hel) ) {
       return _fail(tub);
     }
     else {
@@ -893,7 +901,7 @@
         return u3m_bail(c3__fail);
       }
       else while ( 1 ) {
-        if ( c3n == u3du(hel) ) {
+        if ( u3_nul == hel ) {
           return _fail(tub);
         }
         else {
@@ -913,7 +921,9 @@
 
             if ( !_(u3a_is_cat(hpn_hel)) ||
                  !_(u3a_is_cat(tpn_hel)) ) {
-              return _fail(tub);
+              //  the formula compares any atoms, and exits on a cell
+              //
+              return u3_none;
             }
             else bit_o = __((iq_tub >= hpn_hel) && (iq_tub <= tpn_hel));
           }

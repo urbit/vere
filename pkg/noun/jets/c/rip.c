@@ -203,6 +203,13 @@ u3wc_rip(u3_noun cor)
   u3_noun a, b;
   u3x_mean(cor, {u3x_sam_2, &a},
                 {u3x_sam_3, &b});
+
+  //  the formula reads the bite only to cut a nonzero atom
+  //
+  if ( 0 == b ) {
+    return u3_nul;
+  }
+
   u3x_bite(a, &bloq, &step);
 
   return u3qc_rip(bloq, step, u3x_atom(b));
