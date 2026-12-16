@@ -1263,12 +1263,86 @@ _mars_poke_play(u3_mars* mar_u, const u3_fact* tac_u)
   return u3_none;
 }
 
-/* _mars_show_time(): print date, truncated to seconds.
+/* _mars_show_now(): print unix seconds as +scot prints a @da.
+**
+**   formatted in C, not with +scot on the loom: the wall clock must not
+**   reach the loom, or a replay's memory layout follows the time it ran,
+**   and a date needs no nock to print.
 */
-static u3_noun
-_mars_show_time(u3_noun wen)
+static void
+_mars_show_now(c3_ds sec_ds, c3_c* buf_c, size_t len_i)
 {
-  return u3dc("scot", c3__da, u3kc_lsh(6, 1, u3kc_rsh(6, 1, wen)));
+  //  days since 1970-01-01 to a proleptic Gregorian date
+  //  (Howard Hinnant's days_from_civil, inverted)
+  //
+  c3_ds day_ds = sec_ds / 86400;
+  c3_ds sod_ds = sec_ds % 86400;
+
+  if ( sod_ds < 0 ) {
+    sod_ds += 86400;
+    day_ds -= 1;
+  }
+
+  {
+    c3_ds z_ds   = day_ds + 719468;
+    c3_ds era_ds = ((z_ds >= 0) ? z_ds : (z_ds - 146096)) / 146097;
+    c3_ds doe_ds = z_ds - (era_ds * 146097);
+    c3_ds yoe_ds = (doe_ds - doe_ds/1460 + doe_ds/36524 - doe_ds/146096) / 365;
+    c3_ds doy_ds = doe_ds - ((365 * yoe_ds) + yoe_ds/4 - yoe_ds/100);
+    c3_ds mp_ds  = ((5 * doy_ds) + 2) / 153;
+    c3_ds dom_ds = doy_ds - (((153 * mp_ds) + 2) / 5) + 1;
+    c3_ds mon_ds = (mp_ds < 10) ? (mp_ds + 3) : (mp_ds - 9);
+    c3_ds yea_ds = yoe_ds + (era_ds * 400) + (mon_ds <= 2);
+    c3_c* bce_c  = "";
+
+    //  as +scot: a year before 1 AD is counted back from it and marked,
+    //  1 BC (year 0) is ~1-
+    //
+    if ( yea_ds < 1 ) {
+      yea_ds = 1 - yea_ds;
+      bce_c  = "-";
+    }
+
+    //  as +scot: midnight is the date alone
+    //
+    if ( !sod_ds ) {
+      snprintf(buf_c, len_i, "~%" PRId64 "%s.%02" PRId64 ".%02" PRId64,
+               yea_ds, bce_c, mon_ds, dom_ds);
+    }
+    else {
+      snprintf(buf_c, len_i, "~%" PRId64 "%s.%02" PRId64 ".%02" PRId64
+                             "..%02" PRId64 ".%02" PRId64 ".%02" PRId64,
+               yea_ds, bce_c, mon_ds, dom_ds,
+               sod_ds / 3600, (sod_ds / 60) % 60, sod_ds % 60);
+    }
+  }
+}
+
+/* _mars_show_date(): print a @da, truncated to seconds, as +scot does.
+*/
+static void
+_mars_show_date(u3_noun wen, c3_c* buf_c, size_t len_i)
+{
+  //  ~1970.1.1, in seconds since the urbit epoch
+  //
+  const c3_d uni_d = u3m_time_sec_in(0);
+  c3_d       sec_d;
+
+  //  a date whose seconds don't fit in 64 bits, or that is 2^63 seconds
+  //  or more before 1970: a year past 292 billion, AD or BC
+  //
+  if (  (c3n == u3a_is_atom(wen))
+     || (2 < u3r_met(6, wen))
+     || ((sec_d = u3r_chub(1, wen)) <= (uni_d - (1ULL << 63))) )
+  {
+    snprintf(buf_c, len_i, "(date out of range)");
+    return;
+  }
+
+  _mars_show_now( (sec_d >= uni_d)
+                  ? (c3_ds)(sec_d - uni_d)
+                  : -(c3_ds)(uni_d - sec_d),
+                  buf_c, len_i);
 }
 
 typedef enum {
@@ -1286,13 +1360,16 @@ static _mars_play_e
 _mars_play_batch(u3_mars* mar_u,
                  c3_o     mug_o,
                  c3_h     bat_h,
-                 c3_c**   wen_c)
+                 c3_c*    wen_c,
+                 size_t   len_i)
 {
   u3_disk*      log_u = mar_u->log_u;
   u3_disk_walk* wok_u = u3_disk_walk_init(log_u, mar_u->dun_d + 1, bat_h);
   u3_fact       tac_u;
   u3_noun         dud;
-  u3_weak         wen = u3_none;
+  c3_o          wen_o = c3n;
+
+  wen_c[0] = 0;
 
   if ( !wok_u ) {
     fprintf(stderr, "play: failed to open event log iterator\r\n");
@@ -1307,8 +1384,9 @@ _mars_play_batch(u3_mars* mar_u,
 
     u3_assert( ++mar_u->sen_d == tac_u.eve_d );
 
-    if ( u3_none == wen ) {
-      wen = _mars_show_time(u3k(u3h(tac_u.job)));
+    if ( c3n == wen_o ) {
+      _mars_show_date(u3h(tac_u.job), wen_c, len_i);
+      wen_o = c3y;
     }
 
     if ( u3_none != (dud = _mars_poke_play(mar_u, &tac_u)) ) {
@@ -1322,26 +1400,25 @@ _mars_play_batch(u3_mars* mar_u,
       switch ( mot_m ) {
         case c3__meme: {
           fprintf(stderr, "play (%" PRIu64 "): %%meme\r\n", tac_u.eve_d);
-          u3z(dud); u3z(wen);
+          u3z(dud);
           return _play_mem_e;
         }
 
         case c3__intr: {
           fprintf(stderr, "play (%" PRIu64 "): %%intr\r\n", tac_u.eve_d);
-          u3z(dud); u3z(wen);
+          u3z(dud);
           return _play_int_e;
         }
 
         case c3__awry: {
           fprintf(stderr, "play (%" PRIu64 "): %%awry\r\n", tac_u.eve_d);
-          u3z(dud); u3z(wen);
+          u3z(dud);
           return _play_mug_e;
         }
 
         default: {
           fprintf(stderr, "play (%" PRIu64 "): failed\r\n", tac_u.eve_d);
           u3_pier_punt_goof("play", dud);
-          u3z(wen);
           //  XX say something uplifting
           //
           return _play_bad_e;
@@ -1354,8 +1431,6 @@ _mars_play_batch(u3_mars* mar_u,
 
   u3_disk_walk_done(wok_u);
 
-  *wen_c = u3r_string(wen);
-  u3z(wen);
   return _play_yes_e;
 }
 
@@ -1644,7 +1719,7 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
     c3_d  pas_d = mar_u->dun_d;  // last snapshot
     c3_d  mem_d = 0;             // last event to meme
     c3_h  try_h = 0;             // [mem_d] retry count
-    c3_c* wen_c;
+    c3_c  wen_c[48];
     c3_w  bat_w;
 
     while ( mar_u->dun_d < eve_d ) {
@@ -1654,18 +1729,14 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
       //
       bat_w = c3_min(1024ULL, eve_d - mar_u->dun_d);
 
-      switch ( _mars_play_batch(mar_u, c3y, bat_w, &wen_c) ) {
+      switch ( _mars_play_batch(mar_u, c3y, bat_w, wen_c, sizeof(wen_c)) ) {
         case _play_yes_e: {
-          c3_c* now_c;
+          c3_c now_c[32];
 
           {
-            u3_noun          now;
             struct timeval tim_u;
             gettimeofday(&tim_u, 0);
-
-            now   = _mars_show_time(u3m_time_in_tv(&tim_u));
-            now_c = u3r_string(now);
-            u3z(now);
+            _mars_show_now((c3_ds)tim_u.tv_sec, now_c, sizeof(now_c));
           }
 
           u3m_reclaim_due();
@@ -1680,9 +1751,6 @@ u3_mars_play(u3_mars* mar_u, c3_d eve_d, c3_d sap_d)
             u3l_log("play (%" PRIu64 "): done (%s, now=%s)",
                     mar_u->dun_d, wen_c, now_c);
           }
-
-          c3_free(now_c);
-          c3_free(wen_c);
         } break;
 
         case _play_mem_e: {

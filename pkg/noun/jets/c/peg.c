@@ -36,7 +36,7 @@ u3qc_peg(u3_atom a, u3_atom b)
 
     if ( 64 <= e_d ) {
       u3i_slab sab_u;
-      u3i_slab_init(&sab_u, 0, e_d);
+      u3i_slab_bare(&sab_u, 0, e_d);
 
       u3r_chop(0, 0, c_w,   0, sab_u.buf_w, b);
       u3r_chop(0, 0, d_w, c_w, sab_u.buf_w, a);

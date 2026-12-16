@@ -2030,11 +2030,14 @@ _n_hilt_hind(u3_noun tok, u3_noun pro)
     u3h_del(u3R->lop_p, q_tok);
   }
   else if ( (c3y == u3r_cell(tok, &p_tok, &q_tok)) && (c3__bout == p_tok) ) {
-    u3_atom delta = u3ka_sub(u3i_chub(u3t_trace_time()), u3k(q_tok));
+    //  as in _n_hint_hind(): the clock stays off the loom
+    //
+    c3_d now_d = u3t_trace_time();
+    c3_d sta_d = u3r_chub(0, q_tok);
+    c3_d mic_d = ( now_d > sta_d ) ? (now_d - sta_d) : 0;
     c3_c str_c[64];
-    u3a_print_time(str_c, "took", u3r_chub(0, delta));
-    u3t_slog(u3nc(0, u3i_string(str_c)));
-    u3z(delta);
+    u3a_print_time(str_c, "took", mic_d);
+    u3t_slog_text(0, u3_none, str_c);
   }
   else if ( (c3y == u3r_trel(tok, &p_tok, &q_tok, &r_tok)) &&
             (c3__cash == p_tok) ) {
@@ -2182,8 +2185,13 @@ _n_hint_hind(u3_noun tok, u3_noun pro)
     u3h_del(u3R->lop_p, q_tok);
   }
   else if ( (c3y == u3r_trel(tok, &p_tok, &q_tok, &r_tok)) && (c3__bout == p_tok) ) {
-    // get the microseconds elapsed
-    u3_atom delta = u3ka_sub(u3i_chub(u3t_trace_time()), u3k(r_tok));
+    //  the microseconds elapsed, in C: the wall clock must not reach
+    //  the loom, or a replay's memory layout follows when it ran.
+    //  a clock set back reads as no time.
+    //
+    c3_d now_d = u3t_trace_time();
+    c3_d sta_d = u3r_chub(0, r_tok);
+    c3_d mic_d = ( now_d > sta_d ) ? (now_d - sta_d) : 0;
 
     // unpack q_tok to get the priority integer and the tank
     // p_q_tok is the priority, q_q_tok is the tank we will work with
@@ -2197,20 +2205,12 @@ _n_hint_hind(u3_noun tok, u3_noun pro)
 
     // format the timing report
     c3_c str_c[64];
-    u3a_print_time(str_c, "took", u3r_chub(0, delta));
+    u3a_print_time(str_c, "took", mic_d);
 
-    // join the timing report with the original tank from q_q_tok like so:
-    // "q_q_tok: report"
-    // prepend the priority to form a cell of the same shape q_tok
-    // send this to ut3_slog so that it can be logged out
+    // slog the report after the original tank from q_q_tok like so:
+    // "q_q_tok: report", with the priority from p_q_tok
     c3_h pri_h = c3y == u3a_is_cat(p_q_tok) ? p_q_tok : 0;
-    if ( cap_t ) {
-      u3t_slog_cap(pri_h, u3k(q_q_tok), u3i_string(str_c));
-    }
-    else {
-      u3t_slog(u3nc(pri_h, u3i_string(str_c)));
-    }
-    u3z(delta);
+    u3t_slog_text(pri_h, cap_t ? u3k(q_q_tok) : u3_none, str_c);
   }
   else {
     u3_assert( u3_nul == tok );

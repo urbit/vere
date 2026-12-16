@@ -5,31 +5,16 @@
 #include "jets/w.h"
 
 #include "noun.h"
+#include "jets/c/bitwise.h"
 
 
   u3_noun
   u3qc_con(u3_atom a,
            u3_atom b)
   {
-    c3_w lna_w = u3r_met(u3a_word_bits_log, a);
-    c3_w lnb_w = u3r_met(u3a_word_bits_log, b);
-
-    if ( (lna_w == 0) && (lnb_w == 0) ) {
-      return 0;
-    }
-    else {
-      c3_w     len_w = c3_max(lna_w, lnb_w);
-      c3_w       i_w;
-      u3i_slab sab_u;
-      u3i_slab_from(&sab_u, a, u3a_word_bits_log, len_w);
-
-      for ( i_w = 0; i_w < lnb_w; i_w++ ) {
-        sab_u.buf_w[i_w] |= u3r_word(i_w, b);
-      }
-
-      return u3i_slab_mint(&sab_u);
-    }
+    return _cqc_bitwise(a, b, _cqc_bit_ior);
   }
+
   u3_noun
   u3wc_con(u3_noun cor)
   {
