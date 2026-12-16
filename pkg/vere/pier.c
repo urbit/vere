@@ -1025,11 +1025,13 @@ u3_pier_info(u3_pier* pir_u)
     } break;
   }
 
+  //  no lord once u3_pier_exit() has detached it
+  //
   return u3_pier_mass(
     c3__pier,
-    u3i_list(
-      nat,
-      u3_lord_info(pir_u->god_u)));
+    pir_u->god_u
+    ? u3i_list(nat, u3_lord_info(pir_u->god_u))
+    : u3nc(nat, u3_nul));
 }
 
 /* u3_pier_slog(): print status info.
