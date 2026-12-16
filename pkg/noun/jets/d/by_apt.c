@@ -82,5 +82,14 @@ u3qdb_apt(u3_noun a)
 u3_noun
 u3wdb_apt(u3_noun cor)
 {
+  //  the trap's bounds, [~ ~] as the arm makes them: punt on others
+  //
+  {
+    u3_noun lr = u3x_at(u3x_sam, cor);
+
+    if ( (c3n == u3du(lr)) || (u3_nul != u3h(lr)) || (u3_nul != u3t(lr)) ) {
+      return u3_none;
+    }
+  }
   return u3qdb_apt(u3x_at(u3x_con_sam, cor));
 }
