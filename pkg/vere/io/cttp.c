@@ -16,6 +16,12 @@
     u3_csat_ripe = 4                    //  passed to libh2o
   } u3_csat;
 
+//  Bound the number of kernel events and the size of progress reports.
+//  Larger replies still finish normally with the remaining tail.
+//
+#define CTTP_STREAM_CARDS 64
+#define CTTP_STREAM_BYTES (512 * 1024)
+
 /* u3_cres: response to http client.
 */
   typedef struct _u3_cres {
@@ -23,6 +29,11 @@
     u3_noun          hed;               //  headers
     u3_hbod*         bod_u;             //  exit of body queue
     u3_hbod*         dob_u;             //  entry of body queue
+    uv_timer_t*      bat_u;             //  pending SSE progress
+    c3_d             lst_d;             //  monotonic ms of last progress
+    c3_w             cnt_w;             //  progress cards emitted
+    c3_t             snf_t;             //  check a missing SSE media type
+    c3_d             tot_d;             //  cumulative response length
   } u3_cres;
 
 /* u3_creq: outgoing http request.
@@ -61,6 +72,7 @@
     h2o_http1client_ctx_t               //
                      ctx_u;             //  h2o client ctx
     void*            tls_u;             //  client SSL_CTX*
+    c3_c*            sse_c;             //  opt-in HTTPS event-stream host
   } u3_cttp;
 
 // XX deduplicate with _http_vec_to_atom
@@ -307,11 +319,21 @@ _cttp_heds_to_noun(h2o_header_t* hed_u, c3_d hed_d)
   return hed;
 }
 
+static void
+_cttp_batch_close(uv_handle_t* han_u)
+{
+  c3_free(han_u);
+}
+
 /* _cttp_cres_free(): free a u3_cres.
 */
 static void
 _cttp_cres_free(u3_cres* res_u)
 {
+  if ( res_u->bat_u ) {
+    uv_close((uv_handle_t*)res_u->bat_u, _cttp_batch_close);
+  }
+  u3z(res_u->hed);
   _cttp_bods_free(res_u->bod_u);
   c3_free(res_u);
 }
@@ -719,18 +741,14 @@ _cttp_creq_quit(u3_creq* ceq_u)
 }
 
 static void
-_cttp_http_client_receive(u3_creq* ceq_u, c3_w sas_w, u3_noun mes, u3_noun uct)
+_cttp_http_client_receive(u3_creq* ceq_u, u3_noun evt)
 {
   u3_cttp* ctp_u = ceq_u->ctp_u;
 
-  //  XX inject partial responses as separate events
-  //
   u3_noun wir = u3nt(u3i_string("http-client"),
                      u3dc("scot", c3__uv, ctp_u->sev_l),
                      u3_nul);
-  u3_noun cad = u3nt(u3i_string("receive"),
-                    ceq_u->num_l,
-                    u3nq(u3i_string("start"), u3nc(sas_w, mes), uct, c3y));
+  u3_noun cad = u3nt(u3i_string("receive"), ceq_u->num_l, evt);
 
   u3_auto_plan(&ctp_u->car_u, u3_ovum_init(0, c3__i, wir, cad));
 }
@@ -745,23 +763,121 @@ _cttp_creq_fail(u3_creq* ceq_u, const c3_c* err_c)
 
   u3l_log("http: fail (%"PRIc3_w", %"PRIc3_w"): %s", ceq_u->num_l, cod_w, err_c);
 
-  // XX include err_c as response body?
-  _cttp_http_client_receive(ceq_u, cod_w, u3_nul, u3_nul);
+  //  Once Iris has the headers, only a cancellation can end a broken
+  //  stream. Never commit the prefix or send a second %start.
+  //
+  u3_noun evt = (ceq_u->res_u && ceq_u->res_u->cnt_w)
+              ? u3nc(u3i_string("cancel"), u3_nul)
+              : u3nq(u3i_string("start"), u3nc(cod_w, u3_nul), u3_nul, c3y);
+  _cttp_http_client_receive(ceq_u, evt);
   _cttp_creq_free(ceq_u);
 }
 
-/* _cttp_creq_respond(): dispatch response
+/* Send each byte once. Iris assembles the terminal response from all
+** the earlier parts plus any bytes received with the final callback.
 */
+static void
+_cttp_dispatch(u3_creq* ceq_u, c3_o fin)
+{
+  u3_cres* res_u = ceq_u->res_u;
+  u3_noun bod = !res_u->bod_u ? u3_nul
+                : u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u));
+  u3_noun evt;
+  _cttp_bods_free(res_u->bod_u);
+  res_u->bod_u = res_u->dob_u = 0;
+  if ( !res_u->cnt_w ) {
+    evt = u3nq(u3i_string("start"), u3nc(res_u->sas_w, res_u->hed), bod, fin);
+    res_u->hed = u3_nul;
+  }
+  else {
+    evt = u3nt(u3i_string("continue"), bod, fin);
+  }
+  if ( c3n == fin ) {
+    res_u->lst_d = uv_now(u3L);
+    res_u->cnt_w++;
+  }
+  _cttp_http_client_receive(ceq_u, evt);
+}
+
 static void
 _cttp_creq_respond(u3_creq* ceq_u)
 {
-  u3_cres* res_u = ceq_u->res_u;
-
-  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
-             ( !res_u->bod_u ) ? u3_nul :
-             u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u)));
-
+  _cttp_dispatch(ceq_u, c3y);
   _cttp_creq_free(ceq_u);
+}
+
+static void
+_cttp_progress(uv_timer_t* bat_u)
+{
+  u3_creq* ceq_u = bat_u->data;
+  if ( ceq_u->res_u->bod_u && (ceq_u->res_u->tot_d <= CTTP_STREAM_BYTES) ) {
+    _cttp_dispatch(ceq_u, c3n);
+  }
+}
+
+/* Only stream an uncompressed SSE response from the configured origin. */
+static c3_t
+_cttp_stream(u3_creq* ceq_u, h2o_header_t* hed_u, size_t len_i)
+{
+  const c3_c* sse_c = ceq_u->ctp_u->sse_c;
+  if ( !sse_c || !ceq_u->hot_c || (c3y != ceq_u->sec)
+    || strcmp(sse_c, ceq_u->hot_c) || strcmp("POST", ceq_u->met_c) ) {
+    return 0;
+  }
+  c3_t match_t = 0;
+  for ( size_t i = 0; i < len_i; i++ ) {
+    h2o_iovec_t nam_u = *hed_u[i].name;
+    h2o_iovec_t val_u = hed_u[i].value;
+    if ( h2o_lcstris(nam_u.base, nam_u.len, H2O_STRLIT("content-encoding"))
+      && !h2o_lcstris(val_u.base, val_u.len, H2O_STRLIT("identity")) ) {
+      return 0;
+    }
+    if ( h2o_lcstris(nam_u.base, nam_u.len, H2O_STRLIT("content-type")) ) {
+      const char* sep_c = memchr(val_u.base, ';', val_u.len);
+      size_t n = sep_c ? (size_t)(sep_c - val_u.base) : val_u.len;
+      while ( n && ((' ' == val_u.base[n-1]) || ('\t' == val_u.base[n-1])) ) {
+        n--;
+      }
+      if ( match_t || !h2o_lcstris(val_u.base, n, H2O_STRLIT("text/event-stream")) ) {
+        return 0;
+      }
+      match_t = 1;
+    }
+  }
+  //  Some event-stream servers omit Content-Type. Require the event
+  //  and data field pair below before emitting any bytes in that case.
+  //  Never infer a stream in the presence of a conflicting header.
+  //
+  ceq_u->res_u->snf_t = !match_t;
+  return 1;
+}
+
+static c3_t
+_cttp_event_prefix(u3_cres* res_u)
+{
+  if ( !res_u->snf_t ) {
+    return 1;
+  }
+  c3_c buf_c[160];
+  c3_w len_w = 0;
+  for ( u3_hbod* h = res_u->bod_u; h && len_w < sizeof(buf_c); h = h->nex_u ) {
+    c3_w n = c3_min(h->len_w, sizeof(buf_c) - len_w);
+    memcpy(buf_c + len_w, h->hun_y, n);
+    len_w += n;
+  }
+  if ( (len_w < 13) || memcmp(buf_c, "event:", 6) ) {
+    return 0;
+  }
+  for ( c3_w i = 6; i + 6 <= len_w; i++ ) {
+    if ( '\n' == buf_c[i] ) {
+      if ( memcmp(buf_c + i + 1, "data:", 5) ) {
+        return 0;
+      }
+      res_u->snf_t = 0;
+      return 1;
+    }
+  }
+  return 0;
 }
 
 // XX research: may be called with closed client?
@@ -780,22 +896,39 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
   h2o_buffer_t* buf_u = cli_u->sock->input;
 
   if ( buf_u->size ) {
-    //  buf_u->size is a size_t; _cttp_bod_new takes a c3_w, so reject a
-    //  >2 GB chunk rather than silently truncating
+    //  Apply the octs length limit to the complete response, even
+    //  after freeing and dispatching earlier body segments.
     //
-    if ( buf_u->size > 0x7fffffffULL ) {
-      _cttp_creq_fail(ceq_u, "response body chunk too large");
+    if ( buf_u->size > 0x7fffffffULL - ceq_u->res_u->tot_d ) {
+      _cttp_creq_fail(ceq_u, "response body too large");
       return -1;
     }
+    ceq_u->res_u->tot_d += buf_u->size;
     _cttp_cres_fire_body(ceq_u->res_u,
                          _cttp_bod_new(buf_u->size, buf_u->bytes));
     h2o_buffer_consume(&cli_u->sock->input, buf_u->size);
   }
 
-  // We're using the end of stream thing here to queue event to urbit. we'll
-  // need to separate this into our own timer for partial progress sends.
   if ( h2o_http1client_error_is_eos == err_c ) {
     _cttp_creq_respond(ceq_u);
+  }
+  else {
+    //  Batch packets on a one-shot timer. Cap the number of progress
+    //  events and let Iris receive the remaining tail at completion.
+    //
+    u3_cres* res_u = ceq_u->res_u;
+    if ( res_u->bat_u && res_u->bod_u && (res_u->cnt_w < CTTP_STREAM_CARDS)
+      && (res_u->tot_d <= CTTP_STREAM_BYTES)
+      && _cttp_event_prefix(res_u)
+      && !uv_is_active((uv_handle_t*)res_u->bat_u) ) {
+      //  Collect a burst for one loop turn after a quiet period.
+      //  A new packet must never postpone an already queued flush.
+      //
+      c3_d gap_d = uv_now(u3L) - res_u->lst_d;
+      c3_d min_d = (res_u->cnt_w < 10) ? 75 : 150;
+      c3_d delay_d = (res_u->cnt_w && gap_d < min_d) ? min_d - gap_d : 1;
+      uv_timer_start(res_u->bat_u, _cttp_progress, delay_d, 0);
+    }
   }
 
   return 0;
@@ -823,6 +956,16 @@ _cttp_creq_on_head(h2o_http1client_t* cli_u, const c3_c* err_c, c3_i ver_i,
     return 0;
   }
 
+  if ( (200 == sas_i) && _cttp_stream(ceq_u, hed_u, hed_t) ) {
+    uv_timer_t* bat_u = c3_malloc(sizeof(*bat_u));
+    if ( 0 == uv_timer_init(u3L, bat_u) ) {
+      bat_u->data = ceq_u;
+      ceq_u->res_u->bat_u = bat_u;
+    }
+    else {
+      c3_free(bat_u);
+    }
+  }
   return _cttp_creq_on_body;
 }
 
@@ -1103,6 +1246,7 @@ _cttp_io_exit_cb(uv_handle_t* han_u)
 {
   u3_cttp* ctp_u = han_u->data;
 
+  c3_free(ctp_u->sse_c);
   SSL_CTX_free(ctp_u->tls_u);
   c3_free(ctp_u);
 }
@@ -1124,8 +1268,9 @@ _cttp_io_exit(u3_auto* car_u)
     u3_creq* ceq_u = ctp_u->ceq_u;
 
     while ( ceq_u ) {
+      u3_creq* nex_u = ceq_u->nex_u;
       _cttp_creq_quit(ceq_u);
-      ceq_u = ceq_u->nex_u;
+      ceq_u = nex_u;
     }
   }
 
@@ -1134,8 +1279,8 @@ _cttp_io_exit(u3_auto* car_u)
 
 /* _cttp_io_mark(): mark the headers of responses in progress.
 **
-**   a response's headers are a noun from their arrival until its body
-**   is complete (see _cttp_creq_on_head()).
+**   The response owns the headers until the first %start transfers
+**   them to the event queue (see _cttp_dispatch()).
 */
 static u3m_quac**
 _cttp_io_mark(u3_auto* car_u, c3_w *out_w)
@@ -1169,6 +1314,13 @@ u3_auto*
 u3_cttp_io_init(u3_pier* pir_u)
 {
   u3_cttp* ctp_u = c3_calloc(sizeof(*ctp_u));
+
+  //  Streaming changes the HTTP event sequence. Keep it opt-in.
+  //
+  const c3_c* sse_c = getenv("U3_CTTP_STREAM_HOST");
+  if ( sse_c && *sse_c ) {
+    ctp_u->sse_c = strdup(sse_c);
+  }
 
   //  link to event loop
   //

@@ -893,6 +893,11 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "cttp-stream-test",
+                .file = "pkg/vere/cttp_stream_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
                 .name = "soft-test",
                 .file = "pkg/vere/soft_tests.c",
                 .deps = vere_test_deps,
@@ -974,6 +979,10 @@ fn buildBinary(
             //
             if (std.mem.eql(u8, tst.name, "events-test")) {
                 test_exe.addIncludePath(b.path("ext/murmur3/vendor"));
+            }
+            if (std.mem.eql(u8, tst.name, "cttp-stream-test")) {
+                test_exe.linkLibrary(h2o.artifact("h2o"));
+                test_exe.linkLibrary(openssl.artifact("ssl"));
             }
             if (cfg.tracy_enable) {
                 test_exe.linkLibrary(tracy.?.artifact("tracy"));
