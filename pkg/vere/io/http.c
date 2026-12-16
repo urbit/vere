@@ -105,6 +105,7 @@ typedef struct _u3_h2o_serv {
 /* u3_form: http config from %eyre
 */
   typedef struct _u3_form {
+    c3_o             old;               //  true for old eyres, degraded
     u3_noun          dom;               //  known root domains (set turf)
     c3_o             rip;               //  risk/ip mode enabled
     c3_o             log;               //  keep access log
@@ -346,12 +347,10 @@ static c3_o
 _http_req_context(u3_hreq* req_u)
 {
   if ( u3_none != req_u->con ) return c3y;
+  u3_form* for_u = req_u->hon_u->htp_u->htd_u->fig_u.for_u;
 
   u3_noun con = u3do("request-context:eyre-util", u3nq(
-    u3nc(
-      u3k(req_u->hon_u->htp_u->htd_u->fig_u.for_u->dom),
-      u3k(req_u->hon_u->htp_u->htd_u->fig_u.for_u->rip)
-    ),
+    u3nc(u3k(for_u->dom), u3k(for_u->rip)),
     u3k(req_u->hon_u->htp_u->sec),
     u3nc(c3__ipv4, u3i_words(1, &req_u->hon_u->ipf_w)),
     u3k(_http_req_headers(req_u))
@@ -361,6 +360,14 @@ _http_req_context(u3_hreq* req_u)
     return c3n;
   } else {
     req_u->con = u3k(u3t(con));
+    //  if the request will go to old eyre, pretend it came over an insecure
+    //  connection always. this avoids narrow defensive behavior which old
+    //  eyre doesn't expect or deliver on. (in particular, this avoids looking
+    //  at __Host- prefixed cookies, which old eyre never used.)
+    //
+    if ( c3y == for_u->old ) {
+      req_u->con = u3i_edit(req_u->con, 2, c3n);
+    }
     u3z(con);
     return c3y;
   }
@@ -1309,12 +1316,22 @@ _http_cache_respond(u3_hreq* req_u, u3_noun nun)
   }
   else {
     u3_noun target = u3t(u3t(req_u->con));
+    u3_noun entry  = u3t(u3t(nun));
 
-    //TODO  isn't this broken now for old eyres? yes it is
-    //TODO  check first: is the 3rd noun a cell? then it's old, `[auth=? %payload ^]`
-    //      if it's atom, then it's new, `[=desk auth=? %payload ^]`
+    //  if it looks like a new-style config, we can handle it normally,
+    //  but we must take care to catch older ones.
+    //  specifically, old=[auth=? %payload ^] vs new=[=desk auth=? %payload ^]
+    //  is distinguishable by %payload vs flag in the second slot.
+    //
     u3_noun desk, auth, response_header, data;
-    u3x_quil(u3t(u3t(nun)), &desk, &auth, 0, &response_header, &data);
+    if ( c3y == u3a_is_cat(u3r_at(6, entry)) ) {
+      u3x_quil(entry, &desk, &auth, 0, &response_header, &data);
+    } else {
+      //  if the entry comes from old eyre, pretend it comes from base desk
+      //
+      desk = c3__base;
+      u3x_qual(entry, &auth, 0, &response_header, &data);
+    }
     u3_noun status, headers;
     u3x_cell(response_header, &status, &headers);
 
@@ -3059,11 +3076,14 @@ void
 u3_http_ef_form(u3_httd* htd_u, u3_noun fig)
 {
   u3_noun dom, sec, rip, log, red;
+  c3_o old = c3n;
 
   //  if we receive an old-style $http-config,
   //  upgrade it to the new shape
   //
   if ( u3_nul == u3h(fig) || c3y == u3du(u3h(fig)) ) {
+    u3l_log("http: form: legacy");
+    old = c3y;
     u3_noun pro;
     if (c3n == u3r_qual(fig, &sec, &pro, &log, &red)) {
       u3l_log("http: form: invalid card");
@@ -3071,16 +3091,23 @@ u3_http_ef_form(u3_httd* htd_u, u3_noun fig)
       return;
     }
     if ( c3y == u3du(sec) ) {
-      //NOTE  fake turf, /$, for wildcard
+      //NOTE  fake catch-all turf, /$, for wildcard
       //TODO  test!
-      sec = u3i_cell(u3i_cell(u3i_cell(u3_nul, u3_nul), u3k(u3t(sec))), u3_nul);
+      sec = u3nc(u3nc(u3nc(u3_blip, u3_nul), u3k(u3t(sec))), u3_nul);
     }
-    u3_noun newfig = u3i_qual(1, u3_nul, sec, u3i_trel(c3n, u3k(log), u3k(red)));
+    //  temporarily explicitly enable all domains & ip mode access, even though
+    //  the latter is unsafe. once eyre gets upgraded, it will replace this
+    //  config with its own, which has ip mode off by default.
+    //  this ensures the ship's vere-handled endpoints remain reasonably
+    //  accessible even when its eyre is behind its vere.
+    //
+    dom = u3nt(u3_nul, u3_nul, u3_nul);  //  empty path entry triggers fallback
+    u3_noun newfig = u3nq(1, dom, sec, u3nt(c3y, u3k(log), u3k(red)));
     u3z(fig);
     fig = newfig;
   }
 
-  if ( 1 != u3h(fig) ) {
+  if ( (c3_w)1 != u3h(fig) ) {
     u3l_log("http: form: unrecognized");
     u3z(fig);
     return;
@@ -3105,6 +3132,7 @@ u3_http_ef_form(u3_httd* htd_u, u3_noun fig)
   }
 
   u3_form* for_u = c3_malloc(sizeof(*for_u));
+  for_u->old = old;
   for_u->dom = u3k(dom);
   for_u->rip = (c3_o)rip;
   for_u->log = (c3_o)log;
@@ -3157,10 +3185,32 @@ u3_http_ef_form(u3_httd* htd_u, u3_noun fig)
 /* u3_http_ef_form(): store set of auth tokens
 */
 void
-u3_http_ef_auth(u3_httd* htd_u, u3_noun fig)
+u3_http_ef_auth(u3_httd* htd_u, u3_noun ses)
 {
   u3z(htd_u->fig_u.ses);
-  htd_u->fig_u.ses = fig;
+
+  //  handle scenario where we're receiving a (set @t) from old eyre
+  //  by upgrading that into a (map @uv [[[%ours ~] ~] ~2222.2.2])
+  //
+  if ( u3_nul != ses && c3y == u3ud(u3h(ses)) )
+  {
+    htd_u->fig_u.ses = u3_nul;
+    u3_noun sel = u3kdi_tap(ses);
+    u3_noun les = sel;
+    u3_noun map = u3_nul;
+    u3_noun val = u3nc( u3nc(u3nc(u3i_string("ours"), u3_nul), u3_nul),
+                        u3dc("slav", c3__da, u3i_string("~2222.2.2")) );
+    while ( u3_nul != sel ) {
+      u3_noun key = u3dc("slav", c3__uv, u3k(u3h(sel)));
+      map = u3kdb_put(map, key, u3k(val));
+      sel = u3t(sel);
+    }
+    htd_u->fig_u.ses = map;
+    u3z(val);
+    u3z(les);
+  } else {
+    htd_u->fig_u.ses = ses;
+  }
 }
 
 /* _http_io_talk(): start http I/O.
