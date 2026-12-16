@@ -1880,6 +1880,113 @@ _list(u3j_core* dev_u, const c3_c* pax_c, c3_h* all_h, c3_h* hav_h)
   }
 }
 
+/* _core_find(): the core under [dev_u] whose path ends in [pat_c], whole
+**               names matched; [pax_c] is the path to [dev_u]. or 0.
+*/
+static u3j_core*
+_core_find(u3j_core* dev_u, const c3_c* pax_c, const c3_c* pat_c)
+{
+  for ( u3j_core* kid_u = dev_u; kid_u->cos_c; kid_u++ ) {
+    c3_c      kid_c[256];
+    size_t    len_i, pat_i = strlen(pat_c);
+    u3j_core* fon_u;
+
+    snprintf(kid_c, sizeof(kid_c), "%s/%s", pax_c, kid_u->cos_c);
+    len_i = strlen(kid_c);
+
+    if (  (len_i > pat_i)
+       && ('/' == kid_c[len_i - pat_i - 1])
+       && !strcmp(kid_c + (len_i - pat_i), pat_c) )
+    {
+      return kid_u;
+    }
+    if ( kid_u->dev_u && (fon_u = _core_find(kid_u->dev_u, kid_c, pat_c)) ) {
+      return fon_u;
+    }
+  }
+  return 0;
+}
+
+static c3_d _pun_d;  //  calls to _punt_f()
+
+/* _punt_f(): a driver that always punts.
+*/
+static u3_noun
+_punt_f(u3_noun cor)
+{
+  _pun_d++;
+  return u3_none;
+}
+
+/* _test_ice_punt(): a driver the runtime tests (its [ice] off) that
+**                   punts leaves its core to the formula, not freed.
+**                   produces 1 if it passed.
+*/
+static c3_t
+_test_ice_punt(c3_h kel_h)
+{
+  c3_c      kel_c[16];
+  u3j_core* top_u;
+  u3j_core* cop_u = 0;
+  u3j_harm* ham_u;
+  c3_t      pas_t = 1;
+
+  snprintf(kel_c, sizeof(kel_c), "k%u", kel_h);
+  for ( top_u = u3D.dev_u; top_u->cos_c; top_u++ ) {
+    if ( !strcmp(kel_c, top_u->cos_c) && top_u->dev_u ) {
+      cop_u = _core_find(top_u->dev_u, kel_c, "one/add");
+      break;
+    }
+  }
+  if ( !cop_u || !cop_u->arm_u || !cop_u->arm_u[0].fun_f ) {
+    fprintf(stderr, "jet-diff: ice punt: no driver for one/add\r\n");
+    return 0;
+  }
+  ham_u = &cop_u->arm_u[0];
+
+  {
+    u3_noun        gat   = _sure("ice punt", "add", _w_wish, u3i_string("add"));
+    u3_noun        cor   = u3i_edit(gat, 6, u3nc(1, 2));
+    u3_noun        (*fun_f)(u3_noun) = ham_u->fun_f;
+    c3_o           ice_o = ham_u->ice;
+    u3_noun        pro;
+    c3_w           use_w;
+
+    //  ours, and the one the kick takes
+    //
+    u3k(cor);
+
+    _pun_d       = 0;
+    ham_u->fun_f = _punt_f;
+    ham_u->ice   = c3n;
+    pro = u3n_kick_on(u3k(cor));
+    ham_u->fun_f = fun_f;
+    ham_u->ice   = ice_o;
+
+    u3z(cor);
+    use_w = u3a_use(cor);
+
+    if ( !_pun_d ) {
+      fprintf(stderr, "jet-diff: ice punt: the driver wasn't called\r\n");
+      pas_t = 0;
+    }
+    if ( 3 != pro ) {
+      fprintf(stderr, "jet-diff: ice punt: (add 1 2) is not 3\r\n");
+      pas_t = 0;
+    }
+    if ( 1 != use_w ) {
+      fprintf(stderr, "jet-diff: ice punt: the core's count is %" PRIc3_w
+                      ", not 1\r\n", use_w);
+      pas_t = 0;
+    }
+
+    u3z(pro);
+    u3z(cor);
+  }
+
+  return pas_t;
+}
+
 /* _test_fam(): test one family, on [num_h] cases from seed [low_h];
 **              [ful_t] if they are the family's own. produces 1 if it
 **              passed.
@@ -3272,6 +3379,11 @@ main(int argc, char* argv[])
   if ( (env_c = getenv("JET_DIFF_TRY")) ) {
     _try(env_c, getenv("JET_DIFF_OFF"), kel_h);
     return 0;
+  }
+
+  if ( !fam_c && !_test_ice_punt(kel_h) ) {
+    fprintf(stderr, "test jet-diff: ice punt: failed\r\n");
+    pas_t = 0;
   }
 
   for ( c3_w i_w = 0; i_w < sizeof(_fam_u) / sizeof(_fam_u[0]); i_w++ ) {
