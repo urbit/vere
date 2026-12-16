@@ -42,16 +42,27 @@
     u3_noun wid, dat;
 
     if ( c3n == u3r_quil(sam, &rounds, &key, &nonce, &counter, &msg)
-         || c3n == u3ud(rounds)
-         || c3n == u3ud(key)
-         || c3n == u3ud(nonce)
-         || c3n == u3ud(counter)
          || c3n == u3r_cell(msg, &wid, &dat)
          || c3n == u3ud(wid)
          || c3n == u3ud(dat) )
     {
-      return u3m_bail(c3__fail);
-    } else {
+      return u3m_bail(c3__exit);
+    }
+    //  an empty message has no block: the formula reads nothing else
+    //
+    else if ( 0 == wid ) {
+      return u3nc(0, 0);
+    }
+    //  each block reads them all
+    //
+    else if (  c3n == u3ud(rounds)
+            || c3n == u3ud(key)
+            || c3n == u3ud(nonce)
+            || c3n == u3ud(counter) )
+    {
+      return u3m_bail(c3__exit);
+    }
+    else {
       return u3l_punt("chacha_crypt", _cqe_chacha_crypt(rounds, key, nonce, counter, wid, dat));
     }
   }
