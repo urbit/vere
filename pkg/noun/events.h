@@ -283,10 +283,38 @@
             c3_d cdp_d;      //  clears by zeroing the table (sets)
             c3_d ovf_d;      //  fills or drops at the ceiling
           } cib_u[7];
+
+          //  sand zones of inner roads (u3a_sand_open()): roads leapt
+          //  to with zones on and how they ended up, and the zones at
+          //  their roads' exits (u3m_fall()), in words
+          //
+          c3_d sop_d;        //  zones opened
+          c3_d sno_d[2];     //  roads with no zone: too deep, too
+                             //  little room
+          c3_d sfl_d[2];     //  zones filled: a sand allocation found
+                             //  no room, counted blocks beside the
+                             //  zone outgrew it
+          c3_d sxe_d[4];     //  exits from a road with a zone, by its
+                             //  use: under 1/8, under 1/2, with room,
+                             //  filled
+          c3_d sxz_d;        //  their zones' words
+          c3_d sxu_d;        //  their sand's words in use
+          c3_d sxm_d;        //  most sand words in use at one exit
+                             //  whose zone had room
         } u3e_meter;
+
+      /* u3e_toil: what a pack, meld or melt did, for its O line. the
+      ** steps add up, so a meld's holds its melt and its pack.
+      */
+        typedef struct {
+          c3_w pre_w;        //  home heap pages at its first step
+          c3_d mel_d;        //  microseconds: melt
+          c3_d pak_d[5];     //  pack: reclaim, seek, rewrite, move, ream
+        } u3e_toil;
 
       extern volatile c3_y u3e_Phase;
       extern u3e_meter    u3e_Meter;
+      extern u3e_toil     u3e_Toil;
 
     /* u3e_measuring(): measurement is on.
     */
@@ -295,8 +323,10 @@
 
     /* u3e_measure_init(): start measuring if U3_MEASURE is set. the
     **                     header records [mod_c] ("live" or "replay")
-    **                     and the snapshot interval: [sas_d] seconds
-    **                     (live) or [sae_d] events (replay), 0 if none.
+    **                     and when it snapshots: after [sas_d] seconds
+    **                     of events or with [sad_d] MB dirty, checked
+    **                     every [sat_d] tasks (live), or every [sae_d]
+    **                     events (replay); 0 if none.
     */
       void
       u3e_measure_init(const c3_c* dir_c,
@@ -304,7 +334,9 @@
                        const c3_c* who_c,
                        const c3_c* mod_c,
                        c3_d        sas_d,
-                       c3_d        sae_d);
+                       c3_d        sae_d,
+                       c3_d        sad_d,
+                       c3_d        sat_d);
 
     /* u3e_measure_ms(): wall-clock milliseconds, to time an operation
     **                   for u3e_measure_op() or u3e_measure_note().
@@ -317,9 +349,15 @@
       c3_d
       u3e_measure_us(void);
 
+    /* u3e_measure_open(): begin a pack, meld or melt: clear u3e_Toil
+    **                     and produce the time, as u3e_measure_ms().
+    */
+      c3_d
+      u3e_measure_open(void);
+
     /* u3e_measure_op(): if measuring, log a pack, meld or melt [op_c],
     **                   run because of [why_c], with melt options
-    **                   [opt_w], begun at [bef_d] (u3e_measure_ms())
+    **                   [opt_w], begun at [bef_d] (u3e_measure_open())
     **                   and freeing [gan_w] words.
     */
       void
@@ -399,6 +437,13 @@
     */
       void
       u3e_measure_hold(c3_d use_d, c3_o fir_o);
+
+    /* u3e_measure_commit(): a batch of [len_d] events, [byt_d] bytes
+    **                       in all, was committed to the event log;
+    **                       the write took [use_d] microseconds.
+    */
+      void
+      u3e_measure_commit(c3_d len_d, c3_d byt_d, c3_d use_d);
 
     /* u3e_dirty(): pages written since the last save, free pages
     **              included. call on the home road.

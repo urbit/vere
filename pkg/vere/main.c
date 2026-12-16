@@ -4,7 +4,6 @@
 #define C3_GLOBAL
 #include "noun.h"
 #include "events.h" // XX remove, see full replay in _cw_play()
-#include "ivory.h"
 #include "ur/ur.h"
 #include "rsignal.h"
 #include "ship.h"
@@ -211,9 +210,13 @@ _main_init(void)
   u3C.hap_w = u3_Host.ops_u.hap_w;
   u3_Host.ops_u.per_w = 50000;
   u3C.per_w = u3_Host.ops_u.per_w;
+  u3_Host.ops_u.san_w = u3o_sand_default;
+  u3C.san_w = u3_Host.ops_u.san_w;
   u3_Host.ops_u.kno_h = DefaultKernel;
 
-  u3_Host.ops_u.sap_h = 120;    /* aka 2 minutes */
+  u3_Host.ops_u.sap_h = 120;    /* aka 2 minutes of event computation */
+  u3_Host.ops_u.sad_h = 512;    /* MB dirty */
+  u3_Host.ops_u.sat_h = 16384;  /* tasks between checks of dirty memory */
 #ifdef VERE64
   u3_Host.ops_u.lut_y = 34;     /* aka 16G */
 #else
@@ -310,7 +313,10 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "ames-port",           required_argument, NULL, 'p' },
     { "http-port",           required_argument, NULL, c3__http },
     { "https-port",          required_argument, NULL, c3__htls },
-    { "snap-time",           required_argument, NULL, c3__snap },
+    { "snap-work",           required_argument, NULL, c3__snwo },
+    { "snap-time",           required_argument, NULL, c3__snap },  //  ignored
+    { "snap-dirty",          required_argument, NULL, c3__sndi },
+    { "snap-tasks",          required_argument, NULL, c3__snta },
     { "no-conn",             no_argument,       NULL, c3__noco },
     { "no-dock",             no_argument,       NULL, c3__nodo },
     { "quiet",               no_argument,       NULL, 'q' },
@@ -341,6 +347,7 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "lmdb-map-size",       required_argument, NULL, 12 },
     { "gc-abort",            no_argument,       NULL, 13 },
     { "no-migrate",          no_argument,       NULL, 14 },
+    { "sand-zone",           required_argument, NULL, 15 },
     //
     { NULL, 0, NULL, 0 },
   };
@@ -404,6 +411,13 @@ _main_getopt(c3_i argc, c3_c** argv)
         u3C.wag_h |= u3o_no_migrate;
         break;
       }
+      case 15: {  //  sand-zone
+        if ( c3n == _main_readn(optarg, 1 << 16, &u3_Host.ops_u.san_w) ) {
+          return c3n;
+        }
+        u3C.san_w = u3_Host.ops_u.san_w;
+        break;
+      }
       //  special args
       //
       case c3__bloq: {
@@ -441,7 +455,15 @@ _main_getopt(c3_i argc, c3_c** argv)
         u3_Host.ops_u.doc = c3n;
         break;
       }
+      //  --snap-time set a wall-clock timer, which is gone: its value
+      //  says nothing about work done, so it's accepted and ignored
+      //
       case c3__snap: {
+        fprintf(stderr, "urbit: warning: --snap-time is ignored; snapshots "
+                        "now follow work done (see --snap-work, --snap-dirty)\r\n");
+        break;
+      }
+      case c3__snwo: {
         if ( c3n == _main_readw(optarg, 65536, &arg_h) ) {
           return c3n;
         } else {
@@ -449,6 +471,22 @@ _main_getopt(c3_i argc, c3_c** argv)
           if ( 0 == u3_Host.ops_u.sap_h )
             return c3n;
         }
+        break;
+      }
+      case c3__sndi: {
+        if ( c3n == _main_readw(optarg, 1 << 30, &arg_h) ) {
+          return c3n;
+        }
+        u3_Host.ops_u.sad_h = arg_h;
+        break;
+      }
+      case c3__snta: {
+        if (  (c3n == _main_readw(optarg, 1 << 30, &arg_h))
+           || (0 == arg_h) )
+        {
+          return c3n;
+        }
+        u3_Host.ops_u.sat_h = arg_h;
         break;
       }
       //  opts with args
@@ -907,10 +945,15 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-p, --ames-port PORT          Set the ames port to bind to\n",
     "    --http-port PORT          Set the http port to bind to\n",
     "    --https-port PORT         Set the https port to bind to\n",
-    "    --snap-time TIME          Set the snapshotting rate in minutes (> 0)\n",
+    "    --snap-work TIME          Snapshot after TIME minutes of event computation (> 0)\n",
+    "    --snap-dirty MB           Also snapshot once MB of the loom is dirty (0: never)\n",
+    "    --snap-tasks N            Check for dirty memory every N tasks (> 0)\n",
     "-q, --quiet                   Quiet\n",
     "-R, --versions                Report urbit build info\n",
     "-S, --skip-battery-hashes     Disable battery hashing\n",
+    "    --sand-zone MB            Megabytes a computation allocates before it\n"
+    "                              counts references (default 4, or 8 on\n"
+    "                              the 64-bit loom; 0 for none)\n",
     // XX find a way to re-enable
     // "-s, --autoselect-pill      Pill URL from arvo git hash\n",
     "-t, --no-tty                  Disable terminal/tty assumptions\n",
@@ -1033,6 +1076,54 @@ _cw_king_fail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
   exit(1);
 }
 
+/* _cw_io_over(): stand-in for output too large to send.
+**
+**   a slog says so in one line; a flog is cut short, with a marker.
+**   none for anything else: the stream then bails.
+*/
+static u3_weak
+_cw_io_over(u3_noun pel, c3_d len_d)
+{
+  u3_noun tag, dat, pri, tan;
+
+  if ( c3n == u3r_cell(pel, &tag, &dat) ) {
+    return u3_none;
+  }
+
+  if ( (c3__slog == tag) && (c3y == u3r_cell(dat, &pri, &tan)) ) {
+    u3_noun gof = u3_newt_goof("slog", len_d);
+    u3_noun tac = u3k(u3h(u3t(gof)));
+
+    u3z(gof);
+    return u3nt(c3__slog, u3k(pri), tac);
+  }
+
+  if ( (c3__flog == tag) && (c3y == u3ud(dat)) ) {
+    c3_c  mar_c[96];
+    c3_d  max_d = u3_newt_max();
+    c3_w  mar_w = snprintf(mar_c, sizeof(mar_c),
+                           " [cut: %" PRIc3_d " bytes, past the cap]",
+                           len_d);
+    //  room for the marker and the jam's own length prefix
+    //
+    c3_d  cut_d = ( max_d > (mar_w + 64) ) ? (max_d - mar_w - 64) : 0;
+    c3_d  met_d = u3r_met(3, dat);
+    c3_y* buf_y;
+    u3_noun cut;
+
+    cut_d = c3_min(cut_d, met_d);
+    buf_y = c3_malloc(cut_d + mar_w);
+    u3r_bytes(0, cut_d, buf_y, dat);
+    memcpy(buf_y + cut_d, mar_c, mar_w);
+    cut = u3i_bytes(cut_d + mar_w, buf_y);
+    c3_free(buf_y);
+
+    return u3nc(c3__flog, cut);
+  }
+
+  return u3_none;
+}
+
 /* _cw_io_send(): send plea back to daemon.
 */
 static void
@@ -1041,7 +1132,18 @@ _cw_io_send(u3_noun pel)
   c3_d  len_d;
   c3_y* byt_y;
 
-  u3s_jam_xeno(pel, &len_d, &byt_y);
+  u3s_ram_xeno(pel, &len_d, &byt_y);
+
+  if ( c3n == u3_newt_fits(len_d) ) {
+    u3_weak ovr = _cw_io_over(pel, len_d);
+
+    if ( u3_none != ovr ) {
+      c3_free(byt_y);
+      u3s_ram_xeno(ovr, &len_d, &byt_y);
+      u3z(ovr);
+    }
+  }
+
   u3_newt_send(&out_u, len_d, byt_y);
   u3z(pel);
 }
@@ -1273,6 +1375,33 @@ _cw_eval_get_newt(FILE* fil_u, c3_d* len_d)
   return byt_y;
 }
 
+/* _cw_eval_slog(): print hint output (hod is [priority tank]) to stderr,
+**                  since stdout carries the product.
+*/
+static void
+_cw_eval_slog(u3_noun hod)
+{
+  u3_noun pri, tan;
+  c3_h    pri_h;
+
+  if (  (c3y == u3r_cell(hod, &pri, &tan))
+     && (c3y == u3r_safe_half(pri, &pri_h)) )
+  {
+    c3_o dem_o = u3_Host.ops_u.dem;
+
+    //  u3_pier_tank() prints to stderr in daemon mode
+    //
+    u3_Host.ops_u.dem = c3y;
+    u3_pier_tank(0, pri_h, u3k(tan));
+    u3_Host.ops_u.dem = dem_o;
+  }
+  else {
+    u3l_log("%%bad-slog");
+  }
+
+  u3z(hod);
+}
+
 /* _cw_eval(): initialize and run the hoon evaluator
 */
 static void
@@ -1291,11 +1420,12 @@ _cw_eval(c3_i argc, c3_c* argv[])
     { "cue",  no_argument,        NULL, 'c'},
     { "jam",  no_argument,        NULL, 'j' },
     { "newt", no_argument,        NULL, 'n' },
+    { "ivory-pill", required_argument, NULL, 'J' },
     //
     { NULL, 0, NULL, 0 }
   };
 
-  while ( -1 != (ch_i=getopt_long(argc, argv, "cjkn", lop_u, &lid_i)) ) {
+  while ( -1 != (ch_i=getopt_long(argc, argv, "cjknJ:", lop_u, &lid_i)) ) {
     switch ( ch_i ) {
       case c3__loom: {
         if (_main_read_loom("loom", optarg, &u3_Host.ops_u.lom_y)) {
@@ -1317,6 +1447,10 @@ _cw_eval(c3_i argc, c3_c* argv[])
 
       case 'n': {
         new_o = c3y;
+      } break;
+
+      case 'J': {
+        u3_Host.ops_u.lit_c = _main_repath(optarg);
       } break;
 
       case '?': {
@@ -1360,11 +1494,6 @@ _cw_eval(c3_i argc, c3_c* argv[])
   //  initialize the Loom and load the Ivory Pill
   //
   {
-    c3_d         len_d = u3_Ivory_pill_len;
-    c3_y*        byt_y = u3_Ivory_pill;
-    u3_cue_xeno* sil_u;
-    u3_weak      pil;
-
     u3C.wag_h |= u3o_hashless;
 
     //  claim the loom and stale loom addresses before the ivory pill, the
@@ -1374,16 +1503,12 @@ _cw_eval(c3_i argc, c3_c* argv[])
     u3_disk_stake((size_t)1 << u3_Host.ops_u.lom_y);
 
     u3m_boot_lite((size_t)1 << u3_Host.ops_u.lom_y);
-    sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
-    if ( u3_none == (pil = u3s_cue_xeno_with(sil_u, len_d, byt_y)) ) {
-      fprintf(stderr, "lite: unable to cue ivory pill\r\n");
-      exit(1);
-    }
-    u3s_cue_xeno_done(sil_u);
-    if ( c3n == u3v_boot_lite(pil) ) {
+    if ( c3n == u3v_boot_lite(u3_king_ivory(u3_Host.ops_u.lit_c)) ) {
       u3l_log("lite: boot failed");
       exit(1);
     }
+
+    u3C.slog_f = _cw_eval_slog;
   }
 
   fprintf(stderr, "eval (");
@@ -1450,8 +1575,9 @@ _cw_eval(c3_i argc, c3_c* argv[])
         u3_newt_send(&std_u, len_d, byt_y);
       } else {
         for ( size_t p=0; p < len_d; p++ ) {
-          fprintf(stdout,"\\x%2x", byt_y[p++]);
+          fprintf(stdout,"\\x%02x", byt_y[p]);
         }
+        c3_free(byt_y);
       }
     } else {                              //  error, print stack trace
       u3_pier_punt_goof("eval", u3k(res));
@@ -1769,6 +1895,10 @@ _cw_cram(c3_i argc, c3_c* argv[])
     exit(1);
   }
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
   c3_o     ret_o;
 
@@ -2020,10 +2150,14 @@ _cw_meld(c3_i argc, c3_c* argv[])
 
   u3C.wag_h |= u3o_hashless;
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w = u3_meld_all(stderr, opt_w);
 
     _cw_measure_note(log_u, "meld", opt_w, bef_d, gan_w);
@@ -2053,10 +2187,18 @@ _cw_melt(c3_i argc, c3_c* argv[])
     { "prune-cold", no_argument,      NULL, 10 },
     { "memo-drop", no_argument,       NULL, 11 },
     { "ford-drop", no_argument,       NULL, 12 },
+    { "dry",       no_argument,       NULL, 13 },
+    { "at",        required_argument, NULL, 14 },
+    { "no-report", no_argument,       NULL, 15 },
+    { "save-report", no_argument,     NULL, 16 },
     { NULL, 0, NULL, 0 }
   };
 
-  c3_w opt_w = 0;
+  c3_w  opt_w = u3_melt_tell | u3_melt_mass;
+  c3_t  dry_t = 0;
+  c3_t  sav_t = 0;
+  c3_c* pax_c[32];
+  c3_w  pax_w = 0;
 
   u3_Host.dir_c = _main_pier_run(argv[0]);
 
@@ -2106,6 +2248,27 @@ _cw_melt(c3_i argc, c3_c* argv[])
         opt_w |= u3_melt_ford;
       } break;
 
+      case 13: {  //  dry: report only; no snapshot, never roll the epoch
+        dry_t = 1;
+        u3C.wag_h |= u3o_yolo;
+      } break;
+
+      case 14: {  //  at: only the roots at or under this label path
+        if ( pax_w == (sizeof(pax_c) / sizeof(*pax_c)) ) {
+          fprintf(stderr, "too many --at paths\r\n");
+          exit(1);
+        }
+        pax_c[pax_w++] = optarg;
+      } break;
+
+      case 15: {  //  no-report: melt only; measure and report nothing
+        opt_w &= ~u3_melt_tell;
+      } break;
+
+      case 16: {  //  save-report: also write the report to <pier>/.urb/put
+        sav_t = 1;
+      } break;
+
       case '?': {
         fprintf(stderr, "invalid argument\r\n");
         exit(1);
@@ -2135,13 +2298,119 @@ _cw_melt(c3_i argc, c3_c* argv[])
 
   u3C.wag_h |= u3o_hashless;
 
+  if ( sav_t && !(opt_w & u3_melt_tell) ) {
+    fprintf(stderr, "--save-report and --no-report can't both be given\r\n");
+    exit(1);
+  }
+
+  //  the prune takes a battery for unreachable when nothing live holds
+  //  that very noun, so it needs the whole state canonical
+  //
+  if ( pax_w && (opt_w & u3_melt_cold) ) {
+    fprintf(stderr, "--at and --prune-cold can't both be given\r\n");
+    exit(1);
+  }
+
+  //  without the report, the labels only matter to a partial melt
+  //
+  if ( !(opt_w & u3_melt_tell) && !pax_w ) {
+    opt_w &= ~u3_melt_mass;
+  }
+
+  //  the startup rebuild of the home-road hashcons set canonicalizes the
+  //  runtime's caches before melt sees them: have it measure what it frees
+  //
+  u3m_Ream_tel_t = !!(opt_w & u3_melt_tell);
+
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
-    c3_w gan_w = u3_melt_all(stderr, opt_w);
+    c3_d bef_d = u3e_measure_open();
+    c3_w gan_w;
 
-    _cw_measure_note(log_u, "melt", opt_w, bef_d, gan_w);
+    u3_melt_pick(pax_c, pax_w);
+    gan_w = u3_melt_all(stderr, opt_w);
+
+    //  nothing was melted: a mistyped path, or no labels from arvo.
+    //  fail, and leave the snapshot as it was
+    //
+    if ( pax_w && !u3_melt_hits() ) {
+      fprintf(stderr, "urbit: melt: nothing melted, snapshot not saved\r\n");
+      u3_disk_exit(log_u);
+      u3m_stop();
+      exit(1);
+    }
+
+    c3_c sum_c[256];
+
+    snprintf(sum_c, sizeof(sum_c),
+             "melt-report: vere=%s bits=%u dry=%u picked=%u event=%" PRIu64
+             " ms=%" PRIu64 " gained=%" PRIu64 "\n",
+             URBIT_VERSION, (c3_h)(8 * sizeof(c3_w)), (c3_h)dry_t,
+             (c3_h)pax_w,
+             u3A->eve_d, u3e_measure_ms() - bef_d,
+             (c3_d)gan_w * sizeof(c3_w));
+    if ( opt_w & u3_melt_tell ) {
+      fprintf(stderr, "%.*s\r\n", (c3_i)strlen(sum_c) - 1, sum_c);
+    }
+
+    //  the report, in the pier, if asked for: named for the event and
+    //  the time, since an offline melt leaves the event where it was,
+    //  and never written over a report that's there
+    //
+    if ( sav_t ) {
+      c3_c        fil_c[8193];
+      c3_d        now_d = (c3_d)time(0);
+      c3_w        num_w = 0;
+      struct stat buf_u;
+      FILE*       rep_u = 0;
+
+      snprintf(fil_c, sizeof(fil_c), "%s/.urb/put", u3_Host.dir_c);
+      c3_mkdir(fil_c, 0700);
+
+      snprintf(fil_c, sizeof(fil_c),
+               "%s/.urb/put/melt-report-%" PRIu64 "-%" PRIu64 ".txt",
+               u3_Host.dir_c, u3A->eve_d, now_d);
+
+      while ( (0 == stat(fil_c, &buf_u)) && (++num_w < 1000) ) {
+        snprintf(fil_c, sizeof(fil_c),
+                 "%s/.urb/put/melt-report-%" PRIu64 "-%" PRIu64
+                 "-%" PRIc3_w ".txt",
+                 u3_Host.dir_c, u3A->eve_d, now_d, num_w);
+      }
+
+      if ( 1000 == num_w ) {
+        fprintf(stderr, "urbit: melt: report not saved: no free name\r\n");
+      }
+      else if ( (rep_u = c3_fopen(fil_c, "w")) ) {
+        fputs(u3_melt_told(), rep_u);
+        fputs(sum_c, rep_u);
+        fclose(rep_u);
+        fprintf(stderr, "urbit: melt: report saved to %s\r\n", fil_c);
+      }
+      else {
+        fprintf(stderr, "urbit: melt: report not saved: %s\r\n",
+                        strerror(errno));
+      }
+    }
+
+    if ( dry_t ) {
+      u3a_print_memory(stderr, "urbit: melt: would gain", gan_w);
+      fprintf(stderr, "urbit: melt: dry run, snapshot not saved\r\n");
+      u3_disk_exit(log_u);
+      u3m_stop();
+      return;
+    }
+
+    //  the measure log notes what the melt dropped, as before
+    //
+    _cw_measure_note(log_u, "melt",
+                     opt_w & (u3_melt_memo | u3_melt_ford | u3_melt_cold),
+                     bef_d, gan_w);
     u3a_print_memory(stderr, "urbit: melt: gained", gan_w);
   }
 
@@ -2334,10 +2603,14 @@ _cw_pack(c3_i argc, c3_c* argv[])
     exit(1);
   }
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
-    c3_d bef_d = u3e_measure_ms();
+    c3_d bef_d = u3e_measure_open();
     c3_w gan_w = u3m_pack();
 
     _cw_measure_note(log_u, "pack", 0, bef_d, gan_w);
@@ -2358,6 +2631,16 @@ _cw_play_slog(u3_noun hod)
   //
   u3_pier_tank(0, 0, u3k(u3t(hod)));
   u3z(hod);
+}
+
+/* _cw_play_slog_text(): C text after a caption, kept off the loom.
+*/
+static void
+_cw_play_slog_text(c3_h pri_h, u3_weak cap, const c3_c* str_c)
+{
+  //  XX always 80 columns
+  //
+  u3_pier_tank_text(0, 0, cap, str_c);
 }
 
 /* _cw_play_exit(): exit immediately.
@@ -2513,6 +2796,7 @@ _cw_play(c3_i argc, c3_c* argv[])
     u3_mars_load(&mar_u, lod_e);
 
     u3C.slog_f = _cw_play_slog;
+    u3C.slog_text_f = _cw_play_slog_text;
 
     u3_mars_play(&mar_u, eve_d, sap_d);
 
@@ -2996,6 +3280,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
     c3_i ch_i, lid_i;
 
     static struct option lop_u[] = {
+      { "sand-zone-size",        required_argument, NULL, 'a' },
       { "temporary-cache-size",  required_argument, NULL, 'c' },
       { "ephemeral-file",        required_argument, NULL, 'e' },
       { "loom",                  required_argument, NULL, 'l' },
@@ -3009,12 +3294,16 @@ _cw_boot(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "c:e:k:l:p:r:s:t:z:",
+                   "a:c:e:l:p:r:s:t:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
+        case 'a': {  //  sand-zone-size
+          sscanf(optarg, "%" SCNc3_w, &u3C.san_w);
+          break;
+        }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
@@ -3120,10 +3409,13 @@ _cw_work(c3_i argc, c3_c* argv[])
     c3_i ch_i, lid_i;
 
     static struct option lop_u[] = {
+      { "sand-zone-size",        required_argument, NULL, 'a' },
       { "temporary-cache-size",  required_argument, NULL, 'c' },
       { "ephemeral-file",        required_argument, NULL, 'e' },
       { "loom",                  required_argument, NULL, 'l' },
-      { "snap-time",             required_argument, NULL, 'n' },
+      { "snap-work",             required_argument, NULL, 'n' },
+      { "snap-dirty",            required_argument, NULL, 'd' },
+      { "snap-tasks",            required_argument, NULL, 'i' },
       { "persistent-cache-size", required_argument, NULL, 'p' },
       { "runtime-config",        required_argument, NULL, 'r' },
       { "snap-dir",              required_argument, NULL, 's' },
@@ -3136,12 +3428,24 @@ _cw_work(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "c:e:k:l:n:p:r:s:t:u:w:z:",
+                   "a:c:d:e:i:l:n:p:r:s:t:u:w:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
+        case 'a': {  //  sand-zone-size
+          sscanf(optarg, "%" SCNc3_w, &u3C.san_w);
+          break;
+        }
+        case 'i': {  //  snap-tasks
+          sscanf(optarg, "%" SCNu32, &u3_Host.ops_u.sat_h);
+          break;
+        }
+        case 'd': {  //  snap-dirty
+          sscanf(optarg, "%" SCNu32, &u3_Host.ops_u.sad_h);
+          break;
+        }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
@@ -3154,7 +3458,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           }
           break;
         }
-        case 'n': {  //  snap-time
+        case 'n': {  //  snap-work
           sscanf(optarg, "%" SCNu32, &u3_Host.ops_u.sap_h);
           break;
         }
@@ -3177,7 +3481,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           break;
         }
         case 'u': {  //  play-until
-          if ( 1 != sscanf(optarg, "%" PRIu64, &eve_d) ) {
+          if ( 1 != sscanf(optarg, "%" SCNu64, &eve_d) ) {
             fprintf(stderr, "mars: -n (--replay-to) invalid number '%s'\r\n", optarg);
           }
           break;
@@ -3506,6 +3810,24 @@ main(c3_i   argc,
       */
       if ( _(u3_Host.ops_u.tos) ) {
         u3C.wag_h |= u3o_toss;
+
+        //  the toss after each event keeps [tos_w] words at each end of
+        //  the home road's free memory. an event's road puts its sand
+        //  zone at one end: if the zone is larger, its pages are
+        //  discarded after every event, and fault back in on the next
+        //
+        //    no zone when debugging memory (see u3a_sand_open())
+        //
+        if ( !(u3C.wag_h & u3o_debug_ram) ) {
+          c3_d san_d = (c3_d)u3C.san_w << (20 - u3a_word_bytes_shift);
+
+          if ( san_d > u3C.tos_w ) {
+            fprintf(stderr, "boot: --toss %" PRIc3_w " is less than the sand "
+                            "zone (%" PRIc3_w " MB, %" PRIu64 " words): "
+                            "each event will fault the zone back in\r\n",
+                            u3C.tos_w, u3C.san_w, san_d);
+          }
+        }
       }
 
       /*  Set yolo flog

@@ -27,17 +27,22 @@ typedef uint64_t ur_serial_size_t;
 #endif
 
 uint64_t
-ur_jam_unsafe(ur_root_t      *r,
-              ur_nref       ref,
-              ur_dict64_t *dict,
-              uint64_t     *len,
-              uint8_t     **byt);
-
-uint64_t
 ur_jam(ur_root_t  *r,
        ur_nref   ref,
        uint64_t *len,
        uint8_t **byt);
+
+/*
+**  jam into a sink (see stream.h), at its cursor: nothing of the
+**  output is held but the sink's window. returns the bit-length.
+**
+**    the sink is not synced: finish with ur_sink_sync(),
+**    and check its [error].
+*/
+uint64_t
+ur_jam_sink(ur_root_t  *r,
+            ur_nref   ref,
+            ur_sink_t *sink);
 
 ur_jam_t*
 ur_jam_init_with(ur_root_t    *r,

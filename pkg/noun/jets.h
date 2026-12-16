@@ -185,6 +185,13 @@
         u3_weak
         u3j_kick(u3_noun cor, u3_noun axe);
 
+      /* u3j_spot(): the location of [cor] in the jet registry, or
+      **             u3_none; at *jax_l the index in u3D.ray_u of its
+      **             driver core, 0 for none. RETAIN.
+      */
+        u3_weak
+        u3j_spot(u3_noun cor, c3_l* jax_l);
+
       /* u3j_kink(): kick either by jet or by nock.
       */
         u3_noun
@@ -221,12 +228,13 @@
         void
         u3j_load(u3_noun rel);
 
-      /* u3j_reap(): promote jet state.
+      /* u3j_reap(): promote jet state. a table that is 0 is left out.
       */
         void
         u3j_reap(u3a_jets jed_u);
 
-      /* u3j_take(): copy junior jet state.
+      /* u3j_take(): copy junior jet state. a table that is 0 is left
+      **             out.
       */
         u3a_jets
         u3j_take(u3a_jets jed_u);

@@ -45,6 +45,11 @@
 
     if ( (u3_none == (a = u3r_at(u3x_sam, cor))) ) {
       return u3m_bail(c3__fail);
+    }
+    //  the arm takes an atom: its arithmetic doesn't return on a cell
+    //
+    else if ( c3n == u3ud(a) ) {
+      return u3m_bail(c3__exit);
     } else {
       return u3qe_mat(a);
     }

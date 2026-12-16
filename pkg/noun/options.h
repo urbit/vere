@@ -6,6 +6,17 @@
 #include "c3/c3.h"
 #include "types.h"
 
+  /** Constants.
+  **/
+    /* u3o_sand_default: megabytes of the sand zone of an inner road
+    **   unless configured.
+    */
+#     ifdef VERE64
+#       define u3o_sand_default  8
+#     else
+#       define u3o_sand_default  4
+#     endif
+
   /** Data structures.
   **/
     /* u3o_config: process / system configuration.
@@ -19,8 +30,12 @@
         c3_w    tos_w;                        //  loom toss skip-length
         c3_w    hap_w;                        //  transient memoization cache size
         c3_w    per_w;                        //  persistent memoization cache size
+        c3_w    san_w;                        //  sand zone of an inner road, in MB; 0: none
         void (*stderr_log_f)(c3_c*);          //  errors from c code
         void (*slog_f)(u3_noun);              //  function pointer for slog
+        void (*slog_text_f)(c3_h,             //  slog a caption (or none)
+                            u3_weak,          //    and C text, or 0: built
+                            const c3_c*);     //    as a tank for slog_f
         void (*sign_hold_f)(void);            //  suspend system signal regime
         void (*sign_move_f)(void);            //  restore system signal regime
       } u3o_config;
@@ -48,6 +63,7 @@
         u3o_leak_crash    = 1 << 14,          //  crash if leak when gc (unless check_corrupt)
         u3o_yolo          = 1 << 15,          //  no brakes!
         u3o_no_migrate    = 1 << 16,          //  replay without disk migration
+        u3o_read_ahead    = 1 << 17,          //  read the image ahead (offline)
       };
 
   /** Globals.

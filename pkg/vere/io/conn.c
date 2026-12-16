@@ -26,6 +26,18 @@
 **
 **  and subsequently close the connection.
 **
+**  a connection stays open after a response: a client may send
+**  any number of requests on it. once the client shuts down its
+**  write side (or closes), the driver finishes what it owes:
+**  requests still queued, and a response to each request made.
+**  then it shuts down its own write side, after every response
+**  has been written, and closes the connection.
+**
+**  the exception is a %fyrd's %avow, which ends the connection
+**  as a client's EOF does: the driver reads no further requests,
+**  finishes what it owes, and closes. clients have always been
+**  able to read a thread's result until the connection closes.
+**
 **  %fyrd is a request to run a thread. its arguments are
 **  described in the ++khan section of sys/lull.hoon. to
 **  summarize:
@@ -111,6 +123,9 @@
     u3_atom           rid;              //  client-supplied request id
     struct _u3_chan*  can_u;            //  connection backpointer
     struct _u3_cran*  nex_u;            //  next pointer
+    struct _u3_conn*  con_u;            //  device backpointer
+    struct _u3_cran*  dep_u;            //  prev in device's list
+    struct _u3_cran*  den_u;            //  next in device's list
   } u3_cran;
 
 /* u3_chan: incoming control plane connection.
@@ -119,6 +134,10 @@
     struct _u3_moor   mor_u;            //  message handler
     c3_h              coq_h;            //  connection number
     c3_o              liv_o;            //  connection live
+    c3_o              eof_o;            //  no more requests (EOF, %avow)
+    c3_o              sut_o;            //  shutting down
+    c3_w              fyr_w;            //  %fyrd responses owed
+    uv_shutdown_t     sut_u;            //  shutdown request
     struct _u3_shan*  san_u;            //  server backpointer
     struct _u3_cran*  ran_u;            //  request list
   } u3_chan;
@@ -140,6 +159,7 @@
     struct _u3_shan*  san_u;            //  server reference
     u3_cue_xeno*      sil_u;            //  cue handle
     c3_o              kan_o;            //  %khan present?
+    struct _u3_cran*  ran_u;            //  requests, closed chans' included
   } u3_conn;
 
 static const c3_c URB_SOCK_PATH[] = ".urb/conn.sock";
@@ -168,7 +188,7 @@ _conn_send_noun(u3_chan* can_u, u3_noun nun)
   c3_y* byt_y;
   c3_d  len_d;
 
-  u3s_jam_xeno(nun, &len_d, &byt_y);
+  u3s_ram_xeno(nun, &len_d, &byt_y);
   u3z(nun);
   u3_newt_send((u3_mojo*)&can_u->mor_u, len_d, byt_y);
 }
@@ -249,6 +269,64 @@ _conn_read_wire(u3_noun   wir,
   }
 }
 
+static void
+_conn_close_chan(u3_shan* san_u, u3_chan* can_u);
+
+/* _conn_shut_cb(): every response written; close the channel.
+*/
+static void
+_conn_shut_cb(uv_shutdown_t* sut_u, c3_i sas_i)
+{
+  u3_chan* can_u = (u3_chan*)((u3_moor*)sut_u->handle)->ptr_v;
+
+  //  canceled by a close already under way, which frees the chan.
+  //
+  if ( (UV_ECANCELED == sas_i) ||
+       uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) )
+  {
+    return;
+  }
+
+  _conn_close_chan(can_u->san_u, can_u);
+}
+
+/* _conn_chan_done(): after the client's EOF, shut down a channel
+**                    that owes nothing. [pok_t] if called from the
+**                    poke of the message at the head of the queue.
+*/
+static void
+_conn_chan_done(u3_chan* can_u, c3_t pok_t)
+{
+  u3_meat* met_u = can_u->mor_u.ext_u;
+  c3_i     sas_i;
+
+  if ( pok_t && met_u ) {
+    met_u = met_u->nex_u;
+  }
+
+  if (  (c3n == can_u->eof_o)
+     || (c3y == can_u->sut_o)
+     || met_u
+     || can_u->ran_u
+     || can_u->fyr_w
+     || uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) )
+  {
+    return;
+  }
+
+  //  the shutdown waits for every queued write.
+  //
+  can_u->sut_o = c3y;
+
+  if ( 0 != (sas_i = uv_shutdown(&can_u->sut_u,
+                                 (uv_stream_t*)&can_u->mor_u.pyp_u,
+                                 _conn_shut_cb)) )
+  {
+    u3l_log("conn: shutdown: %s", uv_strerror(sas_i));
+    _conn_close_chan(can_u->san_u, can_u);
+  }
+}
+
 /* _conn_poke_bail(): error function on failed %fyrd.
 */
 static void
@@ -272,6 +350,10 @@ _conn_poke_bail(u3_ovum* egg_u, u3_noun lud)
   can_u = _conn_find_chan(con_u, sev_l, coq_l);
   if ( can_u ) {
     _conn_send_noun(can_u, u3nt(rid, c3__bail, lud));
+    if ( can_u->fyr_w ) {
+      can_u->fyr_w--;
+    }
+    _conn_chan_done(can_u, 0);
   }
   else {
     u3z(rid); u3z(lud);
@@ -347,22 +429,57 @@ _conn_moor_bail(void* ptr_v, ssize_t err_i, const c3_c* err_c)
     return;
   }
 
-  if ( err_i != UV_EOF ) {
-    u3l_log("conn: moor bail %zd %s", err_i, err_c);
+  //  the client is done sending: finish what we owe, then close.
+  //
+  if ( UV_EOF == err_i ) {
+    can_u->eof_o = c3y;
+    _conn_chan_done(can_u, 0);
+    return;
+  }
 
-    //  notify the client, unless it's already gone: writing to a dead
-    //  pipe fails again and re-enters here.
-    //
-    if ( _(can_u->liv_o) ) {
-      can_u->liv_o = c3n;
-      if ( (UV_EPIPE != err_i) && (UV_ECONNRESET != err_i) ) {
-        _conn_send_noun(can_u, u3nq(0, c3__bail, u3i_half(err_i),
-                        u3i_string(err_c)));
-      }
+  u3l_log("conn: moor bail %zd %s", err_i, err_c);
+
+  //  notify the client, unless it's already gone: writing to a dead
+  //  pipe fails again and re-enters here.
+  //
+  if ( _(can_u->liv_o) ) {
+    can_u->liv_o = c3n;
+    if ( (UV_EPIPE != err_i) && (UV_ECONNRESET != err_i) ) {
+      _conn_send_noun(can_u, u3nq(0, c3__bail, u3i_half(err_i),
+                      u3i_string(err_c)));
     }
   }
 
   _conn_close_chan(san_u, can_u);
+}
+
+/* _conn_free_cran(): unlist request from its device and free it
+**                    (does not u3z rid.)
+*/
+static void
+_conn_free_cran(u3_cran* ran_u)
+{
+  u3_conn* con_u = ran_u->con_u;
+
+  //  the device is gone (see _conn_io_exit()).
+  //
+  if ( !con_u ) {
+    c3_free(ran_u);
+    return;
+  }
+
+  if ( ran_u->dep_u ) {
+    ran_u->dep_u->den_u = ran_u->den_u;
+  }
+  else {
+    con_u->ran_u = ran_u->den_u;
+  }
+
+  if ( ran_u->den_u ) {
+    ran_u->den_u->dep_u = ran_u->dep_u;
+  }
+
+  c3_free(ran_u);
 }
 
 /* _conn_drop_cran(): finalize/remove request from chan (does not u3z rid.)
@@ -385,7 +502,7 @@ _conn_drop_cran(u3_chan* can_u, u3_cran* ran_u)
       }
     }
   }
-  c3_free(ran_u);
+  _conn_free_cran(ran_u);
 }
 
 /* _conn_peek_cb(): scry result handler.
@@ -399,11 +516,12 @@ _conn_peek_cb(void* ptr_v, u3_noun res)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
     u3z(res); return;
   }
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__peek, res));
   _conn_drop_cran(can_u, ran_u);
+  _conn_chan_done(can_u, 0);
 }
 
 /* _conn_ovum_bail(): bail callback on injected event.
@@ -418,11 +536,12 @@ _conn_ovum_bail(u3_ovum* egg_u, u3_noun lud)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
-    u3z(lud); return;
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
+    u3z(lud); u3_ovum_free(egg_u); return;
   }
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__bail, lud));
   _conn_drop_cran(can_u, ran_u);
+  _conn_chan_done(can_u, 0);
   u3_ovum_free(egg_u);
 }
 
@@ -444,9 +563,10 @@ _conn_ovum_news(u3_ovum* egg_u, u3_ovum_news new_e)
                              ? c3__done
                              : c3__drop )));
       _conn_drop_cran(can_u, ran_u);
+      _conn_chan_done(can_u, 0);
     }
     else {
-      u3z(ran_u->rid); c3_free(ran_u);
+      u3z(ran_u->rid); _conn_free_cran(ran_u);
     }
   }
 }
@@ -458,10 +578,20 @@ _conn_make_cran(u3_chan* can_u, u3_atom rid)
 {
   u3_cran*  ran_u = c3_calloc(sizeof(*ran_u));
 
+  u3_conn*  con_u = can_u->san_u->con_u;
+
   ran_u->rid = rid;
   ran_u->can_u = can_u;
   ran_u->nex_u = can_u->ran_u;
   can_u->ran_u = ran_u;
+
+  ran_u->con_u = con_u;
+  ran_u->den_u = con_u->ran_u;
+  if ( con_u->ran_u ) {
+    con_u->ran_u->dep_u = ran_u;
+  }
+  con_u->ran_u = ran_u;
+
   return ran_u;
 }
 
@@ -474,12 +604,13 @@ _conn_peel_quiz_cb(c3_m mot_m, void* ptr_v, u3_noun res)
   if ( !can_u ) {
     //  chan was closed; noop.
     //
-    u3z(ran_u->rid); c3_free(ran_u);
+    u3z(ran_u->rid); _conn_free_cran(ran_u);
     u3z(res); return;
   }
 
   _conn_send_noun(can_u, u3nt(ran_u->rid, c3__peel, res));
   _conn_drop_cran(can_u, ran_u);
+  _conn_chan_done(can_u, 0);
 }
 
 static void
@@ -604,6 +735,34 @@ _conn_read_peel(u3_conn* con_u, u3_noun dat)
   u3z(dat); return res;
 }
 
+/* _conn_ovum_good(): yes if the king can carry an injected event: an
+**                    atom target, a wire that is a nonempty path of
+**                    atoms, and a card with an atom tag. the spinner,
+**                    and the report of a failed event, take them apart.
+*/
+static c3_o
+_conn_ovum_good(u3_noun tar, u3_noun wir, u3_noun cad)
+{
+  u3_noun i_wir, t_wir;
+
+  if (  (c3n == u3ud(tar))
+     || (c3n == u3du(wir))
+     || (c3n == u3du(cad))
+     || (c3n == u3ud(u3h(cad))) )
+  {
+    return c3n;
+  }
+
+  while ( c3y == u3r_cell(wir, &i_wir, &t_wir) ) {
+    if ( c3n == u3ud(i_wir) ) {
+      return c3n;
+    }
+    wir = t_wir;
+  }
+
+  return __(u3_nul == wir);
+}
+
 /* _conn_moor_poke(): called on message read from u3_moor.
 */
 static c3_o
@@ -649,6 +808,7 @@ _conn_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
         u3_auto_plan(&con_u->car_u,
                      u3_ovum_init(0, c3__k, wir, u3k(can))),
         0, 0, _conn_poke_bail);
+      can_u->fyr_w++;
     } break;
 
     case c3__peek: {
@@ -668,7 +828,9 @@ _conn_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
     } break;
 
     case c3__ovum: {
-      if ( (c3n == u3r_trel(dat, &tar, &wir, &cad)) ) {
+      if (  (c3n == u3r_trel(dat, &tar, &wir, &cad))
+         || (c3n == _conn_ovum_good(tar, wir, cad)) )
+      {
         err_i = -6; err_c = "ovum-bad";
         goto _moor_poke_out;
       }
@@ -708,9 +870,15 @@ _moor_poke_out:
     return c3n;
   }
 
-  //  regardless of failure, we never block newt
+  //  a reply sent here may have been the last thing owed.
   //
-  return c3y;
+  _conn_chan_done(can_u, 1);
+
+  //  a channel closed meanwhile (a send that failed at once, or the
+  //  shutdown above) has freed this message with newt's queue: newt
+  //  must not touch it. otherwise we never block newt.
+  //
+  return ( uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) ) ? c3n : c3y;
 }
 
 /* _conn_sock_cb(): socket connection callback.
@@ -727,6 +895,8 @@ _conn_sock_cb(uv_stream_t* sem_u, c3_i tas_i)
   can_u->mor_u.ptr_v = can_u;
   can_u->mor_u.pok_f = _conn_moor_poke;
   can_u->mor_u.bal_f = _conn_moor_bail;
+  can_u->eof_o = c3n;
+  can_u->sut_o = c3n;
   can_u->coq_h = san_u->nex_l++;
   can_u->san_u = san_u;
   err_i = uv_timer_init(u3L, &can_u->mor_u.tim_u);
@@ -870,36 +1040,36 @@ _conn_io_talk(u3_auto* car_u)
   car_u->liv_o = c3y;
 }
 
-/* _conn_ef_handle(): handle result.
+/* _conn_ef_handle(): handle a %fyrd's result (%avow).
 */
 static void
 _conn_ef_handle(u3_conn*  con_u,
                 c3_h      sev_l,
                 c3_h      coq_l,
                 u3_atom   rid,
-                u3_noun   tag,
                 u3_noun   dat)
 {
   u3_chan* can_u;
 
   if ( 0 != (can_u = _conn_find_chan(con_u, sev_l, coq_l)) ) {
-    if ( c3__avow == tag ) {
-      _conn_send_noun(can_u, u3nt(u3k(rid), c3__avow, u3k(dat)));
-    }
-    else {
-      can_u->mor_u.bal_f(can_u, -4, "handle-unknown");
-      u3_king_bail();
+    _conn_send_noun(can_u, u3nt(u3k(rid), c3__avow, u3k(dat)));
+    if ( can_u->fyr_w ) {
+      can_u->fyr_w--;
     }
 
-    if ( !uv_is_readable((uv_stream_t*)&con_u->san_u->pyp_u) ) {
-      _conn_close_chan(con_u->san_u, can_u);
-    }
+    //  an %avow has always closed its connection, and clients may read
+    //  until it does: take no more requests, as after the client's EOF.
+    //  requests already queued are still answered.
+    //
+    uv_read_stop((uv_stream_t*)&can_u->mor_u.pyp_u);
+    can_u->eof_o = c3y;
+    _conn_chan_done(can_u, 0);
   }
   else {
     u3l_log("conn: handle-no-coq %" PRIxc3_h " %" PRIc3_h,
             sev_l, coq_l);
   }
-  u3z(rid); u3z(tag); u3z(dat);
+  u3z(rid); u3z(dat);
 }
 
 /* _conn_io_kick(): apply effects.
@@ -915,13 +1085,17 @@ _conn_io_kick(u3_auto* car_u, u3_noun wir, u3_noun cad)
   if ( c3n == _conn_read_wire(wir, c3__khan, &sev_l, &coq_l, &rid) ) {
     u3z(cad); return c3n;
   }
-  if ( (con_u->sev_l != sev_l) ||
-       (c3n == u3r_cell(cad, &tag, &dat)) )
+  //  khan gives a %fyrd from outside only %avow; anything else is
+  //  left to the auto layer, which reports it lost.
+  //
+  if (  (con_u->sev_l != sev_l)
+     || (c3n == u3r_cell(cad, &tag, &dat))
+     || (c3__avow != tag) )
   {
     u3z(rid); u3z(cad); return c3n;
   }
 
-  _conn_ef_handle(con_u, sev_l, coq_l, rid, u3k(tag), u3k(dat));
+  _conn_ef_handle(con_u, sev_l, coq_l, rid, u3k(dat));
   u3z(cad); return c3y;
 }
 
@@ -961,8 +1135,46 @@ _conn_io_exit(u3_auto* car_u)
     }
   }
 
+  //  requests still waiting outlive the device: detach them.
+  //
+  {
+    u3_cran* ran_u = con_u->ran_u;
+
+    while ( ran_u ) {
+      u3_cran* nex_u = ran_u->den_u;
+      ran_u->con_u = 0;
+      ran_u->dep_u = ran_u->den_u = 0;
+      ran_u = nex_u;
+    }
+    con_u->ran_u = 0;
+  }
+
   u3s_cue_xeno_done(con_u->sil_u);
   c3_free(con_u);
+}
+
+/* _conn_io_mark(): mark the ids of requests in progress.
+*/
+static u3m_quac**
+_conn_io_mark(u3_auto* car_u, c3_w *out_w)
+{
+  u3_conn*   con_u = (u3_conn*)car_u;
+  u3m_quac** all_u = c3_malloc(2 * sizeof(*all_u));
+
+  all_u[0] = c3_malloc(sizeof(**all_u));
+  all_u[0]->nam_c = strdup("request ids");
+  all_u[0]->siz_w = 0;
+  all_u[0]->qua_u = 0;
+
+  for ( u3_cran* ran_u = con_u->ran_u; ran_u; ran_u = ran_u->den_u ) {
+    all_u[0]->siz_w += 4 * u3a_mark_noun(ran_u->rid);
+  }
+
+  all_u[1] = 0;
+
+  *out_w = all_u[0]->siz_w;
+
+  return all_u;
 }
 
 /* u3_conn(): initialize control plane socket.
@@ -986,6 +1198,7 @@ u3_conn_io_init(u3_pier* pir_u)
   car_u->liv_o = c3n;
   car_u->io.talk_f = _conn_io_talk;
   car_u->io.kick_f = _conn_io_kick;
+  car_u->io.mark_f = _conn_io_mark;
   car_u->io.exit_f = _conn_io_exit;
 
   gettimeofday(&tim_u, 0);

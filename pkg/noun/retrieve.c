@@ -41,7 +41,6 @@ u3r_hext(u3_noun  a,
          u3_noun* e,
          u3_noun* f,
          u3_noun* g);
-
 /* u3r_cat: assert direct atom
 */
 u3_atom u3r_cat(u3_noun a);
@@ -291,16 +290,12 @@ _cr_sing_atom(u3_atom a, u3_noun b)
       if ( a_w != b_w ) {
         return c3n;
       }
-      else {
-        c3_w i_w;
-
-        //  XX memcmp
-        //
-        for ( i_w = 0; i_w < a_w; i_w++ ) {
-          if ( a_u->buf_w[i_w] != b_u->buf_w[i_w] ) {
-            return c3n;
-          }
-        }
+      //  the byte count in size_t, so it can't wrap at 32 bits
+      //
+      else if ( 0 != memcmp(a_u->buf_w, b_u->buf_w,
+                            (size_t)a_w * sizeof(*a_u->buf_w)) )
+      {
+        return c3n;
       }
     }
   }
@@ -318,7 +313,7 @@ _cr_sing_wed(u3_noun *restrict a, u3_noun *restrict b)
   }
 }
 
-/* _cr_sing(): unifying equality.
+/* _cr_sing_walk(): unifying equality, and with [ord_f] order.
 **
 **   each equal pair of children met is unified: merged on a road, or
 **   (if both are senior to every road below home) through one of their
@@ -328,14 +323,22 @@ _cr_sing_wed(u3_noun *restrict a, u3_noun *restrict b)
 **   leaves (both on a promoting road's child, a home count at its limit,
 **   or under memory debugging a lose list out of room) is compared again
 **   in full.
+**
+**   produces 0 if [a] and [b] are equal. without [ord_f], 1 if not. with
+**   it, the order of the first unequal pair in a head-first walk of both
+**   nouns: an atom before a cell, two atoms by [ord_f], which is 0 only
+**   for equal atoms, so each pair of atoms is compared once. unequal mugs
+**   on two cells then end nothing, as they say that the cells differ but
+**   not where.
 */
-static c3_o
-_cr_sing(u3_noun a, u3_noun b)
+static inline __attribute__((always_inline)) c3_i
+_cr_sing_walk(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom))
 {
   u3a_cell*    a_u;
   u3a_cell*    b_u;
   eqframe*     fam_u;
   u3a_pile     pil_u;
+  c3_i         ret_i;
 
   //  initialize stack control, push arguments onto the stack (none-frame)
   //
@@ -357,17 +360,29 @@ _cr_sing(u3_noun a, u3_noun b)
           break;
         }
         else if ( c3y == u3a_is_atom(a) ) {
-          if ( c3n == _cr_sing_atom(a, b) ) {
-            u3R->cap_p = pil_u.top_p;
-            return c3n;
+          if ( ord_f ) {
+            if ( c3n == u3a_is_atom(b) ) {
+              ret_i = -1;
+              goto unequal;
+            }
+            else if ( 0 != (ret_i = ord_f(a, b)) ) {
+              goto unequal;
+            }
+            else {
+              break;
+            }
+          }
+          else if ( c3n == _cr_sing_atom(a, b) ) {
+            ret_i = 1;
+            goto unequal;
           }
           else {
             break;
           }
         }
         else if ( c3y == u3a_is_atom(b) ) {
-          u3R->cap_p = pil_u.top_p;
-          return c3n;
+          ret_i = 1;
+          goto unequal;
         }
         //  [a] and [b] are cells
         //
@@ -377,9 +392,11 @@ _cr_sing(u3_noun a, u3_noun b)
 
           //  short-circuiting mug check
           //
-          if ( c3n == _cr_sing_mug((u3a_noun*)a_u, (u3a_noun*)b_u) ) {
-            u3R->cap_p = pil_u.top_p;
-            return c3n;
+          if (  !ord_f
+             && (c3n == _cr_sing_mug((u3a_noun*)a_u, (u3a_noun*)b_u)) )
+          {
+            ret_i = 1;
+            goto unequal;
           }
           //  upgrade none-frame to head-frame, check heads
           //
@@ -421,7 +438,19 @@ _cr_sing(u3_noun a, u3_noun b)
     fam_u = u3a_pop(&pil_u);
   }
 
-  return c3y;
+  return 0;
+
+unequal:
+  u3R->cap_p = pil_u.top_p;
+  return ret_i;
+}
+
+/* _cr_sing(): unifying equality.
+*/
+static c3_o
+_cr_sing(u3_noun a, u3_noun b)
+{
+  return ( 0 == _cr_sing_walk(a, b, 0) ) ? c3y : c3n;
 }
 
 /* u3r_sing(): Yes iff [a] and [b] are the same noun.
@@ -460,6 +489,25 @@ u3r_sing_wed_imp(u3_noun* a, u3_noun* b)
     u3a_wed(a, b);
   }
   return c3y;
+}
+
+/* u3r_rift(): order [a] and [b] where they first differ, head first: an
+**   atom before a cell, two atoms by [ord_f] (0 only if they are equal).
+**   <0, 0 if they are equal, or >0. unifies as u3r_sing().
+*/
+c3_i
+u3r_rift(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom))
+{
+  c3_i ret_i;
+
+  if ( a == b ) {
+    return 0;
+  }
+
+  u3t_on(euq_o);
+  ret_i = _cr_sing_walk(a, b, ord_f);
+  u3t_off(euq_o);
+  return ret_i;
 }
 
 c3_o
@@ -648,18 +696,18 @@ u3r_sing_c(const c3_c* a_c,
     return c3n;
   }
   else {
-    c3_w w_sof = strlen(a_c);
-    c3_w i_w;
+    size_t len_i = strlen(a_c);
+    c3_w   wor_w;
 
-    if ( w_sof != u3r_met(3, b) ) {
+    //  an atom's bytes are in order in its words on a little-endian host
+    //
+    STATIC_ASSERT( __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+                   "atom byte order" );
+
+    if ( len_i != u3r_met(3, b) ) {
       return c3n;
     }
-    for ( i_w = 0; i_w < w_sof; i_w++ ) {
-      if ( u3r_byte(i_w, b) != a_c[i_w] ) {
-        return c3n;
-      }
-    }
-    return c3y;
+    return __( 0 == memcmp(u3r_word_buffer(&b, &wor_w), a_c, len_i) );
   }
 }
 
@@ -848,7 +896,7 @@ u3r_met(c3_y  a_y,
          >> a_y);
   }
   c3_y gow_y = (a_y - u3a_word_bits_log);
-  return ((gal_w + 1) + ((1 << gow_y) - 1)) >> gow_y;
+  return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
 }
 
 /* u3r_bit():
@@ -971,7 +1019,7 @@ u3r_bytes_fit(c3_w len_w, c3_y *buf_y, u3_atom a)
     return 0;
   }
   else {
-    return len_w - met_w;
+    return met_w - len_w;
   }
 }
 
@@ -1323,11 +1371,144 @@ u3r_safe_word(u3_noun dat, c3_w* out_w)
 #endif
 }
 
+/* _cr_chop_read(): [wid_g] bits (1 to a word's) of [src_w] from bit [bif_g],
+**                  reading [src_w[1]] only where the bits reach it.
+*/
+static inline c3_w
+_cr_chop_read(const c3_w* src_w, c3_g bif_g, c3_g wid_g)
+{
+  c3_w val_w = src_w[0] >> bif_g;
+
+  if ( (c3_w)bif_g + wid_g > u3a_word_bits ) {
+    val_w |= src_w[1] << (u3a_word_bits - bif_g);
+  }
+
+  return val_w & (~(c3_w)0 >> (u3a_word_bits - wid_g));
+}
+
+/* _cr_chop_put(): set [wid_g] bits (1 to a word's) of [*dst_w] at [bit_g]
+**                 to [val_w], which has no bits above them.
+*/
+static inline void
+_cr_chop_put(c3_w* dst_w, c3_g bit_g, c3_g wid_g, c3_w val_w)
+{
+  c3_w mas_w = (~(c3_w)0 >> (u3a_word_bits - wid_g)) << bit_g;
+
+  *dst_w = (*dst_w & ~mas_w) | (val_w << bit_g);
+}
+
+/* _cr_chop_cap(): [a_w << sif_g], or [cap_d] where that is less;
+**                 no shift overflows.
+*/
+static inline c3_d
+_cr_chop_cap(c3_w a_w, c3_g sif_g, c3_d cap_d)
+{
+  if ( !a_w ) {
+    return 0;
+  }
+  else if ( (sif_g >= u3a_chub_bits) || ((c3_d)a_w > (cap_d >> sif_g)) ) {
+    return cap_d;
+  }
+  else {
+    return (c3_d)a_w << sif_g;
+  }
+}
+
+/* _cr_chop_bits(): u3r_chop_bits(), inlined into each entry point.
+*/
+static inline __attribute__((always_inline)) void
+_cr_chop_bits(c3_g  bif_g,
+              c3_d  wid_d,
+              c3_g  bit_g,
+              c3_w* dst_w,
+        const c3_w* src_w)
+{
+  if ( !wid_d ) {
+    return;
+  }
+
+  //  the first destination word
+  //
+  if ( bit_g || (wid_d < u3a_word_bits) ) {
+    c3_g tib_g = u3a_word_bits - bit_g;
+
+    if ( wid_d <= tib_g ) {
+      _cr_chop_put(dst_w, bit_g, (c3_g)wid_d, _cr_chop_read(src_w, bif_g, (c3_g)wid_d));
+      return;
+    }
+
+    _cr_chop_put(dst_w++, bit_g, tib_g, _cr_chop_read(src_w, bif_g, tib_g));
+    wid_d -= tib_g;
+    bif_g += tib_g;
+    src_w += bif_g >> u3a_word_bits_log;
+    bif_g &= u3a_word_bits - 1;
+  }
+
+  //  whole destination words
+  //
+  {
+    size_t i_i, len_i = wid_d >> u3a_word_bits_log;
+
+    if ( len_i ) {
+      if ( !bif_g ) {
+        memcpy(dst_w, src_w, len_i * sizeof(c3_w));
+      }
+      else {
+        c3_g fib_g = u3a_word_bits - bif_g;
+
+        for ( i_i = 0; i_i < len_i; i_i++ ) {
+          dst_w[i_i] = (src_w[i_i] >> bif_g) | (src_w[i_i + 1] << fib_g);
+        }
+      }
+
+      src_w += len_i;
+      dst_w += len_i;
+      wid_d &= u3a_word_bits - 1;
+    }
+  }
+
+  //  the last, partial word
+  //
+  if ( wid_d ) {
+    _cr_chop_put(dst_w, 0, (c3_g)wid_d, _cr_chop_read(src_w, bif_g, (c3_g)wid_d));
+  }
+}
+
+/* _cr_chop_zero(): clear [wid_d] (not 0) bits of [dst_w] from bit [bit_g].
+*/
+static inline __attribute__((always_inline)) void
+_cr_chop_zero(c3_w* dst_w, c3_g bit_g, c3_d wid_d)
+{
+  if ( bit_g ) {
+    c3_g tib_g = u3a_word_bits - bit_g;
+
+    if ( wid_d <= tib_g ) {
+      _cr_chop_put(dst_w, bit_g, (c3_g)wid_d, 0);
+      return;
+    }
+
+    _cr_chop_put(dst_w++, bit_g, tib_g, 0);
+    wid_d -= tib_g;
+  }
+
+  if ( wid_d >> u3a_word_bits_log ) {
+    memset(dst_w, 0, (size_t)(wid_d >> u3a_word_bits_log) * sizeof(c3_w));
+    dst_w += wid_d >> u3a_word_bits_log;
+    wid_d &= u3a_word_bits - 1;
+  }
+
+  if ( wid_d ) {
+    _cr_chop_put(dst_w, 0, (c3_g)wid_d, 0);
+  }
+}
+
 /* u3r_chop_bits():
 **
-**   XOR `wid_d` bits from`src_w` at `bif_g` to `dst_w` at `bif_g`
+**   Set `wid_d` bits of `dst_w` at bit `bit_g` to those
+**   of `src_w` at bit `bif_g`.
 **
-**   NB: [dst_w] must have space for [bit_g + wid_d] bits
+**   NB: [dst_w] must have space for [bit_g + wid_d] bits;
+**       [src_w] must hold [bif_g + wid_d] bits.
 */
 void
 u3r_chop_bits(c3_g  bif_g,
@@ -1336,69 +1517,71 @@ u3r_chop_bits(c3_g  bif_g,
               c3_w* dst_w,
         const c3_w* src_w)
 {
-  c3_y fib_y = u3a_word_bits - bif_g;
-  c3_y tib_y = u3a_word_bits - bit_g;
+  _cr_chop_bits(bif_g, wid_d, bit_g, dst_w, src_w);
+}
 
-  //  we need to chop words
+/* _cr_chop_words(): u3r_chop_words(), inlined into each entry point.
+*/
+static inline __attribute__((always_inline)) void
+_cr_chop_words(c3_g  met_g,
+               c3_w  fum_w,
+               c3_w  wid_w,
+               c3_w  tou_w,
+               c3_w* dst_w,
+               c3_w  len_w,
+         const c3_w* src_w)
+{
+  //  operate on words
   //
-  if ( wid_d >= tib_y ) {
-    //  align *dst_w
+  if ( met_g >= u3a_word_bits_log ) {
+    c3_g hut_g = met_g - u3a_word_bits_log;
+    c3_d fum_d = _cr_chop_cap(fum_w, hut_g, len_w);
+    //  the span fits: [dst_w] has space for it
     //
-    if ( bit_g ) {
-      c3_w low_w = src_w[0] >> bif_g;
+    c3_d tot_d = _cr_chop_cap(wid_w, hut_g, ~(c3_d)0);
+    c3_d cop_d = ( fum_d >= len_w ) ? 0 : c3_min(tot_d, len_w - fum_d);
 
-      if ( bif_g > bit_g ) {
-        low_w   ^= src_w[1] << fib_y;
-      }
+    dst_w += _cr_chop_cap(tou_w, hut_g, ~(c3_d)0);
 
-      *dst_w++  ^= low_w << bit_g;
-
-      wid_d -= tib_y;
-      bif_g += tib_y;
-      src_w += !!(bif_g >> u3a_word_bits_log);
-      bif_g &= (u3a_word_bits - 1);
-      fib_y  = u3a_word_bits - bif_g;
+    if ( cop_d ) {
+      memcpy(dst_w, src_w + fum_d, (size_t)cop_d * sizeof(c3_w));
     }
-
-    {
-      size_t i_i, byt_i = wid_d >> u3a_word_bits_log;
-
-      if ( !bif_g ) {
-        for ( i_i = 0; i_i < byt_i; i_i++ ) {
-          dst_w[i_i] ^= src_w[i_i];
-        }
-      }
-      else {
-        for ( i_i = 0; i_i < byt_i; i_i++ ) {
-          dst_w[i_i] ^= (src_w[i_i] >> bif_g) ^ (src_w[i_i + 1] << fib_y);
-        }
-      }
-
-      src_w += byt_i;
-      dst_w += byt_i;
-      wid_d &= (u3a_word_bits - 1);
-      bit_g  = 0;
+    if ( tot_d > cop_d ) {
+      memset(dst_w + cop_d, 0, (size_t)(tot_d - cop_d) * sizeof(c3_w));
     }
   }
-
-  //  we need to chop (more) bits
+  //  operate on bits
   //
-  if ( wid_d ) {
-    c3_w hig_w = src_w[0] >> bif_g;
+  else {
+    c3_d len_d = (c3_d)len_w << u3a_word_bits_log;
+    c3_d fum_d = _cr_chop_cap(fum_w, met_g, len_d);
+    c3_d tot_d = _cr_chop_cap(wid_w, met_g, ~(c3_d)0);
+    c3_d cop_d = ( fum_d >= len_d ) ? 0 : c3_min(tot_d, len_d - fum_d);
+    c3_d tou_d = (c3_d)tou_w << met_g;
+    c3_d end_d = tou_d + cop_d;
 
-    if ( wid_d > fib_y ) {
-      hig_w   ^= src_w[1] << fib_y;
+    _cr_chop_bits(fum_d & (u3a_word_bits - 1),
+                  cop_d,
+                  tou_d & (u3a_word_bits - 1),
+                  dst_w + (tou_d >> u3a_word_bits_log),
+                  src_w + (fum_d >> u3a_word_bits_log));
+
+    //  past the end of the source
+    //
+    if ( tot_d > cop_d ) {
+      _cr_chop_zero(dst_w + (end_d >> u3a_word_bits_log),
+                    end_d & (u3a_word_bits - 1),
+                    tot_d - cop_d);
     }
-
-    *dst_w    ^= (hig_w & (((c3_d)1 << wid_d) - 1)) << bit_g;
   }
 }
 
 /* u3r_chop_words():
 **
-**   Into the bloq space of `met`, from position `fum` for a
-**   span of `wid`, to position `tou`, XOR from `src_w`
-**   into `dst_w`.
+**   Into the bloq space of `met`, set `wid` bloqs of `dst_w`
+**   at `tou` to those of `src_w` (`len_w` words) at `fum`,
+**   which are zero past its end. Bits of `dst_w` outside
+**   that span are unchanged.
 **
 **   NB: [dst_w] must have space for [tou_w + wid_w] bloqs
 */
@@ -1411,101 +1594,21 @@ u3r_chop_words(c3_g  met_g,
                c3_w  len_w,
          const c3_w* src_w)
 {
-  //  operate on words
-  //
-  if ( met_g >= u3a_word_bits_log ) {
-    size_t i_i, wid_i;
-
-    {
-      c3_g   hut_g = met_g - u3a_word_bits_log;
-      size_t fum_i = (size_t)fum_w << hut_g;
-      size_t tou_i = (size_t)tou_w << hut_g;
-      size_t tot_i;
-
-      wid_i = (size_t)wid_w << hut_g;
-      tot_i = fum_i + wid_i;
-
-      //  since [dst_w] must have space for (tou_w + wid_w) bloqs,
-      //  neither conversion can overflow
-      //
-      if ( (fum_i >> hut_g != fum_w) || (tot_i  - wid_i != fum_i) ) {
-        u3m_bail(c3__fail);
-        return;
-      }
-      else if ( fum_i >= len_w ) {
-        return;
-      }
-
-      if ( tot_i > len_w ) {
-        wid_i -= tot_i - len_w;
-      }
-
-      src_w += fum_i;
-      dst_w += tou_i;
-    }
-
-    for ( i_i = 0; i_i < wid_i; i_i++ ) {
-      dst_w[i_i] ^= src_w[i_i];
-    }
-  }
-  //  operate on bits
-  //
-  else {
-    c3_d wid_d = (c3_d)wid_w << met_g;
-    c3_g bif_g, bit_g;
-
-    {
-      c3_d len_d = (c3_d)len_w << u3a_word_bits_log;
-      c3_d fum_d = (c3_d)fum_w << met_g;
-      c3_d tou_d = (c3_d)tou_w << met_g;
-      c3_d tot_d = fum_d + wid_d;
-
-      // see above
-      //
-      if ( (fum_d >> met_g != fum_w) || (tot_d  - wid_d != fum_d) ) {
-        u3m_bail(c3__fail);
-        return;
-      }
-      else if ( fum_d > len_d ) {
-        return;
-      }
-
-      if ( tot_d > len_d ) {
-        wid_d -= tot_d - len_d;
-      }
-
-      src_w += fum_d >> u3a_word_bits_log;
-      dst_w += tou_d >> u3a_word_bits_log;
-      bif_g  = fum_d & (u3a_word_bits - 1);
-      bit_g  = tou_d & (u3a_word_bits - 1);
-    }
-
-    u3r_chop_bits(bif_g, wid_d, bit_g, dst_w, src_w);
-  }
+  _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, len_w, src_w);
 }
 
-/* u3r_chop():
-**
-**   Into the bloq space of `met`, from position `fum` for a
-**   span of `wid`, to position `tou`, XOR from atom `src`
-**   into `dst_w`.
-**
-**   NB: [dst_w] must have space for [tou_w + wid_w] bloqs
+/* u3r_chop_atom(): u3r_chop() out of line.
 */
 void
-u3r_chop(c3_g  met_g,
-         c3_w  fum_w,
-         c3_w  wid_w,
-         c3_w  tou_w,
-         c3_w* dst_w,
-         u3_atom src)
+u3r_chop_atom(c3_g    met_g,
+              c3_w    fum_w,
+              c3_w    wid_w,
+              c3_w    tou_w,
+              c3_w*   dst_w,
+              u3_atom src)
 {
-  c3_w* src_w;
-  c3_w  len_w;
-
   if ( _(u3a_is_cat(src)) ) {
-    len_w = src ? 1 : 0;
-    src_w = &src;
+    _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, src ? 1 : 0, &src);
   }
   else {
     u3a_atom* src_u = u3a_to_ptr(src);
@@ -1513,11 +1616,35 @@ u3r_chop(c3_g  met_g,
     u3_assert(u3_none != src);
     u3_assert(_(u3a_is_atom(src)));
 
-    len_w = src_u->len_w;
-    src_w = src_u->buf_w;
-  }
+    //  bloqs under a word, into a span within one destination word,
+    //  from bits the source holds
+    //
+    if ( (met_g < u3a_word_bits_log)
+       && wid_w
+       && (wid_w <= (c3_w)(u3a_word_bits >> met_g)) )
+    {
+      c3_g wid_g = wid_w << met_g;
+      c3_d tou_d = (c3_d)tou_w << met_g;
+      c3_g bit_g = tou_d & (u3a_word_bits - 1);
+      c3_d len_d = (c3_d)src_u->len_w << u3a_word_bits_log;
 
-  u3r_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, len_w, src_w);
+      if (  ((c3_w)bit_g + wid_g <= u3a_word_bits)
+         && (fum_w <= ((len_d - wid_g) >> met_g)) )
+      {
+        c3_d fum_d = (c3_d)fum_w << met_g;
+
+        _cr_chop_put(dst_w + (tou_d >> u3a_word_bits_log),
+                     bit_g,
+                     wid_g,
+                     _cr_chop_read(src_u->buf_w + (fum_d >> u3a_word_bits_log),
+                                   fum_d & (u3a_word_bits - 1),
+                                   wid_g));
+        return;
+      }
+    }
+
+    _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, src_u->len_w, src_u->buf_w);
+  }
 }
 
 /* u3r_string(): `a` as malloced C string.
@@ -1595,7 +1722,7 @@ u3r_mug_both(c3_m lef_l, c3_m rit_l)
 */
 c3_m
 u3r_mug_bytes(const c3_y *buf_y,
-              c3_h        len_h)
+              c3_d        len_d)
 {
   c3_h syd_h = 0xcafebabe;
   c3_h   i_h = 0;
@@ -1604,7 +1731,10 @@ u3r_mug_bytes(const c3_y *buf_y,
     c3_h haz_h;
     c3_m ham_m;
 
-    MurmurHash3_x86_32(buf_y, len_h, syd_h, &haz_h);
+    //  the whole length, not its low 32 bits: +muk hashes every block
+    //  and only folds (end 5 len) into the final mix, as murmur3 does
+    //
+    MurmurHash3_x86_32(buf_y, (size_t)len_d, syd_h, &haz_h);
     ham_m = (haz_h >> 31) ^ (haz_h & 0x7fffffff);
 
     if ( 0 == ham_m ) {
@@ -1651,7 +1781,7 @@ u3r_mug_chub(c3_d num_d)
 c3_m
 u3r_mug_halfs(const c3_h* key_h, c3_w len_w)
 {
-  c3_h byt_h;
+  c3_d byt_d;
 
   //  ignore trailing zeros
   //
@@ -1659,21 +1789,22 @@ u3r_mug_halfs(const c3_h* key_h, c3_w len_w)
     len_w--;
   }
 
-  //  calculate byte-width a la u3r_met(3, ...)
+  //  calculate byte-width a la u3r_met(3, ...), in 64 bits: 2^30 halfs
+  //  or more are 4GiB or more
   //
   if ( !len_w ) {
-    byt_h = 0;
+    byt_d = 0;
   }
   else {
-    c3_h gal_h = len_w - 1;
-    c3_h daz_h = key_h[gal_h];
+    c3_d gal_d = len_w - 1;
+    c3_h daz_h = key_h[gal_d];
 
-    byt_h = (gal_h << 2) + ((c3_bits_half(daz_h) + 7) >> 3);
+    byt_d = (gal_d << 2) + ((c3_bits_half(daz_h) + 7) >> 3);
   }
 
   //  XX: assumes little-endian
   //
-  return u3r_mug_bytes((c3_y*)key_h, byt_h);
+  return u3r_mug_bytes((c3_y*)key_h, byt_d);
 }
 
 /* u3r_mug_chubs(): 31-bit nonzero MurmurHash3 on raw chubs.

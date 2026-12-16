@@ -38,6 +38,21 @@ pub fn build(b: *std.Build) void {
         .flags = copts,
     });
 
+    //  memcmp.c is built -fno-builtin so its loops stay loops. on musl,
+    //  whose memcmp() compares a byte at a time, it also defines memcmp()
+    //
+    const memcmp_flags: []const []const u8 =
+        if (t.os.tag == .linux and t.abi.isMusl())
+            &.{ "-fno-builtin", "-DC3_MEMCMP_OVERRIDE" }
+        else
+            &.{"-fno-builtin"};
+
+    pkg_c3.addCSourceFiles(.{
+        .root = b.path(""),
+        .files = &.{"memcmp.c"},
+        .flags = std.mem.concat(b.allocator, []const u8, &.{ copts, memcmp_flags }) catch @panic("OOM"),
+    });
+
     if (t.os.tag == .windows) {
         pkg_c3.addIncludePath(b.path("platform/windows"));
         pkg_c3.installHeadersDirectory(b.path("platform/windows"), "", .{});

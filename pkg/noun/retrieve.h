@@ -142,7 +142,7 @@
       */
         c3_h
         u3r_mug_bytes(const c3_y *buf_y,
-                      c3_h        len_h);
+                      c3_d        len_d);
 
       /* u3r_mug_c(): Compute the mug of `a`, LSB first.
       */
@@ -294,6 +294,16 @@
           ( _(c3o(u3a_is_cat(__a), u3a_is_cat(__b))) ) ? c3n :                  \
           u3r_sing_imp(__a, __b);                                               \
         })
+
+      /* u3r_rift(): order nouns where they first differ.
+      **
+      **   Walks [a] and [b] head first, unifying as u3r_sing(), to their
+      **   first unequal pair: an atom comes before a cell, and two atoms
+      **   are ordered by [ord_f], which is 0 only for equal atoms. <0, 0
+      **   if [a] and [b] are equal, or >0.
+      */
+        c3_i
+        u3r_rift(u3_noun a, u3_noun b, c3_i (*ord_f)(u3_atom, u3_atom));
 
       /* u3r_sing_c(): cord/C-string value equivalence.
       */
@@ -480,9 +490,11 @@
 
       /* u3r_chop_bits():
       **
-      **   XOR `wid_d` bits from`src_w` at `bif_g` to `dst_w` at `bif_g`
+      **   Set `wid_d` bits of `dst_w` at bit `bit_g` to those
+      **   of `src_w` at bit `bif_g`.
       **
-      **   NB: [dst_w] must have space for [bit_g + wid_d] bits
+      **   NB: [dst_w] must have space for [bit_g + wid_d] bits;
+      **       [src_w] must hold [bif_g + wid_d] bits.
       */
         void
         u3r_chop_bits(c3_g  bif_g,
@@ -493,9 +505,10 @@
 
       /* u3r_chop_words():
       **
-      **   Into the bloq space of `met`, from position `fum` for a
-      **   span of `wid`, to position `tou`, XOR from `src_w`
-      **   into `dst_w`.
+      **   Into the bloq space of `met`, set `wid` bloqs of `dst_w`
+      **   at `tou` to those of `src_w` (`len_w` words) at `fum`,
+      **   which are zero past its end. Bits of `dst_w` outside
+      **   that span are unchanged.
       **
       **   NB: [dst_w] must have space for [tou_w + wid_w] bloqs
       */
@@ -508,21 +521,58 @@
                        c3_w  len_w,
                  const c3_w* src_w);
 
+      /* u3r_chop_atom(): u3r_chop() out of line.
+      */
+        void
+        u3r_chop_atom(c3_g    met_g,
+                      c3_w    fum_w,
+                      c3_w    wid_w,
+                      c3_w    tou_w,
+                      c3_w*   dst_w,
+                      u3_atom src);
+
       /* u3r_chop():
       **
-      **   Into the bloq space of `met`, from position `fum` for a
-      **   span of `wid`, to position `tou`, XOR from atom `src`
-      **   into `dst_w`.
+      **   Into the bloq space of `met`, set `wid` bloqs of `dst_w`
+      **   at `tou` to those of atom `src` at `fum`. Bits of `dst_w`
+      **   outside that span are unchanged.
       **
       **   NB: [dst_w] must have space for [tou_w + wid_w] bloqs
       */
-        void
-        u3r_chop(c3_g  met_g,
-                 c3_w  fum_w,
-                 c3_w  wid_w,
-                 c3_w  tou_w,
-                 c3_w* dst_w,
-                 u3_atom src);
+        static inline void
+        u3r_chop(c3_g    met_g,
+                 c3_w    fum_w,
+                 c3_w    wid_w,
+                 c3_w    tou_w,
+                 c3_w*   dst_w,
+                 u3_atom src)
+        {
+          //  a direct atom in bloqs under a word, into a span within
+          //  one destination word
+          //
+          if ( (c3y == u3a_is_cat(src))
+             && (met_g < u3a_word_bits_log)
+             && wid_w
+             && (wid_w <= (c3_w)(u3a_word_bits >> met_g)) )
+          {
+            c3_d tou_d = (c3_d)tou_w << met_g;
+            c3_g bit_g = tou_d & (u3a_word_bits - 1);
+            c3_g wid_g = wid_w << met_g;
+
+            if ( (c3_w)bit_g + wid_g <= u3a_word_bits ) {
+              c3_w mas_w = ~(c3_w)0 >> (u3a_word_bits - wid_g);
+              c3_w val_w = ( fum_w < (c3_w)(u3a_word_bits >> met_g) )
+                           ? (((c3_w)src >> (fum_w << met_g)) & mas_w)
+                           : 0;
+
+              dst_w += tou_d >> u3a_word_bits_log;
+              *dst_w = (*dst_w & ~(mas_w << bit_g)) | (val_w << bit_g);
+              return;
+            }
+          }
+
+          u3r_chop_atom(met_g, fum_w, wid_w, tou_w, dst_w, src);
+        }
 
       /* u3r_mp():
       **
