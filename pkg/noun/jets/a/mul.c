@@ -5,6 +5,7 @@
 #include "jets/w.h"
 
 #include "noun.h"
+#include "limbs.h"
 
 #ifndef VERE64
 /* _mul_word(): [a] times the direct atom [d_w], neither 0, a word at a
@@ -31,6 +32,55 @@ _mul_word(u3_atom a, c3_w d_w)
   sab_u.buf_w[a_len_w] = (c3_w)car_d;
 
   return u3i_slab_mint(&sab_u);
+}
+
+/* _mul_limbs(): [a] times [b], both indirect, through mpn on copies of
+**               their words as limbs.
+*/
+static u3_atom
+_mul_limbs(u3_atom a, u3_atom b)
+{
+  u3a_atom*   a_u = u3a_to_ptr(a);
+  u3a_atom*   b_u = u3a_to_ptr(b);
+  const c3_w* a_buf_w = a_u->buf_w;
+  const c3_w* b_buf_w = b_u->buf_w;
+  c3_w        a_len_w = a_u->len_w;
+  c3_w        b_len_w = b_u->len_w;
+
+  //  mpn_mul() takes the longer operand first
+  //
+  if ( a_len_w < b_len_w ) {
+    const c3_w* t_buf_w = a_buf_w;
+    c3_w        t_len_w = a_len_w;
+    a_buf_w = b_buf_w;  a_len_w = b_len_w;
+    b_buf_w = t_buf_w;  b_len_w = t_len_w;
+  }
+
+  //  limbs for [a], [b] and the product, in one buffer
+  //
+  mp_size_t  a_lim_i = _cqa_limbs_size(a_len_w);
+  mp_size_t  b_lim_i = _cqa_limbs_size(b_len_w);
+  _cqa_limbs scr_u;
+  mp_limb_t* a_lim_l = _cqa_limbs_get(&scr_u, 2 * ((c3_d)a_lim_i + b_lim_i));
+  mp_limb_t* b_lim_l = a_lim_l + a_lim_i;
+  mp_limb_t* p_lim_l = b_lim_l + b_lim_i;
+
+  _cqa_limbs_load(a_lim_l, a_buf_w, a_len_w);
+  _cqa_limbs_load(b_lim_l, b_buf_w, b_len_w);
+
+  if ( 1 == b_lim_i ) {
+    p_lim_l[a_lim_i] = mpn_mul_1(p_lim_l, a_lim_l, a_lim_i, b_lim_l[0]);
+  }
+  else {
+    mpn_mul(p_lim_l, a_lim_l, a_lim_i, b_lim_l, b_lim_i);
+  }
+
+  //  the product fits in [a_len_w + b_len_w] words: any above are zero
+  //
+  u3_atom pro = _cqa_limbs_mint(p_lim_l, (c3_d)a_len_w + b_len_w);
+
+  _cqa_limbs_put(&scr_u);
+  return pro;
 }
 #endif
 
@@ -113,15 +163,7 @@ u3qa_mul(u3_atom a,
       return _mul_word(b, a);
     }
 
-    mpz_t a_mp, b_mp;
-
-    u3r_mp(a_mp, a);
-    u3r_mp(b_mp, b);
-
-    mpz_mul(a_mp, a_mp, b_mp);
-    mpz_clear(b_mp);
-
-    return u3i_mp(a_mp);
+    return _mul_limbs(a, b);
 #endif
   }
 }
