@@ -1374,6 +1374,11 @@
         void
         u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac);
 
+      /* u3_pier_tank_text(): dump C text after a caption tank (or none).
+      */
+        void
+        u3_pier_tank_text(c3_h tab_h, c3_h pri_h, u3_weak cap, const c3_c* str_c);
+
       /* u3_pier_punt(): dump tank list.
       */
         void

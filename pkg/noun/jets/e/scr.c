@@ -145,10 +145,11 @@
            u3_atom c,
            u3_atom d)
   {
-    if ( (c > (1 << 28)) ||
-         (d > (1 << 30)) ) {
+    if ( (0 == c) || (c > (1 << 28)) ||
+         (0 == d) || (d > (1 << 30)) ) {
       // max key length 1gb
       // max iterations 2^28
+      // no iterations, or no key: the formula exits (!=(c 0), (dec l))
       return u3m_bail(c3__exit);
     }
     else {

@@ -1375,6 +1375,33 @@ _cw_eval_get_newt(FILE* fil_u, c3_d* len_d)
   return byt_y;
 }
 
+/* _cw_eval_slog(): print hint output (hod is [priority tank]) to stderr,
+**                  since stdout carries the product.
+*/
+static void
+_cw_eval_slog(u3_noun hod)
+{
+  u3_noun pri, tan;
+  c3_h    pri_h;
+
+  if (  (c3y == u3r_cell(hod, &pri, &tan))
+     && (c3y == u3r_safe_half(pri, &pri_h)) )
+  {
+    c3_o dem_o = u3_Host.ops_u.dem;
+
+    //  u3_pier_tank() prints to stderr in daemon mode
+    //
+    u3_Host.ops_u.dem = c3y;
+    u3_pier_tank(0, pri_h, u3k(tan));
+    u3_Host.ops_u.dem = dem_o;
+  }
+  else {
+    u3l_log("%%bad-slog");
+  }
+
+  u3z(hod);
+}
+
 /* _cw_eval(): initialize and run the hoon evaluator
 */
 static void
@@ -1480,6 +1507,8 @@ _cw_eval(c3_i argc, c3_c* argv[])
       u3l_log("lite: boot failed");
       exit(1);
     }
+
+    u3C.slog_f = _cw_eval_slog;
   }
 
   fprintf(stderr, "eval (");
@@ -1866,6 +1895,10 @@ _cw_cram(c3_i argc, c3_c* argv[])
     exit(1);
   }
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
   c3_o     ret_o;
 
@@ -2117,6 +2150,10 @@ _cw_meld(c3_i argc, c3_c* argv[])
 
   u3C.wag_h |= u3o_hashless;
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
@@ -2284,6 +2321,10 @@ _cw_melt(c3_i argc, c3_c* argv[])
   //  runtime's caches before melt sees them: have it measure what it frees
   //
   u3m_Ream_tel_t = !!(opt_w & u3_melt_tell);
+
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
 
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
@@ -2562,6 +2603,10 @@ _cw_pack(c3_i argc, c3_c* argv[])
     exit(1);
   }
 
+  //  this reads every live page of the image: read it ahead
+  //
+  u3C.wag_h |= u3o_read_ahead;
+
   u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
 
   {
@@ -2586,6 +2631,16 @@ _cw_play_slog(u3_noun hod)
   //
   u3_pier_tank(0, 0, u3k(u3t(hod)));
   u3z(hod);
+}
+
+/* _cw_play_slog_text(): C text after a caption, kept off the loom.
+*/
+static void
+_cw_play_slog_text(c3_h pri_h, u3_weak cap, const c3_c* str_c)
+{
+  //  XX always 80 columns
+  //
+  u3_pier_tank_text(0, 0, cap, str_c);
 }
 
 /* _cw_play_exit(): exit immediately.
@@ -2741,6 +2796,7 @@ _cw_play(c3_i argc, c3_c* argv[])
     u3_mars_load(&mar_u, lod_e);
 
     u3C.slog_f = _cw_play_slog;
+    u3C.slog_text_f = _cw_play_slog_text;
 
     u3_mars_play(&mar_u, eve_d, sap_d);
 
@@ -3238,7 +3294,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "a:c:e:k:l:p:r:s:t:z:",
+                   "a:c:e:l:p:r:s:t:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
@@ -3247,7 +3303,7 @@ _cw_boot(c3_i argc, c3_c* argv[])
           break;
         }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
@@ -3372,7 +3428,7 @@ _cw_work(c3_i argc, c3_c* argv[])
     };
 
     while ( -1 != (ch_i=getopt_long(argc, argv,
-                   "a:c:d:e:i:k:l:n:p:r:s:t:u:w:z:",
+                   "a:c:d:e:i:l:n:p:r:s:t:u:w:z:",
                    lop_u, &lid_i) ))
     {
       switch ( ch_i ) {
@@ -3389,7 +3445,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           break;
         }
         case 'c': {  //  temporary-cache-size
-          sscanf(optarg, "%" SCNc3_w, &u3_Host.ops_u.hap_w);
+          sscanf(optarg, "%" SCNc3_w, &u3C.hap_w);
           break;
         }
         case 'e': {  //  ephemeral-file
@@ -3425,7 +3481,7 @@ _cw_work(c3_i argc, c3_c* argv[])
           break;
         }
         case 'u': {  //  play-until
-          if ( 1 != sscanf(optarg, "%" PRIu64, &eve_d) ) {
+          if ( 1 != sscanf(optarg, "%" SCNu64, &eve_d) ) {
             fprintf(stderr, "mars: -n (--replay-to) invalid number '%s'\r\n", optarg);
           }
           break;

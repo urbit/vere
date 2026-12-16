@@ -1559,6 +1559,26 @@ u3m_fall(void)
   u3to(u3_road, u3R->par_p)->pro.nox_d += u3R->pro.nox_d;
   u3to(u3_road, u3R->par_p)->pro.cel_d += u3R->pro.cel_d;
 
+  //  measurement: the sand zone's use as its road ends
+  //
+  if ( u3R->how.fag_w & u3a_flag_zone ) {
+    c3_t nor_t = ( c3y == u3a_is_north(u3R) );
+    c3_w zon_w = nor_t ? (u3R->rut_p - u3R->bas_p) : (u3R->bas_p - u3R->rut_p);
+    c3_w use_w = nor_t ? (u3R->san_p - u3R->bas_p) : (u3R->bas_p - u3R->san_p);
+    c3_w buc_w = ( u3R->how.fag_w & u3a_flag_froz ) ? 3
+               : ( use_w < (zon_w >> 3) )           ? 0
+               : ( use_w < (zon_w >> 1) )           ? 1
+               :                                      2;
+
+    u3e_Meter.sxe_d[buc_w]++;
+    u3e_Meter.sxz_d += zon_w;
+    u3e_Meter.sxu_d += use_w;
+
+    if ( 3 != buc_w ) {
+      u3e_Meter.sxm_d = c3_max(u3e_Meter.sxm_d, (c3_d)use_w);
+    }
+  }
+
   /* The new cap is the old hat - it's as simple as that.
   */
   u3to(u3_road, u3R->par_p)->cap_p = u3R->hat_p;
@@ -3357,6 +3377,7 @@ u3m_boot(c3_c* dir_c, size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();
@@ -3416,6 +3437,7 @@ u3m_boot_lite(size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();
