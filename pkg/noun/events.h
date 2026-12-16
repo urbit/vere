@@ -283,6 +283,24 @@
             c3_d cdp_d;      //  clears by zeroing the table (sets)
             c3_d ovf_d;      //  fills or drops at the ceiling
           } cib_u[7];
+
+          //  sand zones of inner roads (u3a_sand_open()): roads leapt
+          //  to with zones on and how they ended up, and the zones at
+          //  their roads' exits (u3m_fall()), in words
+          //
+          c3_d sop_d;        //  zones opened
+          c3_d sno_d[2];     //  roads with no zone: too deep, too
+                             //  little room
+          c3_d sfl_d[2];     //  zones filled: a sand allocation found
+                             //  no room, counted blocks beside the
+                             //  zone outgrew it
+          c3_d sxe_d[4];     //  exits from a road with a zone, by its
+                             //  use: under 1/8, under 1/2, with room,
+                             //  filled
+          c3_d sxz_d;        //  their zones' words
+          c3_d sxu_d;        //  their sand's words in use
+          c3_d sxm_d;        //  most sand words in use at one exit
+                             //  whose zone had room
         } u3e_meter;
 
       /* u3e_toil: what a pack, meld or melt did, for its O line. the

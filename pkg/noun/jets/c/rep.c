@@ -151,7 +151,7 @@ _block_rep(u3_atom a,
         return 0;
       }
 
-      u3i_slab_init(&sab_u, a_g, tot_w);
+      u3i_slab_bare(&sab_u, a_g, tot_w);
     }
 
     /* Chop the list atoms in.
@@ -211,7 +211,7 @@ u3qc_rep(u3_atom a,
   }
 
   u3i_slab sab_u;
-  u3i_slab_init(&sab_u, a, sep_w);
+  u3i_slab_bare(&sab_u, a, sep_w);
   c3_w    i_w = 0;
   
   while ( u3_nul != c ) {
@@ -234,6 +234,13 @@ u3wc_rep(u3_noun cor)
   u3_noun a, b;
   u3x_mean(cor, {u3x_sam_2, &a},
                 {u3x_sam_3, &b});
+
+  //  the formula reads the bite only to place an item
+  //
+  if ( u3_nul == b ) {
+    return 0;
+  }
+
   u3x_bite(a, &bloq, &step);
 
   return u3qc_rep(bloq, step, b);

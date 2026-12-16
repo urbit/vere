@@ -185,6 +185,13 @@
         u3_weak
         u3j_kick(u3_noun cor, u3_noun axe);
 
+      /* u3j_spot(): the location of [cor] in the jet registry, or
+      **             u3_none; at *jax_l the index in u3D.ray_u of its
+      **             driver core, 0 for none. RETAIN.
+      */
+        u3_weak
+        u3j_spot(u3_noun cor, c3_l* jax_l);
+
       /* u3j_kink(): kick either by jet or by nock.
       */
         u3_noun

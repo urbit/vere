@@ -40,7 +40,7 @@
       }
       else {
         u3i_slab sab_u;
-        u3i_slab_init(&sab_u, a_g, c_w);
+        u3i_slab_bare(&sab_u, a_g, c_w);
 
         u3r_chop(a_g, b_w, c_w, 0, sab_u.buf_w, d);
 

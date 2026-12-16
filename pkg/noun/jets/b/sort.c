@@ -288,6 +288,13 @@ u3qb_sort(u3_noun a,
 {
   u3_noun  pro;
   u3j_site sit_u;
+
+  //  the formula reads the gate only to compare two items
+  //
+  if ( (u3_nul == a) || (u3_nul == u3t(a)) ) {
+    return u3k(a);
+  }
+
   u3j_gate_prep(&sit_u, u3k(b));
   pro = _merge_sort(&sit_u, a);
   u3j_gate_lose(&sit_u);
