@@ -58,6 +58,21 @@
 ///   - JET_DIFF_LIST=1 runs nothing: it lists every core of the
 ///     kernel's kelvin that has a driver, with the family that tests
 ///     it, if any.
+///   - JET_DIFF_CENSUS=1 runs nothing but the census (below): which
+///     drivers the kernel reaches. JET_DIFF_CEN_MIL is a kick's budget
+///     in milliseconds (default 100), JET_DIFF_CEN_DEP the unregistered
+///     cores followed in a row (default 2); JET_DIFF_CEN_ALL=1 lists
+///     every location reached, JET_DIFF_CEN_TRACE=1 each as explored.
+///     JET_DIFF_CEN_WISH names Hoon to compile and look up in the
+///     registry; with JET_DIFF_CENSUS, after the census, saying whether
+///     it was explored.
+///   - JET_DIFF_FUZZ=1 runs the census, then the fuzzer (below) on
+///     every driver it reached: JET_DIFF_FUZ_N cases an arm (default
+///     100), each run's budget JET_DIFF_FUZ_MIL (default 200 ms);
+///     JET_DIFF_FUZ_ONLY a substring of the driver paths to fuzz, and
+///     JET_DIFF_FUZ_CASE the one case to run. Each arm runs in a child
+///     process, so that a crash is reported, with its case (on Windows,
+///     which has no fork, in this one: a crash ends the run).
 ///
 /// To try something by hand: JET_DIFF_TRY names a file of Hoon, a list
 /// of traps (compiled after _lib_c, as the generators are), and
@@ -70,6 +85,10 @@
 #include "vere.h"
 
 #include <time.h>
+#include <unistd.h>
+#ifndef U3_OS_windows
+#include <sys/wait.h>
+#endif
 
 /* _fam: a family of jets.
 */
@@ -2032,6 +2051,1137 @@ _test_fam(_fam* fam_u, c3_h kel_h, c3_h low_h, c3_h num_h, c3_t ful_t)
   return 0 == bad_d;
 }
 
+/* The census: which drivers the kernel reaches, found by running it.
+**
+** From the kernel's root core, every arm of every registered core is
+** kicked on its default sample, under a budget of milliseconds; a
+** product that is a registered core is explored in turn, and so is
+** each core's parent. A core is known by its location in the jet
+** registry: one core per location is kept, the first found.
+*/
+static u3p(u3h_root) _cen_loc_p;    //  location -> core
+static u3_noun       _cen_que;      //  cores to explore
+static c3_d          _cen_arm_d;    //  arms kicked
+static c3_d          _cen_bad_d;    //  ... that failed
+static c3_d          _cen_tim_d;    //  ... out of time
+static c3_d          _cen_cor_d;
+static c3_d          _cen_ret_d;    //  kicks again, with a filler sample    //  ... whose product was a core
+static c3_w          _cen_mil_w = 100;
+static c3_w          _cen_dep_w = 2;   //  unregistered cores in a row
+static u3p(u3h_root) _cen_bat_p;    //  unregistered batteries explored
+static c3_d          _cen_unr_d;    //  ... how many
+
+/* _cen_w_arm(): kick formula [fol] of [cor], from [any cor fol]: [~ core]
+**               if the product is a registered core, or any cell if
+**               [any] is yes; else ~.
+*/
+static u3_noun
+_cen_w_arm(u3_noun arg)
+{
+  u3_noun any = u3h(arg), cor = u3k(u3h(u3t(arg))), fol = u3k(u3t(u3t(arg)));
+  u3_noun pro;
+  u3_weak loc;
+  c3_l    jax_l;
+
+  pro = u3n_nock_on(cor, fol);
+
+  if ( c3y == u3du(pro) ) {
+    if ( c3y == any ) {
+      u3z(arg);
+      return u3nc(u3_nul, pro);
+    }
+    if ( u3_none != (loc = u3j_spot(pro, &jax_l)) ) {
+      u3z(loc);
+      u3z(arg);
+      return u3nc(u3_nul, pro);
+    }
+  }
+  u3z(arg);
+  u3z(pro);
+  return u3_nul;
+}
+
+static void _cen_bal_print(u3_noun bal);
+
+/* _cen_push(): queue [cor] (transferred) to explore; [dep_w] is the
+**              number of unregistered cores it was found through.
+*/
+static void
+_cen_push(u3_noun cor, c3_w dep_w)
+{
+  _cen_que = u3nc(u3nc(dep_w, cor), _cen_que);
+}
+
+/* _cen_kick(): kick formula [fol] of [cor], and queue its product.
+*/
+static c3_t
+_cen_kick(u3_noun cor, u3_noun fol, c3_w dep_w)
+{
+  c3_t    don_t = 0;
+  c3_o    any_o = __(dep_w < _cen_dep_w);
+  u3_noun sof   = u3m_soft_top(_cen_mil_w, (1 << 20), _cen_w_arm,
+                               u3nt(any_o, u3k(cor), u3k(fol)), 0);
+
+  _cen_arm_d++;
+  if ( 0 != u3h(sof) ) {
+    _cen_bad_d++;
+    if ( (3 == u3h(sof)) && (c3__alrm == u3h(u3t(sof))) ) {
+      _cen_tim_d++;
+    }
+  }
+  else {
+    don_t = 1;
+    if ( u3_nul != u3t(sof) ) {
+      _cen_cor_d++;
+      _cen_push(u3k(u3t(u3t(sof))), dep_w + 1);
+    }
+  }
+  u3z(sof);
+  return don_t;
+}
+
+/* _cen_kick_any(): _cen_kick(), and if it fails in a core with a sample,
+**                  again with filler samples: an arm can need more
+**                  than the default's shape to build its core (+jab:by
+**                  needs a map with a node).
+*/
+static void
+_cen_kick_any(u3_noun cor, u3_noun fol, c3_w dep_w)
+{
+  if ( _cen_kick(cor, fol, dep_w) || (c3n == u3du(u3t(cor))) ) {
+    return;
+  }
+  {
+    u3_noun fil[3] = { 0, u3nc(0, 0), u3nt(u3nc(0, 0), 0, 0) };
+    c3_t    don_t  = 0;
+
+    for ( c3_w i_w = 0; i_w < 3; i_w++ ) {
+      if ( !don_t ) {
+        u3_noun mut = u3i_edit(u3k(cor), 6, u3k(fil[i_w]));
+
+        _cen_ret_d++;
+        don_t = _cen_kick(mut, fol, dep_w);
+        u3z(mut);
+      }
+      u3z(fil[i_w]);
+    }
+  }
+}
+
+/* _cen_arms(): kick each arm of [cor] under [bat]. a formula whose
+**              head is a cell is taken for a fork: an autocons arm's
+**              parts are kicked instead. for [7 b c], b is kicked
+**              too: an arm =<($ core) gives its core no other way.
+**              in an unregistered core, a battery deeper than 16 forks
+**              is taken for data.
+*/
+static void
+_cen_arms(u3_noun cor, u3_noun bat, c3_w dep_w, c3_w hit_w)
+{
+  if ( (c3n == u3du(bat)) || (hit_w > (dep_w ? 16 : 128)) ) {
+    return;
+  }
+  if ( c3y == u3du(u3h(bat)) ) {
+    //  [[1 battery] payload] builds a core (an unhinted |% arm): kick
+    //  it whole, and descend too, in case it was a fork after all
+    //
+    if (  (1 == u3h(u3h(bat)))
+       && (c3y == u3du(u3t(u3h(bat)))) )
+    {
+      _cen_kick_any(cor, bat, dep_w);
+    }
+    _cen_arms(cor, u3h(bat), dep_w, hit_w + 1);
+    _cen_arms(cor, u3t(bat), dep_w, hit_w + 1);
+    return;
+  }
+  _cen_kick_any(cor, bat, dep_w);
+  if ( (7 == u3h(bat)) && (c3y == u3du(u3t(bat))) ) {
+    _cen_kick_any(cor, u3h(u3t(bat)), dep_w);
+  }
+}
+
+/* _cen_look(): explore [cor] (transferred), found through [dep_w]
+**              unregistered cores. a registered core is explored once
+**              per location, an unregistered one once per battery.
+*/
+static void
+_cen_look(u3_noun cor, c3_w dep_w)
+{
+  c3_l    jax_l;
+  u3_weak loc = u3j_spot(cor, &jax_l);
+  u3_weak had;
+
+  if ( u3_none == loc ) {
+    if ( dep_w > _cen_dep_w ) {
+      u3z(cor);
+      return;
+    }
+    if ( u3_none != (had = u3h_get(_cen_bat_p, u3h(cor))) ) {
+      u3z(had);
+      u3z(cor);
+      return;
+    }
+    u3h_put(_cen_bat_p, u3h(cor), u3_nul);
+    _cen_unr_d++;
+    _cen_arms(cor, u3h(cor), dep_w, 0);
+    u3z(cor);
+    return;
+  }
+  if ( u3_none != (had = u3h_get(_cen_loc_p, loc)) ) {
+    u3z(had);
+    u3z(loc);
+    u3z(cor);
+    return;
+  }
+  u3h_put(_cen_loc_p, loc, u3k(cor));
+  if ( getenv("JET_DIFF_CEN_TRACE") ) {
+    u3_weak act = u3h_get(u3R->jed.war_p, loc);
+    fprintf(stderr, "census: look ");
+    if ( u3_none != act ) {
+      _cen_bal_print(u3h(u3t(u3t(act))));
+      u3z(act);
+    }
+    fprintf(stderr, "\r\n");
+  }
+
+  {
+    u3_noun pat = u3h(loc);
+    u3_weak par = u3_none;
+
+    if ( c3n == u3h(pat) ) {
+      par = u3r_at(u3h(u3t(pat)), cor);
+    }
+    else if ( c3n == u3h(u3t(pat)) ) {
+      par = u3r_at(3, cor);
+    }
+    if ( u3_none != par ) {
+      _cen_push(u3k(par), 0);
+    }
+  }
+
+  _cen_arms(cor, u3h(cor), 0, 0);
+  u3z(loc);
+  u3z(cor);
+}
+
+/* _cen_seed(): queue the registered cores in [non] to depth [dep_w],
+**              not below one.
+*/
+static void
+_cen_seed(u3_noun non, c3_w dep_w)
+{
+  c3_l    jax_l;
+  u3_weak loc;
+
+  if ( c3n == u3du(non) ) {
+    return;
+  }
+  if ( u3_none != (loc = u3j_spot(non, &jax_l)) ) {
+    u3z(loc);
+    _cen_push(u3k(non), 0);
+    return;
+  }
+  if ( dep_w ) {
+    _cen_seed(u3h(non), dep_w - 1);
+    _cen_seed(u3t(non), dep_w - 1);
+  }
+}
+
+/* _cen_make(): a core of battery [bat] with [par] at axis [axe] of it,
+**              zeros elsewhere. [axe] is in the payload.
+*/
+static u3_noun
+_cen_make(u3_noun bat, c3_w axe_w, u3_noun par)
+{
+  u3_noun non = u3k(par);
+
+  while ( axe_w > 3 ) {
+    non = ( axe_w & 1 ) ? u3nc(0, non) : u3nc(non, 0);
+    axe_w >>= 1;
+  }
+  return u3nc(u3k(bat), non);
+}
+
+/* _cen_new: cores made from the cold state, to explore.
+*/
+static u3_noun _cen_new;
+static c3_w    _cen_mad_w;          //  how many
+
+/* _cen_lol(): from the map [lol], parent location to location, a core
+**             for each location not reached whose parent is.
+*/
+static void
+_cen_lol(u3_noun bat, c3_w axe_w, u3_noun lol)
+{
+  if ( u3_nul == lol ) {
+    return;
+  }
+  {
+    u3_noun pel = u3h(u3h(lol)), loc = u3t(u3h(lol));
+    u3_weak had = u3h_get(_cen_loc_p, loc);
+
+    if ( u3_none != had ) {
+      u3z(had);
+    }
+    else {
+      u3_weak par = u3h_get(_cen_loc_p, pel);
+
+      if ( u3_none != par ) {
+        _cen_new = u3nc(_cen_make(bat, axe_w, par), _cen_new);
+        u3z(par);
+      }
+    }
+  }
+  _cen_lol(bat, axe_w, u3h(u3t(lol)));
+  _cen_lol(bat, axe_w, u3t(u3t(lol)));
+}
+
+/* _cen_rut(): from the map [rut], payload to location, a root core for
+**             each location not reached.
+*/
+static void
+_cen_rut(u3_noun bat, u3_noun rut)
+{
+  if ( u3_nul == rut ) {
+    return;
+  }
+  {
+    u3_weak had = u3h_get(_cen_loc_p, u3t(u3h(rut)));
+
+    if ( u3_none != had ) {
+      u3z(had);
+    }
+    else {
+      _cen_new = u3nc(u3nc(u3k(bat), u3k(u3h(u3h(rut)))), _cen_new);
+    }
+  }
+  _cen_rut(bat, u3h(u3t(rut)));
+  _cen_rut(bat, u3t(u3t(rut)));
+}
+
+/* _cen_cold(): from one cold-state entry [kev], [battery bash reg].
+*/
+static void
+_cen_cold(u3_noun kev)
+{
+  u3_noun bat = u3h(kev), reg = u3t(u3t(kev));
+
+  _cen_rut(bat, u3h(reg));
+  for ( u3_noun pas = u3t(reg); u3_nul != pas; pas = u3t(pas) ) {
+    u3_noun axe = u3h(u3h(pas));
+
+    if ( c3y == u3a_is_cat(axe) && (axe > 3) ) {
+      _cen_lol(bat, (c3_w)axe, u3t(u3h(pas)));
+    }
+    else if ( 3 == axe ) {
+      _cen_lol(bat, 3, u3t(u3h(pas)));
+    }
+  }
+}
+
+/* _cen_drain(): explore what is queued.
+*/
+static void
+_cen_drain(void)
+{
+  while ( u3_nul != _cen_que ) {
+    u3_noun dep = u3h(u3h(_cen_que)), cor = u3k(u3t(u3h(_cen_que)));
+    u3_noun nex = u3k(u3t(_cen_que));
+
+    u3z(_cen_que);
+    _cen_que = nex;
+    _cen_look(cor, (c3_w)dep);
+  }
+}
+
+/* _cen_bal_print(): print a warm label: core names, innermost first.
+*/
+static void
+_cen_bal_print(u3_noun bal)
+{
+  if ( c3y == u3du(bal) ) {
+    _cen_bal_print(u3t(bal));
+    fputc('/', stderr);
+    _tank_print(u3h(bal));
+  }
+}
+
+/* _cen_jax_t: per driver index, reached; per index, a path.
+*/
+static c3_t*  _cen_jax_t;
+static c3_c** _cen_jax_c;
+static c3_t   _cen_all_t;           //  print every location
+static c3_w   _cen_drv_w;           //  locations with drivers
+static c3_w   _cen_non_w;           //  ... without
+
+/* _cen_mark(): note one explored location [kev], [loc core].
+*/
+static void
+_cen_mark(u3_noun kev)
+{
+  u3_noun loc = u3h(kev);
+  u3_weak act = u3h_get(u3R->jed.war_p, loc);
+
+  if ( u3_none == act ) {
+    fprintf(stderr, "census: a location with no activation\r\n");
+    return;
+  }
+  {
+    c3_l jax_l = (c3_l)u3h(act);
+
+    if ( jax_l ) {
+      _cen_jax_t[jax_l] = 1;
+      _cen_drv_w++;
+    }
+    else {
+      _cen_non_w++;
+    }
+    if ( _cen_all_t ) {
+      fprintf(stderr, "census: %-6s ", jax_l ? "driver" : "-");
+      _cen_bal_print(u3h(u3t(u3t(act))));
+      fprintf(stderr, "\r\n");
+    }
+  }
+  u3z(act);
+}
+
+/* _cen_unseen: warm-state locations the exploration didn't reach.
+*/
+static c3_w _cen_war_w, _cen_wun_w, _cen_wdr_w;
+
+static void
+_cen_warm(u3_noun kev)
+{
+  u3_weak had = u3h_get(_cen_loc_p, u3h(kev));
+
+  _cen_war_w++;
+  if ( u3_none != had ) {
+    u3z(had);
+    return;
+  }
+  _cen_wun_w++;
+  if ( u3h(u3t(kev)) ) {
+    _cen_wdr_w++;
+    fprintf(stderr, "census: registered, not reached, with a driver: ");
+    _cen_bal_print(u3h(u3t(u3t(u3t(kev)))));
+    fprintf(stderr, "\r\n");
+  }
+}
+
+/* _cen_paths(): index the drivers under [dev_u] by jax, with paths.
+*/
+static void
+_cen_paths(u3j_core* dev_u, const c3_c* pax_c)
+{
+  for ( u3j_core* kid_u = dev_u; kid_u->cos_c; kid_u++ ) {
+    c3_c kid_c[256];
+
+    snprintf(kid_c, sizeof(kid_c), "%s/%s", pax_c, kid_u->cos_c);
+    _cen_jax_c[kid_u->jax_l] = strdup(kid_c);
+    if ( kid_u->dev_u ) {
+      _cen_paths(kid_u->dev_u, kid_c);
+    }
+  }
+}
+
+/* _cen_drivers(): report the drivers under [dev_u] never reached.
+*/
+static void
+_cen_drivers(u3j_core* dev_u, c3_h* all_h, c3_h* hav_h)
+{
+  for ( u3j_core* kid_u = dev_u; kid_u->cos_c; kid_u++ ) {
+    if ( kid_u->arm_u && kid_u->arm_u->fcs_c ) {
+      (*all_h)++;
+      if ( _cen_jax_t[kid_u->jax_l] ) {
+        (*hav_h)++;
+      }
+      else {
+        fprintf(stderr, "census: never reached: %s\r\n",
+                        _cen_jax_c[kid_u->jax_l]);
+      }
+    }
+    if ( kid_u->dev_u ) {
+      _cen_drivers(kid_u->dev_u, all_h, hav_h);
+    }
+  }
+}
+
+/* _census(): run the census at kelvin [kel_h].
+*/
+static void
+_census(c3_h kel_h)
+{
+  c3_c* env_c;
+  c3_d  now_d = _now();
+  c3_c  kel_c[16];
+  c3_h  all_h = 0, hav_h = 0;
+
+  if ( (env_c = getenv("JET_DIFF_CEN_MIL")) ) _cen_mil_w = (c3_w)atoi(env_c);
+  _cen_all_t = !!getenv("JET_DIFF_CEN_ALL");
+
+  if ( (env_c = getenv("JET_DIFF_CEN_DEP")) ) _cen_dep_w = (c3_w)atoi(env_c);
+  _cen_loc_p = u3h_new();
+  _cen_bat_p = u3h_new();
+  _cen_que   = u3_nul;
+  _cen_seed(u3A->roc, 12);
+
+  fprintf(stderr, "census: %" PRIc3_w " cores to start from\r\n",
+                  (c3_w)u3kb_lent(u3k(_cen_que)));
+
+  _cen_drain();
+
+  //  then cores the kicks registered without producing them: made
+  //  from the cold state, each with the parent it was registered under
+  //
+  while ( 1 ) {
+    _cen_new = u3_nul;
+    u3h_walk(u3R->jed.cod_p, _cen_cold);
+    if ( u3_nul == _cen_new ) {
+      break;
+    }
+    for ( u3_noun i = _cen_new; u3_nul != i; i = u3t(i) ) {
+      _cen_mad_w++;
+      _cen_push(u3k(u3h(i)), 0);
+    }
+    u3z(_cen_new);
+    _cen_drain();
+  }
+
+  fprintf(stderr, "census: %" PRIc3_w " cores made from the cold state\r\n",
+                  _cen_mad_w);
+  fprintf(stderr, "census: %llu arms kicked in %llu ms: %llu failed, "
+                  "%llu of them out of time; %llu produced a cell; "
+                  "%llu unregistered cores explored; %llu retries\r\n",
+                  (unsigned long long)_cen_arm_d,
+                  (unsigned long long)((_now() - now_d) / 1000),
+                  (unsigned long long)_cen_bad_d,
+                  (unsigned long long)_cen_tim_d,
+                  (unsigned long long)_cen_cor_d,
+                  (unsigned long long)_cen_unr_d,
+                  (unsigned long long)_cen_ret_d);
+
+  _cen_jax_t = c3_calloc(u3D.all_l * sizeof(c3_t));
+  _cen_jax_c = c3_calloc(u3D.all_l * sizeof(c3_c*));
+  _cen_paths(u3D.dev_u, "");
+
+  u3h_walk(_cen_loc_p, _cen_mark);
+  fprintf(stderr, "census: %" PRIc3_w " locations reached, %" PRIc3_w
+                  " with drivers, %" PRIc3_w " without\r\n",
+                  _cen_drv_w + _cen_non_w, _cen_drv_w, _cen_non_w);
+
+  u3h_walk(u3R->jed.war_p, _cen_warm);
+  fprintf(stderr, "census: %" PRIc3_w " locations in the warm state, %"
+                  PRIc3_w " not reached, %" PRIc3_w " of those with "
+                  "drivers\r\n",
+                  _cen_war_w, _cen_wun_w, _cen_wdr_w);
+
+  snprintf(kel_c, sizeof(kel_c), "k%u", kel_h);
+  for ( u3j_core* top_u = u3D.dev_u; top_u->cos_c; top_u++ ) {
+    if ( !strcmp(kel_c, top_u->cos_c) && top_u->dev_u ) {
+      _cen_drivers(top_u->dev_u, &all_h, &hav_h);
+    }
+  }
+  fprintf(stderr, "census: %u of %u cores with drivers at %s reached\r\n",
+                  hav_h, all_h, kel_c);
+}
+
+/* The fuzzer: every driver the census reached, on its own core with
+** the data in it replaced.
+**
+** A core's location depends on its battery and on its parent, found
+** at an axis of its payload, and so on up to a root, whose payload
+** counts too. Everything else in the core is data: a gate's sample, a
+** door's, anything beside the parent. Those axes are filled from a
+** seed, shaped like what the census found there, and each arm with a
+** driver is kicked twice, as the families' traps are: with drivers
+** live, and with that arm's off. The outcomes are judged as theirs.
+**
+** Odd cases are loosely shaped: an atom may become a cell, a list or a
+** tree, and the wrong shapes reach the drivers' checks. Even cases keep
+** the shape, an atom for an atom: a formula mostly exits on a cell
+** where it wants an atom, and an arm whose cases are all loose may never
+** have both sides return, to be compared.
+*/
+static c3_d _fuz_rng_d;             //  generator state
+static c3_t _fuz_sha_t;             //  this case keeps the shape
+static c3_i _fuz_pip_i = -1;        //  in a child: the pipe to its parent
+static c3_w _fuz_cap_w;             //  largest atom, in bits
+static c3_d _fuz_cal_d;             //  calls of the driver under test
+static u3_noun (*_fuz_fun_f)(u3_noun);
+
+/* _fuz_jump(): count a call of the driver under test, and make it.
+*/
+static u3_noun
+_fuz_jump(u3_noun cor)
+{
+  _fuz_cal_d++;
+  return _fuz_fun_f(cor);
+}
+
+/* _fuz_rand(): splitmix64.
+*/
+static c3_d
+_fuz_rand(void)
+{
+  c3_d z_d = (_fuz_rng_d += 0x9e3779b97f4a7c15ULL);
+  z_d = (z_d ^ (z_d >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z_d = (z_d ^ (z_d >> 27)) * 0x94d049bb133111ebULL;
+  return z_d ^ (z_d >> 31);
+}
+
+/* _fuz_bits(): an atom of [len_w] bits, its top bit set.
+*/
+static u3_atom
+_fuz_bits(c3_w len_w)
+{
+  if ( !len_w ) {
+    return 0;
+  }
+  {
+    c3_w     byt_w = (len_w + 7) >> 3;
+    c3_y*    buf_y = c3_malloc(byt_w);
+    u3_atom  pro;
+
+    for ( c3_w i_w = 0; i_w < byt_w; i_w++ ) {
+      buf_y[i_w] = (c3_y)_fuz_rand();
+    }
+    if ( len_w & 7 ) {
+      buf_y[byt_w - 1] &= (c3_y)((1 << (len_w & 7)) - 1);
+    }
+    buf_y[byt_w - 1] |= (c3_y)(1 << ((len_w - 1) & 7));
+    pro = u3i_bytes(byt_w, buf_y);
+    c3_free(buf_y);
+    return pro;
+  }
+}
+
+/* _fuz_atom(): an atom: small, at a word's edges, text, or long.
+*/
+static u3_atom
+_fuz_atom(void)
+{
+  static const c3_w edg_w[] = { 7, 8, 9, 15, 16, 17, 31, 32, 33, 62, 63,
+                                64, 65, 127, 128, 129 };
+  c3_d r_d = _fuz_rand() % 16;
+  c3_w len_w;
+
+  if ( r_d < 5 ) {
+    return (u3_atom)(_fuz_rand() % 17);
+  }
+  else if ( r_d < 8 ) {
+    len_w = edg_w[_fuz_rand() % (sizeof(edg_w) / sizeof(edg_w[0]))];
+    if ( len_w > _fuz_cap_w ) len_w = _fuz_cap_w;
+    {
+      u3_atom pro = _fuz_bits(len_w);
+
+      //  2^n - 1 and 2^n as well as random bits
+      //
+      switch ( _fuz_rand() % 3 ) {
+        case 0: u3z(pro); return u3qc_bex(len_w - (len_w > 0));
+        case 1: u3z(pro); return u3ka_dec(u3qc_bex(len_w));
+        default: return pro;
+      }
+    }
+  }
+  else if ( r_d < 11 ) {
+    //  text: letters, a space, a newline, a NUL, a byte over 0x7f
+    //
+    static const c3_c txt_c[] = "abcxyz09 \n\0\xff.-";
+    c3_w  len_w = (c3_w)(_fuz_rand() % 24);
+    c3_y* buf_y = c3_malloc(len_w + 1);
+    u3_atom pro;
+
+    for ( c3_w i_w = 0; i_w < len_w; i_w++ ) {
+      buf_y[i_w] = (c3_y)txt_c[_fuz_rand() % (sizeof(txt_c) - 1)];
+    }
+    pro = u3i_bytes(len_w, buf_y);
+    c3_free(buf_y);
+    return pro;
+  }
+  else {
+    len_w = (c3_w)(_fuz_rand() % (_fuz_cap_w + 1));
+    return _fuz_bits(len_w);
+  }
+}
+
+/* _fuz_noun(): a noun to fill an axis that held [tem], to depth [dep_w].
+*/
+static u3_noun
+_fuz_noun(u3_noun tem, c3_w dep_w)
+{
+  c3_d r_d = _fuz_rand() % 16;
+
+  if ( _fuz_sha_t ) {
+    if ( r_d < 2 ) {
+      return u3k(tem);
+    }
+    if ( c3y == u3du(tem) ) {
+      return u3nc(_fuz_noun(u3h(tem), dep_w), _fuz_noun(u3t(tem), dep_w));
+    }
+    return _fuz_atom();
+  }
+
+  if ( r_d == 0 ) {
+    return u3k(tem);
+  }
+  if ( c3y == u3du(tem) ) {
+    if ( (r_d < 13) && dep_w ) {
+      return u3nc(_fuz_noun(u3h(tem), dep_w - 1),
+                  _fuz_noun(u3t(tem), dep_w - 1));
+    }
+    return _fuz_atom();
+  }
+  //  an atom, often a bunt: ~ that could be a list, a tree, a unit
+  //
+  if ( (r_d < 6) || !dep_w ) {
+    return _fuz_atom();
+  }
+  else if ( r_d < 11 ) {
+    c3_w    len_w = (c3_w)(_fuz_rand() % 9);
+    u3_noun lis   = u3_nul;
+
+    while ( len_w-- ) {
+      lis = u3nc(_fuz_noun(0, dep_w - 1), lis);
+    }
+    return lis;
+  }
+  else if ( r_d < 14 ) {
+    //  a tree, [n l r]
+    //
+    return u3nt(_fuz_noun(0, dep_w - 1),
+                _fuz_noun(0, dep_w - 1),
+                _fuz_noun(0, dep_w - 1));
+  }
+  else {
+    return u3nc(_fuz_noun(0, dep_w - 1), _fuz_noun(0, dep_w - 1));
+  }
+}
+
+/* _fuz_code(): is [non] code: over 32 cells, or a battery the census
+**              knows? [_fuz_cells()] counts down from a limit.
+*/
+static c3_d _fuz_cod_d;             //  axes kept for code
+
+static c3_w
+_fuz_cells(u3_noun non, c3_w lim_w)
+{
+  while ( lim_w && (c3y == u3du(non)) ) {
+    lim_w = _fuz_cells(u3h(non), lim_w - 1);
+    non   = u3t(non);
+  }
+  return lim_w;
+}
+
+static c3_t
+_fuz_code(u3_noun non)
+{
+  u3_weak had;
+
+  if ( c3n == u3du(non) ) {
+    return 0;
+  }
+  //  a sample, a bunt or a pin is small; a battery isn't
+  //
+  if ( !_fuz_cells(non, 32) ) {
+    return 1;
+  }
+  if ( u3_none != (had = u3h_get(_cen_bat_p, non)) ) {
+    u3z(had);
+    return 1;
+  }
+  if ( u3R->jed.cod_p && (u3_none != (had = u3h_get(u3R->jed.cod_p, non))) ) {
+    u3z(had);
+    return 1;
+  }
+  return 0;
+}
+
+/* _fuz_free(): the data axes of [cor], at location [loc], as a list,
+**              relative to [axe]: the core sits at [axe] of the noun
+**              being filled.
+*/
+static u3_noun
+_fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
+{
+  u3_noun pat = u3h(loc);
+  u3_noun axs = u3_nul;
+  c3_w    par_w;
+  u3_weak par, pel;
+
+  if ( c3y == u3h(pat) ) {
+    if ( c3y == u3h(u3t(pat)) ) {
+      return u3_nul;                  //  a root: its payload counts
+    }
+    par_w = 3;
+  }
+  else {
+    if ( c3n == u3a_is_cat(u3h(u3t(pat))) ) {
+      return u3_nul;
+    }
+    par_w = (c3_w)u3h(u3t(pat));
+  }
+
+  //  siblings along the path to the parent, but the battery, and the
+  //  batteries of unregistered cores between them: code the formula
+  //  may call, which the registry doesn't see. The arm's own sample is
+  //  always data: its bunt (say [0 0]) can equal a noun the census
+  //  took for a battery
+  //
+  for ( c3_w a_w = par_w; a_w > 1; a_w >>= 1 ) {
+    c3_w    sib_w = a_w ^ 1;
+    u3_weak sib;
+
+    if ( 2 == sib_w ) {
+      continue;
+    }
+    sib = u3r_at(sib_w, cor);
+    if (  !((1 == axe) && (6 == sib_w))
+       && (u3_none != sib)
+       && _fuz_code(sib) )
+    {
+      _fuz_cod_d++;
+      continue;
+    }
+    axs = u3nc(u3qc_peg(axe, sib_w), axs);
+  }
+
+  //  and the parent's, with its location
+  //
+  par = u3r_at(par_w, cor);
+  pel = u3t(u3t(pat));
+  if ( (u3_none != par) && (c3y == u3du(pel)) ) {
+    u3_noun sub = _fuz_free(par, pel, u3qc_peg(axe, par_w));
+    axs = u3kb_weld(axs, sub);
+  }
+  u3z(axe);
+  return axs;
+}
+
+/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; an atom of a
+**               megabyte or more as [%big mug length], as _w_kick().
+*/
+static u3_noun
+_fuz_w_nock(u3_noun arg)
+{
+  u3_noun pro = u3n_nock_on(u3k(u3h(arg)), u3k(u3t(arg)));
+
+  u3z(arg);
+  if ( (c3y == u3a_is_atom(pro)) && (u3r_met(3, pro) >= (1 << 20)) ) {
+    u3_noun big = u3nt(c3_s3('b', 'i', 'g'), u3r_mug(pro),
+                        u3i_word(u3r_met(3, pro)));
+
+    u3z(pro);
+    return big;
+  }
+  return pro;
+}
+
+/* _fuz_sum: one driver arm's outcomes.
+*/
+typedef struct {
+  c3_d sam_d, exi_d, bal_d, non_d, bad_d, cal_d, cas_d;
+  c3_d dif_d, ret_d, jex_d;         //  differences by kind: products,
+                                    //  the jet returned, the jet exited
+} _fuz_sum;
+
+static c3_d _fuz_bad_d;             //  differences, in all
+static c3_w _fuz_arm_w;             //  arms tested
+static c3_w _fuz_vac_w;             //  ... never with two equal products
+static c3_w _fuz_unc_w;             //  ... whose driver was never called
+
+/* _fuz_seed(): a seed from a path and a case.
+*/
+static c3_d
+_fuz_seed(const c3_c* pax_c, c3_d cas_d)
+{
+  c3_d h_d = 1469598103934665603ULL;
+
+  for ( ; *pax_c; pax_c++ ) {
+    h_d = (h_d ^ (c3_y)*pax_c) * 1099511628211ULL;
+  }
+  return h_d ^ (cas_d * 0x9e3779b97f4a7c15ULL);
+}
+
+/* _fuz_arm(): fuzz arm [axe_w] of [cor], harm [ham_u], for [num_d] cases.
+*/
+static void
+_fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+         u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  _fuz_sum sum_u;
+  c3_o     ice_o = ham_u->ice;
+  u3_noun  fol   = u3nt(9, axe_w, u3nc(0, 1));
+  c3_c     nam_c[300];
+
+  memset(&sum_u, 0, sizeof(sum_u));
+  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w, pax_c, axe_w);
+
+  _fuz_fun_f   = ham_u->fun_f;
+  ham_u->fun_f = _fuz_jump;
+  ham_u->ice   = c3y;
+  _fuz_cap_w   = 256;
+
+  for ( c3_d cas_d = (one_d ? one_d : 1);
+        cas_d <= (one_d ? one_d : num_d); cas_d++ )
+  {
+    u3_noun mut = u3k(cor), jet, nol;
+    c3_d    cal_d = _fuz_cal_d;
+
+    _fuz_rng_d = _fuz_seed(nam_c, cas_d);
+    _fuz_sha_t = !(cas_d & 1);
+    if ( 0 <= _fuz_pip_i ) {
+      if ( 8 != write(_fuz_pip_i, &cas_d, 8) ) _exit(3);
+    }
+
+    for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+      u3_weak tem = u3r_at(u3h(i), cor);
+      mut = u3i_edit(mut, u3h(i),
+                     _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+    }
+
+    jet = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
+                       u3nc(u3k(mut), u3k(fol)), 0);
+    ham_u->liv = c3n;
+    nol = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
+                       u3nc(u3k(mut), u3k(fol)), 0);
+    ham_u->liv = c3y;
+
+    sum_u.cas_d++;
+    if ( _fuz_cal_d > cal_d ) sum_u.cal_d++;
+
+    {
+      c3_t jok_t = (0 == u3h(jet)), fok_t = (0 == u3h(nol));
+      const c3_c* wat_c = 0;
+
+      if ( jok_t && fok_t ) {
+        if ( c3y == u3r_sing(u3t(jet), u3t(nol)) ) sum_u.sam_d++;
+        else { wat_c = "different products"; sum_u.dif_d++; }
+      }
+      else if ( !fok_t && (2 == u3h(nol)) ) {
+        if ( jok_t ) {
+          wat_c = "the jet returned where the formula exits";
+          sum_u.ret_d++;
+        }
+        else sum_u.exi_d++;
+      }
+      else if ( fok_t ) {
+        if ( 2 == u3h(jet) ) {
+          wat_c = "the jet exited where the formula returns";
+          sum_u.jex_d++;
+        }
+        else sum_u.bal_d++;
+      }
+      else {
+        sum_u.non_d++;
+        if ( (3 == u3h(nol)) && (c3__alrm == u3h(u3t(nol)))
+           && (_fuz_cap_w > 8) )
+        {
+          _fuz_cap_w >>= 1;
+        }
+      }
+
+      if ( wat_c ) {
+        sum_u.bad_d++;
+        _fuz_bad_d++;
+        if ( _sho_t || (sum_u.bad_d <= 2) ) {
+          fprintf(stderr, "fuzz: %s case %llu: %s\r\n", nam_c,
+                          (unsigned long long)cas_d, wat_c);
+          if ( _sho_t ) {
+            for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+              u3m_p("  sample", u3r_at(u3h(i), mut));
+            }
+            if ( 0 == u3h(jet) ) u3m_p("  jet", u3t(jet));
+            if ( 0 == u3h(nol) ) u3m_p("  formula", u3t(nol));
+          }
+        }
+      }
+    }
+    u3z(jet);
+    u3z(nol);
+    u3z(mut);
+  }
+
+  ham_u->fun_f = _fuz_fun_f;
+  ham_u->ice   = ice_o;
+  u3z(fol);
+
+  _fuz_arm_w++;
+  if ( !sum_u.cal_d ) _fuz_unc_w++;
+  else if ( !sum_u.sam_d ) _fuz_vac_w++;
+
+  if ( 0 <= _fuz_pip_i ) {
+    c3_d end_d[4] = { ~0ULL, sum_u.bad_d, !sum_u.cal_d,
+                      sum_u.cal_d && !sum_u.sam_d };
+    if ( sizeof(end_d) != write(_fuz_pip_i, end_d, sizeof(end_d)) ) _exit(3);
+  }
+
+  if ( _tal_t || sum_u.bad_d || !sum_u.cal_d ) {
+    fprintf(stderr, "fuzz: %-60s %4llu same %4llu exit %4llu bail "
+                    "%4llu fail %4llu bad (%llu products, %llu returned, "
+                    "%llu exited), called in %llu of %llu\r\n",
+                    nam_c,
+                    (unsigned long long)sum_u.sam_d,
+                    (unsigned long long)sum_u.exi_d,
+                    (unsigned long long)sum_u.bal_d,
+                    (unsigned long long)sum_u.non_d,
+                    (unsigned long long)sum_u.bad_d,
+                    (unsigned long long)sum_u.dif_d,
+                    (unsigned long long)sum_u.ret_d,
+                    (unsigned long long)sum_u.jex_d,
+                    (unsigned long long)sum_u.cal_d,
+                    (unsigned long long)sum_u.cas_d);
+  }
+}
+
+static c3_w _fuz_cra_w;             //  arms whose driver crashed
+
+#ifdef U3_OS_windows
+/* _fuz_fork(): no fork on windows: _fuz_arm() in this process, so a
+**              jet that brings it down ends the run.
+*/
+static void
+_fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+          u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  _fuz_arm(pax_c, cor, axs, axe_w, ham_u, num_d, one_d);
+}
+#else
+/* _fuz_fork(): _fuz_arm() in a child process, so that a jet that
+**              brings the process down is reported, with its case, and
+**              the rest go on. the lite boot's loom is a private
+**              mapping: the child's writes are its own.
+*/
+static void
+_fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
+          u3j_harm* ham_u, c3_d num_d, c3_d one_d)
+{
+  c3_i  pip_i[2];
+  pid_t pid_i;
+
+  fflush(stderr);
+  if ( pipe(pip_i) || (0 > (pid_i = fork())) ) {
+    fprintf(stderr, "fuzz: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    close(pip_i[0]);
+    _fuz_pip_i = pip_i[1];
+    _fuz_arm(pax_c, cor, axs, axe_w, ham_u, num_d, one_d);
+    fflush(stderr);
+    _exit(0);
+  }
+
+  close(pip_i[1]);
+  {
+    c3_d  cas_d = 0, val_d, end_d[3];
+    c3_t  end_t = 0;
+    c3_i  sat_i;
+
+    while ( 8 == read(pip_i[0], &val_d, 8) ) {
+      if ( ~0ULL == val_d ) {
+        if ( sizeof(end_d) == read(pip_i[0], end_d, sizeof(end_d)) ) {
+          end_t = 1;
+        }
+        break;
+      }
+      cas_d = val_d;
+    }
+    close(pip_i[0]);
+    waitpid(pid_i, &sat_i, 0);
+
+    _fuz_arm_w++;
+    if ( end_t ) {
+      _fuz_bad_d += end_d[0];
+      _fuz_unc_w += (c3_w)end_d[1];
+      _fuz_vac_w += (c3_w)end_d[2];
+    }
+    else {
+      _fuz_cra_w++;
+      fprintf(stderr, "fuzz: %s .%" PRIc3_w " case %llu: the process died "
+                      "(%s %d)\r\n",
+                      pax_c, axe_w, (unsigned long long)cas_d,
+                      WIFSIGNALED(sat_i) ? "signal" : "exit",
+                      WIFSIGNALED(sat_i) ? WTERMSIG(sat_i) : WEXITSTATUS(sat_i));
+    }
+  }
+}
+#endif
+
+/* _fuz_hap(): each arm in the map [hap], axis to harm index, of driver
+**             core [cop_u].
+*/
+static void
+_fuz_hap(const c3_c* pax_c, u3_noun cor, u3_noun axs, u3j_core* cop_u,
+         u3_noun hap, c3_d num_d, c3_d one_d)
+{
+  if ( u3_nul == hap ) {
+    return;
+  }
+  {
+    u3_noun axe = u3h(u3h(hap)), inx = u3t(u3h(hap));
+    u3j_harm* ham_u = &cop_u->arm_u[inx];
+
+    if ( ham_u->fun_f && (c3y == u3a_is_cat(axe)) ) {
+      _fuz_fork(pax_c, cor, axs, (c3_w)axe, ham_u, num_d, one_d);
+    }
+  }
+  _fuz_hap(pax_c, cor, axs, cop_u, u3h(u3t(hap)), num_d, one_d);
+  _fuz_hap(pax_c, cor, axs, cop_u, u3t(u3t(hap)), num_d, one_d);
+}
+
+static c3_d        _fuz_num_d;
+static c3_d        _fuz_one_d;
+static const c3_c* _fuz_pat_c;
+
+/* _fuz_loc(): fuzz the location [kev], [loc core], if it has a driver.
+*/
+static void
+_fuz_loc(u3_noun kev)
+{
+  u3_noun loc = u3h(kev), cor = u3t(kev);
+  u3_weak act = u3h_get(u3R->jed.war_p, loc);
+  c3_l    jax_l;
+
+  if ( u3_none == act ) {
+    return;
+  }
+  jax_l = (c3_l)u3h(act);
+  if ( jax_l && u3D.ray_u[jax_l].arm_u
+     && (!_fuz_pat_c || strstr(_cen_jax_c[jax_l], _fuz_pat_c)) )
+  {
+    u3_noun axs = _fuz_free(cor, loc, 1);
+
+    _fuz_hap(_cen_jax_c[jax_l], cor, axs, &u3D.ray_u[jax_l],
+             u3h(u3t(act)), _fuz_num_d, _fuz_one_d);
+    u3z(axs);
+  }
+  u3z(act);
+}
+
+/* _fuzz(): the census, then the fuzzer. produces 1 if no differences.
+*/
+static c3_t
+_fuzz(c3_h kel_h)
+{
+  c3_c* env_c;
+
+  _fuz_num_d = 100;
+  if ( (env_c = getenv("JET_DIFF_FUZ_N")) )    _fuz_num_d = strtoull(env_c, 0, 10);
+  if ( (env_c = getenv("JET_DIFF_FUZ_CASE")) ) _fuz_one_d = strtoull(env_c, 0, 10);
+  _fuz_pat_c = getenv("JET_DIFF_FUZ_ONLY");
+
+  _census(kel_h);
+  u3h_walk(_cen_loc_p, _fuz_loc);
+
+  fprintf(stderr, "fuzz: %" PRIc3_w " arms, %llu differences, %" PRIc3_w
+                  " crashed; %" PRIc3_w " never called, %" PRIc3_w " never "
+                  "with two equal products; %llu axes kept for code\r\n",
+                  _fuz_arm_w, (unsigned long long)_fuz_bad_d, _fuz_cra_w,
+                  _fuz_unc_w, _fuz_vac_w, (unsigned long long)_fuz_cod_d);
+  return (0 == _fuz_bad_d) && (0 == _fuz_cra_w);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -2070,6 +3220,52 @@ main(int argc, char* argv[])
     }
     fprintf(stderr, "jet-diff: %u of %u cores with drivers are tested\r\n",
                     hav_h, all_h);
+    return 0;
+  }
+
+  if ( getenv("JET_DIFF_FUZZ") ) {
+    if ( (env_c = getenv("JET_DIFF_FUZ_MIL")) ) _mil_w = (c3_w)atoi(env_c);
+    else _mil_w = 200;
+    return _fuzz(kel_h) ? 0 : 1;
+  }
+
+  if ( (env_c = getenv("JET_DIFF_CEN_WISH")) ) {
+    u3_noun pro = _sure("wish", env_c, _w_wish, u3i_string(env_c));
+
+    if ( getenv("JET_DIFF_CENSUS") ) {
+      _census(kel_h);
+      {
+        c3_l    jax_l;
+        u3_weak loc = u3j_spot(pro, &jax_l);
+        u3_weak bat = u3h_get(_cen_bat_p, u3h(pro));
+        u3_weak had = (u3_none == loc) ? u3_none : u3h_get(_cen_loc_p, loc);
+
+        fprintf(stderr, "census: wish %s: battery explored %s, location "
+                        "reached %s, core in the map the same %s\r\n",
+                        env_c, (u3_none == bat) ? "no" : "yes",
+                        (u3_none == had) ? "no" : "yes",
+                        ((u3_none != had) && (c3y == u3r_sing(had, pro)))
+                        ? "yes" : "no");
+      }
+      return 0;
+    }
+    c3_l    jax_l;
+    u3_weak loc = u3j_spot(pro, &jax_l);
+
+    fprintf(stderr, "census: wish %s: %s, jax %" PRIc3_l "\r\n", env_c,
+                    (u3_none == loc) ? "not registered" : "registered", jax_l);
+    if ( u3_none != loc ) {
+      u3_weak act = u3h_get(u3R->jed.war_p, loc);
+      if ( u3_none != act ) {
+        _cen_bal_print(u3h(u3t(u3t(act))));
+        fprintf(stderr, "\r\n");
+      }
+    }
+    return 0;
+  }
+
+  if ( getenv("JET_DIFF_CENSUS") ) {
+    _census(kel_h);
     return 0;
   }
 

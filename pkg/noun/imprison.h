@@ -31,7 +31,8 @@
           void
           u3i_slab_init(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_bare(): configure bloq-length slab, uninitialized.
+        /* u3i_slab_bare(): configure bloq-length slab, uninitialized
+        **                  but for its last word, which is zero.
         */
           void
           u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
@@ -46,7 +47,8 @@
           void
           u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_grow_bare(): resize slab, new space uninitialized.
+        /* u3i_slab_grow_bare(): resize slab, new space uninitialized
+        **                       but for a new last word, which is zero.
         */
           void
           u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
@@ -83,15 +85,35 @@
           u3_atom
           u3i_half(c3_h dat_h);
 
-        /* u3i_chub(): construct u3_atom from c3_d.
+        /* u3i_chub_atom(): u3i_chub() out of line.
         */
           u3_atom
-          u3i_chub(c3_d dat_d);
+          u3i_chub_atom(c3_d dat_d);
+
+        /* u3i_chub(): construct u3_atom from c3_d.
+        */
+          static inline u3_atom
+          u3i_chub(c3_d dat_d)
+          {
+            return ( c3y == u3a_is_cat(dat_d) )
+                   ? (u3_atom)dat_d
+                   : u3i_chub_atom(dat_d);
+          }
 
         /* u3i_word(): construct u3_atom from c3_w.
         */
-          u3_atom
-          u3i_word(c3_w dat_w);
+          static inline u3_atom
+          u3i_word(c3_w dat_w)
+          {
+            if ( c3y == u3a_is_cat(dat_w) ) {
+              return (u3_atom)dat_w;
+            }
+#ifndef VERE64
+            return u3i_half(dat_w);
+#else
+            return u3i_chub_atom(dat_w);
+#endif
+          }
 
         /* u3i_bytes(): Copy [a] bytes from [b] to an LSB first atom.
         */
@@ -125,12 +147,37 @@
         /* u3i_vint(): increment [a].
         */
           u3_atom
-          u3i_vint(u3_noun a);
+          u3i_vint_imp(u3_noun a);
+
+#         define u3i_vint(a) ({                                                 \
+            u3_noun __a = a;                                                    \
+            ( __a < u3a_direct_max ) ? __a + 1 : u3i_vint_imp(__a);        \
+          })
+
+        /* u3i_cell_cold(): u3i_cell() out of line: the home road, an
+        **                  empty cell cache, the profiling build.
+        */
+          u3_noun
+          u3i_cell_cold(u3_noun a, u3_noun b);
 
         /* u3i_cell(): Produce the cell `[a b]`.
         */
-          u3_noun
-          u3i_cell(u3_noun a, u3_noun b);
+          static inline u3_noun
+          u3i_cell(u3_noun a, u3_noun b)
+          {
+            u3a_cell* nov_u = (void *)u3a_celloc_try();
+
+            if ( c3_unlikely(!nov_u) ) {
+              return u3i_cell_cold(a, b);
+            }
+
+            nov_u->use_w = 1;
+            nov_u->mug_w = 0;
+            nov_u->hed = a;
+            nov_u->tel = b;
+
+            return u3a_to_pom(u3a_outa(nov_u));
+          }
 #         define u3nc(a, b) u3i_cell(a, b)
 
         /* u3i_defcons(): allocate cell for deferred construction.
