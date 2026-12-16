@@ -78,6 +78,23 @@ _test_print_pages(c3_w max_w)
   }
 }
 
+/* _test_heap_fresh(): start the test heap over, empty, at the road's
+**                     base. the heap that was there is dropped as a
+**                     road's exit drops one: under ASan, u3a_drop_heap()
+**                     unpoisons the pages it freed, which the new
+**                     directory and allocations are written over.
+*/
+static void
+_test_heap_fresh(void)
+{
+  u3a_drop_heap(u3R->rut_p, u3R->hat_p);
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+}
+
 void
 u3m_fall(void);
 void
@@ -90,10 +107,7 @@ _test_palloc(void)
   u3_post pos_p, sop_p;
   struct heap tmp_u;
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(4);
 
@@ -120,10 +134,7 @@ _test_palloc(void)
 
   fprintf(stderr, "palloc_tests: post-leap: hat=0x%"PRIxc3_w" cap=0x%"PRIxc3_w"\n", u3R->hat_p, u3R->cap_p);
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(4);
 
@@ -196,10 +207,7 @@ _test_realloc(void)
     { 0,               0 }
   };
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;
-  HEAP.rut_p = u3R->rut_p;
-  _init_heap();
+  _test_heap_fresh();
 
   for ( i_w = 0; i_w < 9; i_w++ ) {
     c3_w len_w = cas_w[i_w][0];
@@ -353,10 +361,7 @@ _test_jump(void)
   c3_d       ran_d = 0x9e3779b97f4a7c15ULL;
   c3_w       rnd_w, i_w, j_w, inv_w = 0;
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;
-  HEAP.rut_p = u3R->rut_p;
-  _init_heap();
+  _test_heap_fresh();
   _jump_reset();
 
 #define _RAND() ( ran_d ^= ran_d << 13, ran_d ^= ran_d >> 7, \
@@ -407,6 +412,164 @@ _test_jump(void)
   c3_free(pos_p);
 }
 
+/* _test_dir_full(): a run that ends at the directory's last entry is
+**                   counted and freed without reading past it.
+*/
+static void
+_test_dir_full(void)
+{
+  c3_w           pag_w = (c3_w)1 << u3a_page;
+  u3_post        run_p;
+  u3p(u3a_crag) *dir_u;
+  c3_w          *pas_w, sav_w, siz_w;
+
+  _test_heap_fresh();
+
+  //  page 0 is the directory, page 1 the chunks of the free-entry
+  //  cache: the rest of the directory's entries, in one run
+  //
+  run_p = _imalloc((pag_w - 2) << u3a_page);
+  dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+
+  if ( HEAP.len_w != HEAP.siz_w ) {
+    fprintf(stderr, "palloc: dir full: %"PRIc3_w" pages, %"PRIc3_w" entries\r\n",
+                    HEAP.len_w, HEAP.siz_w);
+    exit(1);
+  }
+
+  //  the word past the directory reads as a page of a run
+  //
+  pas_w  = (c3_w*)&(dir_u[HEAP.siz_w]);
+  sav_w  = *pas_w;
+  *pas_w = u3a_rest_pg;
+
+  siz_w = _pages_size(post_to_page(run_p));
+
+  if ( (pag_w - 2) != siz_w ) {
+    fprintf(stderr, "palloc: dir full: run of %"PRIc3_w" pages, size %"PRIc3_w"\r\n",
+                    pag_w - 2, siz_w);
+    exit(1);
+  }
+
+  _ifree(run_p);
+
+  if ( (u3a_rest_pg != *pas_w) || (2 != HEAP.len_w) ) {
+    fprintf(stderr, "palloc: dir full: freed past the directory (%"PRIc3_w" pages left)\r\n",
+                    HEAP.len_w);
+    exit(1);
+  }
+
+  *pas_w = sav_w;
+}
+
+/* _test_north_zero(): once the directory has moved, its old page (0)
+**                     is allocated again.
+*/
+static void
+_test_north_zero(void)
+{
+  c3_w    pag_w = (c3_w)1 << u3a_page;
+  u3_post one_p;
+
+  _test_heap_fresh();
+
+  (void)_imalloc((pag_w - 1) << u3a_page);    //  moves the directory
+
+  if ( u3a_free_pg != (u3to(u3p(u3a_crag), HEAP.pag_p))[0] ) {
+    fprintf(stderr, "palloc: north zero: page 0 not free\r\n");
+    exit(1);
+  }
+
+  one_p = _imalloc(pag_w);
+
+  if ( 0 != post_to_page(one_p) ) {
+    fprintf(stderr, "palloc: north zero: page %"PRIc3_w", not 0\r\n",
+                    post_to_page(one_p));
+    exit(1);
+  }
+}
+
+/* _test_south_zero(): on a south road a run's head is its highest page,
+**                     and a run that holds page 0 ends there: it is
+**                     counted and freed without reading the directory
+**                     below page 0.
+**
+**   the word below the directory is planted as a page of a run: where
+**   a walk past page 0 reads at 64 bits; at 32 it reads far outside
+**   the loom.
+*/
+static void
+_test_south_zero(void)
+{
+  c3_w           pag_w = (c3_w)1 << u3a_page;
+  u3_post        one_p, big_p, two_p;
+  u3p(u3a_crag) *dir_u;
+  c3_w          *bel_w, sav_w, siz_w;
+
+  u3m_leap(pag_w);
+  _test_heap_fresh();
+
+  if ( 1 == HEAP.dir_ws ) {
+    fprintf(stderr, "palloc: south zero: road is north\r\n");
+    exit(1);
+  }
+
+  //  the cached entry's chunk goes back, and its page: the directory,
+  //  page 0, is the heap
+  //
+  _ifree(HEAP.cac_p);
+  HEAP.cac_p = 0;
+  u3_assert( 1 == HEAP.len_w );
+
+  one_p = _imalloc(pag_w);                       //  page 1
+  big_p = _imalloc((pag_w - 1) << u3a_page);     //  moves the directory
+  dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+
+  if ( (u3a_free_pg != dir_u[0]) || (1 != post_to_page(one_p)) ) {
+    fprintf(stderr, "palloc: south zero: page 0 not free\r\n");
+    exit(1);
+  }
+
+  _ifree(one_p);                                 //  pages 0 and 1, free
+  two_p = _imalloc(pag_w << 1);
+
+  if ( (1 != post_to_page(two_p)) || (u3a_rest_pg != dir_u[0]) ) {
+    fprintf(stderr, "palloc: south zero: pages from %"PRIc3_w", not 1 and 0\r\n",
+                    post_to_page(two_p));
+    exit(1);
+  }
+
+  bel_w  = (c3_w*)dir_u - 1;
+  ASAN_UNPOISON_MEMORY_REGION(bel_w, sizeof(c3_w));
+  sav_w  = *bel_w;
+  *bel_w = u3a_rest_pg;
+
+  siz_w = _pages_size(1);
+
+  if ( 2 != siz_w ) {
+    fprintf(stderr, "palloc: south zero: size %"PRIc3_w"\r\n", siz_w);
+    exit(1);
+  }
+
+  _ifree(two_p);
+
+  if (  (u3a_rest_pg != *bel_w)
+     || (u3a_free_pg != dir_u[0])
+     || (u3a_free_pg != dir_u[1]) )
+  {
+    fprintf(stderr, "palloc: south zero: freed below page 0\r\n");
+    exit(1);
+  }
+
+  *bel_w = sav_w;
+  _ifree(big_p);
+
+  //  drop the heap, as the road's exit would
+  //
+  u3a_drop_heap(u3R->rut_p, u3R->hat_p);
+  u3m_fall();
+}
+
 #ifdef VERE64
 static void
 _test_palloc_d(void)
@@ -416,10 +579,7 @@ _test_palloc_d(void)
   struct heap tmp_u;
   c3_w siz_w = (1ULL << 33) - ((1ULL << 33) / (1ULL << 10));  // just under 64GiB in words
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(siz_w);
 
@@ -446,10 +606,7 @@ _test_palloc_d(void)
 
   fprintf(stderr, "palloc_tests_d: post-leap: hat=0x%"PRIxc3_w" cap=0x%"PRIxc3_w"\n", u3R->hat_p, u3R->cap_p);
 
-  memset(&(HEAP), 0x0, sizeof(HEAP));
-  u3R->hat_p = u3R->rut_p;  // reset heap to empty state
-  HEAP.rut_p = u3R->rut_p;  // set base pointer for test heap
-  _init_heap();
+  _test_heap_fresh();
 
   pos_p = _imalloc(siz_w);
 
@@ -518,6 +675,15 @@ main(int argc, char* argv[])
 
   _test_realloc();
   fprintf(stderr, "palloc realloc okeedokee\n\n");
+
+  _test_dir_full();
+  fprintf(stderr, "palloc dir full okeedokee\n\n");
+
+  _test_north_zero();
+  fprintf(stderr, "palloc north zero okeedokee\n\n");
+
+  _test_south_zero();
+  fprintf(stderr, "palloc south zero okeedokee\n\n");
 
 #ifdef VERE64
   _test_palloc_d();

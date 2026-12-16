@@ -415,7 +415,9 @@ _alloc_pages(c3_w siz_w)  // num pages
 
   u3_post pag_p;
 
-  if ( pag_w ) {
+  //  NB: found by the entry, not the page: page 0 is a page
+  //
+  if ( fre_u ) {
     _box_count( -(c3_ws)(siz_w << u3a_page) );
 
     //  XX groace
@@ -734,18 +736,27 @@ _imalloc(c3_w len_w)
   return _alloc_words(c3_max(len_w, u3a_minimum));
 }
 
+/* _pages_room(): the most pages a run with head [pag_w] can have: from
+**                its head to the heap's last page in north, to page 0
+**                in south.
+*/
+static inline c3_w
+_pages_room(c3_w pag_w)
+{
+  return ( HEAP.off_ws ) ? (pag_w + 1) : (HEAP.len_w - pag_w);
+}
+
 static inline c3_w
 _pages_size(c3_w pag_w)
 {
   u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_w           max_w = _pages_room(pag_w);
   c3_w           siz_w = 1;
 
-  //  head-page 0 in a south road can only have a size of 1
-  //
-  if ( pag_w || !HEAP.off_ws ) {
-    while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
-      siz_w++;
-    }
+  while (  (siz_w < max_w)
+        && (u3a_rest_pg == dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)]) )
+  {
+    siz_w++;
   }
 
   return siz_w;
@@ -784,16 +795,15 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
 
   {
     u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    c3_w           max_w = _pages_room(pag_w);
 
     dir_u[pag_w] = u3a_free_pg;
 
-    //  head-page 0 in a south road can only have a size of 1
-    //
-    if ( pag_w || !HEAP.off_ws ) {
-      while( dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] == u3a_rest_pg ) {
-        dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
-        siz_w++;
-      }
+    while (  (siz_w < max_w)
+          && (u3a_rest_pg == dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)]) )
+    {
+      dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
+      siz_w++;
     }
   }
 
