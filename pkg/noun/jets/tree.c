@@ -1560,7 +1560,7 @@ static c3_c* _140_two_snag_ha[] = {
   "12a1d53541d4df9be60bda45f2dae6c6e6381f85edd4de062af23c6654860591",
   0
 };
-static u3j_harm _140_two_sort_a[] = {{".2", u3wb_sort, c3y}, {}};
+static u3j_harm _140_two_sort_a[] = {{".2", u3wb_sort_135, c3y}, {}};
 static c3_c* _140_two_sort_ha[] = {
   "dc14f91fdedacd3b77bdf241d22555fe2bf0a231e9cab58b4ae779791e54c4e7",
   0

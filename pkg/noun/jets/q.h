@@ -39,6 +39,7 @@
     u3_noun u3qb_slag(u3_atom, u3_noun);
     u3_noun u3qb_snag(u3_atom, u3_noun);
     u3_noun u3qb_sort(u3_noun, u3_noun);
+    u3_noun u3qb_sort_135(u3_noun, u3_noun);
     u3_noun u3qb_turn(u3_noun, u3_noun);
     u3_noun u3qb_weld(u3_noun, u3_noun);
 
