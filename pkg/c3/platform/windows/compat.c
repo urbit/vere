@@ -648,3 +648,27 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
 
   return (ssize_t)len;
 }
+
+//  not a gathered write: one pwrite() per buffer, stopping short
+//  as a write does if one of them fails or is short
+//
+ssize_t pwritev(int fd, const struct iovec *iov, int iovcnt, off_t offset)
+{
+  ssize_t tot = 0;
+
+  for ( int i = 0; i < iovcnt; i++ ) {
+    ssize_t ret = pwrite(fd, iov[i].iov_base, iov[i].iov_len, offset + tot);
+
+    if ( 0 > ret ) {
+      return tot ? tot : -1;
+    }
+
+    tot += ret;
+
+    if ( (size_t)ret != iov[i].iov_len ) {
+      break;
+    }
+  }
+
+  return tot;
+}

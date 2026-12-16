@@ -1537,7 +1537,7 @@ _n_comp(u3_noun* ops, u3_noun fol, c3_o los_o, c3_o tel_o)
 static inline void
 _n_push(c3_ys mov, c3_ys off, u3_noun a)
 {
-  u3R->cap_p += mov;
+  u3a_tell(u3R->cap_p + mov);
 
   //  XX switch to u3a_push()
   //
@@ -1773,7 +1773,7 @@ _n_find(u3_noun pre, u3_noun fol)
           sit_u->pog_p = 0;
           sit_u->fon_o = c3n;
         }
-        u3h_put(u3R->byc.har_p, key, _cn_of_prog(old));
+        u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(old));
         u3z(key);
         return old;
       }
@@ -1788,7 +1788,7 @@ _n_find(u3_noun pre, u3_noun fol)
     if ( &u3H->rod_u == u3R ) {
       u3e_Meter.bca_d++;
     }
-    u3h_put(u3R->byc.har_p, key, _cn_of_prog(gop));
+    u3h_put(u3h_need(&u3R->byc.har_p, 0), key, _cn_of_prog(gop));
     u3z(key);
     return gop;
   }
@@ -1980,7 +1980,7 @@ _n_hilt_fore(u3_noun hin, u3_noun bus, u3_noun* out)
       if ( u3_none != u3h_git(u3R->lop_p, key) ) {
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       *out = u3nc(tag, key);
     } break;
 
@@ -2030,11 +2030,14 @@ _n_hilt_hind(u3_noun tok, u3_noun pro)
     u3h_del(u3R->lop_p, q_tok);
   }
   else if ( (c3y == u3r_cell(tok, &p_tok, &q_tok)) && (c3__bout == p_tok) ) {
-    u3_atom delta = u3ka_sub(u3i_chub(u3t_trace_time()), u3k(q_tok));
+    //  as in _n_hint_hind(): the clock stays off the loom
+    //
+    c3_d now_d = u3t_trace_time();
+    c3_d sta_d = u3r_chub(0, q_tok);
+    c3_d mic_d = ( now_d > sta_d ) ? (now_d - sta_d) : 0;
     c3_c str_c[64];
-    u3a_print_time(str_c, "took", u3r_chub(0, delta));
-    u3t_slog(u3nc(0, u3i_string(str_c)));
-    u3z(delta);
+    u3a_print_time(str_c, "took", mic_d);
+    u3t_slog_text(0, u3_none, str_c);
   }
   else if ( (c3y == u3r_trel(tok, &p_tok, &q_tok, &r_tok)) &&
             (c3__cash == p_tok) ) {
@@ -2102,7 +2105,7 @@ _n_hint_fore(u3_cell hin, u3_noun bus, u3_noun* clu)
         u3t_mean(*clu);
         u3m_bail(c3__fail);
       }
-      u3h_put(u3R->lop_p, key, u3_nul);
+      u3h_put(u3h_need(&u3R->lop_p, 0), key, u3_nul);
       u3z(*clu);
       *clu = u3nc(tag, key);
     } break;
@@ -2182,8 +2185,13 @@ _n_hint_hind(u3_noun tok, u3_noun pro)
     u3h_del(u3R->lop_p, q_tok);
   }
   else if ( (c3y == u3r_trel(tok, &p_tok, &q_tok, &r_tok)) && (c3__bout == p_tok) ) {
-    // get the microseconds elapsed
-    u3_atom delta = u3ka_sub(u3i_chub(u3t_trace_time()), u3k(r_tok));
+    //  the microseconds elapsed, in C: the wall clock must not reach
+    //  the loom, or a replay's memory layout follows when it ran.
+    //  a clock set back reads as no time.
+    //
+    c3_d now_d = u3t_trace_time();
+    c3_d sta_d = u3r_chub(0, r_tok);
+    c3_d mic_d = ( now_d > sta_d ) ? (now_d - sta_d) : 0;
 
     // unpack q_tok to get the priority integer and the tank
     // p_q_tok is the priority, q_q_tok is the tank we will work with
@@ -2197,20 +2205,12 @@ _n_hint_hind(u3_noun tok, u3_noun pro)
 
     // format the timing report
     c3_c str_c[64];
-    u3a_print_time(str_c, "took", u3r_chub(0, delta));
+    u3a_print_time(str_c, "took", mic_d);
 
-    // join the timing report with the original tank from q_q_tok like so:
-    // "q_q_tok: report"
-    // prepend the priority to form a cell of the same shape q_tok
-    // send this to ut3_slog so that it can be logged out
+    // slog the report after the original tank from q_q_tok like so:
+    // "q_q_tok: report", with the priority from p_q_tok
     c3_h pri_h = c3y == u3a_is_cat(p_q_tok) ? p_q_tok : 0;
-    if ( cap_t ) {
-      u3t_slog_cap(pri_h, u3k(q_q_tok), u3i_string(str_c));
-    }
-    else {
-      u3t_slog(u3nc(pri_h, u3i_string(str_c)));
-    }
-    u3z(delta);
+    u3t_slog_text(pri_h, cap_t ? u3k(q_q_tok) : u3_none, str_c);
   }
   else {
     u3_assert( u3_nul == tok );
@@ -2478,7 +2478,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
     nock_in:
       x          = _n_pep(mov, off);
       fam        = u3to(burnframe, u3R->cap_p) + off + mov;
-      u3R->cap_p = u3of(burnframe, fam - off);
+      u3a_tell(u3of(burnframe, fam - off));
       fam->ip_w  = ip_w;
       fam->pog_u = pog_u;
       _n_push(mov, off, x);
@@ -2639,7 +2639,7 @@ _n_burn(u3n_prog* pog_u, u3_noun bus, c3_ys mov, c3_ys off)
         _n_pop(mov);
 
         fam         = u3to(burnframe, u3R->cap_p) + off + mov;
-        u3R->cap_p  = u3of(burnframe, fam - off);
+        u3a_tell(u3of(burnframe, fam - off));
         fam->ip_w   = ip_w;
         fam->pog_u  = pog_u;
 
@@ -3284,6 +3284,9 @@ u3n_meas(c3_d* num_d, c3_d* byt_d, c3_d* ded_d, c3_d* use_d)
 void
 u3n_reap(u3p(u3h_root) har_p)
 {
+  if ( !u3h_wyt(har_p) ) return;
+
+  (void)u3h_need(&u3R->byc.har_p, 0);
   u3h_walk_with(har_p, _cn_reap_prog_cb, &u3R->byc.har_p);
 }
 

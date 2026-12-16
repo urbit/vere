@@ -163,6 +163,19 @@
         u3p(u3h_root)
         u3h_new(void);
 
+      /* u3h_need(): the table at [har_p], made there if there's none,
+      **             bounded by [max_w] if that isn't 0. a root that is
+      **             0 reads as an empty table everywhere but the puts.
+      */
+        static inline u3p(u3h_root)
+        u3h_need(u3p(u3h_root)* har_p, c3_w max_w)
+        {
+          if ( c3_unlikely(!*har_p) ) {
+            *har_p = u3h_new_cache(max_w);
+          }
+          return *har_p;
+        }
+
       /* u3h_put(): insert in hashtable.
       **
       ** `key` is RETAINED; `val` is transferred.

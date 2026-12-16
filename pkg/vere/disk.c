@@ -51,6 +51,16 @@ _disk_commit_done(u3_disk* log_u)
 
   if ( c3y == ret_o ) {
     log_u->dun_d += len_d;
+
+    if ( u3e_measuring() ) {
+      c3_d byt_d = 0;
+
+      for ( c3_d i_d = 0; i_d < len_d; i_d++ ) {
+        byt_d += log_u->sav_u.siz_i[i_d];
+      }
+
+      u3e_measure_commit(len_d, byt_d, log_u->sav_u.tim_d / 1000);
+    }
   }
 
   if ( log_u->sav_u.don_f ) {
@@ -97,12 +107,17 @@ static void
 _disk_commit_cb(uv_work_t* ted_u)
 {
   u3_disk* log_u = ted_u->data;
+  c3_d     bef_d = uv_hrtime();
 
   log_u->sav_u.ret_o = u3_lmdb_save(log_u->mdb_u,
                                     log_u->sav_u.eve_d,
                                     log_u->sav_u.len_d,
                             (void**)log_u->sav_u.byt_y,
                                     log_u->sav_u.siz_i);
+
+  //  read on the main thread, in _disk_commit_done()
+  //
+  log_u->sav_u.tim_d = uv_hrtime() - bef_d;
 }
 
 /* _disk_commit_start(): queue async event-batch write.
@@ -136,20 +151,24 @@ u3_disk_etch(u3_disk* log_u,
   //  XX check version number in log_u
   //  XX needs api redesign to limit allocations
   //
+  //    the deterministic jam: the same event, the same bytes
+  //
   {
-    u3_atom mat = u3qe_jam(eve);
-    c3_w  len_w = u3r_met(3, mat);
+    c3_d  len_d;
+    c3_y* mat_y;
 
-    len_i = 4 + len_w;
+    u3s_jam_xeno(eve, &len_d, &mat_y);
+
+    len_i = 4 + len_d;
     dat_y = c3_malloc(len_i);
 
     dat_y[0] = mug_h & 0xff;
     dat_y[1] = (mug_h >> 8) & 0xff;
     dat_y[2] = (mug_h >> 16) & 0xff;
     dat_y[3] = (mug_h >> 24) & 0xff;
-    u3r_bytes(0, len_w, dat_y + 4, mat);
+    memcpy(dat_y + 4, mat_y, len_d);
 
-    u3z(mat);
+    c3_free(mat_y);
   }
 
 #ifdef DISK_TRACE_JAM
@@ -285,6 +304,8 @@ u3_disk_sync(u3_disk* log_u)
   //  XX max 100
   //
   if ( c3y == _disk_batch(log_u) ) {
+    c3_d bef_d = uv_hrtime();
+
     ret_o = u3_lmdb_save(log_u->mdb_u,
                          log_u->sav_u.eve_d,
                          log_u->sav_u.len_d,
@@ -292,6 +313,7 @@ u3_disk_sync(u3_disk* log_u)
                          log_u->sav_u.siz_i);
 
     log_u->sav_u.ret_o = ret_o;
+    log_u->sav_u.tim_d = uv_hrtime() - bef_d;
 
     //  XX don't want callbacks
     //
@@ -922,7 +944,7 @@ u3_disk_slog(u3_disk* log_u)
 
     u3l_log("    batch:");
 
-    for ( i_h = 0; i_h < 100; i_h++ ) {
+    for ( i_h = 0; i_h <= 100; i_h++ ) {
       len_h = log_u->hit_h[i_h];
       if ( len_h ) {
         u3l_log("      %u: %u", i_h, len_h);
@@ -1670,6 +1692,68 @@ u3_disk_stake(size_t lom_i)
 #endif
 }
 
+/* _disk_migrate_fail(): a migration was cut short by [sig_m]: say why, and
+**                      exit. [img_z] is the size of the snapshot being
+**                      migrated, [des_y] the loom it was migrated into, and
+**                      [ned_z] a bound on what the result needs, or 0.
+**
+**   nothing has been saved: the snapshot, any patch and the event log are
+**   as they were. the half-built loom is given up with the process.
+*/
+static void
+_disk_migrate_fail(c3_m sig_m, c3_z img_z, c3_y des_y, c3_z ned_z)
+{
+  c3_c str_c[5];
+
+  str_c[0] = ((sig_m >>  0) & 0xff);
+  str_c[1] = ((sig_m >>  8) & 0xff);
+  str_c[2] = ((sig_m >> 16) & 0xff);
+  str_c[3] = ((sig_m >> 24) & 0xff);
+  str_c[4] = 0;
+
+  if ( c3__meme != sig_m ) {
+    fprintf(stderr, "loom: migration failed (%s); nothing was saved\r\n",
+                    str_c);
+  }
+  else {
+    fprintf(stderr, "loom: out of memory migrating a %zuMB snapshot into a "
+                    "%zuMB loom; nothing was saved\r\n",
+                    img_z >> 20, ((c3_z)1 << des_y) >> 20);
+
+    //  a larger --loom helps only if it is what bound the migration
+    //
+    if ( des_y == u3_Host.ops_u.lom_y ) {
+      c3_y max_y = c3_min(u3a_bits_max, 8 * sizeof(c3_z) - 1);
+      c3_y lom_y = des_y + 1;
+
+      while ( (lom_y < max_y) && (((c3_z)1 << lom_y) < ned_z) ) {
+        lom_y++;
+      }
+
+      if ( lom_y <= max_y ) {
+        fprintf(stderr, "loom: try again with --loom %u\r\n",
+                        (unsigned)lom_y);
+      }
+    }
+  }
+
+  exit(1);
+}
+
+/* _disk_image_size(): the size of the image open as [fid_i].
+*/
+static c3_z
+_disk_image_size(c3_i fid_i)
+{
+  struct stat buf_u;
+
+  if ( fstat(fid_i, &buf_u) ) {
+    return 0;
+  }
+
+  return (c3_z)buf_u.st_size;
+}
+
 static c3_i
 _disk_load_stale_loom(c3_c* dir_c, c3_z len_z)
 {
@@ -1879,6 +1963,14 @@ _disk_load_loom_d(c3_c* dir_c, c3_z lom_z)
   return fid_i;
 }
 
+/* _disk_migrate_h_cb(): u3m_home_trap() callback, 64 to 32 bits.
+*/
+static void
+_disk_migrate_h_cb(void* ptr_v)
+{
+  u3_migrate_h(*(c3_d*)ptr_v);
+}
+
 /* _disk_migrate_h(): migrate a 64-bit loom back to 32-bit.
 */
 static void
@@ -1897,10 +1989,19 @@ _disk_migrate_h(c3_c* dir_c, c3_d eve_d)
   }
 
   {
+    c3_m sig_m;
+
     u3m_init(lom_z);
     u3e_live(c3y, strdup(dir_c));
     u3m_pave(c3y);
-    u3_migrate_h(eve_d);
+
+    //  running out of loom ends the migration here
+    //
+    if ( (sig_m = u3m_home_trap(_disk_migrate_h_cb, &eve_d)) ) {
+      _disk_migrate_fail(sig_m, _disk_image_size(fid_i),
+                         u3_Host.ops_u.lom_y, 0);
+    }
+
 #ifdef U3_OS_windows
     u3_wnd_loom_drop((void*)u3_Loom_d);
 #else
@@ -1937,6 +2038,16 @@ _disk_drop_stale_loom(c3_i fid_i, c3_z sou_z)
   close(fid_i);
 }
 
+#ifdef VERE64
+/* _disk_migrate_d_cb(): u3m_home_trap() callback, 32 to 64 bits.
+*/
+static void
+_disk_migrate_d_cb(void* ptr_v)
+{
+  u3_migrate_d(*(c3_d*)ptr_v);
+}
+#endif
+
 static void
 _disk_migrate_loom(c3_c* dir_c, c3_d eve_d)
 {
@@ -1965,10 +2076,20 @@ _disk_migrate_loom(c3_c* dir_c, c3_d eve_d)
   }
 
   {
+    c3_m sig_m;
+
     u3m_init((c3_z)1 << des_y);
     u3e_live(c3y, strdup(dir_c));
     u3m_pave(c3y);
-    u3_migrate_d(eve_d);
+
+    //  a 32-bit snapshot at most doubles at 64 bits (a loom of nothing
+    //  but cells); running out of loom ends the migration here
+    //
+    if ( (sig_m = u3m_home_trap(_disk_migrate_d_cb, &eve_d)) ) {
+      c3_z img_z = _disk_image_size(fid_i);
+      _disk_migrate_fail(sig_m, img_z, des_y, 2 * img_z);
+    }
+
     _disk_drop_stale_loom(fid_i, sou_z);
     u3m_save();
   }

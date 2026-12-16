@@ -80,7 +80,7 @@
 //!       but once patch application begins it must succeed.
 //!     - may require integration into the overall signal-handling regime.
 //!   - any errors are handled with assertions; error messages are poor;
-//!     failed/partial writes are not retried.
+//!     failed/partial writes are not retried, except a fresh image's.
 //!
 //! ### enhancements
 //!
@@ -109,7 +109,13 @@
 
 #ifndef U3_OS_windows
 #include <stdlib.h>
+#include <sys/uio.h>
 #include <unistd.h>
+#endif
+
+#ifdef U3_OS_osx
+#include <pthread.h>
+#include <signal.h>
 #endif
 
 #ifdef U3_OS_windows
@@ -118,6 +124,7 @@
 #endif
 
 #ifdef U3_OS_osx
+#include <sys/param.h>
 #include <mach/mach.h>
 #endif
 
@@ -130,6 +137,21 @@
 #define _ce_len_words(i)  ((size_t)(i) << u3a_page)
 #define _ce_page          _ce_len(1)
 #define _ce_ptr(i)        ((void *)((c3_c*)u3_Loom + _ce_len(i)))
+
+/* _ce_patch_bat: most pages in one read or write of a patch. it bounds
+**                the buffers below and the i/o vector, and keeps a
+**                transfer far under the most the host takes in one call.
+*/
+#define _ce_patch_bat     256
+
+/* _ce_fresh_part: a save writes a fresh image, not a patch, when at
+**                 least one page in [_ce_fresh_part] of the image it
+**                 leaves is dirty. at one in two the paths write the
+**                 same bytes: a patch writes a dirty page twice, a
+**                 fresh image every page once. a lower threshold can
+**                 be faster on a fast disk, and writes more on any.
+*/
+#define _ce_fresh_part    2
 
 /// Snapshotting system.
 u3e_pool u3e_Pool;
@@ -149,6 +171,7 @@ u3e_pool u3e_Pool;
 ///
 volatile c3_y u3e_Phase;
 u3e_meter     u3e_Meter;
+u3e_toil      u3e_Toil;
 
 static c3_h _ce_muk_page(void* ptr_v);
 
@@ -219,6 +242,11 @@ static struct {
   c3_d   hol_d[4];              //  effects this interval: events released,
                                 //  microseconds held, the longest hold,
                                 //  times any were released
+  c3_d   com_d[5];              //  log commits this interval: commits,
+                                //  events, bytes, microseconds writing,
+                                //  the longest write
+  c3_d   bat_d[8];              //  commits by events in the batch: 1, 2,
+                                //  3-4, 5-8, 9-16, 17-32, 33-64, more
   c3_d   las_d;                 //  the last event computed, microseconds
   c3_d   van_d[27][3];          //  [vane a-z, other] events this interval,
                                 //  their microseconds, the longest
@@ -227,6 +255,11 @@ static struct {
                                 //  their microseconds, those recovered
   c3_d   flt_d[2][2];           //  page faults (minor, major) so far, at
                                 //  the last save's end and this save's start
+  c3_d   map_d[5];              //  the last save's mapping: shared (1)
+                                //  or private, kept (1) or mapped whole,
+                                //  pages copied out of the shared
+                                //  mapping since the save before, runs
+                                //  and pages mapped again
   c3_y*  alf_y;                 //  [pag] page records and allocation:
                                 //        1: dirtied by a free's page
                                 //           record this interval
@@ -318,6 +351,33 @@ _ce_meas_faults(c3_d* flt_d)
       flt_d[1] = (c3_d)rus_u.ru_majflt;
     }
   }
+#endif
+}
+
+/* _ce_meas_peak(): the most this process has had resident, in bytes;
+**                  0 where the system doesn't say.
+*/
+static c3_d
+_ce_meas_peak(void)
+{
+#if defined(U3_OS_windows)
+  PROCESS_MEMORY_COUNTERS mem_u;
+
+  if ( K32GetProcessMemoryInfo(GetCurrentProcess(), &mem_u, sizeof(mem_u)) ) {
+    return (c3_d)mem_u.PeakWorkingSetSize;
+  }
+  return 0;
+#else
+  struct rusage rus_u;
+
+  if ( getrusage(RUSAGE_SELF, &rus_u) ) {
+    return 0;
+  }
+#  if defined(U3_OS_osx)
+  return (c3_d)rus_u.ru_maxrss;
+#  else
+  return (c3_d)rus_u.ru_maxrss << 10;
+#  endif
 #endif
 }
 
@@ -553,9 +613,14 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
     return;
   }
 
-  fprintf(fil_u, "S %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+  //  S: the event, the time, the patch's pages, free pages skipped,
+  //  tasks, and the image's pages after this save
+  //
+  fprintf(fil_u, "S %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 "\n",
                  (c3_d)u3A->eve_d, (c3_d)time(0),
-                 (c3_d)pgs_w, (c3_d)sip_w, _ce_meas.tak_d);
+                 (c3_d)pgs_w, (c3_d)sip_w, _ce_meas.tak_d,
+                 (c3_d)u3P.img_u.pgs_w);
 
   //  J: events computed, failed events and peeks: count and
   //  microseconds of each; the longest event; and how long this save
@@ -569,8 +634,9 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
                  _ce_meas.lon_d, _ce_meas_us() - bef_d);
 
   //  ...and page faults, minor then major: between the last save and
-  //  this one (a save maps the image again, so everything the ship
-  //  uses is faulted back in), then during this save
+  //  this one (a save that maps the whole image again drops every page,
+  //  so everything the ship uses is faulted back in), then during this
+  //  save
   //
   {
     c3_d now_d[2];
@@ -610,6 +676,21 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
   fprintf(fil_u, "c %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
                  _ce_meas.hol_d[0], _ce_meas.hol_d[1],
                  _ce_meas.hol_d[2], _ce_meas.hol_d[3]);
+
+  //  l: commits to the event log. how many, the events and the bytes
+  //  of their entries, the microseconds in the write (on the disk
+  //  thread: the transaction and its syncs) and the longest such; then
+  //  the commits by the number of events in the batch: 1, 2, 3-4, 5-8,
+  //  9-16, 17-32, 33-64 and more
+  //
+  fprintf(fil_u, "l %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64,
+                 _ce_meas.com_d[0], _ce_meas.com_d[1], _ce_meas.com_d[2],
+                 _ce_meas.com_d[3], _ce_meas.com_d[4]);
+  for ( i_w = 0; i_w < 8; i_w++ ) {
+    fprintf(fil_u, " %" PRIu64, _ce_meas.bat_d[i_w]);
+  }
+  fprintf(fil_u, "\n");
 
   //  v: events computed, by the vane their wire names (- for none,
   //  as on a %crud): how many, their microseconds, the longest, and
@@ -888,7 +969,35 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
         }
       }
     }
+
+    //  z: sand zones. zones opened; roads with none, too deep and too
+    //  little room; zones filled, by a sand allocation with no room and
+    //  by counted blocks beside the zone outgrowing it; exits from a
+    //  road with a zone, by its use (under 1/8, under 1/2, with room,
+    //  filled); and at those exits, the zones' words, the words in use,
+    //  and the most in use at one whose zone had room
+    //
+    fprintf(fil_u, "z %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.sop_d, u3e_Meter.sno_d[0], u3e_Meter.sno_d[1],
+                   u3e_Meter.sfl_d[0], u3e_Meter.sfl_d[1],
+                   u3e_Meter.sxe_d[0], u3e_Meter.sxe_d[1],
+                   u3e_Meter.sxe_d[2], u3e_Meter.sxe_d[3],
+                   u3e_Meter.sxz_d, u3e_Meter.sxu_d, u3e_Meter.sxm_d);
   }
+  //  m: the loom's mapping at this save: the image mapped shared (1,
+  //  macOS) or privately (0), the mapping kept but for the pages
+  //  the patch wrote (1) or the whole image mapped again (0), pages
+  //  copied out of the shared mapping since the last save, and the
+  //  runs and pages mapped again when kept
+  //
+  fprintf(fil_u, "m %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                 " %" PRIu64 "\n",
+                 _ce_meas.map_d[0], _ce_meas.map_d[1], _ce_meas.map_d[2],
+                 _ce_meas.map_d[3], _ce_meas.map_d[4]);
+  memset(_ce_meas.map_d, 0, sizeof(_ce_meas.map_d));
+
   fflush(fil_u);
 
   memset(_ce_meas.tal_d, 0, sizeof(_ce_meas.tal_d));
@@ -899,6 +1008,8 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
   memset(_ce_meas.wai_d, 0, sizeof(_ce_meas.wai_d));
   memset(_ce_meas.cru_d, 0, sizeof(_ce_meas.cru_d));
   memset(_ce_meas.hol_d, 0, sizeof(_ce_meas.hol_d));
+  memset(_ce_meas.com_d, 0, sizeof(_ce_meas.com_d));
+  memset(_ce_meas.bat_d, 0, sizeof(_ce_meas.bat_d));
   memset(_ce_meas.van_d, 0, sizeof(_ce_meas.van_d));
   memset(_ce_meas.vat_d, 0, sizeof(_ce_meas.vat_d));
   _ce_meas.lon_d = 0;
@@ -913,7 +1024,8 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
 **                       count the home nouns its effects [fec]
 **                       reference from cells on this road. the take
 **                       gains these too, and u3e_measure_align() walks
-**                       only the state.
+**                       only the state. a noun in this road's sand
+**                       zone reads as senior, but is on this road.
 */
 void
 u3e_measure_effect(u3_noun fec)
@@ -934,7 +1046,9 @@ u3e_measure_effect(u3_noun fec)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       u3e_Meter.fec_d++;
       if ( c3n == u3a_is_cell(n) ) u3e_Meter.fea_d++;
       continue;
@@ -1000,7 +1114,12 @@ u3e_measure_align(u3_noun new, u3_noun old)
 
     if ( c3y == u3a_is_cat(n) ) continue;
 
-    if ( c3y == u3a_is_senior(u3R, n) ) {
+    //  a noun in this road's sand zone reads as senior, but is on
+    //  this road: the take copies it
+    //
+    if (  (c3y == u3a_is_senior(u3R, n))
+       && !u3a_in_sand(u3R, n) )
+    {
       c3_t atm_t = ( c3n == u3a_is_cell(n) );
 
       u3e_Meter.aln_all_d++;
@@ -1054,16 +1173,20 @@ _ce_meas_head(FILE*       fil_u,
               const c3_c* who_c,
               const c3_c* mod_c,
               c3_d        sas_d,
-              c3_d        sae_d)
+              c3_d        sae_d,
+              c3_d        sad_d,
+              c3_d        sat_d)
 {
   fprintf(fil_u, "# measure v1 time=%" PRIu64
                  " word_bits=%u page_bytes=%" PRIu64
                  " pages=%" PRIu64 " event=%" PRIu64
                  " mode=%s snap_secs=%" PRIu64 " snap_events=%" PRIu64
+                 " snap_by=work snap_dirty_mb=%" PRIu64 " snap_tasks=%" PRIu64
+                 " sand_mb=%" PRIu64
                  " ship=%s vere=%s os=%s arch=%s\n",
                  (c3_d)time(0), (unsigned)u3a_word_bits,
                  (c3_d)_ce_page, (c3_d)pag_w, (c3_d)u3A->eve_d,
-                 mod_c, sas_d, sae_d,
+                 mod_c, sas_d, sae_d, sad_d, sat_d, (c3_d)u3C.san_w,
                  who_c ? who_c : "unknown",
                  ver_c ? ver_c : "unknown",
 #if   defined(U3_OS_linux)
@@ -1095,7 +1218,9 @@ u3e_measure_init(const c3_c* dir_c,
                  const c3_c* who_c,
                  const c3_c* mod_c,
                  c3_d        sas_d,
-                 c3_d        sae_d)
+                 c3_d        sae_d,
+                 c3_d        sad_d,
+                 c3_d        sat_d)
 {
   c3_c* env_c = getenv("U3_MEASURE");
 
@@ -1140,7 +1265,8 @@ u3e_measure_init(const c3_c* dir_c,
       _ce_meas.has_t = ( has_c && *has_c && ('0' != *has_c) );
     }
 
-    _ce_meas_head(_ce_meas.fil_u, pag_w, ver_c, who_c, mod_c, sas_d, sae_d);
+    _ce_meas_head(_ce_meas.fil_u, pag_w, ver_c, who_c, mod_c, sas_d, sae_d,
+                  sad_d, sat_d);
     fflush(_ce_meas.fil_u);
 
     //  keep the startup rebuild of the hashcons set, which ran before
@@ -1186,9 +1312,22 @@ u3e_measure_us(void)
   return ((c3_d)tim_u.tv_sec * 1000000) + (c3_d)tim_u.tv_usec;
 }
 
+/* u3e_measure_open(): begin a pack, meld or melt.
+*/
+c3_d
+u3e_measure_open(void)
+{
+  memset(&u3e_Toil, 0, sizeof(u3e_Toil));
+  return u3e_measure_ms();
+}
+
 /* _ce_meas_op(): write an O line: time, event, operation, why, melt
 **                options, milliseconds taken, words freed (negative
 **                if the operation shrank free space, as a melt can).
+**                then fields by name: the image's pages; home heap
+**                pages before and after; pages the next save will
+**                write; milliseconds by step; and the most the process
+**                has had resident, in bytes. call on the home road.
 */
 static void
 _ce_meas_op(FILE*       fil_u,
@@ -1201,9 +1340,20 @@ _ce_meas_op(FILE*       fil_u,
   c3_d now_d = u3e_measure_ms();
 
   fprintf(fil_u, "O %" PRIu64 " %" PRIu64 " %s %s %" PRIu64
-                 " %" PRIu64 " %" PRIi64 "\n",
+                 " %" PRIu64 " %" PRIi64,
                  now_d / 1000, (c3_d)u3A->eve_d, op_c, why_c,
                  (c3_d)opt_w, now_d - bef_d, (c3_ds)(c3_ws)gan_w);
+  fprintf(fil_u, " image=%" PRIu64 " before=%" PRIu64 " after=%" PRIu64
+                 " dirty=%" PRIu64,
+                 (c3_d)u3P.img_u.pgs_w, (c3_d)u3e_Toil.pre_w,
+                 (c3_d)u3R->hep.len_w, (c3_d)u3e_dirty());
+  fprintf(fil_u, " melt=%" PRIu64 " reclaim=%" PRIu64 " seek=%" PRIu64
+                 " rewrite=%" PRIu64 " move=%" PRIu64 " ream=%" PRIu64
+                 " peak=%" PRIu64 "\n",
+                 u3e_Toil.mel_d / 1000, u3e_Toil.pak_d[0] / 1000,
+                 u3e_Toil.pak_d[1] / 1000, u3e_Toil.pak_d[2] / 1000,
+                 u3e_Toil.pak_d[3] / 1000, u3e_Toil.pak_d[4] / 1000,
+                 _ce_meas_peak());
   fflush(fil_u);
 }
 
@@ -1262,7 +1412,7 @@ u3e_measure_note(const c3_c* dir_c,
     return;
   }
 
-  _ce_meas_head(fil_u, u3P.pag_w, ver_c, who_c, "offline", 0, 0);
+  _ce_meas_head(fil_u, u3P.pag_w, ver_c, who_c, "offline", 0, 0, 0, 0);
   _ce_meas_op(fil_u, op_c, "offline", opt_w, bef_d, gan_w);
   fclose(fil_u);
 }
@@ -1347,6 +1497,31 @@ u3e_measure_hold(c3_d use_d, c3_o fir_o)
     if ( c3y == fir_o ) {
       _ce_meas.hol_d[3]++;
     }
+  }
+}
+
+/* u3e_measure_commit(): a batch was committed to the event log.
+*/
+void
+u3e_measure_commit(c3_d len_d, c3_d byt_d, c3_d use_d)
+{
+  if ( _ce_meas.on_t && len_d ) {
+    c3_w buc_w = 0;
+
+    //  the bucket is the bit-width of [len_d - 1], at most 7
+    //
+    for ( c3_d rem_d = len_d - 1; rem_d && (buc_w < 7); rem_d >>= 1 ) {
+      buc_w++;
+    }
+
+    _ce_meas.com_d[0]++;
+    _ce_meas.com_d[1] += len_d;
+    _ce_meas.com_d[2] += byt_d;
+    _ce_meas.com_d[3] += use_d;
+    if ( use_d > _ce_meas.com_d[4] ) {
+      _ce_meas.com_d[4] = use_d;
+    }
+    _ce_meas.bat_d[buc_w]++;
   }
 }
 
@@ -1581,7 +1756,288 @@ _ce_muk_page(void* ptr_v)
   return _ce_muk_buf(_ce_page, ptr_v);
 }
 
+#ifdef U3_OS_osx
+/* shared loom pages (macOS): the loom maps the image MAP_SHARED through a
+** read-only descriptor of the same file, not MAP_PRIVATE. on macOS, a
+** write into a file keeps the page's old contents in the copy object of
+** every live private mapping of it, whether the mapping holds its own
+** copy of the page or not, until the mapping goes; patch apply writes
+** into the image under the loom. a shared mapping keeps none.
+**
+** a shared page is copied to anonymous memory before it is made
+** writable (_ce_loom_unshare()); a path that misses that fails at its
+** mprotect (EACCES), since the descriptor is read-only.
+**
+** elsewhere the image is mapped privately: on linux a private mapping
+** keeps no such copies (a page the process hasn't written is the page
+** cache's, and shows the file's writes), and a shared one would only
+** make each first write dearer (an mmap and two copies).
+*/
+static struct {
+  c3_d* shr_d;                        //  loom page: mapped shared (a bit)
+  c3_i  rof_i;                        //  the image, read-only, or -1
+  c3_d  ino_d;                        //    its inode
+  c3_d  dev_d;                        //    and device
+  c3_w  unf_w;                        //  pages copied out, since the save
+} _ce_shr = { .rof_i = -1 };
+
+static inline c3_t
+_ce_shr_has(c3_w pag_w)
+{
+  return _ce_shr.shr_d
+      && (_ce_shr.shr_d[pag_w >> u3a_chub_bits_log]
+          & ((c3_d)1 << (pag_w & (u3a_chub_bits-1))));
+}
+
+/* _ce_shr_mark(): loom pages [pag_w, pag_w + num_w) are ([on_t]) or are
+**                 not mapped shared.
+*/
+static void
+_ce_shr_mark(c3_w pag_w, c3_w num_w, c3_t on_t)
+{
+  c3_w i_w;
+
+  if ( !_ce_shr.shr_d ) {
+    return;
+  }
+
+  for ( i_w = pag_w; i_w < (pag_w + num_w); i_w++ ) {
+    c3_d bit_d = (c3_d)1 << (i_w & (u3a_chub_bits-1));
+
+    if ( on_t ) {
+      _ce_shr.shr_d[i_w >> u3a_chub_bits_log] |= bit_d;
+    }
+    else {
+      _ce_shr.shr_d[i_w >> u3a_chub_bits_log] &= ~bit_d;
+    }
+  }
+}
+
+/* _ce_image_rof(): the image open as [fid_i], opened again read-only,
+**                  or -1 if that can't be done.
+*/
+static c3_i
+_ce_image_rof(c3_i fid_i)
+{
+  struct stat buf_u, rob_u;
+  c3_i        rof_i;
+
+  if ( fstat(fid_i, &buf_u) ) {
+    fprintf(stderr, "loom: image stat: %s\r\n", strerror(errno));
+    return -1;
+  }
+
+  if (  (-1 != _ce_shr.rof_i)
+     && (_ce_shr.ino_d == (c3_d)buf_u.st_ino)
+     && (_ce_shr.dev_d == (c3_d)buf_u.st_dev) )
+  {
+    return _ce_shr.rof_i;
+  }
+
+  if ( -1 != _ce_shr.rof_i ) {
+    close(_ce_shr.rof_i);
+    _ce_shr.rof_i = -1;
+  }
+
+  {
+    c3_c pax_c[MAXPATHLEN];
+
+    if ( -1 == fcntl(fid_i, F_GETPATH, pax_c) ) {
+      fprintf(stderr, "loom: image path: %s\r\n", strerror(errno));
+      return -1;
+    }
+
+    if ( -1 == (rof_i = c3_open(pax_c, O_RDONLY)) ) {
+      fprintf(stderr, "loom: image open read-only: %s\r\n", strerror(errno));
+      return -1;
+    }
+  }
+
+  if (  fstat(rof_i, &rob_u)
+     || (rob_u.st_ino != buf_u.st_ino)
+     || (rob_u.st_dev != buf_u.st_dev) )
+  {
+    fprintf(stderr, "loom: image open read-only: another file\r\n");
+    close(rof_i);
+    return -1;
+  }
+
+  _ce_shr.rof_i = rof_i;
+  _ce_shr.ino_d = (c3_d)buf_u.st_ino;
+  _ce_shr.dev_d = (c3_d)buf_u.st_dev;
+
+  return rof_i;
+}
+
+/* _ce_image_mfd(): the descriptor to map the image open as [fid_i]
+**                  from: its read-only twin, to map shared; or [fid_i],
+**                  to map privately (no twin).
+*/
+static c3_i
+_ce_image_mfd(c3_i fid_i)
+{
+  c3_i rof_i;
+
+  if ( !_ce_shr.shr_d ) {
+    return fid_i;
+  }
+
+  if ( -1 == (rof_i = _ce_image_rof(fid_i)) ) {
+    fprintf(stderr, "loom: mapping the image privately\r\n");
+    return fid_i;
+  }
+
+  return rof_i;
+}
+
+/* _ce_shr_init(): the shared-page map, once the loom's size is known.
+*/
+static void
+_ce_shr_init(void)
+{
+  if ( !_ce_shr.shr_d ) {
+    _ce_shr.shr_d = c3_calloc(sizeof(c3_d) * (u3P.pag_w / u3a_chub_bits));
+  }
+}
+
+/* _ce_loom_unshare(): before loom page [pag_w] is made writable: if it is
+**                     mapped shared from the image, put it in anonymous
+**                     memory with what it holds, writable. 1: done; 0:
+**                     not such a page; -1: failed. in a fault handler:
+**                     no allocation.
+*/
+static c3_i
+_ce_loom_unshare(c3_w pag_w)
+{
+  static c3_y con_y[_ce_page];
+
+  if ( !_ce_shr_has(pag_w) ) {
+    return 0;
+  }
+
+  //  readable first: it may be the guard page
+  //
+  if ( 0 != mprotect(_ce_ptr(pag_w), _ce_page, PROT_READ) ) {
+    fprintf(stderr, "loom: unshare protect (%" PRIc3_w "): %s\r\n",
+                    pag_w, strerror(errno));
+    return -1;
+  }
+
+  memcpy(con_y, _ce_ptr(pag_w), _ce_page);
+
+  if ( MAP_FAILED == mmap(_ce_ptr(pag_w),
+                          _ce_page,
+                          (PROT_READ | PROT_WRITE),
+                          (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                          -1, 0) )
+  {
+    fprintf(stderr, "loom: unshare mmap (%" PRIc3_w "): %s\r\n",
+                    pag_w, strerror(errno));
+    return -1;
+  }
+
+  memcpy(_ce_ptr(pag_w), con_y, _ce_page);
+
+  _ce_shr_mark(pag_w, 1, 0);
+  _ce_shr.unf_w++;
+
+  return 1;
+}
+
+/* _ce_loom_unshare_past(): loom pages [pgs_w, old_w), past an image
+**                          shrunk to [pgs_w] pages, mapped anonymous where
+**                          they were shared. the file no longer holds them
+**                          (a read would fault), and what they held is
+**                          not kept: a save maps fresh memory over them.
+*/
+static void
+_ce_loom_unshare_past(c3_w pgs_w, c3_w old_w)
+{
+  c3_w i_w, j_w;
+
+  for ( i_w = pgs_w; i_w < old_w; i_w = j_w ) {
+    j_w = i_w + 1;
+
+    if ( !_ce_shr_has(i_w) ) {
+      continue;
+    }
+
+    while ( (j_w < old_w) && _ce_shr_has(j_w) ) {
+      j_w++;
+    }
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                            -1, 0) )
+    {
+      fprintf(stderr, "loom: unshare past (%" PRIc3_w " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, 0);
+  }
+}
+
+/* _ce_loom_privatize(): every page mapped shared from the image mapped
+**                       privately from it instead, so that the whole
+**                       loom can be made writable (u3e_yolo()).
+*/
+static void
+_ce_loom_privatize(void)
+{
+  c3_w i_w, j_w;
+
+  if ( !_ce_shr.shr_d ) {
+    return;
+  }
+
+  for ( i_w = 0; i_w < u3P.pag_w; i_w = j_w ) {
+    j_w = i_w + 1;
+
+    if ( !_ce_shr_has(i_w) ) {
+      continue;
+    }
+
+    while ( (j_w < u3P.pag_w) && _ce_shr_has(j_w) ) {
+      j_w++;
+    }
+
+    u3_assert( j_w <= u3P.img_u.pgs_w );
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            PROT_READ,
+                            (MAP_FIXED | MAP_PRIVATE),
+                            u3P.img_u.fid_i, (off_t)_ce_len(i_w)) )
+    {
+      fprintf(stderr, "loom: privatize (%" PRIc3_w " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, 0);
+  }
+}
+#elif !defined(U3_OS_windows)
+/* the image is mapped privately: no page is shared.
+*/
+static inline void
+_ce_shr_mark(c3_w pag_w, c3_w num_w, c3_t on_t)
+{
+}
+
+static inline c3_i
+_ce_image_mfd(c3_i fid_i)
+{
+  return fid_i;
+}
+#endif /* ifdef U3_OS_osx */
+
 #ifndef U3_OS_windows
+
 /* _ce_flaw_mmap(): remap non-guard page after fault.
 */
 static inline c3_i
@@ -1612,6 +2068,7 @@ _ce_flaw_mmap(c3_w pag_w)
   // restore contents of page
   //
   memcpy(_ce_ptr(pag_w), con_y, _ce_page);
+  _ce_shr_mark(pag_w, 1, 0);
 
   return 0;
 }
@@ -1622,6 +2079,16 @@ _ce_flaw_mmap(c3_w pag_w)
 static inline c3_i
 _ce_flaw_mprotect(c3_w pag_w)
 {
+#ifdef U3_OS_osx
+  {
+    c3_i ret_i = _ce_loom_unshare(pag_w);
+
+    if ( ret_i ) {
+      return ( 0 > ret_i ) ? 1 : 0;
+    }
+  }
+#endif
+
   if ( 0 != mprotect(_ce_ptr(pag_w), _ce_page, (PROT_READ | PROT_WRITE)) ) {
     fprintf(stderr, "loom: fault mprotect (%"PRIc3_w"): %s\r\n",
                      pag_w, strerror(errno));
@@ -1968,14 +2435,14 @@ _ce_patch_delete(void)
   }
 }
 
-/* _ce_patch_verify(): check patch data checksum.
+/* _ce_patch_verify(): check patch data checksum, at boot.
 */
 static c3_o
 _ce_patch_verify(u3_ce_patch* pat_u)
 {
   c3_w  pag_w;
   c3_h  has_h;
-  c3_y  buf_y[_ce_page];
+  c3_y* buf_y;
   c3_zs ret_zs;
 
   if ( U3P_VERLAT != pat_u->con_u->ver_h ) {
@@ -2000,14 +2467,18 @@ _ce_patch_verify(u3_ce_patch* pat_u)
     }
   }
 
+  buf_y = c3_malloc(_ce_len(_ce_patch_bat));
+
   //  XX check for sorted page numbers?
   //
-  for ( c3_z i_z = 0; i_z < pat_u->con_u->pgs_w; i_z++ ) {
-    pag_w = pat_u->con_u->mem_u[i_z].pag_w;
-    has_h = pat_u->con_u->mem_u[i_z].has_h;
+  //    read the patch a batch of pages at a time
+  //
+  for ( c3_z i_z = 0; i_z < pat_u->con_u->pgs_w; i_z += _ce_patch_bat ) {
+    c3_z num_z = c3_min(_ce_patch_bat, pat_u->con_u->pgs_w - i_z);
+    c3_z len_z = _ce_len(num_z);
 
-    if ( _ce_page !=
-         (ret_zs = pread(pat_u->mem_i, buf_y, _ce_page, _ce_len(i_z))) )
+    if ( (c3_zs)len_z !=
+         (ret_zs = pread(pat_u->mem_i, buf_y, len_z, _ce_len(i_z))) )
     {
       if ( 0 < ret_zs ) {
         fprintf(stderr, "loom: patch partial read: %"PRIc3_zs"\r\n", ret_zs);
@@ -2015,26 +2486,33 @@ _ce_patch_verify(u3_ce_patch* pat_u)
       else {
         fprintf(stderr, "loom: patch read: fail %s\r\n", strerror(errno));
       }
+      c3_free(buf_y);
       return c3n;
     }
 
-    {
-      c3_h nas_h = _ce_muk_page(buf_y);
+    for ( c3_z j_z = 0; j_z < num_z; j_z++ ) {
+      c3_h nas_h = _ce_muk_page(buf_y + _ce_len(j_z));
+
+      pag_w = pat_u->con_u->mem_u[i_z + j_z].pag_w;
+      has_h = pat_u->con_u->mem_u[i_z + j_z].has_h;
 
       if ( has_h != nas_h ) {
         fprintf(stderr, "loom: patch page (%"PRIc3_w") checksum fail: "
                         "have=0x%"PRIxc3_h", need=0x%"PRIxc3_h"\r\n",
                         pag_w, nas_h, has_h);
+        c3_free(buf_y);
         return c3n;
       }
 #if 0
       else {
-        u3l_log("verify: patch %"PRIc3_w"/%"PRIc3_z", %"PRIxc3_h"\r\n", pag_w, i_z, has_h);
+        u3l_log("verify: patch %"PRIc3_w"/%"PRIc3_z", %"PRIxc3_h"\r\n",
+                pag_w, i_z + j_z, has_h);
       }
 #endif
     }
   }
 
+  c3_free(buf_y);
   return c3y;
 }
 
@@ -2066,6 +2544,24 @@ _ce_patch_open(void)
 
   snprintf(ful_c, 8192, "%s/.urb/chk/control.bin", u3P.dir_c);
   if ( -1 == (ctl_i = c3_open(ful_c, O_RDWR)) ) {
+    //  no control file, no patch. but _ce_patch_delete() unlinks the
+    //  control file first: a crash between its two unlinks (or a
+    //  filesystem that only persisted the first) leaves the memory file
+    //  behind. it's useless without its control file, and it would fail
+    //  the exclusive create of the next patch, so remove it.
+    //
+    if ( ENOENT == errno ) {
+      snprintf(ful_c, 8192, "%s/.urb/chk/memory.bin", u3P.dir_c);
+
+      if ( !unlink(ful_c) ) {
+        fprintf(stderr, "loom: removed orphaned memory.bin\r\n");
+      }
+      else if ( ENOENT != errno ) {
+        fprintf(stderr, "loom: failed to remove orphaned memory.bin: %s\r\n",
+                        strerror(errno));
+      }
+    }
+
     return 0;
   }
 
@@ -2097,17 +2593,19 @@ _ce_patch_open(void)
   return pat_u;
 }
 
-/* _ce_patch_write_page(): write a page of patch memory.
+/* _ce_patch_write_pages(): write [num_w] gathered pages of patch memory,
+**                           the first of them patch page [pgc_w].
 */
 static void
-_ce_patch_write_page(u3_ce_patch* pat_u,
-                     c3_w         pgc_w,
-                     c3_w*        mem_w)
+_ce_patch_write_pages(u3_ce_patch*  pat_u,
+                      c3_w          pgc_w,
+                      struct iovec* vec_u,
+                      c3_w          num_w)
 {
   c3_zs ret_zs;
 
-  if ( _ce_page !=
-       (ret_zs = pwrite(pat_u->mem_i, mem_w, _ce_page, _ce_len(pgc_w))) )
+  if ( (c3_zs)_ce_len(num_w) !=
+       (ret_zs = pwritev(pat_u->mem_i, vec_u, num_w, _ce_len(pgc_w))) )
   {
     if ( 0 < ret_zs ) {
       fprintf(stderr, "loom: patch partial write: %"PRIc3_zs"\r\n", ret_zs);
@@ -2118,6 +2616,17 @@ _ce_patch_write_page(u3_ce_patch* pat_u,
     fprintf(stderr, "info: you probably have insufficient disk space");
     u3_assert(0);
   }
+}
+
+/* _ce_page_free(): yes iff [pag_w] is a free page of the home heap,
+**                  which starts at page [off_w].
+*/
+static inline c3_t
+_ce_page_free(c3_w pag_w, c3_w off_w)
+{
+  return (pag_w >= off_w)
+      && (u3R->hep.len_w > (pag_w - off_w))
+      && (u3a_free_pg == (u3to(u3_post, u3R->hep.pag_p))[pag_w - off_w]);
 }
 
 /* _ce_patch_count_page(): count a page, producing new counter.
@@ -2142,12 +2651,16 @@ _ce_patch_count_page(c3_w pag_w,
 }
 
 /* _ce_patch_save_page(): save a page, producing new page counter.
+**
+**   patch page [n] waits in vec_u[n % _ce_patch_bat]; a full vector is
+**   written here, and the caller writes what is left.
 */
 static c3_w
-_ce_patch_save_page(u3_ce_patch* pat_u,
-                    c3_w         pag_w,
-                    c3_w         off_w,
-                    c3_w         pgc_w)
+_ce_patch_save_page(u3_ce_patch*  pat_u,
+                    c3_w          pag_w,
+                    c3_w          off_w,
+                    c3_w          pgc_w,
+                    struct iovec* vec_u)
 {
   c3_w  blk_w = (pag_w >> u3a_chub_bits_log);
   c3_w  bit_w = (pag_w & (u3a_chub_bits-1));
@@ -2173,36 +2686,49 @@ _ce_patch_save_page(u3_ce_patch* pat_u,
     fprintf(stderr, "loom: save page %"PRIc3_w" %"PRIxc3_h"\r\n",
                     pag_w, pat_u->con_u->mem_u[pgc_w].has_h);
 #endif
-    _ce_patch_write_page(pat_u, pgc_w, mem_w);
+    vec_u[pgc_w % _ce_patch_bat].iov_base = mem_w;
+    vec_u[pgc_w % _ce_patch_bat].iov_len  = _ce_page;
 
     pgc_w += 1;
+
+    if ( !(pgc_w % _ce_patch_bat) ) {
+      _ce_patch_write_pages(pat_u, pgc_w - _ce_patch_bat,
+                            vec_u, _ce_patch_bat);
+    }
   }
   return pgc_w;
 }
 
-/* _ce_patch_compose(): make and write current patch.
+/* _ce_patch_count(): count the pages a patch of [max_w] pages holds:
+**                     the dirty ones that are not free.
 */
-static u3_ce_patch*
-_ce_patch_compose(c3_w max_w)
+static c3_w
+_ce_patch_count(c3_w max_w)
 {
   c3_w pgs_w = 0;
   c3_w off_w = u3R->rut_p >> u3a_page;
+  c3_w i_w;
 
-  /* Count dirty pages.
-  */
-  {
-    c3_w i_w;
-
-    for ( i_w = 0; i_w < max_w; i_w++ ) {
-      pgs_w = _ce_patch_count_page(i_w, off_w, pgs_w);
-    }
+  for ( i_w = 0; i_w < max_w; i_w++ ) {
+    pgs_w = _ce_patch_count_page(i_w, off_w, pgs_w);
   }
+
+  return pgs_w;
+}
+
+/* _ce_patch_compose(): make and write current patch, of [pgs_w] pages.
+*/
+static u3_ce_patch*
+_ce_patch_compose(c3_w max_w, c3_w pgs_w)
+{
+  c3_w off_w = u3R->rut_p >> u3a_page;
 
   if ( !pgs_w ) {
     return 0;
   }
   else {
     u3_ce_patch* pat_u = c3_malloc(sizeof(u3_ce_patch));
+    struct iovec vec_u[_ce_patch_bat];
     c3_w i_w, pgc_w;
     c3_z len_z;
 
@@ -2215,10 +2741,15 @@ _ce_patch_compose(c3_w max_w)
     pgc_w = 0;
 
     for ( i_w = 0; i_w < max_w; i_w++ ) {
-      pgc_w = _ce_patch_save_page(pat_u, i_w, off_w, pgc_w);
+      pgc_w = _ce_patch_save_page(pat_u, i_w, off_w, pgc_w, vec_u);
     }
 
     u3_assert( pgc_w == pgs_w );
+
+    if ( pgc_w % _ce_patch_bat ) {
+      _ce_patch_write_pages(pat_u, pgc_w - (pgc_w % _ce_patch_bat),
+                            vec_u, pgc_w % _ce_patch_bat);
+    }
 
     pat_u->con_u->tot_w = max_w;
     pat_u->con_u->pgs_w = pgc_w;
@@ -2303,6 +2834,7 @@ _ce_image_resize(u3e_image* img_u, c3_w pgs_w)
 static void
 _ce_patch_apply(u3_ce_patch* pat_u)
 {
+  c3_y* buf_y = c3_malloc(_ce_len(_ce_patch_bat));
   c3_zs ret_zs;
   c3_w     i_w;
 
@@ -2319,14 +2851,17 @@ _ce_patch_apply(u3_ce_patch* pat_u)
 
   c3_i fid_i = u3P.img_u.fid_i;
 
-  //  write patch pages into the appropriate image
+  //  write patch pages into the appropriate image: read the patch a
+  //  batch of pages at a time, and write each run of consecutive pages
+  //  in a batch with one call
   //
-  for ( i_w = 0; i_w < pat_u->con_u->pgs_w; i_w++ ) {
-    c3_w pag_w = pat_u->con_u->mem_u[i_w].pag_w;
-    c3_y buf_y[_ce_page];
-    c3_z off_z = _ce_len(pag_w);
+  for ( i_w = 0; i_w < pat_u->con_u->pgs_w; i_w += _ce_patch_bat ) {
+    u3e_line* lin_u = pat_u->con_u->mem_u + i_w;
+    c3_w      num_w = c3_min(_ce_patch_bat, pat_u->con_u->pgs_w - i_w);
+    c3_z      len_z = _ce_len(num_w);
+    c3_w  j_w, k_w;
 
-    if ( _ce_page != (ret_zs = read(pat_u->mem_i, buf_y, _ce_page)) ) {
+    if ( (c3_zs)len_z != (ret_zs = read(pat_u->mem_i, buf_y, len_z)) ) {
       if ( 0 < ret_zs ) {
         fprintf(stderr, "loom: patch apply partial read: %"PRIc3_zs"\r\n",
                         ret_zs);
@@ -2336,9 +2871,20 @@ _ce_patch_apply(u3_ce_patch* pat_u)
       }
       u3_assert(0);
     }
-    else {
-      if ( _ce_page !=
-           (ret_zs = pwrite(fid_i, buf_y, _ce_page, off_z)) )
+
+    for ( j_w = 0; j_w < num_w; j_w = k_w ) {
+      c3_w pag_w = lin_u[j_w].pag_w;
+
+      k_w = j_w + 1;
+
+      while ( (k_w < num_w) && (lin_u[k_w].pag_w == (pag_w + (k_w - j_w))) ) {
+        k_w++;
+      }
+
+      len_z = _ce_len(k_w - j_w);
+
+      if ( (c3_zs)len_z !=
+           (ret_zs = pwrite(fid_i, buf_y + _ce_len(j_w), len_z, _ce_len(pag_w))) )
       {
         if ( 0 < ret_zs ) {
           fprintf(stderr, "loom: patch apply partial write: %"PRIc3_zs"\r\n",
@@ -2350,10 +2896,297 @@ _ce_patch_apply(u3_ce_patch* pat_u)
         fprintf(stderr, "info: you probably have insufficient disk space");
         u3_assert(0);
       }
-    }
 #if 0
-    u3l_log("apply: %"PRIc3_w", %"PRIxc3_w"", pag_w, _ce_muk_page(buf_y));
+      u3l_log("apply: %"PRIc3_w"..%"PRIc3_w, pag_w, pag_w + (k_w - j_w) - 1);
 #endif
+    }
+  }
+
+  c3_free(buf_y);
+}
+
+/* _ce_pwrite_all(): write [len_z] bytes from [buf_v] to [fid_i] at
+**                   offset [off_d], all of them or fail.
+**
+**   a short write is retried for the rest, and an interrupted one again:
+**   if nothing more can be written, the next call says why. returns 0
+**   on success, else what failed: errno's text, or "no progress" for a
+**   write that took nothing.
+*/
+static const c3_c*
+_ce_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d)
+{
+  const c3_y* buf_y = buf_v;
+
+  while ( len_z ) {
+    c3_zs ret_zs = pwrite(fid_i, buf_y, len_z, (off_t)off_d);
+
+    if ( 0 < ret_zs ) {
+      buf_y += ret_zs;
+      off_d += ret_zs;
+      len_z -= ret_zs;
+    }
+    else if ( ret_zs && (EINTR == errno) ) {
+      continue;
+    }
+    else {
+      return ret_zs ? strerror(errno) : "no progress";
+    }
+  }
+
+  return 0;
+}
+
+/* _ce_fresh_fail(): report a fresh image that could not be written
+**                   ([err_c] is why), and remove what there is of it.
+*/
+static c3_o
+_ce_fresh_fail(const c3_c* cap_c,
+               const c3_c* err_c,
+               c3_i        fid_i,
+               const c3_c* new_c)
+{
+  fprintf(stderr, "loom: fresh image %s: %s; saving with a patch\r\n",
+                  cap_c, err_c);
+
+  if ( -1 != fid_i ) {
+    close(fid_i);
+  }
+
+  if ( c3_unlink(new_c) && (ENOENT != errno) ) {
+    fprintf(stderr, "loom: failed to delete %s: %s\r\n",
+                    new_c, strerror(errno));
+  }
+
+  return c3n;
+}
+
+/* _ce_fresh_paths(): the image's directory, its name and its new file's.
+*/
+static void
+_ce_fresh_paths(c3_c dir_c[8193], c3_c old_c[8193 + 16], c3_c new_c[8193 + 16])
+{
+  snprintf(dir_c, 8193, "%s/.urb/chk", u3P.dir_c);
+  snprintf(old_c, 8193 + 16, "%s/%s.bin", dir_c, u3P.img_u.nam_c);
+  snprintf(new_c, 8193 + 16, "%s/%s.bin.new", dir_c, u3P.img_u.nam_c);
+}
+
+/* _ce_fresh_write(): write the first [tot_w] pages of the loom to the
+**                    new file [new_c], and sync it. produces the file,
+**                    open; or -1: it could not be written or synced, it
+**                    is gone, and the image is as it was.
+**
+**   free pages are not written. where the filesystem makes a hole of an
+**   unwritten range they are holes, and elsewhere (ntfs, unless the file
+**   is marked sparse) zeros; a patch leaves what the image had. their
+**   contents are never read.
+*/
+static c3_i
+_ce_fresh_write(c3_w tot_w, const c3_c* new_c)
+{
+  c3_w  off_w = u3R->rut_p >> u3a_page;
+  c3_w  i_w, j_w;
+  c3_i  fid_i;
+
+  if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
+    _ce_fresh_fail("open", strerror(errno), fid_i, new_c);
+    return -1;
+  }
+
+#ifdef U3_OS_windows
+  if ( u3_wnd_truncate(fid_i, (c3_d)_ce_len(tot_w)) ) {
+    _ce_fresh_fail("truncate", "failed", fid_i, new_c);
+    return -1;
+  }
+#else
+  if ( ftruncate(fid_i, (off_t)_ce_len(tot_w)) ) {
+    _ce_fresh_fail("truncate", strerror(errno), fid_i, new_c);
+    return -1;
+  }
+#endif
+
+  //  write each run of pages that are not free, a batch at most per call
+  //
+  for ( i_w = 0; i_w < tot_w; i_w = j_w ) {
+    const c3_c* err_c;
+    c3_z        len_z;
+
+    if ( _ce_page_free(i_w, off_w) ) {
+      j_w = i_w + 1;
+      continue;
+    }
+
+    for ( j_w = i_w + 1;
+          (j_w < tot_w) && ((j_w - i_w) < _ce_patch_bat)
+                        && !_ce_page_free(j_w, off_w);
+          j_w++ )
+    {}
+
+    len_z = _ce_len(j_w - i_w);
+
+    if ( (err_c = _ce_pwrite_all(fid_i, _ce_ptr(i_w), len_z, _ce_len(i_w))) ) {
+      _ce_fresh_fail("write", err_c, fid_i, new_c);
+      return -1;
+    }
+  }
+
+  if ( -1 == c3_sync(fid_i) ) {
+    _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
+    return -1;
+  }
+
+  return fid_i;
+}
+
+#ifndef U3_OS_windows
+/* _ce_image_fresh(): write the first [tot_w] pages of the loom to a new
+**                    file, and put it in the image's place.
+**
+**   c3n: the new file could not be written, synced or renamed. it is
+**   gone, the image is as it was, and the caller saves with a patch.
+**   after the rename nothing is recoverable here: the image is the new
+**   one, and a directory that can't be synced is fatal, as an image
+**   that can't be synced is after a patch.
+*/
+static c3_o
+_ce_image_fresh(c3_w tot_w)
+{
+  c3_c  dir_c[8193];
+  c3_c  old_c[8193 + 16];
+  c3_c  new_c[8193 + 16];
+  c3_i  fid_i, dir_i;
+
+  _ce_fresh_paths(dir_c, old_c, new_c);
+
+  if ( -1 == (fid_i = _ce_fresh_write(tot_w, new_c)) ) {
+    return c3n;
+  }
+
+  if ( c3_rename(new_c, old_c) ) {
+    return _ce_fresh_fail("rename", strerror(errno), fid_i, new_c);
+  }
+
+  //  the image is the new file from here on
+  //
+  if ( -1 == (dir_i = c3_open(dir_c, O_RDONLY)) ) {
+    fprintf(stderr, "loom: fresh image: open %s: %s\r\n",
+                    dir_c, strerror(errno));
+    u3_assert(!"loom: image directory open");
+  }
+
+  if ( -1 == c3_sync(dir_i) ) {
+    fprintf(stderr, "loom: fresh image: sync %s: %s\r\n",
+                    dir_c, strerror(errno));
+    u3_assert(!"loom: image directory sync");
+  }
+
+  close(dir_i);
+  close(u3P.img_u.fid_i);
+
+  u3P.img_u.fid_i = fid_i;
+  u3P.img_u.pgs_w = tot_w;
+
+  return c3y;
+}
+#else /* ifndef U3_OS_windows */
+/* _ce_fresh_tries, _ce_fresh_wait: how often the new image is moved into
+**   place before the save gives up, and the milliseconds between tries.
+**   another process (a scanner, an indexer) may hold either file open
+**   for a moment, and the move fails while it does.
+*/
+#define _ce_fresh_tries   50
+#define _ce_fresh_wait    100
+
+/* _ce_fresh_move(): [new_c], whole and synced, takes the name [old_c],
+**                   durably. c3n: it could not, and GetLastError() says
+**                   why.
+**
+**   there is no directory to sync: MOVEFILE_WRITE_THROUGH returns when
+**   the move is on disk.
+*/
+static c3_o
+_ce_fresh_move(const c3_c* new_c, const c3_c* old_c)
+{
+  return MoveFileExA(new_c, old_c,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+         ? c3y : c3n;
+}
+
+/* _ce_fresh_swap(): the new file [new_c], open as [fid_i], whole and
+**                   synced, takes the image's place.
+**
+**   windows won't replace a file that is mapped or open, so the view
+**   and both handles go first. the view takes the loom with it
+**   (u3_wnd_loom_unmapf()): from there on the state is in the new file
+**   alone, a patch can no longer be composed, and a move that fails is
+**   fatal. the old image is whole and still has its name, so the next
+**   boot loads it, removes the new file and replays.
+*/
+static void
+_ce_fresh_swap(c3_i fid_i, c3_w tot_w, const c3_c* new_c, const c3_c* old_c)
+{
+  c3_w  try_w;
+  DWORD err_u = 0;
+
+  close(fid_i);
+
+  if ( !(u3C.wag_h & u3o_no_demand) ) {
+    u3_assert( c3y == u3_wnd_loom_unmapf() );
+  }
+
+  if ( -1 != u3P.img_u.fid_i ) {
+    close(u3P.img_u.fid_i);
+    u3P.img_u.fid_i = -1;
+  }
+
+  for ( try_w = 0; try_w < _ce_fresh_tries; try_w++ ) {
+    if ( c3y == _ce_fresh_move(new_c, old_c) ) {
+      break;
+    }
+
+    err_u = GetLastError();
+    Sleep(_ce_fresh_wait);
+  }
+
+  if ( _ce_fresh_tries == try_w ) {
+    fprintf(stderr, "loom: fresh image: move %s: error %lu\r\n",
+                    new_c, (unsigned long)err_u);
+    u3_assert(!"loom: image move");
+  }
+
+  if ( -1 == (u3P.img_u.fid_i = c3_open(old_c, O_RDWR, 0666)) ) {
+    fprintf(stderr, "loom: image reopen %s: %s\r\n", old_c, strerror(errno));
+    u3_assert(0);
+  }
+
+  u3P.img_u.pgs_w = tot_w;
+}
+#endif /* ifndef U3_OS_windows */
+
+/* _ce_fresh_tally(): count the dirty pages of the first [tot_w], as a
+**                    patch would have: [sip_w] gets the free ones, the
+**                    rest go to the measurement.
+*/
+static void
+_ce_fresh_tally(c3_w tot_w, c3_w* sip_w)
+{
+  c3_w off_w = u3R->rut_p >> u3a_page;
+  c3_w i_w;
+
+  *sip_w = 0;
+
+  for ( i_w = 0; i_w < tot_w; i_w++ ) {
+    c3_w blk_w = (i_w >> u3a_chub_bits_log);
+    c3_w bit_w = (i_w & (u3a_chub_bits-1));
+
+    if ( u3P.dit_d[blk_w] & ((c3_d)1 << bit_w) ) {
+      if ( _ce_page_free(i_w, off_w) ) {
+        *sip_w += 1;
+      }
+      else {
+        _ce_meas_page(i_w);
+      }
+    }
   }
 }
 
@@ -2432,6 +3265,10 @@ _ce_loom_protect(c3_w pgs_w, c3_w old_w)
   if ( old_w > pgs_w ) {
     dif_w = old_w - pgs_w;
 
+#ifdef U3_OS_osx
+    _ce_loom_unshare_past(pgs_w, old_w);
+#endif
+
     if ( 0 != mprotect(_ce_ptr(pgs_w),
                        _ce_len(dif_w),
                        (PROT_READ | PROT_WRITE)) )
@@ -2472,6 +3309,8 @@ _ce_loom_mapf_ephemeral(void)
                     u3P.pag_w, strerror(errno));
     u3_assert(0);
   }
+
+  _ce_shr_mark(0, u3P.pag_w, 0);
 }
 #endif /* ifndef U3_OS_windows */
 
@@ -2588,66 +3427,174 @@ _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
   _ce_loom_track(pgs_w, u3P.pag_w - pgs_w);
 }
 #else
+/* _ce_kep: the last save, if it kept the loom's mapping: the runs of
+**          pages mapped again, and their pages.
+*/
+static struct {
+  c3_w run_w;
+  c3_w rem_w;
+} _ce_kep;
+
+/* _ce_loom_mapf_past(): loom pages [pgs_w, old_w), past an image a
+**                       save shrank to [pgs_w] pages: anonymous, or the
+**                       ephemeral file, writable. the count of them.
+*/
+static c3_w
+_ce_loom_mapf_past(c3_w pgs_w, c3_w old_w)
+{
+  c3_w dif_w;
+
+  //  past the image: anonymous, or the ephemeral file
+  //
+  _ce_shr_mark(pgs_w, u3P.pag_w - pgs_w, 0);
+
+  if ( old_w <= pgs_w ) {
+    return 0;
+  }
+
+  dif_w = old_w - pgs_w;
+
+  if ( u3C.wag_h & u3o_swap ) {
+    if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
+                            _ce_len(dif_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_FIXED | MAP_SHARED),
+                            u3P.eph_i, _ce_len(pgs_w)) )
+    {
+      fprintf(stderr, "loom: ephemeral mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
+                      pgs_w, old_w, strerror(errno));
+      u3_assert(0);
+    }
+  }
+  else {
+    if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
+                            _ce_len(dif_w),
+                            (PROT_READ | PROT_WRITE),
+                            (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
+                            -1, 0) )
+    {
+      fprintf(stderr, "loom: anonymous mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
+                      pgs_w, old_w, strerror(errno));
+      u3_assert(0);
+    }
+  }
+
+#ifdef U3_GUARD_PAGE
+  //  protect guard page if clobbered
+  //
+  //    NB: < pgs_w is precluded by assertion in u3e_save()
+  //
+  if ( u3P.gar_w < old_w ) {
+    fprintf(stderr, "loom: guard on remap\r\n");
+    u3_assert( !_ce_ward_protect() );
+  }
+#endif
+
+  return dif_w;
+}
+
 /* _ce_loom_mapf(): map [pgs_w] of [fid_i] into the bottom of memory
 **                        (and ephemeralize [old_w - pgs_w] after if needed).
 */
 static void
 _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w)
 {
-  c3_w dif_w = 0;
+  c3_w dif_w;
 
   if ( pgs_w ) {
+    c3_i mfd_i = _ce_image_mfd(fid_i);
+    c3_t shr_t = (mfd_i != fid_i);
+
     if ( MAP_FAILED == mmap(_ce_ptr(0),
                             _ce_len(pgs_w),
                             PROT_READ,
-                            (MAP_FIXED | MAP_PRIVATE),
-                            fid_i, 0) )
+                            (MAP_FIXED | (shr_t ? MAP_SHARED : MAP_PRIVATE)),
+                            mfd_i, 0) )
     {
       fprintf(stderr, "loom: file-backed mmap failed (%"PRIc3_w" pages): %s\r\n",
                       pgs_w, strerror(errno));
       u3_assert(0);
     }
+
+    _ce_shr_mark(0, pgs_w, shr_t);
   }
 
-  if ( old_w > pgs_w ) {
-    dif_w = old_w - pgs_w;
+  dif_w = _ce_loom_mapf_past(pgs_w, old_w);
 
-    if ( u3C.wag_h & u3o_swap ) {
-      if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
-                              _ce_len(dif_w),
-                              (PROT_READ | PROT_WRITE),
-                              (MAP_FIXED | MAP_SHARED),
-                              u3P.eph_i, _ce_len(pgs_w)) )
-      {
-        fprintf(stderr, "loom: ephemeral mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
-                        pgs_w, old_w, strerror(errno));
-        u3_assert(0);
-      }
-    }
-    else {
-      if ( MAP_FAILED == mmap(_ce_ptr(pgs_w),
-                              _ce_len(dif_w),
-                              (PROT_READ | PROT_WRITE),
-                              (MAP_ANON | MAP_FIXED | MAP_PRIVATE),
-                              -1, 0) )
-      {
-        fprintf(stderr, "loom: anonymous mmap failed (%"PRIc3_w" pages, %"PRIc3_w" old): %s\r\n",
-                        pgs_w, old_w, strerror(errno));
-        u3_assert(0);
-      }
+  _ce_loom_track(pgs_w, dif_w);
+}
+
+/* _ce_loom_mapf_dirty(): after a patch of [fid_i]'s first [pgs_w]
+**                        pages is applied: map the dirty ones among them
+**                        from the image again, read-only, and leave the
+**                        rest of the mapping as it is (then as
+**                        _ce_loom_mapf() past the image).
+**
+**   a clean page of the image is mapped from it already, read-only, and
+**   the patch didn't write it. a dirty one is anonymous memory (copied
+**   out of a shared mapping, or a private mapping's own copy, or past
+**   the image before this save), the ephemeral file's, or, after
+**   u3e_yolo(), a private mapping's page: each now matches the image
+**   but for free pages, which a patch skips, and is mapped from it as a
+**   save that maps the whole image would. so the loom keeps its
+**   resident pages, and a save no longer drops them all for the ship to
+**   fault back.
+**
+**   the image must be the file the loom maps: after a fresh image (a
+**   new file), _ce_loom_mapf().
+*/
+static void
+_ce_loom_mapf_dirty(c3_i fid_i, c3_w pgs_w, c3_w old_w)
+{
+  c3_i mfd_i = _ce_image_mfd(fid_i);
+  c3_t shr_t = (mfd_i != fid_i);
+  c3_w i_w, j_w, dif_w;
+
+  _ce_kep.run_w = 0;
+  _ce_kep.rem_w = 0;
+
+  for ( i_w = 0; i_w < pgs_w; i_w = j_w ) {
+    c3_w blk_w = i_w >> u3a_chub_bits_log;
+    c3_w bit_w = i_w & (u3a_chub_bits-1);
+
+    //  a whole word of clean pages at once
+    //
+    if ( !bit_w && !u3P.dit_d[blk_w] ) {
+      j_w = i_w + u3a_chub_bits;
+      continue;
     }
 
-#ifdef U3_GUARD_PAGE
-    //  protect guard page if clobbered
-    //
-    //    NB: < pgs_w is precluded by assertion in u3e_save()
-    //
-    if ( u3P.gar_w < old_w ) {
-      fprintf(stderr, "loom: guard on remap\r\n");
-      u3_assert( !_ce_ward_protect() );
+    j_w = i_w + 1;
+
+    if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w)) ) {
+      continue;
     }
-#endif
+
+    while (  (j_w < pgs_w)
+          && (u3P.dit_d[j_w >> u3a_chub_bits_log]
+              & ((c3_d)1 << (j_w & (u3a_chub_bits-1)))) )
+    {
+      j_w++;
+    }
+
+    if ( MAP_FAILED == mmap(_ce_ptr(i_w),
+                            _ce_len(j_w - i_w),
+                            PROT_READ,
+                            (MAP_FIXED | (shr_t ? MAP_SHARED : MAP_PRIVATE)),
+                            mfd_i, (off_t)_ce_len(i_w)) )
+    {
+      fprintf(stderr, "loom: file-backed mmap failed (%" PRIc3_w
+                      " pages at %" PRIc3_w "): %s\r\n",
+                      j_w - i_w, i_w, strerror(errno));
+      u3_assert(0);
+    }
+
+    _ce_shr_mark(i_w, j_w - i_w, shr_t);
+    _ce_kep.run_w++;
+    _ce_kep.rem_w += j_w - i_w;
   }
+
+  dif_w = _ce_loom_mapf_past(pgs_w, old_w);
 
   _ce_loom_track(pgs_w, dif_w);
 }
@@ -2844,33 +3791,149 @@ u3e_backup(c3_c* pux_c, c3_c* pax_c, c3_o ovw_o)
   return c3y;
 }
 
+/* _ce_save_patch(): save [pgs_w] dirty pages of the first [max_w] with
+**                   a patch: write it, sync it, apply it to the image
+**                   and sync that. [sip_w] gets the count of
+**                   dirty free pages, which are skipped.
+*/
+static void
+_ce_save_patch(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
+{
+  u3_ce_patch* pat_u = _ce_patch_compose(max_w, pgs_w);
+
+  if ( u3C.wag_h & u3o_verbose ) {
+    fprintf(stderr, "sync: skipped %" PRIc3_w " free", pat_u->sip_w);
+    u3a_print_memory(stderr, " pages", pat_u->sip_w << u3a_page);
+  }
+
+  //  attempt to avoid propagating anything insane to disk
+  //
+  u3a_loom_sane();
+
+  if ( u3C.wag_h & u3o_verbose ) {
+    u3a_print_memory(stderr, "sync: save", pat_u->con_u->pgs_w << u3a_page);
+  }
+
+  //  the patch is not read back here: that read comes from the page
+  //  cache, not the disk. boot checks a patch it finds
+  //  (_ce_patch_open()), which is what tells a whole patch from one
+  //  that a crash cut short.
+  //
+  _ce_patch_sync(pat_u);
+
+#ifdef U3_SNAPSHOT_VALIDATION
+  //  check that clean pages are correct
+  //
+  u3_assert( c3y == _ce_loom_fine() );
+#endif
+
+  //  the image cannot be resized or rewritten while mapped
+  //
+  _ce_loom_unmapf();
+
+  _ce_patch_apply(pat_u);
+
+  u3_assert( c3y == _ce_image_sync(&u3P.img_u) );
+
+  *sip_w = pat_u->sip_w;
+
+  _ce_patch_free(pat_u);
+  _ce_patch_delete();
+}
+
+/* _ce_save_fresh(): save the first [max_w] pages, [pgs_w] of them dirty,
+**                   as a fresh image. c3n: nothing was saved, and the
+**                   image is as it was.
+**
+**   windows: the image can't be replaced while it is mapped or open,
+**   and dropping the view drops the loom. so the dirty pages are
+**   counted while the loom is there, and once the new file is whole
+**   and synced there is no way back to a patch: see _ce_fresh_swap().
+*/
+static c3_o
+_ce_save_fresh(c3_w max_w, c3_w pgs_w, c3_w* sip_w)
+{
+  //  attempt to avoid propagating anything insane to disk
+  //
+  u3a_loom_sane();
+
+#ifdef U3_SNAPSHOT_VALIDATION
+  //  check that clean pages are correct
+  //
+  u3_assert( c3y == _ce_loom_fine() );
+#endif
+
+#ifdef U3_OS_windows
+  {
+    c3_c dir_c[8193];
+    c3_c old_c[8193 + 16];
+    c3_c new_c[8193 + 16];
+    c3_i fid_i;
+
+    _ce_fresh_paths(dir_c, old_c, new_c);
+
+    if ( -1 == (fid_i = _ce_fresh_write(max_w, new_c)) ) {
+      return c3n;
+    }
+
+    _ce_fresh_tally(max_w, sip_w);
+    _ce_fresh_swap(fid_i, max_w, new_c, old_c);
+  }
+#else
+  if ( c3n == _ce_image_fresh(max_w) ) {
+    return c3n;
+  }
+
+  _ce_fresh_tally(max_w, sip_w);
+#endif
+
+  if ( u3C.wag_h & u3o_verbose ) {
+    fprintf(stderr, "sync: skipped %" PRIc3_w " free", *sip_w);
+    u3a_print_memory(stderr, " pages", *sip_w << u3a_page);
+    u3a_print_memory(stderr, "sync: save (fresh image)", pgs_w << u3a_page);
+  }
+
+  return c3y;
+}
+
 /*
   u3e_save(): save current changes.
 
   If we are in dry-run mode, do nothing.
 
-  First, call `_ce_patch_compose` to write all dirty pages to disk and
-  clear protection and dirty bits. If there were no dirty pages to write,
-  then we're done.
+  Count the dirty pages; if there are none, we're done.
 
-  - Sync the patch files to disk.
-  - Verify the patch (because why not?)
+  If at least one page in `_ce_fresh_part` is dirty, write the whole
+  loom below [low_p] to a new file, sync it, rename it over the image
+  and sync the directory (`_ce_save_fresh`). A crash leaves the old
+  image or the new one, never a mix. (On windows the image's view and
+  handles go before the new file is moved into place, and the loom
+  with them: see `_ce_fresh_swap`.)
+
+  Otherwise, or if the new file can't be written (`_ce_save_patch`):
+
+  - Write all dirty pages to a patch, and sync the patch files to disk.
   - Write the patch data into the image file (This is idempotent.).
   - Sync the image file.
   - Delete the patchfile and free it.
 
-  Once we've written the dirty pages to disk (and have reset their dirty bits
-  and protection flags), we *could* handle the rest of the checkpointing
-  process in a separate thread, but we'd need to wait until that finishes
-  before we try to make another snapshot.
+  Then reset the pages' dirty bits and protection flags. After a patch
+  the loom keeps its mapping, and only the pages the patch wrote are
+  mapped from the image again (`_ce_loom_mapf_dirty`), so the pages the
+  ship uses stay resident; after a fresh image (a new file), or on
+  windows, the whole image is mapped again.
+
+  Once we've written the dirty pages to disk, we *could* handle the rest
+  of the checkpointing process in a separate thread, but we'd need to
+  wait until that finishes before we try to make another snapshot.
 */
 void
 u3e_save(u3_post low_p, u3_post hig_p)
 {
-  u3_ce_patch* pat_u;
   c3_w old_w = u3P.img_u.pgs_w;
   c3_w sav_w, sip_w;
   c3_d bef_d;
+  c3_t kep_t = 0;
 
   if ( u3C.wag_h & u3o_dryrun ) {
     return;
@@ -2890,49 +3953,39 @@ u3e_save(u3_post low_p, u3_post hig_p)
 
     u3_assert( (u3P.gar_w > nop_w) && (u3P.gar_w < sop_w) );
 
-    if ( !(pat_u = _ce_patch_compose(nor_w)) ) {
+    if ( !(sav_w = _ce_patch_count(nor_w)) ) {
       return;
+    }
+
+    //  when much of the image is dirty, write all of it to a new file
+    //  and rename that into place: no patch to write, read back and
+    //  apply. if that fails before the rename, the image is untouched,
+    //  and a patch saves instead.
+    //
+    if (  (((c3_d)sav_w * _ce_fresh_part) < nor_w)
+       || (c3n == _ce_save_fresh(nor_w, sav_w, &sip_w)) )
+    {
+      _ce_save_patch(nor_w, sav_w, &sip_w);
+
+      //  the loom maps the same file: keep the mapping, but for the
+      //  pages the patch wrote (windows drops the view to apply it)
+      //
+#ifndef U3_OS_windows
+      kep_t = !(u3C.wag_h & u3o_no_demand);
+#endif
     }
   }
 
-  if ( u3C.wag_h & u3o_verbose ) {
-    fprintf(stderr, "sync: skipped %" PRIc3_w " free", pat_u->sip_w);
-    u3a_print_memory(stderr, " pages", pat_u->sip_w << u3a_page);
-  }
-
-  //  attempt to avoid propagating anything insane to disk
+#ifndef U3_OS_windows
+  //  before the dirty bits are reset (and checked, below)
   //
-  u3a_loom_sane();
+  _ce_kep.run_w = 0;
+  _ce_kep.rem_w = 0;
 
-  if ( u3C.wag_h & u3o_verbose ) {
-    u3a_print_memory(stderr, "sync: save", pat_u->con_u->pgs_w << u3a_page);
+  if ( kep_t ) {
+    _ce_loom_mapf_dirty(u3P.img_u.fid_i, u3P.img_u.pgs_w, old_w);
   }
-
-  _ce_patch_sync(pat_u);
-
-  if ( c3n == _ce_patch_verify(pat_u) ) {
-    u3_assert(!"loom: save failed");
-  }
-
-#ifdef U3_SNAPSHOT_VALIDATION
-  //  check that clean pages are correct
-  //
-  u3_assert( c3y == _ce_loom_fine() );
 #endif
-
-  //  the image cannot be resized or rewritten while mapped
-  //
-  _ce_loom_unmapf();
-
-  _ce_patch_apply(pat_u);
-
-  u3_assert( c3y == _ce_image_sync(&u3P.img_u) );
-
-  sav_w = pat_u->con_u->pgs_w;
-  sip_w = pat_u->sip_w;
-
-  _ce_patch_free(pat_u);
-  _ce_patch_delete();
 
 #ifdef U3_SNAPSHOT_VALIDATION
   {
@@ -2958,11 +4011,41 @@ u3e_save(u3_post low_p, u3_post hig_p)
     _ce_loom_protect(u3P.img_u.pgs_w, old_w);
 #endif
   }
-  else {
+  else if ( !kep_t ) {
     _ce_loom_mapf(u3P.img_u.fid_i, u3P.img_u.pgs_w, old_w);
   }
 
+#ifndef U3_OS_windows
+  if ( _ce_meas.on_t ) {
+#ifdef U3_OS_osx
+    _ce_meas.map_d[0] = ( -1 != _ce_shr.rof_i );
+    _ce_meas.map_d[2] = _ce_shr.unf_w;
+#endif
+    _ce_meas.map_d[1] = kep_t;
+    _ce_meas.map_d[3] = _ce_kep.run_w;
+    _ce_meas.map_d[4] = _ce_kep.rem_w;
+  }
+#endif
+
   _ce_meas_save(sav_w, sip_w, bef_d);
+
+#ifdef U3_OS_osx
+  if ( u3C.wag_h & u3o_verbose ) {
+    fprintf(stderr, "sync: %" PRIc3_w " shared pages copied out\r\n",
+                    _ce_shr.unf_w);
+  }
+  _ce_shr.unf_w = 0;
+#endif
+
+#ifndef U3_OS_windows
+  if ( u3C.wag_h & u3o_verbose ) {
+    if ( kep_t ) {
+      fprintf(stderr, "sync: mapping kept, %" PRIc3_w " pages mapped"
+                      " again in %" PRIc3_w " runs\r\n",
+                      _ce_kep.rem_w, _ce_kep.run_w);
+    }
+  }
+#endif
 
   u3e_toss(low_p, hig_p);
 }
@@ -2996,6 +4079,127 @@ u3e_toss(u3_post low_p, u3_post hig_p)
   c3_w sou_w = u3P.pag_w - (hig_p >> u3a_page);
 
   _ce_toss_pages(nor_w, sou_w);
+}
+
+#ifdef U3_OS_osx
+/* _ce_ahead: the image read-ahead's thread.
+*/
+static struct {
+  c3_i fid_i;                           //  a dup() of the image
+  c3_d len_d;                           //  bytes to read
+  c3_d beg_d;                           //  start, u3e_measure_ms()
+} _ce_ahead_u;
+
+/* _ce_image_ahead_main(): read the image's bytes in order, and drop them.
+*/
+static void*
+_ce_image_ahead_main(void* arg_v)
+{
+  c3_z  win_z = (c3_z)8 << 20;
+  c3_y* buf_y = malloc(win_z);
+  c3_d  off_d = 0;
+  c3_i  err_i = 0;
+
+  if ( !buf_y ) {
+    err_i = ENOMEM;
+  }
+  else {
+    while ( off_d < _ce_ahead_u.len_d ) {
+      c3_z    red_z = (c3_z)c3_min((c3_d)win_z, _ce_ahead_u.len_d - off_d);
+      ssize_t ret_i = pread(_ce_ahead_u.fid_i, buf_y, red_z, (off_t)off_d);
+
+      if ( 0 > ret_i ) {
+        if ( EINTR == errno ) continue;
+        err_i = errno;
+        break;
+      }
+      else if ( 0 == ret_i ) {
+        break;
+      }
+
+      off_d += (c3_d)ret_i;
+    }
+
+    free(buf_y);
+  }
+
+  close(_ce_ahead_u.fid_i);
+
+  if ( err_i ) {
+    fprintf(stderr, "boot: read-ahead stopped after %" PRIu64 " MB: %s\r\n",
+                    off_d >> 20, strerror(err_i));
+  }
+  else {
+    fprintf(stderr, "boot: read ahead %" PRIu64 " MB in %" PRIu64 " ms\r\n",
+                    off_d >> 20, u3e_measure_ms() - _ce_ahead_u.beg_d);
+  }
+
+  return 0;
+}
+#endif
+
+/* _ce_image_ahead(): read the image into the page cache ahead of the
+**   loom's faults on its mapping, for an offline operation that reads
+**   every live page (u3o_read_ahead).
+**
+**   on macOS, the advisory calls read synchronously (madvise(MADV_WILLNEED)
+**   on the mapping) or take most of the read's time on the caller's thread
+**   (fcntl(F_RDADVISE)), so a detached thread pread()s the file through a
+**   descriptor of its own. it touches no loom memory, and blocks every
+**   signal, whose handlers belong to the main thread. elsewhere on POSIX,
+**   posix_fadvise() starts the reads and returns. on Windows, nothing.
+**
+**   the read-ahead is a hint: a failure is logged, and the operation
+**   pages the image in through its faults, as it would without it.
+*/
+static void
+_ce_image_ahead(void)
+{
+#if defined(U3_OS_osx)
+  sigset_t  all_u, old_u;
+  pthread_t thr_u;
+  c3_i      ret_i;
+
+  _ce_ahead_u.len_d = (c3_d)_ce_len(u3P.img_u.pgs_w);
+  _ce_ahead_u.beg_d = u3e_measure_ms();
+
+  if ( -1 == (_ce_ahead_u.fid_i = dup(u3P.img_u.fid_i)) ) {
+    fprintf(stderr, "boot: read-ahead: dup: %s\r\n", strerror(errno));
+    return;
+  }
+
+  sigfillset(&all_u);
+
+  if ( (ret_i = pthread_sigmask(SIG_SETMASK, &all_u, &old_u)) ) {
+    fprintf(stderr, "boot: read-ahead: mask: %s\r\n", strerror(ret_i));
+    close(_ce_ahead_u.fid_i);
+    return;
+  }
+
+  ret_i = pthread_create(&thr_u, 0, _ce_image_ahead_main, 0);
+
+  {
+    c3_i rez_i = pthread_sigmask(SIG_SETMASK, &old_u, 0);
+    //  restoring the mask we read cannot fail
+    //
+    u3_assert( !rez_i );
+  }
+
+  if ( ret_i ) {
+    fprintf(stderr, "boot: read-ahead: thread: %s\r\n", strerror(ret_i));
+    close(_ce_ahead_u.fid_i);
+    return;
+  }
+
+  pthread_detach(thr_u);
+#elif !defined(U3_OS_windows)
+  c3_i ret_i = posix_fadvise(u3P.img_u.fid_i, 0,
+                             (off_t)_ce_len(u3P.img_u.pgs_w),
+                             POSIX_FADV_WILLNEED);
+  if ( ret_i ) {
+    fprintf(stderr, "boot: read-ahead: advise: %s\r\n", strerror(ret_i));
+  }
+#endif
 }
 
 /* u3e_live(): start the checkpointing system.
@@ -3037,6 +4241,9 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
   u3P.img_u.nam_c = "image";
   u3P.pag_w = u3C.wor_i >> u3a_page;
   u3P.dit_d = calloc(u3P.pag_w / u3a_chub_bits, sizeof(c3_d));
+#ifdef U3_OS_osx
+  _ce_shr_init();
+#endif
 
   //  XX review dryrun requirements, enable or remove
   //
@@ -3068,6 +4275,47 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
     //
     c3_c chk_c[8193];
     snprintf(chk_c, 8193, "%s/.urb/chk", u3P.dir_c);
+
+    //  a fresh image that a save did not finish (it is renamed over
+    //  the image when it is whole and synced) is not the image
+    //
+    {
+      c3_c new_c[8193 + 16];
+
+      snprintf(new_c, sizeof(new_c), "%s/%s.bin.new", chk_c, u3P.img_u.nam_c);
+
+#ifdef U3_OS_windows
+      //  the move that replaces the image is not known to be atomic
+      //  across a crash. if the image has no file and the new one is
+      //  there, the move had begun, so the new file was whole and
+      //  synced (_ce_fresh_swap()): finish the move. it is the only
+      //  copy of that state, so it is not removed if that fails.
+      //
+      {
+        c3_c old_c[8193 + 16];
+
+        snprintf(old_c, sizeof(old_c), "%s/%s.bin", chk_c, u3P.img_u.nam_c);
+
+        if ( (0 != access(old_c, F_OK)) && (0 == access(new_c, F_OK)) ) {
+          if ( c3n == _ce_fresh_move(new_c, old_c) ) {
+            fprintf(stderr, "boot: no image, and %s can't take its place:"
+                            " error %lu\r\n",
+                            new_c, (unsigned long)GetLastError());
+            exit(1);
+          }
+          fprintf(stderr, "boot: finished the save of a fresh image\r\n");
+        }
+      }
+#endif
+
+      if ( !c3_unlink(new_c) ) {
+        fprintf(stderr, "boot: removed unfinished image %s\r\n", new_c);
+      }
+      else if ( ENOENT != errno ) {
+        fprintf(stderr, "boot: failed to delete %s: %s\r\n",
+                        new_c, strerror(errno));
+      }
+    }
 
     _ce_img_stat sat_e = _ce_image_open(&u3P.img_u, chk_c, O_RDWR | O_CREAT);
 
@@ -3135,6 +4383,11 @@ u3e_live(c3_o nuu_o, c3_c* dir_c)
         }
         else {
           _ce_loom_mapf(u3P.img_u.fid_i, u3P.img_u.pgs_w, 0);
+
+          if ( u3C.wag_h & u3o_read_ahead ) {
+            _ce_image_ahead();
+          }
+
           u3l_log("boot: protected loom");
         }
       }
@@ -3172,6 +4425,15 @@ u3e_stop(void)
     unlink(u3C.eph_c);
   }
 
+#ifdef U3_OS_osx
+  if ( -1 != _ce_shr.rof_i ) {
+    close(_ce_shr.rof_i);
+    _ce_shr.rof_i = -1;
+  }
+  c3_free(_ce_shr.shr_d);
+  _ce_shr.shr_d = 0;
+#endif
+
   close(u3P.img_u.fid_i);
   c3_free(u3P.dit_d);
 }
@@ -3183,6 +4445,9 @@ u3e_yolo(void)
 {
   //  NB: u3e_save() will reinstate protection flags
   //
+#ifdef U3_OS_osx
+  _ce_loom_privatize();
+#endif
 #ifdef U3_OS_windows
   //  a placeholder loom is more than one mapping, and may hold reserved
   //  pages; VirtualProtect can neither span mappings nor touch reserved
@@ -3227,6 +4492,9 @@ u3e_init(void)
 {
   u3P.pag_w = u3C.wor_i >> u3a_page;
   u3P.dit_d = calloc(u3P.pag_w / u3a_chub_bits, sizeof(c3_d));
+#ifdef U3_OS_osx
+  _ce_shr_init();
+#endif
 
   u3P.img_u.fid_i = -1;
 
@@ -3246,6 +4514,14 @@ u3e_ward(u3_post low_p, u3_post hig_p)
   c3_w nop_w = low_p >> u3a_page;
   c3_w sop_w = hig_p >> u3a_page;
   c3_w pag_w = u3P.gar_w;
+
+  //  an unposted guard stays so: u3m_boot_lite() paves, and allocates,
+  //  before u3e_init(), and a loom paved bare (u3m_init(), u3m_pave(),
+  //  as some tests do) has no guard and no dirty bitmap at all
+  //
+  if ( !pag_w ) {
+    return;
+  }
 
   if ( !((pag_w > nop_w) && (pag_w < sop_w)) ) {
     u3_assert( !_ce_ward_post(nop_w, sop_w) );

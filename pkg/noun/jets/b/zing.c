@@ -34,6 +34,17 @@ u3qb_zing(u3_noun a)
       u3x_cell(t, &i, &t);
     }
 
+    //  the last list is shared, not copied; the arm walks it, and
+    //  crashes if it doesn't end in null
+    //
+    {
+      u3_noun t_i = i;
+
+      while ( u3_nul != t_i ) {
+        t_i = u3t(t_i);
+      }
+    }
+
     *lit = u3k(i);
   }
 

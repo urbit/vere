@@ -98,6 +98,22 @@ _jam(ur_jam_t   *j,
   return ur_bsw_done(&j->bsw, len, byt);
 }
 
+uint64_t
+ur_jam_sink(ur_root_t  *r,
+            ur_nref   ref,
+            ur_sink_t *sink)
+{
+  ur_jam_t   *j = ur_jam_init(r);
+  uint64_t bits;
+
+  ur_bsw_open(&j->bsw, sink);
+  ur_walk_fore_with(j->w, ref, j, _jam_atom, _jam_cell);
+  bits = ur_bsw_shut(&j->bsw);
+
+  ur_jam_done(j);
+  return bits;
+}
+
 ur_jam_t*
 ur_jam_init_with(ur_root_t    *r,
                  uint64_t d_prev,
@@ -181,15 +197,15 @@ _cue_next(ur_root_t      *r,
           ur_nref      *out)
 {
   while ( 1 ) {
-    uint64_t len, bits = bsr->bits;
-    ur_cue_tag_e   tag;
+    uint64_t      bits = bsr->bits;
+    ur_cue_tok_t   tok;
     ur_cue_res_e   res;
 
-    if ( ur_cue_good != (res = ur_bsr_tag(bsr, &tag)) ) {
+    if ( ur_cue_good != (res = ur_bsr_next(bsr, &tok)) ) {
       return res;
     }
 
-    switch ( tag ) {
+    switch ( tok.tag ) {
       default: assert(0); [[fallthrough]];
 
       case ur_jam_cell: {
@@ -213,16 +229,13 @@ _cue_next(ur_root_t      *r,
       }
 
       case ur_jam_back: {
-        if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &len)) ) {
-          return res;
-        }
-        else if ( 62 < len ) {
+        if ( 62 < tok.len ) {
           return ur_cue_meme;
         }
         else {
-          uint64_t val, bak = ur_bsr64_any(bsr, len);
+          uint64_t val;
 
-          if ( !ur_dict64_get(r, dict, bak, &val) ) {
+          if ( !ur_dict64_get(r, dict, tok.val, &val) ) {
             return  ur_cue_back;
           }
 
@@ -232,17 +245,20 @@ _cue_next(ur_root_t      *r,
       }
 
       case ur_jam_atom: {
-        if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &len)) ) {
-          return res;
-        }
-        else if ( 62 >= len ) {
-          *out = (ur_nref)ur_bsr64_any(bsr, len);
+        if ( 62 >= tok.len ) {
+          *out = (ur_nref)tok.val;
         }
         else {
+          //  read no more than the stream has: the rest is zeros,
+          //  which are stripped below
+          //
+          uint64_t     len = ur_min(tok.len, ur_bsr_left(bsr));
           uint64_t len_byt = (len >> 3) + !!ur_mask_3(len);
-          uint8_t     *byt = _oom("cue_next bytes", calloc(len_byt, 1));
+          uint8_t     *byt = _oom("cue_next bytes",
+                                  calloc(ur_max(1, len_byt), 1));
 
           ur_bsr_bytes_any(bsr, len, byt);
+          ur_bsr_skip_any(bsr, tok.len - len);
 
           //  strip trailing zeroes
           //
@@ -275,7 +291,7 @@ _cue(ur_cue_t        *c,
      const uint8_t *byt,
      ur_nref       *out)
 {
-  ur_bsr_t      bsr = {0};
+  ur_bsr_t      bsr;
   ur_root_t      *r = c->r;
   _cue_stack_t   *s = &c->s;
   ur_dict64_t *dict = &c->dict;
@@ -414,15 +430,15 @@ _cue_test_next(_cue_test_stack_t *s,
                ur_dict_t      *dict)
 {
   while ( 1 ) {
-    uint64_t len, bits = bsr->bits;
-    ur_cue_tag_e   tag;
+    uint64_t      bits = bsr->bits;
+    ur_cue_tok_t   tok;
     ur_cue_res_e   res;
 
-    if ( ur_cue_good != (res = ur_bsr_tag(bsr, &tag)) ) {
+    if ( ur_cue_good != (res = ur_bsr_next(bsr, &tok)) ) {
       return res;
     }
 
-    switch ( tag ) {
+    switch ( tok.tag ) {
       default: assert(0); [[fallthrough]];
 
       case ur_jam_cell: {
@@ -446,26 +462,21 @@ _cue_test_next(_cue_test_stack_t *s,
       }
 
       case ur_jam_back: {
-        if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &len)) ) {
-          return res;
-        }
-        else if ( 62 < len ) {
+        if ( 62 < tok.len ) {
           return ur_cue_meme;
         }
         else {
-          uint64_t bak = ur_bsr64_any(bsr, len);
-          return ur_dict_get((ur_root_t*)0, dict, bak)
+          return ur_dict_get((ur_root_t*)0, dict, tok.val)
                ? ur_cue_good
                : ur_cue_back;
         }
       }
 
       case ur_jam_atom: {
-        if ( ur_cue_good != (res = ur_bsr_rub_len(bsr, &len)) ) {
-          return res;
+        if ( 62 < tok.len ) {
+          ur_bsr_skip_any(bsr, tok.len);
         }
 
-        ur_bsr_skip_any(bsr, len);
         ur_dict_put((ur_root_t*)0, dict, bits);
         return ur_cue_good;
       }
@@ -486,7 +497,7 @@ _cue_test(ur_cue_test_t   *t,
           uint64_t       len,
           const uint8_t *byt)
 {
-  ur_bsr_t         bsr = {0};
+  ur_bsr_t         bsr;
   _cue_test_stack_t *s = &t->s;
   ur_dict_t      *dict = &t->dict;
   ur_cue_res_e     res;

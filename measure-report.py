@@ -15,7 +15,9 @@ log's last snapshot are ignored.
 
 Log lines (one snapshot interval ends at each S line):
   E <eve> <poke|task> <changed> <first-faults> <dirty> <hash-us>: <pages...>
-  S <eve> <time> <patch-pages> <skipped-free> <tasks>
+  S <eve> <time> <patch-pages> <skipped-free> <tasks> <image-pages>
+                                            image-pages: the image after this save
+                                            (not in older logs)
   F <phase> <kind> <chunk-log2> <pages>     first write that dirtied a patch page
                                             (take-pek, jam-pek, free-pek: a peek's
                                             product taken, its response encoded
@@ -57,6 +59,13 @@ Log lines (one snapshot interval ends at each S line):
                                             whose effects were released, the microseconds
                                             from computing each to releasing its effects,
                                             the longest, and the times any were released
+  l <commits> <events> <bytes> <write-us> <longest-write-us> <n1> <n2> <n3-4> <n5-8>
+    <n9-16> <n17-32> <n33-64> <n65+>
+                                            commits to the event log: how many, their
+                                            events and entry bytes, the microseconds in
+                                            the write (the transaction and its syncs, on
+                                            the disk thread) and the longest; then the
+                                            commits by events in the batch
   v <vane> <events> <event-us> <longest-us> <longest-tag>
                                             events computed, by the vane their wire
                                             names (a to z; - for none, as on a %crud):
@@ -172,20 +181,46 @@ Log lines (one snapshot interval ends at each S line):
                                             walk's). the yards, in bytes: yard-scratch,
                                             yard-result
 
-W, X, I, Z and N lines of other widths (from prototype builds) are
+  z <opened> <none-deep> <none-small> <filled-sand> <filled-counted>
+    <exits-eighth> <exits-half> <exits-room> <exits-filled>
+    <zone-words> <used-words> <most-used-words>
+                                            sand zones of inner roads (the header's
+                                            sand_mb: their size): zones opened; roads
+                                            leapt to with none, too deep (past 10) or
+                                            with too little room; zones filled, by a
+                                            sand allocation with no room or by counted
+                                            blocks beside the zone outgrowing it; exits
+                                            from a road with a zone, by its use (under
+                                            1/8, under 1/2, with room, filled); and at
+                                            those exits, the zones' words, the words in
+                                            use, and the most in use at one exit whose
+                                            zone had room
+
+W, X, I, Z, z and N lines of other widths (from prototype builds) are
 skipped; measure-piers/scripts/measure-report-proto.py reads them.
   O <time> <eve> <pack|meld|melt> <why> <options> <ms> <freed-words>
                                             a pack, meld or melt, logged when it ran.
                                             why: live (|pack, |meld, conn), memory
                                             (memory threshold), loom (replay out of
                                             loom), offline (urbit pack/meld/melt).
-                                            options: 1 memo, 2 ford, 4 cold
+                                            options: 1 memo, 2 ford, 4 cold.
+                                            then fields by name (not in older logs):
+                                            image (its pages when the operation ran),
+                                            before and after (home heap pages), dirty
+                                            (pages the next save will write), melt,
+                                            reclaim, seek, rewrite, move, ream (ms by
+                                            step; a meld is a melt and a pack), peak
+                                            (the most the process has had resident,
+                                            bytes: since it started, not the operation's)
 
 Lines after an S line report on that interval, except O lines, which
 carry their own time. The header gives the ship, the runtime version,
 OS and architecture, the mode (live, replay, or offline for a log
 holding only an offline operation) and the snapshot interval
-(snap_secs for live, snap_events for replay). To integrate logs across ships, see measure-aggregate.py.
+(snap_secs for live, snap_events for replay). With snap_by=work in the
+header, a live ship snapshots after snap_secs seconds of event
+computation, or with snap_dirty_mb dirty, checked every snap_tasks
+tasks; without it, every snap_secs of wall-clock time. To integrate logs across ships, see measure-aggregate.py.
 """
 
 import glob
@@ -195,7 +230,7 @@ from collections import defaultdict
 
 
 #  fields in each hash-consing line (see the legend above)
-WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18}
+WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18, "z": 12}
 
 #  a Z line from before the pass was metered
 Z_OLD = 7
@@ -228,6 +263,7 @@ def new_interval():
         "w": None,
         "x": {},
         "c": None,
+        "l": None,
         "v": {},
         "Q": [],
         "Q0": None,
@@ -249,6 +285,7 @@ def new_interval():
         "X": None,
         "I": None,
         "Z": None,
+        "z": None,
         "N": {},
         "ops": [],
     }
@@ -294,7 +331,8 @@ def parse(path):
                 try:
                     ops.append({"time": int(p[1]), "eve": int(p[2]), "op": p[3],
                                 "why": p[4], "opt": int(p[5]), "ms": int(p[6]),
-                                "words": int(p[7])})
+                                "words": int(p[7]),
+                                "by": dict(x.split("=", 1) for x in p[8:] if "=" in x)})
                 except (IndexError, ValueError):
                     continue
             elif t == "S":
@@ -333,6 +371,11 @@ def parse(path):
             elif t == "c" and cur is not None:
                 try:
                     cur["c"] = tuple(int(x) for x in line.split()[1:])
+                except ValueError:
+                    continue
+            elif t == "l" and cur is not None:
+                try:
+                    cur["l"] = tuple(int(x) for x in line.split()[1:])
                 except ValueError:
                     continue
             elif t == "v" and cur is not None:
@@ -411,7 +454,8 @@ def long_limit(hdr, ivs):
     Uses the header's snap_secs; for older logs without it, the log's
     median interval, if it looks live (a replay's intervals are short).
     """
-    if hdr.get("mode") in ("replay", "offline"):
+    #  snap_by=work: snapshots follow work done, so no interval is long
+    if hdr.get("mode") in ("replay", "offline") or hdr.get("snap_by") == "work":
         return None
     sap = int(hdr.get("snap_secs", 0) or 0)
     if not sap:
@@ -464,7 +508,7 @@ def main():
         rebuilds.extend((i["H"], i["D"]) for i in ivs if i["H"] and i["H"][5])
         if hed and ivs:
             headers.add(" ".join(w for w in hed.split()
-                                 if w.split("=")[0] in ("word_bits", "page_bytes")))
+                                 if w.split("=")[0] in ("word_bits", "page_bytes", "sand_mb")))
         trailing += tail
         lim = long_limit(hdr, ivs)
         if ivs and not keep_first:
@@ -493,6 +537,15 @@ def main():
             print(f"  {when}  {o['ship']:<16} event {o['eve']:<12} {o['op']:<5} "
                   f"{o['why']:<8} options {opts:<15} {o['ms'] / 1000:7.1f} s   "
                   f"freed {o['words']} words")
+            by = o.get("by")
+            if by:
+                steps = ", ".join(f"{k} {int(by[k]) / 1000:.1f}" for k in
+                                  ("melt", "reclaim", "seek", "rewrite", "move", "ream")
+                                  if by.get(k, "0").isdigit() and int(by[k]))
+                print(f"      image {by.get('image', '?')} pages; heap "
+                      f"{by.get('before', '?')} to {by.get('after', '?')} pages; "
+                      f"{by.get('dirty', '?')} to save; s by step: {steps or '-'}; "
+                      f"peak resident {int(by.get('peak', 0)) / 2**20:.0f} MiB")
         print()
     if not intervals:
         print("no complete snapshot intervals yet (or only startup ones; "
@@ -715,6 +768,25 @@ def main():
                   f"{max(i['c'][2] for i in cws) / 1e3:.1f}")
             print(f"  held against computed: {c[1] / 1e6:.1f} s against {eus / 1e6:.1f} s "
                   f"({c[1] / eus if eus else 0:.2f} to 1)")
+        lws = [i for i in wis if i["l"] and len(i["l"]) >= 13 and i["l"][0]]
+        if lws:
+            l = [sum(i["l"][j] for i in lws) for j in range(13)]
+            secs = sum(i["secs"] for i in lws)
+            eus = sum(i["J"][1] for i in lws if i["J"])
+            lon = [i["l"][4] / 1e3 for i in lws]
+            print("\n== commits to the event log ==")
+            print("  (the write on the disk thread: the transaction and its syncs)")
+            print(f"  commits: {l[0]}, {l[1] / l[0]:.2f} events and "
+                  f"{l[2] / l[0]:.0f} bytes each"
+                  + (f", {l[0] / secs:.2f} a second" if secs else ""))
+            print(f"  write, ms: mean {l[3] / 1e3 / l[0]:.2f}; longest in an interval: "
+                  f"median {q(lon, .5):.1f}, p90 {q(lon, .9):.1f}, max {max(lon):.1f}")
+            print(f"  writing against computing: {l[3] / 1e6:.1f} s against "
+                  f"{eus / 1e6:.1f} s ({l[3] / eus if eus else 0:.2f} to 1)")
+            print("  commits by events in the batch: " + ", ".join(
+                f"{n}: {l[5 + j]}" for j, n in enumerate(
+                    ("1", "2", "3-4", "5-8", "9-16", "17-32", "33-64", "65+"))
+                if l[5 + j]))
         if wws and any(i["v"] for i in wws):
             vs = defaultdict(lambda: [0, 0, 0, "-"])
             for i in wws:
@@ -960,6 +1032,24 @@ def main():
             for k, n in enumerate(("jet state", "bytecode", "persistent memo", "ford memo")):
                 print(f"  {n:<22}{m[3 + k]:>17}{m[7 + k]:>21}")
             print(f"  {'all':<22}{sum(m[3:7]):>17}{sum(m[7:11]):>21}")
+    sis = [i for i in intervals if i["z"]]
+    if sis and any(any(i["z"]) for i in sis):
+        z = [sum(i["z"][j] for i in sis) for j in range(11)]
+        most = max(i["z"][11] for i in sis)
+        roads = z[0] + z[1] + z[2]
+        exits = sum(z[5:9])
+        print("\n== sand zones of inner roads ==")
+        print(f"  roads leapt to with zones on: {roads}; zones opened {z[0]}  {pct(z[0], roads)}")
+        print(f"    no zone: too deep {z[1]}, too little room {z[2]}")
+        print(f"  zones filled: {z[3] + z[4]}  {pct(z[3] + z[4], z[0])} of opened")
+        print(f"    a sand allocation found no room: {z[3]}")
+        print(f"    counted blocks beside the zone outgrew it: {z[4]}")
+        print(f"  exits from a road with a zone: {exits}")
+        for name, c in (("used under 1/8", z[5]), ("used under 1/2", z[6]),
+                        ("used 1/2 or more, with room", z[7]), ("filled", z[8])):
+            print(f"    {name:<32}{c:>12}  {pct(c, exits)}")
+        print(f"  sand in use at exits: {pct(z[10], z[9])} of the zones' words")
+        print(f"  most sand in use at one exit with room: {most} words")
     names = sorted({n for i in intervals for n in i["N"]})
     if names:
         print("\n== cribs ==")
