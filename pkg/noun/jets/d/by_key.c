@@ -38,5 +38,10 @@ u3qdb_key(u3_noun a)
 u3_noun
 u3wdb_key(u3_noun cor)
 {
+  //  the trap's accumulator, ~ as the arm makes it: punt on another
+  //
+  if ( u3_nul != u3x_at(u3x_sam, cor) ) {
+    return u3_none;
+  }
   return u3qdb_key(u3x_at(u3x_con_sam, cor));
 }
