@@ -181,7 +181,22 @@ Log lines (one snapshot interval ends at each S line):
                                             walk's). the yards, in bytes: yard-scratch,
                                             yard-result
 
-W, X, I, Z and N lines of other widths (from prototype builds) are
+  z <opened> <none-deep> <none-small> <filled-sand> <filled-counted>
+    <exits-eighth> <exits-half> <exits-room> <exits-filled>
+    <zone-words> <used-words> <most-used-words>
+                                            sand zones of inner roads (the header's
+                                            sand_mb: their size): zones opened; roads
+                                            leapt to with none, too deep (past 10) or
+                                            with too little room; zones filled, by a
+                                            sand allocation with no room or by counted
+                                            blocks beside the zone outgrowing it; exits
+                                            from a road with a zone, by its use (under
+                                            1/8, under 1/2, with room, filled); and at
+                                            those exits, the zones' words, the words in
+                                            use, and the most in use at one exit whose
+                                            zone had room
+
+W, X, I, Z, z and N lines of other widths (from prototype builds) are
 skipped; measure-piers/scripts/measure-report-proto.py reads them.
   O <time> <eve> <pack|meld|melt> <why> <options> <ms> <freed-words>
                                             a pack, meld or melt, logged when it ran.
@@ -216,7 +231,7 @@ from collections import defaultdict
 
 
 #  fields in each hash-consing line (see the legend above)
-WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18}
+WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18, "z": 12}
 
 #  a Z line from before the pass was metered
 Z_OLD = 7
@@ -271,6 +286,7 @@ def new_interval():
         "X": None,
         "I": None,
         "Z": None,
+        "z": None,
         "N": {},
         "ops": [],
     }
@@ -493,7 +509,7 @@ def main():
         rebuilds.extend((i["H"], i["D"]) for i in ivs if i["H"] and i["H"][5])
         if hed and ivs:
             headers.add(" ".join(w for w in hed.split()
-                                 if w.split("=")[0] in ("word_bits", "page_bytes")))
+                                 if w.split("=")[0] in ("word_bits", "page_bytes", "sand_mb")))
         trailing += tail
         lim = long_limit(hdr, ivs)
         if ivs and not keep_first:
@@ -1018,6 +1034,24 @@ def main():
             for k, n in enumerate(("jet state", "bytecode", "persistent memo", "ford memo")):
                 print(f"  {n:<22}{m[3 + k]:>17}{m[7 + k]:>21}")
             print(f"  {'all':<22}{sum(m[3:7]):>17}{sum(m[7:11]):>21}")
+    sis = [i for i in intervals if i["z"]]
+    if sis and any(any(i["z"]) for i in sis):
+        z = [sum(i["z"][j] for i in sis) for j in range(11)]
+        most = max(i["z"][11] for i in sis)
+        roads = z[0] + z[1] + z[2]
+        exits = sum(z[5:9])
+        print("\n== sand zones of inner roads ==")
+        print(f"  roads leapt to with zones on: {roads}; zones opened {z[0]}  {pct(z[0], roads)}")
+        print(f"    no zone: too deep {z[1]}, too little room {z[2]}")
+        print(f"  zones filled: {z[3] + z[4]}  {pct(z[3] + z[4], z[0])} of opened")
+        print(f"    a sand allocation found no room: {z[3]}")
+        print(f"    counted blocks beside the zone outgrew it: {z[4]}")
+        print(f"  exits from a road with a zone: {exits}")
+        for name, c in (("used under 1/8", z[5]), ("used under 1/2", z[6]),
+                        ("used 1/2 or more, with room", z[7]), ("filled", z[8])):
+            print(f"    {name:<32}{c:>12}  {pct(c, exits)}")
+        print(f"  sand in use at exits: {pct(z[10], z[9])} of the zones' words")
+        print(f"  most sand in use at one exit with room: {most} words")
     names = sorted({n for i in intervals for n in i["N"]})
     if names:
         print("\n== cribs ==")
