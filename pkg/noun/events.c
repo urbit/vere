@@ -941,6 +941,22 @@ _ce_meas_save(c3_w pgs_w, c3_w sip_w, c3_d bef_d)
         }
       }
     }
+
+    //  z: sand zones. zones opened; roads with none, too deep and too
+    //  little room; zones filled, by a sand allocation with no room and
+    //  by counted blocks beside the zone outgrowing it; exits from a
+    //  road with a zone, by its use (under 1/8, under 1/2, with room,
+    //  filled); and at those exits, the zones' words, the words in use,
+    //  and the most in use at one whose zone had room
+    //
+    fprintf(fil_u, "z %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+                   " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
+                   u3e_Meter.sop_d, u3e_Meter.sno_d[0], u3e_Meter.sno_d[1],
+                   u3e_Meter.sfl_d[0], u3e_Meter.sfl_d[1],
+                   u3e_Meter.sxe_d[0], u3e_Meter.sxe_d[1],
+                   u3e_Meter.sxe_d[2], u3e_Meter.sxe_d[3],
+                   u3e_Meter.sxz_d, u3e_Meter.sxu_d, u3e_Meter.sxm_d);
   }
   fflush(fil_u);
 
@@ -1126,10 +1142,11 @@ _ce_meas_head(FILE*       fil_u,
                  " pages=%" PRIu64 " event=%" PRIu64
                  " mode=%s snap_secs=%" PRIu64 " snap_events=%" PRIu64
                  " snap_by=work snap_dirty_mb=%" PRIu64 " snap_tasks=%" PRIu64
+                 " sand_mb=%" PRIu64
                  " ship=%s vere=%s os=%s arch=%s\n",
                  (c3_d)time(0), (unsigned)u3a_word_bits,
                  (c3_d)_ce_page, (c3_d)pag_w, (c3_d)u3A->eve_d,
-                 mod_c, sas_d, sae_d, sad_d, sat_d,
+                 mod_c, sas_d, sae_d, sad_d, sat_d, (c3_d)u3C.san_w,
                  who_c ? who_c : "unknown",
                  ver_c ? ver_c : "unknown",
 #if   defined(U3_OS_linux)
