@@ -7,6 +7,18 @@
 #include "noun.h"
 
 
+  /* _hmac_pad(): [boq_w] bytes of [byt_y], as (fil 3 boq byt) does.
+  */
+  static u3_atom
+  _hmac_pad(c3_w boq_w, c3_y byt_y)
+  {
+    u3i_slab sab_u;
+
+    u3i_slab_bare(&sab_u, 3, boq_w);
+    memset(sab_u.buf_y, byt_y, boq_w);
+    return u3i_slab_mint(&sab_u);
+  }
+
   u3_noun
   u3qe_hmac(u3_noun haj,
             u3_atom boq,
@@ -39,17 +51,8 @@
     }
 
     // pad key, inner and outer
-    c3_y trail = (boq % 4);
-    c3_y padwords = (boq / 4) + (trail == 0 ? 0 : 1);
-    c3_h innpad[padwords], outpad[padwords];
-    memset(innpad, 0x36, padwords * 4);
-    memset(outpad, 0x5c, padwords * 4);
-    if ( trail > 0 ) {
-      innpad[padwords-1] = 0x36363636 >> (8 * (4 - trail));
-      outpad[padwords-1] = 0x5c5c5c5c >> (8 * (4 - trail));
-    }
-    u3_atom innkey = u3kc_mix(u3k(key), u3i_halfs(padwords, innpad));
-    u3_atom outkey = u3kc_mix(    key , u3i_halfs(padwords, outpad));
+    u3_atom innkey = u3kc_mix(u3k(key), _hmac_pad(boq, 0x36));
+    u3_atom outkey = u3kc_mix(    key , _hmac_pad(boq, 0x5c));
 
     // append inner padding to message, then hash
     u3_atom innmsg = u3ka_add(u3kc_lsh(3, wid, innkey), dat);
@@ -78,17 +81,24 @@
     dat = u3t(u3t(u3t(u3h(u3t(cor)))));
 
     if ( (c3n == u3ud(boq)) ||
-         (c3n == u3a_is_cat(boq)) ||
          (c3n == u3ud(out)) ||
-         (c3n == u3a_is_cat(out)) ||
          (c3n == u3ud(wik)) ||
-         (c3n == u3a_is_cat(wik)) ||
          (c3n == u3ud(key)) ||
          (c3n == u3ud(wid)) ||
-         (c3n == u3a_is_cat(wid)) ||
          (c3n == u3ud(dat)) )
     {
       return u3m_bail(c3__exit);
+    }
+    //  the formula takes sizes of any atom, but none past a direct
+    //  atom is feasible: it fails for want of memory, or hashes for as
+    //  long as its gate takes
+    //
+    else if ( (c3n == u3a_is_cat(boq)) ||
+              (c3n == u3a_is_cat(out)) ||
+              (c3n == u3a_is_cat(wik)) ||
+              (c3n == u3a_is_cat(wid)) )
+    {
+      return u3m_bail(c3__fail);
     }
     else {
       return u3qe_hmac(haj, boq, out, wik, key, wid, dat);
