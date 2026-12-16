@@ -1303,6 +1303,98 @@ _test_rand_atom(c3_d* sed_d, c3_w len_w, c3_w kin_w)
   return pro;
 }
 
+/* _test_bitwise_one(): +dis, +con and +mix's drivers against mpz.
+*/
+static c3_i
+_test_bitwise_one(u3_atom a, u3_atom b)
+{
+  c3_i    ret_i = 1;
+  mpz_t   a_mp, b_mp, x_mp;
+  u3_atom ea, eo, ex, pa, po, px;
+
+  u3r_mp(a_mp, a);
+  u3r_mp(b_mp, b);
+  mpz_init(x_mp);
+  mpz_and(x_mp, a_mp, b_mp);  ea = u3i_mp(x_mp);
+  mpz_init(x_mp);
+  mpz_ior(x_mp, a_mp, b_mp);  eo = u3i_mp(x_mp);
+  mpz_init(x_mp);
+  mpz_xor(x_mp, a_mp, b_mp);  ex = u3i_mp(x_mp);
+  mpz_clear(a_mp);
+  mpz_clear(b_mp);
+
+  pa = u3qc_dis(a, b);
+  po = u3qc_con(a, b);
+  px = u3qc_mix(a, b);
+
+  if (  (c3n == u3r_sing(ea, pa))
+     || (c3n == u3r_sing(eo, po))
+     || (c3n == u3r_sing(ex, px)) )
+  {
+    fprintf(stderr, "test jets: bitwise: %" PRIc3_w " and %" PRIc3_w " words: %s%s%s\r\n",
+                    u3r_met(u3a_word_bits_log, a), u3r_met(u3a_word_bits_log, b),
+                    _(u3r_sing(ea, pa)) ? "" : " dis",
+                    _(u3r_sing(eo, po)) ? "" : " con",
+                    _(u3r_sing(ex, px)) ? "" : " mix");
+    ret_i = 0;
+  }
+
+  u3z(ea); u3z(eo); u3z(ex); u3z(pa); u3z(po); u3z(px);
+  return ret_i;
+}
+
+/* _test_bitwise(): +dis, +con and +mix against mpz: zero, direct atoms,
+**                  1 to 300 words both ways, and +mix's cancelling tops.
+*/
+static c3_i
+_test_bitwise(void)
+{
+  c3_i ret_i = 1;
+  c3_d sed_d = 0x3c6ef372fe94f82bULL;
+  c3_w len_w[] = { 1, 2, 3, 5, 17, 64, 300 };
+  c3_w num_w   = sizeof(len_w) / sizeof(len_w[0]);
+  u3_atom dir_u[] = { 0, 1, 0x55, 0x7fff, u3a_direct_max - 1, u3a_direct_max };
+  c3_w    dir_w   = sizeof(dir_u) / sizeof(dir_u[0]);
+
+  for ( c3_w i_w = 0; i_w < num_w; i_w++ ) {
+    for ( c3_w j_w = 0; j_w < num_w; j_w++ ) {
+      for ( c3_w kin_w = 0; kin_w < 3; kin_w++ ) {
+        u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], kin_w);
+        u3_atom b = _test_rand_atom(&sed_d, len_w[j_w], (kin_w + 1) % 3);
+
+        ret_i &= _test_bitwise_one(a, b);
+        ret_i &= _test_bitwise_one(b, a);
+        u3z(a); u3z(b);
+      }
+    }
+
+    //  +mix: equal, and equal but in the lowest word
+    //
+    {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], 0);
+      u3_atom b = u3qc_mix(a, 1);
+      ret_i &= _test_bitwise_one(a, a);
+      ret_i &= _test_bitwise_one(a, b);
+      u3z(a); u3z(b);
+    }
+
+    for ( c3_w d_w = 0; d_w < dir_w; d_w++ ) {
+      u3_atom a = _test_rand_atom(&sed_d, len_w[i_w], d_w % 3);
+      ret_i &= _test_bitwise_one(a, dir_u[d_w]);
+      ret_i &= _test_bitwise_one(dir_u[d_w], a);
+      u3z(a);
+    }
+  }
+
+  for ( c3_w i_w = 0; i_w < dir_w; i_w++ ) {
+    for ( c3_w j_w = 0; j_w < dir_w; j_w++ ) {
+      ret_i &= _test_bitwise_one(dir_u[i_w], dir_u[j_w]);
+    }
+  }
+
+  return ret_i;
+}
+
 /* _test_tree(): +by and +in jets on nouns that aren't maps or sets.
 **
 **   a jet returns what its formula returns and crashes where it
@@ -1981,6 +2073,11 @@ _test_jets(void)
 
   if ( !_test_lug() ) {
     fprintf(stderr, "test jets: lug: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_bitwise() ) {
+    fprintf(stderr, "test jets: bitwise: failed\r\n");
     ret_i = 0;
   }
 
