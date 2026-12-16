@@ -31,7 +31,8 @@
           void
           u3i_slab_init(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_bare(): configure bloq-length slab, uninitialized.
+        /* u3i_slab_bare(): configure bloq-length slab, uninitialized
+        **                  but for its last word, which is zero.
         */
           void
           u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
@@ -46,7 +47,8 @@
           void
           u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
 
-        /* u3i_slab_grow_bare(): resize slab, new space uninitialized.
+        /* u3i_slab_grow_bare(): resize slab, new space uninitialized
+        **                       but for a new last word, which is zero.
         */
           void
           u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d);
@@ -83,15 +85,35 @@
           u3_atom
           u3i_half(c3_h dat_h);
 
-        /* u3i_chub(): construct u3_atom from c3_d.
+        /* u3i_chub_atom(): u3i_chub() out of line.
         */
           u3_atom
-          u3i_chub(c3_d dat_d);
+          u3i_chub_atom(c3_d dat_d);
+
+        /* u3i_chub(): construct u3_atom from c3_d.
+        */
+          static inline u3_atom
+          u3i_chub(c3_d dat_d)
+          {
+            return ( c3y == u3a_is_cat(dat_d) )
+                   ? (u3_atom)dat_d
+                   : u3i_chub_atom(dat_d);
+          }
 
         /* u3i_word(): construct u3_atom from c3_w.
         */
-          u3_atom
-          u3i_word(c3_w dat_w);
+          static inline u3_atom
+          u3i_word(c3_w dat_w)
+          {
+            if ( c3y == u3a_is_cat(dat_w) ) {
+              return (u3_atom)dat_w;
+            }
+#ifndef VERE64
+            return u3i_half(dat_w);
+#else
+            return u3i_chub_atom(dat_w);
+#endif
+          }
 
         /* u3i_bytes(): Copy [a] bytes from [b] to an LSB first atom.
         */
