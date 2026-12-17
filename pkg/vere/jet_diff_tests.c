@@ -2953,8 +2953,30 @@ _fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
   return axs;
 }
 
-/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; an atom of a
-**               megabyte or more as [%big mug length], as _w_kick().
+/* _fuz_bytes(): [lim_d] less the bytes of [non] (16 a cell, an atom's
+**               own), or 0 if they reach it.
+*/
+static c3_d
+_fuz_bytes(u3_noun non, c3_d lim_d)
+{
+  while ( c3y == u3du(non) ) {
+    if ( lim_d <= 16 ) {
+      return 0;
+    }
+    lim_d = _fuz_bytes(u3h(non), lim_d - 16);
+    non   = u3t(non);
+  }
+  {
+    c3_d met_d = u3r_met(3, non);
+    return ( met_d >= lim_d ) ? 0 : (lim_d - met_d);
+  }
+}
+
+/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; one of a
+**               megabyte or more as [%big mug length] (an atom's length
+**               in bytes, else 0), as _w_kick() does an atom: the home
+**               road, which takes it, is smaller than the road that
+**               made it.
 */
 static u3_noun
 _fuz_w_nock(u3_noun arg)
@@ -2962,9 +2984,9 @@ _fuz_w_nock(u3_noun arg)
   u3_noun pro = u3n_nock_on(u3k(u3h(arg)), u3k(u3t(arg)));
 
   u3z(arg);
-  if ( (c3y == u3a_is_atom(pro)) && (u3r_met(3, pro) >= (1 << 20)) ) {
+  if ( !_fuz_bytes(pro, 1 << 20) ) {
     u3_noun big = u3nt(c3_s3('b', 'i', 'g'), u3r_mug(pro),
-                        u3i_word(u3r_met(3, pro)));
+                       (c3y == u3du(pro)) ? 0 : u3i_word(u3r_met(3, pro)));
 
     u3z(pro);
     return big;
