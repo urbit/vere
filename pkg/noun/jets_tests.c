@@ -1266,6 +1266,46 @@ _test_lug(void)
   return ret_i;
 }
 
+/* _hsl_soft(): +hsl:scr on the sample [arg] (transferred).
+*/
+static u3_noun
+_hsl_soft(u3_noun arg)
+{
+  u3_noun cor = u3nt(0, arg, 0);
+  u3_noun pro = u3wes_hsl(cor);
+
+  u3z(cor);
+  return ( u3_none == pro ) ? c3_s4('p', 'u', 'n', 't') : pro;
+}
+
+/* _test_scr_out(): +hsl's formula exits on an output of no bytes, in
+** its last +pbl's (dec l), and on one past 2^30 bytes.
+*/
+static c3_i
+_test_scr_out(void)
+{
+  c3_i ret_i = 1;
+
+  for ( c3_w i_w = 0; i_w < 2; i_w++ ) {
+    u3_atom d   = i_w ? (u3_atom)((1 << 30) + 1) : 0;
+    u3_noun sam = u3nc(u3i_string("password"),
+                  u3nc(8,
+                  u3nc(u3i_string("NaCl"),
+                  u3nc(4, u3nq(4, 1, 1, d)))));
+    u3_noun pro = u3m_soft(0, _hsl_soft, sam);
+
+    if ( c3__exit != u3h(pro) ) {
+      fprintf(stderr, "test scr fail: hsl, an output of %s\r\n",
+                      i_w ? "2^30 + 1" : "0");
+      u3m_p("got", pro);
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  return ret_i;
+}
+
 /* _test_rand(): xorshift64, a fixed sequence.
 */
 static c3_d
@@ -2345,6 +2385,11 @@ _test_jets(void)
 
   if ( !_test_mas() ) {
     fprintf(stderr, "test jets: mas: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_scr_out() ) {
+    fprintf(stderr, "test jets: scr: failed\r\n");
     ret_i = 0;
   }
 
