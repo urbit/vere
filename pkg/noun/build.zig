@@ -170,6 +170,7 @@ pub fn build(b: *std.Build) !void {
     if (t.os.tag == .linux)
         pkg_noun.linkLibrary(unwind.artifact("unwind"));
     pkg_noun.linkLibrary(urcrypt.artifact("urcrypt"));
+    pkg_noun.linkLibrary(urcrypt.artifact("blake3"));
     pkg_noun.linkLibrary(whereami.artifact("whereami"));
     pkg_noun.linkLibrary(zlib.artifact("z"));
     pkg_noun.linkLibrary(wasm3.artifact("wasm3"));
@@ -236,6 +237,7 @@ const c_source_files = [_][]const u8{
     "allocate.c",
     "crib.c",
     "events.c",
+    "far.c",
     "hashtable.c",
     "imprison.c",
     "jets.c",
@@ -446,6 +448,7 @@ const install_headers = [_][]const u8{
     "crib.h",
     "error.h",
     "events.h",
+    "far.h",
     "hashtable.h",
     "imprison.h",
     "jets.h",

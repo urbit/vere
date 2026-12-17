@@ -811,6 +811,17 @@ fn buildBinary(
                 .nix = true,
             },
             .{
+                .name = "far-test",
+                .file = "pkg/noun/far_tests.c",
+                //  checks a file's name against blake3 itself
+                .deps = &.{
+                    pkg_noun.artifact("noun"),
+                    pkg_c3.artifact("c3"),
+                    gmp.artifact("gmp"),
+                    urcrypt.artifact("blake3"),
+                },
+            },
+            .{
                 .name = "hashtable-test",
                 .file = "pkg/noun/hashtable_tests.c",
                 .deps = noun_test_deps,
