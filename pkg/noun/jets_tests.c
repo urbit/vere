@@ -1925,6 +1925,21 @@ _tree_ops(u3_noun a,  u3_noun b,  u3_noun sa, u3_noun sb,
   u3z(u3qdi_tap(sa));
   u3z(u3qdi_uni(sa, sb));     u3z(u3qdi_int(sa, sb));  u3z(u3qdi_dif(sa, sb));
   u3z(u3qdi_uni(sa, sa));     u3z(u3qdi_int(sa, sa));  u3z(u3qdi_dif(sa, sa));
+
+  //  the jets of earlier kelvins, which the tables still register
+  //
+  u3z(u3qdb_key_135(a));
+  u3z(u3qdb_uni_135(a, b));   u3z(u3qdb_int_135(a, b));
+  u3z(u3qdb_dif_135(a, b));
+  u3z(u3qdb_uni_135(b, a));   u3z(u3qdb_int_135(b, a));
+  u3z(u3qdb_dif_135(b, a));
+  u3z(u3qdb_uni_135(a, a));   u3z(u3qdb_int_135(a, a));
+  u3z(u3qdb_dif_135(a, a));
+
+  u3z(u3qdi_uni_135(sa, sb)); u3z(u3qdi_int_135(sa, sb));
+  u3z(u3qdi_dif_135(sa, sb));
+  u3z(u3qdi_uni_135(sa, sa)); u3z(u3qdi_int_135(sa, sa));
+  u3z(u3qdi_dif_135(sa, sa));
 }
 
 /* _test_tree_leaks(): +by and +in jets on random maps and sets, some of
