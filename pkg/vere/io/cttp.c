@@ -3,8 +3,15 @@
 #include "vere.h"
 
 #include "h2o.h"
+#include "h2o/cttp.h"
 #include "noun.h"
 #include "openssl/ssl.h"
+
+//  One idle, authenticated HTTPS connection per driver, for one opt-in
+//  hostname. No DNS cache, pipelining, queuing or automatic replay.
+//
+#define CTTP_IDLE_MS  15000
+#define CTTP_LIFE_MS  60000
 
 /* u3_csat: client connection state.
 */
@@ -31,6 +38,16 @@
     c3_w               num_l;           //  request number
     h2o_http1client_t* cli_u;           //  h2o client
     u3_csat            sat_e;           //  connection state
+    struct {                            //  opt-in, monotonic nanoseconds
+      c3_d             beg_d;
+      c3_d             dns_d;
+      c3_d             con_d;
+      c3_d             hed_d;
+      c3_d             bod_d;
+    } tim_u;
+    c3_t               hot_t;           //  reused a live connection
+    c3_t               kep_t;           //  eligible to keep after completion
+    c3_d               new_d;           //  connection start in monotonic ms
     c3_o               sec;             //  yes == https
     c3_w               ipf_w;           //  IP
     c3_c*              ipf_c;           //  IP (string)
@@ -56,11 +73,17 @@
     u3_auto          car_u;             //  driver
     c3_h             sev_l;             //  instance number
     u3_creq*         ceq_u;             //  request list
-    uv_async_t       nop_u;             //  unused handle (async close)
+    uv_timer_t       idl_u;             //  idle expiry and async close
+    h2o_socket_t*    sav_u;             //  idle HTTPS socket, if any
+    c3_c*            kep_c;             //  configured hostname
+    c3_s             por_s;             //  idle socket's effective port
+    c3_d             new_d;             //  idle socket's original start
+    c3_d             exp_d;             //  hard checkout deadline, ms
     h2o_timeout_t    tim_u;             //  request timeout
     h2o_http1client_ctx_t               //
                      ctx_u;             //  h2o client ctx
     void*            tls_u;             //  client SSL_CTX*
+    c3_c*            log_c;             //  optional HTTPS timing host
   } u3_cttp;
 
 // XX deduplicate with _http_vec_to_atom
@@ -312,6 +335,7 @@ _cttp_heds_to_noun(h2o_header_t* hed_u, c3_d hed_d)
 static void
 _cttp_cres_free(u3_cres* res_u)
 {
+  u3z(res_u->hed);
   _cttp_bods_free(res_u->bod_u);
   c3_free(res_u);
 }
@@ -524,10 +548,14 @@ _cttp_creq_unlink(u3_creq* ceq_u)
 static void
 _cttp_creq_free(u3_creq* ceq_u)
 {
-  _cttp_creq_unlink(ceq_u);
+  if ( ceq_u->ctp_u ) {
+    _cttp_creq_unlink(ceq_u);
+  }
 
   _cttp_heds_free(ceq_u->hed_u);
-  // Note: ceq_u->bod_u is covered here
+  //  A cancelled lookup never handed its body to the send queue.
+  //
+  _cttp_bods_free(ceq_u->bod_u);
   _cttp_bods_free(ceq_u->rub_u);
 
   if ( ceq_u->res_u ) {
@@ -698,7 +726,100 @@ _cttp_creq_fire(u3_creq* ceq_u)
 
     _cttp_creq_fire_body(ceq_u, _cttp_bod_new(len_w, len_c));
     _cttp_creq_fire_body(ceq_u, ceq_u->bod_u);
+    ceq_u->bod_u = 0;
   }
+}
+
+/* _cttp_can_keep(): limit reuse to ordinary HTTPS POSTs to one exact host.
+*/
+static c3_t
+_cttp_can_keep(u3_creq* ceq_u)
+{
+  if ( !ceq_u->ctp_u->kep_c || !ceq_u->hot_c || (c3y != ceq_u->sec)
+    || strcmp(ceq_u->ctp_u->kep_c, ceq_u->hot_c)
+    || strcmp(ceq_u->met_c, "POST") || !ceq_u->bod_u ) {
+    return 0;
+  }
+
+  //  Leave requests with explicit connection, authority or framing
+  //  directives on the one-shot path.
+  //
+  for ( u3_hhed* h = ceq_u->hed_u; h; h = h->nex_u ) {
+    if ( h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("connection"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("upgrade"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("proxy-connection"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("host"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("expect"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("content-length"))
+      || h2o_lcstris(h->nam_c, h->nam_w, H2O_STRLIT("transfer-encoding")) ) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static c3_s
+_cttp_tls_port(u3_creq* ceq_u)
+{
+  return ceq_u->por_s ? ceq_u->por_s : 443;
+}
+
+/* _cttp_detach(): stop both idle callbacks before transferring ownership.
+*/
+static h2o_socket_t*
+_cttp_detach(u3_cttp* ctp_u)
+{
+  h2o_socket_t* soc_u = ctp_u->sav_u;
+  ctp_u->sav_u = 0;
+  uv_timer_stop(&ctp_u->idl_u);
+  h2o_socket_read_stop(soc_u);
+  soc_u->data = 0;
+  return soc_u;
+}
+
+static void
+_cttp_expire(uv_timer_t* tim_u)
+{
+  u3_cttp* ctp_u = tim_u->data;
+  if ( ctp_u->sav_u ) {
+    h2o_socket_close(_cttp_detach(ctp_u));
+  }
+}
+
+/* _cttp_idle_read(): retire on a peer close or unsolicited application data.
+*/
+static void
+_cttp_idle_read(h2o_socket_t* soc_u, const c3_c* err_c)
+{
+  u3_cttp* ctp_u = soc_u->data;
+  if ( err_c || soc_u->input->size || !h2o_cttp_open(soc_u) ) {
+    _cttp_expire(&ctp_u->idl_u);
+  }
+}
+
+/* _cttp_keep(): called at EOS, after the final bytes are consumed.
+*/
+static void
+_cttp_keep(u3_creq* ceq_u)
+{
+  u3_cttp* ctp_u = ceq_u->ctp_u;
+  c3_d     now_d = uv_hrtime() / 1000000;
+  c3_d     age_d = now_d - ceq_u->new_d;
+  if ( age_d >= CTTP_LIFE_MS || ctp_u->sav_u ) {
+    return;
+  }
+  h2o_socket_t* soc_u = h2o_cttp_take(ceq_u->cli_u);
+  if ( !soc_u ) {
+    return;
+  }
+
+  ctp_u->sav_u = soc_u;
+  ctp_u->por_s = _cttp_tls_port(ceq_u);
+  ctp_u->new_d = ceq_u->new_d;
+  ctp_u->exp_d = now_d + c3_min(CTTP_IDLE_MS, CTTP_LIFE_MS - age_d);
+  soc_u->data = ctp_u;
+  h2o_socket_read_start(soc_u, _cttp_idle_read);
+  uv_timer_start(&ctp_u->idl_u, _cttp_expire, ctp_u->exp_d - now_d, 0);
 }
 
 /* _cttp_creq_quit(): cancel a u3_creq
@@ -707,8 +828,12 @@ static void
 _cttp_creq_quit(u3_creq* ceq_u)
 {
   if ( u3_csat_addr == ceq_u->sat_e ) {
+    //  The resolver callback may outlive the driver. Detach it now.
+    //
+    _cttp_creq_unlink(ceq_u);
+    ceq_u->ctp_u = 0;
     ceq_u->sat_e = u3_csat_quit;
-    return;  // wait to be called again on address resolution
+    return;
   }
 
   if ( ceq_u->cli_u ) {
@@ -718,10 +843,33 @@ _cttp_creq_quit(u3_creq* ceq_u)
   _cttp_creq_free(ceq_u);
 }
 
+/* _cttp_elapsed(): cumulative microseconds, -1 for an absent milestone.
+*/
+static int64_t
+_cttp_elapsed(c3_d beg_d, c3_d end_d)
+{
+  return end_d ? (int64_t)((end_d - beg_d) / 1000) : -1;
+}
+
 static void
 _cttp_http_client_receive(u3_creq* ceq_u, c3_w sas_w, u3_noun mes, u3_noun uct)
 {
   u3_cttp* ctp_u = ceq_u->ctp_u;
+  c3_d     beg_d = ceq_u->tim_u.beg_d;
+
+  if ( beg_d ) {
+    //  No URLs, hostnames, headers, bodies, or wall clock values.
+    //
+    u3l_log("cttp: timing id=%" PRIc3_w " status=%" PRIc3_w " reused=%u"
+            " dns_us=%" PRIi64 " ready_us=%" PRIi64 " headers_us=%" PRIi64
+            " body_us=%" PRIi64 " done_us=%" PRIi64,
+            ceq_u->num_l, sas_w, (unsigned)ceq_u->hot_t,
+            _cttp_elapsed(beg_d, ceq_u->tim_u.dns_d),
+            _cttp_elapsed(beg_d, ceq_u->tim_u.con_d),
+            _cttp_elapsed(beg_d, ceq_u->tim_u.hed_d),
+            _cttp_elapsed(beg_d, ceq_u->tim_u.bod_d),
+            _cttp_elapsed(beg_d, uv_hrtime()));
+  }
 
   //  XX inject partial responses as separate events
   //
@@ -756,8 +904,13 @@ static void
 _cttp_creq_respond(u3_creq* ceq_u)
 {
   u3_cres* res_u = ceq_u->res_u;
+  //  Transfer the headers on success. On cancellation or read error
+  //  the response still owns them.
+  //
+  u3_noun hed = res_u->hed;
+  res_u->hed = u3_nul;
 
-  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
+  _cttp_http_client_receive(ceq_u, res_u->sas_w, hed,
              ( !res_u->bod_u ) ? u3_nul :
              u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u)));
 
@@ -780,6 +933,9 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
   h2o_buffer_t* buf_u = cli_u->sock->input;
 
   if ( buf_u->size ) {
+    if ( ceq_u->tim_u.beg_d && !ceq_u->tim_u.bod_d ) {
+      ceq_u->tim_u.bod_d = uv_hrtime();
+    }
     //  buf_u->size is a size_t; _cttp_bod_new takes a c3_w, so reject a
     //  >2 GB chunk rather than silently truncating
     //
@@ -795,6 +951,9 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
   // We're using the end of stream thing here to queue event to urbit. we'll
   // need to separate this into our own timer for partial progress sends.
   if ( h2o_http1client_error_is_eos == err_c ) {
+    if ( ceq_u->kep_t ) {
+      _cttp_keep(ceq_u);
+    }
     _cttp_creq_respond(ceq_u);
   }
 
@@ -815,6 +974,19 @@ _cttp_creq_on_head(h2o_http1client_t* cli_u, const c3_c* err_c, c3_i ver_i,
     return 0;
   }
 
+  if ( ceq_u->tim_u.beg_d ) {
+    ceq_u->tim_u.hed_d = uv_hrtime();
+  }
+  if ( ceq_u->kep_t ) {
+    ceq_u->kep_t = (1 == ver_i) && (200 == sas_i);
+    for ( size_t i = 0; ceq_u->kep_t && i < hed_t; i++ ) {
+      if ( hed_u[i].name == &H2O_TOKEN_CONNECTION->buf &&
+           !h2o_lcstris(hed_u[i].value.base, hed_u[i].value.len,
+                        H2O_STRLIT("keep-alive")) ) {
+        ceq_u->kep_t = 0;
+      }
+    }
+  }
   _cttp_cres_new(ceq_u, (c3_w)sas_i);
   ceq_u->res_u->hed = _cttp_heds_to_noun(hed_u, hed_t);
 
@@ -845,6 +1017,10 @@ _cttp_creq_on_connect(h2o_http1client_t* cli_u, const c3_c* err_c,
       _cttp_creq_fail(ceq_u, err_c);
     }
     return 0;
+  }
+
+  if ( ceq_u->tim_u.beg_d ) {
+    ceq_u->tim_u.con_d = uv_hrtime();
   }
 
   //  serialize request (populate rub_u)
@@ -917,12 +1093,15 @@ _cttp_creq_resolve_cb(uv_getaddrinfo_t* adr_u,
   u3_creq* ceq_u = adr_u->data;
 
   if ( u3_csat_quit == ceq_u->sat_e ) {
-    _cttp_creq_quit(ceq_u);;
+    _cttp_creq_free(ceq_u);
   }
   else if ( 0 != sas_i ) {
     _cttp_creq_fail(ceq_u, uv_strerror(sas_i));
   }
   else {
+    if ( ceq_u->tim_u.beg_d ) {
+      ceq_u->tim_u.dns_d = uv_hrtime();
+    }
     // XX traverse struct a la _ames_czar_cb
     ceq_u->ipf_w = ntohl(((struct sockaddr_in *)aif_u->ai_addr)->sin_addr.s_addr);
     ceq_u->ipf_c = _cttp_creq_ip(ceq_u->ipf_w);
@@ -961,6 +1140,7 @@ _cttp_creq_resolve(u3_creq* ceq_u)
 
   if ( 0 != (sas_i = uv_getaddrinfo(u3L, adr_u, _cttp_creq_resolve_cb,
                                          ceq_u->hot_c, por_c, &hin_u)) ) {
+    c3_free(adr_u);
     _cttp_creq_fail(ceq_u, uv_strerror(sas_i));
   }
 }
@@ -970,6 +1150,32 @@ _cttp_creq_resolve(u3_creq* ceq_u)
 static void
 _cttp_creq_start(u3_creq* ceq_u)
 {
+  u3_cttp* ctp_u = ceq_u->ctp_u;
+  if ( ctp_u->log_c && ceq_u->hot_c && (c3y == ceq_u->sec)
+    && !strcmp(ctp_u->log_c, ceq_u->hot_c) ) {
+    ceq_u->tim_u.beg_d = uv_hrtime();
+  }
+
+  ceq_u->kep_t = _cttp_can_keep(ceq_u);
+  if ( ceq_u->kep_t ) {
+    ceq_u->new_d = uv_hrtime() / 1000000;
+    //  A busy event loop may not have delivered the timer callback yet.
+    //
+    if ( ctp_u->sav_u && (ceq_u->new_d >= ctp_u->exp_d) ) {
+      _cttp_expire(&ctp_u->idl_u);
+    }
+    if ( ctp_u->sav_u && (ctp_u->por_s == _cttp_tls_port(ceq_u)) ) {
+      //  A checked-out socket is owned by exactly one HTTP client.
+      //
+      ceq_u->new_d = ctp_u->new_d;
+      ceq_u->hot_t = 1;
+      ceq_u->sat_e = u3_csat_ripe;
+      h2o_cttp_resume(&ceq_u->cli_u, ceq_u, &ctp_u->ctx_u,
+                      _cttp_detach(ctp_u), _cttp_creq_on_connect);
+      return;
+    }
+  }
+
   if ( ceq_u->ipf_c ) {
     ceq_u->sat_e = u3_csat_conn;
     _cttp_creq_connect(ceq_u);
@@ -1104,6 +1310,8 @@ _cttp_io_exit_cb(uv_handle_t* han_u)
   u3_cttp* ctp_u = han_u->data;
 
   SSL_CTX_free(ctp_u->tls_u);
+  c3_free(ctp_u->log_c);
+  c3_free(ctp_u->kep_c);
   c3_free(ctp_u);
 }
 
@@ -1114,9 +1322,10 @@ _cttp_io_exit(u3_auto* car_u)
 {
   u3_cttp* ctp_u = (u3_cttp*)car_u;
 
-  //  close unused handle to free [ctp_u] after h2o is done
+  //  close the idle socket before freeing [ctp_u]
   //
-  uv_close((uv_handle_t*)&ctp_u->nop_u, _cttp_io_exit_cb);
+  _cttp_expire(&ctp_u->idl_u);
+  uv_close((uv_handle_t*)&ctp_u->idl_u, _cttp_io_exit_cb);
 
   //  cancel requests
   //
@@ -1124,8 +1333,9 @@ _cttp_io_exit(u3_auto* car_u)
     u3_creq* ceq_u = ctp_u->ceq_u;
 
     while ( ceq_u ) {
+      u3_creq* nex_u = ceq_u->nex_u;
       _cttp_creq_quit(ceq_u);
-      ceq_u = ceq_u->nex_u;
+      ceq_u = nex_u;
     }
   }
 
@@ -1169,15 +1379,23 @@ u3_auto*
 u3_cttp_io_init(u3_pier* pir_u)
 {
   u3_cttp* ctp_u = c3_calloc(sizeof(*ctp_u));
+  const c3_c* log_c = getenv("U3_CTTP_TIMING_HOST");
+  if ( log_c && *log_c ) {
+    ctp_u->log_c = strdup(log_c);
+  }
+  const c3_c* kep_c = getenv("U3_CTTP_KEEPALIVE_HOST");
+  if ( kep_c && *kep_c ) {
+    ctp_u->kep_c = strdup(kep_c);
+  }
 
   //  link to event loop
   //
   ctp_u->ctx_u.loop = u3L;
 
-  //  unused handle for async close
+  //  idle socket expiry and async close
   //
-  uv_async_init(u3L, &ctp_u->nop_u, 0);
-  ctp_u->nop_u.data = ctp_u;
+  uv_timer_init(u3L, &ctp_u->idl_u);
+  ctp_u->idl_u.data = ctp_u;
 
   //  link to initialized request timeout
   //
