@@ -72,7 +72,9 @@
 ///     JET_DIFF_FUZ_ONLY a substring of the driver paths to fuzz, and
 ///     JET_DIFF_FUZ_CASE the one case to run. Each arm runs in a child
 ///     process, so that a crash is reported, with its case (on Windows,
-///     which has no fork, in this one: a crash ends the run).
+///     which has no fork, in this one: a crash ends the run). The arms
+///     whose random samples never pass the formula's checks are fuzzed
+///     again from a seed (below), unless JET_DIFF_FUZ_SEED=0.
 ///
 /// To try something by hand: JET_DIFF_TRY names a file of Hoon, a list
 /// of traps (compiled after _lib_c, as the generators are), and
@@ -2607,6 +2609,7 @@ static c3_t _fuz_sha_t;             //  this case keeps the shape
 static c3_i _fuz_pip_i = -1;        //  in a child: the pipe to its parent
 static c3_w _fuz_cap_w;             //  largest atom, in bits
 static c3_d _fuz_cal_d;             //  calls of the driver under test
+static c3_t _fuz_sed_t;             //  the core is a seed
 static u3_noun (*_fuz_fun_f)(u3_noun);
 
 /* _fuz_jump(): count a call of the driver under test, and make it.
@@ -2757,6 +2760,76 @@ _fuz_noun(u3_noun tem, c3_w dep_w)
   }
 }
 
+/* _fuz_near(): a noun near [tem], a seed's value: one atom in it
+**              changed, to depth [dep_w], or below that a shape kept.
+**              _fuz_leaves() counts the leaves to that depth, and
+**              _fuz_near_at() changes leaf [lef_w].
+*/
+static u3_noun _fuz_near(u3_noun tem, c3_w dep_w);
+
+static c3_w
+_fuz_leaves(u3_noun tem, c3_w dep_w)
+{
+  return ( (c3y == u3du(tem)) && dep_w )
+    ? _fuz_leaves(u3h(tem), dep_w - 1) + _fuz_leaves(u3t(tem), dep_w - 1)
+    : 1;
+}
+
+static u3_noun
+_fuz_near_at(u3_noun tem, c3_w dep_w, c3_w* lef_w)
+{
+  if ( (c3y == u3du(tem)) && dep_w ) {
+    c3_w hed_w = _fuz_leaves(u3h(tem), dep_w - 1);
+
+    if ( *lef_w < hed_w ) {
+      return u3nc(_fuz_near_at(u3h(tem), dep_w - 1, lef_w), u3k(u3t(tem)));
+    }
+    *lef_w -= hed_w;
+    return u3nc(u3k(u3h(tem)), _fuz_near_at(u3t(tem), dep_w - 1, lef_w));
+  }
+  return _fuz_near(tem, 0);
+}
+
+static u3_noun
+_fuz_near(u3_noun tem, c3_w dep_w)
+{
+  if ( c3y == u3du(tem) ) {
+    //  a leaf chosen evenly, or one time in eight the whole of it
+    //  refilled in its shape
+    //
+    if ( !dep_w || !(_fuz_rand() % 8) ) {
+      return _fuz_noun(tem, 2);
+    }
+    {
+      c3_w lef_w = (c3_w)(_fuz_rand() % _fuz_leaves(tem, dep_w));
+      return _fuz_near_at(tem, dep_w, &lef_w);
+    }
+  }
+  else {
+    //  0 and 1, a step either way, a bit flipped, a power of 2 at the
+    //  edges of the checks drivers make (2^30, a word, a chub) or one
+    //  past it, or any atom
+    //
+    static const c3_w pow_w[] = { 30, 31, 32, 63, 64 };
+
+    switch ( _fuz_rand() % 8 ) {
+      case 0:  return 0;
+      case 1:  return 1;
+      case 2:  return u3qa_inc(tem);
+      case 3:  return ( 0 == tem ) ? 0 : u3qa_dec(tem);
+      case 4: {
+        c3_w bit_w = (c3_w)(_fuz_rand() % (u3r_met(0, tem) + 1));
+        return u3kc_mix(u3k(tem), u3qc_bex(bit_w));
+      }
+      case 5: {
+        u3_atom pow = u3qc_bex(pow_w[_fuz_rand() % (sizeof(pow_w) / sizeof(pow_w[0]))]);
+        return ( _fuz_rand() & 1 ) ? u3ka_add(pow, 1) : pow;
+      }
+      default: return _fuz_atom();
+    }
+  }
+}
+
 /* _fuz_code(): is [non] code: over 32 cells, or a battery the census
 **              knows? [_fuz_cells()] counts down from a limit.
 */
@@ -2880,8 +2953,30 @@ _fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
   return axs;
 }
 
-/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; an atom of a
-**               megabyte or more as [%big mug length], as _w_kick().
+/* _fuz_bytes(): [lim_d] less the bytes of [non] (16 a cell, an atom's
+**               own), or 0 if they reach it.
+*/
+static c3_d
+_fuz_bytes(u3_noun non, c3_d lim_d)
+{
+  while ( c3y == u3du(non) ) {
+    if ( lim_d <= 16 ) {
+      return 0;
+    }
+    lim_d = _fuz_bytes(u3h(non), lim_d - 16);
+    non   = u3t(non);
+  }
+  {
+    c3_d met_d = u3r_met(3, non);
+    return ( met_d >= lim_d ) ? 0 : (lim_d - met_d);
+  }
+}
+
+/* _fuz_w_nock(): [cor fol]: the product of [fol] on [cor]; one of a
+**               megabyte or more as [%big mug length] (an atom's length
+**               in bytes, else 0), as _w_kick() does an atom: the home
+**               road, which takes it, is smaller than the road that
+**               made it.
 */
 static u3_noun
 _fuz_w_nock(u3_noun arg)
@@ -2889,9 +2984,9 @@ _fuz_w_nock(u3_noun arg)
   u3_noun pro = u3n_nock_on(u3k(u3h(arg)), u3k(u3t(arg)));
 
   u3z(arg);
-  if ( (c3y == u3a_is_atom(pro)) && (u3r_met(3, pro) >= (1 << 20)) ) {
+  if ( !_fuz_bytes(pro, 1 << 20) ) {
     u3_noun big = u3nt(c3_s3('b', 'i', 'g'), u3r_mug(pro),
-                        u3i_word(u3r_met(3, pro)));
+                       (c3y == u3du(pro)) ? 0 : u3i_word(u3r_met(3, pro)));
 
     u3z(pro);
     return big;
@@ -2937,7 +3032,8 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
   c3_c     nam_c[300];
 
   memset(&sum_u, 0, sizeof(sum_u));
-  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w, pax_c, axe_w);
+  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w "%s", pax_c, axe_w,
+                                 _fuz_sed_t ? " seeded" : "");
 
   _fuz_fun_f   = ham_u->fun_f;
   ham_u->fun_f = _fuz_jump;
@@ -2956,10 +3052,26 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
       if ( 8 != write(_fuz_pip_i, &cas_d, 8) ) _exit(3);
     }
 
-    for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
-      u3_weak tem = u3r_at(u3h(i), cor);
+    if ( !_fuz_sed_t ) {
+      for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+        u3_weak tem = u3r_at(u3h(i), cor);
+        mut = u3i_edit(mut, u3h(i),
+                       _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+      }
+    }
+    //  from a seed: one case in four as it is, so that both sides
+    //  return, the rest with one axis moved near the seed's value
+    //
+    else if ( (cas_d & 3) && (u3_nul != axs) ) {
+      u3_noun i = axs;
+      u3_weak tem;
+
+      for ( c3_d k_d = _fuz_rand() % u3qb_lent(axs); k_d; k_d-- ) {
+        i = u3t(i);
+      }
+      tem = u3r_at(u3h(i), cor);
       mut = u3i_edit(mut, u3h(i),
-                     _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+                     _fuz_near((u3_none == tem) ? 0 : tem, 8));
     }
 
     jet = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
@@ -3121,9 +3233,10 @@ _fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
     }
     else {
       _fuz_cra_w++;
-      fprintf(stderr, "fuzz: %s .%" PRIc3_w " case %llu: the process died "
+      fprintf(stderr, "fuzz: %s .%" PRIc3_w "%s case %llu: the process died "
                       "(%s %d)\r\n",
-                      pax_c, axe_w, (unsigned long long)cas_d,
+                      pax_c, axe_w, _fuz_sed_t ? " seeded" : "",
+                      (unsigned long long)cas_d,
                       WIFSIGNALED(sat_i) ? "signal" : "exit",
                       WIFSIGNALED(sat_i) ? WTERMSIG(sat_i) : WEXITSTATUS(sat_i));
     }
@@ -3182,6 +3295,324 @@ _fuz_loc(u3_noun kev)
   u3z(act);
 }
 
+/* _fuz_sed_c: seeds, Hoon of a core with a sample its formula takes, for
+**             each arm whose random samples never pass the formula's
+**             checks: an aes siv decryption of what its encryption made,
+**             scrypt with a small cost, and +fl's rounding and printing
+**             on a number of more than its precision.
+*/
+static const c3_c* _fuz_sed_c[] = {
+  "=/  k  (end [3 32] (shal 64 'key'))  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de siva:aes:crypto k v)  "
+  "g(+< (~(en siva:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  k  (end [3 48] (shal 64 'key'))  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de sivb:aes:crypto k v)  "
+  "g(+< (~(en sivb:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  k  (shal 64 'key')  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de sivc:aes:crypto k v)  "
+  "g(+< (~(en sivc:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  g  hsl:scr:crypto  g(+< ['password' 8 'NaCl' 4 4 1 1 32])",
+  "=/  g  hsh:scr:crypto  g(+< ['password' 'NaCl' 4 1 1 32])",
+  "=/  g  lug:+:fl  g(+< [%ne [-5 (add (bex 120) 0x1.2345)] |])",
+  "=/  g  drg:+:fl  g(+< [--3 (add (bex 112) 0x1.2345)])",
+  0
+};
+
+/* _fuz_byt_c: the jetted arms of /lib/bytestream, and the arms they
+**             call, as mikolajpp/hoon-git has them at 89c2ced532 (its
+**             first with the name vere registers, bytestream-v0; else
+**             mikolajpp/bytestream's master). The library isn't in the
+**             ivory pill, so the census never reaches its drivers; each
+**             of _fuz_byt_sed_c is compiled after it.
+*/
+static const c3_c* _fuz_byt_c =
+  "=>  |%\n"
+  "+$  bays  $+  bays\n"
+  "          $:  pos=@ud\n"
+  "              data=octs\n"
+  "          ==\n"
+  "+$  bits  $+  bits\n"
+  "          $:  num=@ud\n"
+  "              bit=@ub\n"
+  "              =bays\n"
+  "          ==\n"
+  "--\n"
+  "=>  ~%  %bytestream-v0  ..part  ~\n"
+  "|%\n"
+  "++  exceed-at\n"
+  "  |=  [pos=@ud sea=bays]\n"
+  "  ^-  ?\n"
+  "  (gte pos p.data.sea)\n"
+  "++  seek-end\n"
+  "  |=  sea=bays\n"
+  "  ^-  bays\n"
+  "  sea(pos p.data.sea)\n"
+  "++  still-byte\n"
+  "  |=  sea=bays\n"
+  "  ^-  ?\n"
+  "  (lte +(pos.sea) p.data.sea)\n"
+  "++  still-by\n"
+  "  |=  [n=@ud sea=bays]\n"
+  "  ^-  ?\n"
+  "  (lte (add pos.sea n) p.data.sea)\n"
+  "++  skip-by\n"
+  "  |=  [n=@ud sea=bays]\n"
+  "  ^-  bays\n"
+  "  ?>  (lte (add pos.sea n) p.data.sea)\n"
+  "  sea(pos (add pos.sea n))\n"
+  "++  in-size\n"
+  "  |=  sea=bays\n"
+  "  ^-  @ud\n"
+  "  (sub p.data.sea pos.sea)\n"
+  "++  is-empty\n"
+  "  |=  sea=bays\n"
+  "  (gte pos.sea p.data.sea)\n"
+  "++  rip-octs\n"
+  "  ~/  %rip-octs\n"
+  "  |=  a=octs\n"
+  "  ^-  (list @)\n"
+  "  ?:  =(p.a 0)\n"
+  "    ~\n"
+  "  =|  hun=(list @)\n"
+  "  =+  i=p.a\n"
+  "  |-\n"
+  "  ?:  =(i 0)\n"
+  "    hun\n"
+  "  %=  $\n"
+  "    i  (dec i)\n"
+  "    hun  :_(hun (cut 3 [(dec i) 1] q.a))\n"
+  "  ==\n"
+  "++  cat-octs\n"
+  "  ~/  %cat-octs\n"
+  "  |=  [a=octs b=octs]\n"
+  "  :-  (add p.a p.b)\n"
+  "  (can 3 ~[a b])\n"
+  "++  can-octs\n"
+  "  ~/  %can-octs\n"
+  "  |=  a=(list octs)\n"
+  "  ^-  octs\n"
+  "  ?:  =(~ a)  [0 0]\n"
+  "  =-  [- (can 3 a)]\n"
+  "  %+  reel  a\n"
+  "  |=  [=octs size=@ud]\n"
+  "  (add size p.octs)\n"
+  "++  skip-line\n"
+  "  ~/  %skip-line\n"
+  "  |=  sea=bays\n"
+  "  ^-  bays\n"
+  "  =+  i=pos.sea\n"
+  "  |-\n"
+  "  ?:  (exceed-at i sea)\n"
+  "    (seek-end sea)\n"
+  "  ?:  =('\\0a' (cut 3 [i 1] q.data.sea))\n"
+  "    sea(pos +(i))\n"
+  "  $(i +(i))\n"
+  "++  find-byte\n"
+  "  ~/  %find-byte\n"
+  "  |=  [bat=@D sea=bays]\n"
+  "  ^-  (unit @ud)\n"
+  "  =+  i=pos.sea\n"
+  "  |-\n"
+  "  ?:  (exceed-at i sea)\n"
+  "    ~\n"
+  "  ?:  =(bat (cut 3 [i 1] q.data.sea))\n"
+  "    (some i)\n"
+  "  $(i +(i))\n"
+  "++  seek-byte\n"
+  "  ~/  %seek-byte\n"
+  "  |=  [bat=@D sea=bays]\n"
+  "  ^-  [(unit @ud) bays]\n"
+  "  =/  idx  (find-byte bat sea)\n"
+  "  ?~  idx\n"
+  "    [~ sea]\n"
+  "  [idx sea(pos u.idx)]\n"
+  "++  read-byte\n"
+  "  ~/  %read-byte\n"
+  "  |=  sea=bays\n"
+  "  ^-  [@D bays]\n"
+  "  ?>  (still-byte sea)\n"
+  "  :_  sea(pos +(pos.sea))\n"
+  "  (cut 3 [pos.sea 1] q.data.sea)\n"
+  "++  read-octs\n"
+  "  ~/  %read-octs\n"
+  "  |=  [n=@ud sea=bays]\n"
+  "  ^-  [octs bays]\n"
+  "  ?>  (still-by n sea)\n"
+  "  :_  (skip-by n sea)\n"
+  "  [n (cut 3 [pos.sea n] q.data.sea)]\n"
+  "++  chunk\n"
+  "  ~/  %chunk\n"
+  "  |=  [size=@ud sea=bays]\n"
+  "  ^-  (list octs)\n"
+  "  ?:  =(size 0)\n"
+  "    ~\n"
+  "  =|  hun=(list octs)\n"
+  "  |-\n"
+  "  =+  rem=(in-size sea)\n"
+  "  ?:  =(0 rem)\n"
+  "    (flop hun)\n"
+  "  ?:  (lth rem size)\n"
+  "    =^  octs  sea  (read-octs rem sea)\n"
+  "    (flop [octs hun])\n"
+  "  =^  octs  sea  (read-octs size sea)\n"
+  "  $(hun [octs hun])\n"
+  "++  extract\n"
+  "  ~/  %extract\n"
+  "  |=  [sea=bays rac=$-(bays [@ud @ud])]\n"
+  "  ^-  [(list octs) bays]\n"
+  "  =|  dal=(list octs)\n"
+  "  |-\n"
+  "  ?:  (is-empty sea)\n"
+  "    :_  sea\n"
+  "    (flop dal)\n"
+  "  =/  [sip=@ud len=@ud]\n"
+  "    (rac sea)\n"
+  "  ?:  &(=(0 sip) =(0 len))\n"
+  "    :_  sea\n"
+  "    (flop dal)\n"
+  "  =.  sea  (skip-by sip sea)\n"
+  "  ?.  (gth len 0)\n"
+  "    $\n"
+  "  =^  data=octs  sea  (read-octs len sea)\n"
+  "  $(dal [data dal])\n"
+  "++  fuse-extract\n"
+  "  ~/  %fuse-extract\n"
+  "  |=  [sea=bays rac=$-(bays [@ud @ud])]\n"
+  "  ^-  [octs bays]\n"
+  "  =|  dal=(list octs)\n"
+  "  |-\n"
+  "  ?:  (is-empty sea)\n"
+  "    :_  sea\n"
+  "    (can-octs (flop dal))\n"
+  "  =/  [sip=@ud len=@ud]\n"
+  "    (rac sea)\n"
+  "  ?:  &(=(0 sip) =(0 len))\n"
+  "    :_  sea\n"
+  "    (can-octs (flop dal))\n"
+  "  =.  sea  (skip-by sip sea)\n"
+  "  ?.  (gth len 0)\n"
+  "    $\n"
+  "  =^  data=octs  sea  (read-octs len sea)\n"
+  "  $(dal [data dal])\n"
+  "++  need-bits\n"
+  "  ~/  %need-bits\n"
+  "  |=  [n=@ud pea=bits]\n"
+  "  ^-  bits\n"
+  "  ?:  (gte num.pea n)\n"
+  "    pea\n"
+  "  =+  nib=(sub n num.pea)\n"
+  "  =/  neb=@ud  (div nib 8)\n"
+  "  =?  neb  !=(0 (mod nib 8))\n"
+  "    +(neb)\n"
+  "  |-\n"
+  "  ?:  =(neb 0)\n"
+  "    pea\n"
+  "  =^  bat  bays.pea  (read-byte bays.pea)\n"
+  "  %=  $\n"
+  "    num.pea  (add num.pea 8)\n"
+  "    bit.pea\n"
+  "      (add bit.pea (lsh [0 num.pea] bat))\n"
+  "    neb  (dec neb)\n"
+  "  ==\n"
+  "++  drop-bits\n"
+  "  ~/  %drop-bits\n"
+  "  |=  [n=@ud pea=bits]\n"
+  "  ^-  bits\n"
+  "  ?:  =(n 0)\n"
+  "    pea\n"
+  "  %=  pea\n"
+  "    bit  (rsh [0 n] bit.pea)\n"
+  "    num\n"
+  "      ?.  (gth num.pea n)\n"
+  "        0\n"
+  "      (sub num.pea n)\n"
+  "  ==\n"
+  "++  peek-bits\n"
+  "  ~/  %peek-bits\n"
+  "  |=  [n=@ud pea=bits]\n"
+  "  ^-  @\n"
+  "  ?>  (gte num.pea n)\n"
+  "  ?:  =(n 0)\n"
+  "    0\n"
+  "  %+  dis  bit.pea\n"
+  "  (sub (lsh [0 n] 1) 1)\n"
+  "++  read-bits\n"
+  "  ~/  %read-bits\n"
+  "  |=  [n=@ud pea=bits]\n"
+  "  ^-  [@ bits]\n"
+  "  ?>  (gte num.pea n)\n"
+  "  :_  (drop-bits n pea)\n"
+  "  %+  dis  bit.pea\n"
+  "  (sub (lsh [0 n] 1) 1)\n"
+  "++  byte-bits\n"
+  "  ~/  %byte-bits\n"
+  "  |=  pea=bits\n"
+  "  ^-  bits\n"
+  "  =+  rem=(dis num.pea 0x7)\n"
+  "  ?:  =(rem 0)\n"
+  "    pea\n"
+  "  %=  pea\n"
+  "    num  (sub num.pea rem)\n"
+  "    bit  (rsh [0 rem] bit.pea)\n"
+  "  ==\n"
+  "--\n";
+
+/* _fuz_byt_sed_c: seeds for the bytestream arms, as _fuz_sed_c's.
+*/
+static const c3_c* _fuz_byt_sed_c[] = {
+  "=/  g  rip-octs  g(+< [15 'hel\\00\\00lo world'])",
+  "=/  g  cat-octs  g(+< [[7 'hello'] [8 ' w\\00orld']])",
+  "=/  g  can-octs  g(+< ~[[7 'hello'] [0 0] [8 ' w\\00orld']])",
+  "=/  g  skip-line  g(+< [1 (as-octs:mimes:html 'abc\\0adef\\0agh')])",
+  "=/  g  find-byte  g(+< [`@`'o' [5 [15 'hel\\00\\00lo world']]])",
+  "=/  g  seek-byte  g(+< [`@`'o' [5 [15 'hel\\00\\00lo world']]])",
+  "=/  g  read-byte  g(+< [4 [15 'hel\\00\\00lo world']])",
+  "=/  g  read-octs  g(+< [3 [4 [15 'hel\\00\\00lo world']]])",
+  "=/  g  chunk  g(+< [4 [1 [15 'hel\\00\\00lo world']]])",
+  "=/  r  |=(sea=bays ?:((gte (add pos.sea 3) p.data.sea) [0 0] [1 2]))  "
+  "=/  g  extract  g(+< [[0 [15 'hel\\00\\00lo world']] r])",
+  "=/  r  |=(sea=bays ?:((gte (add pos.sea 3) p.data.sea) [0 0] [1 2]))  "
+  "=/  g  fuse-extract  g(+< [[0 [15 'hel\\00\\00lo world']] r])",
+  "=/  g  need-bits  g(+< [17 [10 0b11.0110.1011 [1 (as-octs:mimes:html 'hi')]]])",
+  "=/  g  need-bits  g(+< [60 [37 0x1f.ffff.ffff [0 [8 'abcdefgh']]]])",
+  "=/  g  drop-bits  g(+< [3 [10 0b11.0110.1011 [1 (as-octs:mimes:html 'hi')]]])",
+  "=/  g  peek-bits  g(+< [5 [10 0b11.0110.1011 [1 (as-octs:mimes:html 'hi')]]])",
+  "=/  g  read-bits  g(+< [5 [10 0b11.0110.1011 [1 (as-octs:mimes:html 'hi')]]])",
+  "=/  g  byte-bits  g(+< [10 0b11.0110.1011 [1 (as-octs:mimes:html 'hi')]])",
+  0
+};
+
+/* _fuz_sow(): fuzz the arms of the core [hon_c] builds, from it.
+*/
+static void
+_fuz_sow(const c3_c* hon_c)
+{
+  c3_w    mil_w = _mil_w;
+  u3_noun cor;
+  u3_weak loc;
+  c3_l    jax_l;
+
+  //  compiling takes longer than a case may
+  //
+  _mil_w = 20000;
+  cor    = _sure("fuzz", hon_c, _w_wish, u3i_string(hon_c));
+  _mil_w = mil_w;
+
+  if ( u3_none == (loc = u3j_spot(cor, &jax_l)) ) {
+    fprintf(stderr, "fuzz: a seed isn't registered: %s\r\n", hon_c);
+    _fuz_bad_d++;
+    u3z(cor);
+  }
+  else {
+    u3_noun kev = u3nc(loc, cor);
+
+    _fuz_sed_t = 1;
+    _fuz_loc(kev);
+    _fuz_sed_t = 0;
+    u3z(kev);
+  }
+}
+
 /* _fuzz(): the census, then the fuzzer. produces 1 if no differences.
 */
 static c3_t
@@ -3205,6 +3636,20 @@ _fuzz(c3_h kel_h)
 
   _census(kel_h);
   u3h_walk(_cen_loc_p, _fuz_loc);
+
+  if ( !(env_c = getenv("JET_DIFF_FUZ_SEED")) || strcmp(env_c, "0") ) {
+    for ( const c3_c** sed_c = _fuz_sed_c; *sed_c; sed_c++ ) {
+      _fuz_sow(*sed_c);
+    }
+    for ( const c3_c** sed_c = _fuz_byt_sed_c; *sed_c; sed_c++ ) {
+      c3_c* hon_c = c3_malloc(strlen(_fuz_byt_c) + strlen(*sed_c) + 1);
+
+      strcpy(hon_c, _fuz_byt_c);
+      strcat(hon_c, *sed_c);
+      _fuz_sow(hon_c);
+      c3_free(hon_c);
+    }
+  }
 
   fprintf(stderr, "fuzz: %" PRIc3_w " arms, %llu differences, %" PRIc3_w
                   " crashed; %" PRIc3_w " never called, %" PRIc3_w " never "
