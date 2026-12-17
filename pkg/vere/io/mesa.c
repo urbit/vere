@@ -991,13 +991,23 @@ static void _mesa_send(u3_mesa_pict* pic_u, sockaddr_in lan_u)
   _mesa_send_buf(sam_u, lan_u, buf_y, len_h);
 }
 
+/* u3_mesa_lane: a lane kept for resends, without a noun: a galaxy is
+**               resolved at each send (its address may arrive late).
+*/
+typedef struct _u3_mesa_lane {
+  c3_o                  gal_o;  //  galaxy
+  c3_w                  gal_w;  //    its number
+  sockaddr_in           sdr_u;  //  otherwise, the address
+  struct _u3_mesa_lane* nex_p;
+} u3_mesa_lane;
+
 typedef struct _u3_mesa_request_data {
   u3_mesa*      sam_u;
   u3_ship       her_u;
   u3_mesa_name* nam_u;
   c3_y*         buf_y;
   c3_h          len_h;
-  u3_noun       las;
+  u3_mesa_lane* lan_u;  //  lanes, in the resend's arena
 } u3_mesa_request_data;
 
 typedef struct _u3_mesa_resend_data {
@@ -1022,7 +1032,6 @@ static void
 _mesa_free_cb(uv_handle_t *han_u)
 {
   u3_mesa_resend_data* res_u = han_u->data;
-  u3z(res_u->dat_u.las);
   arena_free(&res_u->are_u);
 }
 
@@ -1455,6 +1464,47 @@ _mesa_lanes_to_addrs(u3_noun las, arena* are_u) {
   return adr_u;
 }
 
+/* _mesa_lanes_keep(): keep lanes for resends, in reverse order, as
+**                     _mesa_lanes_to_addrs() lists them.
+*/
+static u3_mesa_lane*
+_mesa_lanes_keep(u3_noun las, arena* are_u) {
+  u3_mesa_lane* lan_u = NULL;
+  u3_noun lan, t = las;
+  while ( t != u3_nul ) {
+    u3x_cell(t, &lan, &t);
+    u3_mesa_lane* new_u = new(are_u, u3_mesa_lane, 1);
+    if ( c3y == u3a_is_cat(lan) ) {
+      new_u->gal_o = c3y;
+      new_u->gal_w = lan;
+    }
+    else {
+      new_u->gal_o = c3n;
+      new_u->sdr_u = _realise_lane(u3k(lan));
+    }
+    new_u->nex_p = lan_u;
+    lan_u = new_u;
+  }
+  return lan_u;
+}
+
+/* _mesa_lanes_addrs(): addresses of kept lanes, in their order.
+*/
+static u3_pit_addr*
+_mesa_lanes_addrs(u3_mesa_lane* lan_u, arena* are_u) {
+  u3_pit_addr*  adr_u = NULL;
+  u3_pit_addr** end_u = &adr_u;
+  for ( ; lan_u; lan_u = lan_u->nex_p ) {
+    u3_pit_addr* new_u = new(are_u, u3_pit_addr, 1);
+    new_u->sdr_u = ( c3y == lan_u->gal_o )
+                 ? _realise_lane(lan_u->gal_w)
+                 : lan_u->sdr_u;
+    new_u->nex_p = NULL;
+    *end_u = new_u;
+    end_u  = &new_u->nex_p;
+  }
+  return adr_u;
+}
 
 static void
 _mesa_resend_timer_cb(uv_timer_t* tim_u)
@@ -1478,7 +1528,7 @@ _mesa_resend_timer_cb(uv_timer_t* tim_u)
   }
 
   arena scratch = res_u->are_u;
-  u3_pit_addr* las_u = _mesa_lanes_to_addrs(dat_u->las, &scratch);
+  u3_pit_addr* las_u = _mesa_lanes_addrs(dat_u->lan_u, &scratch);
 
   _mesa_send_bufs(dat_u->sam_u, NULL, dat_u->buf_y, dat_u->len_h, las_u);
 
@@ -1550,7 +1600,7 @@ _mesa_ef_send(u3_mesa* sam_u, u3_noun las, u3_noun pac)
       dat_u->sam_u = sam_u;
       u3_ship_copy(dat_u->her_u, nam_u->her_u);
       dat_u->nam_u = nam_u;
-      dat_u->las   = u3k(las);
+      dat_u->lan_u = _mesa_lanes_keep(las, &res_u->are_u);
       dat_u->buf_y = buf_y;
       dat_u->len_h = len_w;
     }

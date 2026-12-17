@@ -56,7 +56,7 @@ _hew_in(c3_g     a_g,
     else {
       u3i_slab sab_u;
 
-      u3i_slab_init(&sab_u, a_g, wid_d);
+      u3i_slab_bare(&sab_u, a_g, wid_d);
       u3r_chop(a_g, (c3_w)pos_d, (c3_w)wid_d, 0, sab_u.buf_w, vat);
 
       *out = u3i_slab_mint(&sab_u);

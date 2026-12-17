@@ -273,6 +273,16 @@ u3i_slab_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
     else {
       _ci_slab_init(sab_u, wor_w);
     }
+
+#ifdef U3_MEMORY_DEBUG
+    //  a writer that leaves a gap shows
+    //
+    memset(sab_u->buf_y, 0xa5, (size_t)sab_u->len_w * u3a_word_bytes);
+#endif
+
+    //  bits above the length asked for are zero; so is a slab of none
+    //
+    sab_u->buf_w[sab_u->len_w - 1] = 0;
   }
   u3t_off(mal_o);
 }
@@ -341,8 +351,24 @@ u3i_slab_grow(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
 void
 u3i_slab_grow_bare(u3i_slab* sab_u, c3_g met_g, c3_d len_d)
 {
+  c3_w old_w = sab_u->len_w;
+
   u3t_on(mal_o);
-  _ci_slab_fit(sab_u, _ci_slab_size(met_g, len_d));
+  {
+    c3_w wor_w = _ci_slab_size(met_g, len_d);
+
+    _ci_slab_fit(sab_u, wor_w);
+
+    if ( wor_w > old_w ) {
+#ifdef U3_MEMORY_DEBUG
+      memset(sab_u->buf_w + old_w, 0xa5, (size_t)(wor_w - old_w) * u3a_word_bytes);
+#endif
+
+      //  bits above the length asked for are zero
+      //
+      sab_u->buf_w[wor_w - 1] = 0;
+    }
+  }
   u3t_off(mal_o);
 }
 
@@ -496,10 +522,10 @@ u3i_half(c3_h dat_h)
 #endif
 }
 
-/* u3i_chub(): construct u3_atom from c3_d.
+/* u3i_chub_atom(): u3i_chub() out of line.
 */
 u3_atom
-u3i_chub(c3_d dat_d)
+u3i_chub_atom(c3_d dat_d)
 {
 #ifndef VERE64
   if ( c3y == u3a_is_cat(dat_d) ) {
@@ -925,16 +951,6 @@ u3i_chubs(c3_w        a_w,
 }
 
 u3_atom
-u3i_word(c3_w dat_w) {
-  return
-#ifndef VERE64
-    u3i_half(dat_w);
-#else
-    u3i_chub(dat_w);
-#endif
-}
-
-u3_atom
 u3i_words(c3_w        a_w,
           const c3_w* b_w) {
   return
@@ -968,11 +984,11 @@ u3i_mp(mpz_t a_mp)
 /* u3i_vint(): increment [a].
 */
 u3_atom
-u3i_vint(u3_noun a)
+u3i_vint_imp(u3_noun a)
 {
   u3_assert(u3_none != a);
 
-  if ( c3_likely(_(u3a_is_cat(a))) ) {
+  if ( c3_unlikely(_(u3a_is_cat(a))) ) {
     return ( c3_unlikely(a == u3a_direct_max) ) ? u3i_word(a + 1) : (a + 1);
   }
   else if ( c3_unlikely(_(u3a_is_cell(a))) ) {
@@ -1006,8 +1022,8 @@ u3i_vint(u3_noun a)
   }
 }
 
-/* _ci_defcons_cold(), _ci_cell_cold(): out of line, for when the cell
-**   cache of the road has no cell to give (u3a_celloc_try()).
+/* _ci_defcons_cold(): out of line, for when the cell cache of the road
+**   has no cell to give (u3a_celloc_try()).
 */
 static __attribute__((noinline)) u3_cell
 _ci_defcons_cold(u3_noun** hed, u3_noun** tel)
@@ -1029,18 +1045,29 @@ _ci_defcons_cold(u3_noun** hed, u3_noun** tel)
   return u3a_to_pom(u3a_outa(nov_w));
 }
 
-static __attribute__((noinline)) u3_noun
-_ci_cell_cold(u3_noun a, u3_noun b)
+/* u3i_cell_cold(): u3i_cell() out of line: the home road, an empty
+**                  cell cache, the profiling build.
+*/
+u3_noun
+u3i_cell_cold(u3_noun a, u3_noun b)
 {
-  c3_w*     nov_w = u3a_celloc_cold();
-  u3a_cell* nov_u = (void *)nov_w;
+  u3_noun pro;
 
-  nov_u->use_w = 1;
-  nov_u->mug_w = 0;
-  nov_u->hed = a;
-  nov_u->tel = b;
+  u3t_on(mal_o);
+  {
+    c3_w*     nov_w = u3a_celloc_cold();
+    u3a_cell* nov_u = (void *)nov_w;
 
-  return u3a_to_pom(u3a_outa(nov_w));
+    nov_u->use_w = 1;
+    nov_u->mug_w = 0;
+    nov_u->hed = a;
+    nov_u->tel = b;
+
+    pro = u3a_to_pom(u3a_outa(nov_w));
+  }
+  u3t_off(mal_o);
+
+  return pro;
 }
 
 /* u3i_defcons(): allocate cell for deferred construction.
@@ -1069,35 +1096,6 @@ u3i_defcons(u3_noun** hed, u3_noun** tel)
 
       *hed = &nov_u->hed;
       *tel = &nov_u->tel;
-
-      pro = u3a_to_pom(u3a_outa(nov_u));
-    }
-  }
-  u3t_off(mal_o);
-
-  return pro;
-}
-
-/* u3i_cell(): Produce the cell `[a b]`.  No frame when the cell cache
-**             of the road has a cell.
-*/
-u3_noun
-u3i_cell(u3_noun a, u3_noun b)
-{
-  u3_noun pro;
-
-  u3t_on(mal_o);
-  {
-    u3a_cell* nov_u = (void *)u3a_celloc_try();
-
-    if ( c3_unlikely(!nov_u) ) {
-      pro = _ci_cell_cold(a, b);
-    }
-    else {
-      nov_u->use_w = 1;
-      nov_u->mug_w = 0;
-      nov_u->hed = a;
-      nov_u->tel = b;
 
       pro = u3a_to_pom(u3a_outa(nov_u));
     }

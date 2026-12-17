@@ -50,6 +50,12 @@ u3qdb_all(u3_noun a, u3_noun b)
   u3_noun    pro;
   u3j_site sit_u;
 
+  //  the formula reads the gate only at a node
+  //
+  if ( u3_nul == a ) {
+    return c3y;
+  }
+
   u3j_gate_prep(&sit_u, u3k(b));
   pro = _by_all(u3k(a), &sit_u);
   u3j_gate_lose(&sit_u);

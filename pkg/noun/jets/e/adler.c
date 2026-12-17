@@ -54,6 +54,12 @@ u3_noun _qe_adler32(u3_noun octs)
 {
   u3_atom p_octs, q_octs;
 
+  //  the arm's first test: no length, no data
+  //
+  if ( 0 == u3h(octs) ) {
+    return 1;
+  }
+
   _x_octs(octs, &p_octs, &q_octs);
 
   c3_w p_octs_w, len_w, lead_w;

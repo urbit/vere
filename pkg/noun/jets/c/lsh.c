@@ -50,8 +50,11 @@ u3qc_lsh(u3_atom a,
     }
     else {
       u3i_slab sab_u;
-      u3i_slab_init(&sab_u, a_g, (b_w + len_w));
+      u3i_slab_bare(&sab_u, a_g, (b_w + len_w));
 
+      //  zeros below [c]: a chop from 0 sets its span to zero
+      //
+      u3r_chop(a_g, 0, b_w, 0, sab_u.buf_w, 0);
       u3r_chop(a_g, 0, len_w, b_w, sab_u.buf_w, c);
 
       return u3i_slab_mint(&sab_u);

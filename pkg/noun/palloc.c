@@ -415,7 +415,9 @@ _alloc_pages(c3_w siz_w)  // num pages
 
   u3_post pag_p;
 
-  if ( pag_w ) {
+  //  NB: found by the entry, not the page: page 0 is a page
+  //
+  if ( fre_u ) {
     _box_count( -(c3_ws)(siz_w << u3a_page) );
 
     //  XX groace
@@ -734,42 +736,48 @@ _imalloc(c3_w len_w)
   return _alloc_words(c3_max(len_w, u3a_minimum));
 }
 
-/* _pages_more(): c3y if the run of pages from [pag_w] has more than
-**   [siz_w]: the next is a page of the heap, and not the first of a
-**   run. the directory's last slot can be the heap's last page: what
-**   follows it isn't the directory's to read.
+/* _pages_room(): the most pages a run with head [pag_w] can have: from
+**                its head to the heap's last page in north, to page 0
+**                in south.
 */
-static inline c3_t
-_pages_more(const u3p(u3a_crag) *dir_u, c3_w pag_w, c3_w siz_w)
+static inline c3_w
+_pages_room(c3_w pag_w)
 {
-  c3_w nex_w = pag_w + (HEAP.dir_ws * (c3_ws)siz_w);
-
-  return (nex_w < HEAP.len_w) && (u3a_rest_pg == dir_u[nex_w]);
+  return ( HEAP.off_ws ) ? (pag_w + 1) : (HEAP.len_w - pag_w);
 }
 
 static inline c3_w
 _pages_size(c3_w pag_w)
 {
   u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  c3_w           max_w = _pages_room(pag_w);
   c3_w           siz_w = 1;
 
-  //  head-page 0 in a south road can only have a size of 1
-  //
-  if ( pag_w || !HEAP.off_ws ) {
-    while( _pages_more(dir_u, pag_w, siz_w) ) {
-      siz_w++;
-    }
+  while (  (siz_w < max_w)
+        && (u3a_rest_pg == dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)]) )
+  {
+    siz_w++;
   }
 
   return siz_w;
 }
 
+//  in a sweep's walk: freed pages are marked free in the directory, and
+//  listed after the walk (_dell_rebuild()). the walk allocates nothing:
+//  a list entry it made could be judged a leak further on
+//
+static c3_t _sweep_walk_t;
+
+//  pages a sweep's walk has freed (none: no list to make again)
+//
+static c3_w _sweep_pag_w;
+
+static c3_w _dell_put(u3_post, c3_w, c3_w);
+
 static c3_w
 _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
 {
-  u3a_dell *cac_u, *fre_u, *del_u = NULL;
-  c3_w      nex_w,  siz_w = 1;
-  u3_post   fre_p;
+  c3_w siz_w = 1;
 
   if ( u3a_free_pg == dir_p ) {
     fprintf(stderr, "\033[31m"
@@ -797,16 +805,15 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
 
   {
     u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+    c3_w           max_w = _pages_room(pag_w);
 
     dir_u[pag_w] = u3a_free_pg;
 
-    //  head-page 0 in a south road can only have a size of 1
-    //
-    if ( pag_w || !HEAP.off_ws ) {
-      while( _pages_more(dir_u, pag_w, siz_w) ) {
-        dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
-        siz_w++;
-      }
+    while (  (siz_w < max_w)
+          && (u3a_rest_pg == dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)]) )
+    {
+      dir_u[pag_w + (HEAP.dir_ws * (c3_ws)siz_w)] = u3a_free_pg;
+      siz_w++;
     }
   }
 
@@ -815,6 +822,28 @@ _free_pages(u3_post som_p, c3_w pag_w, u3_post dir_p)
   if ( u3a_Gack.siz_w ) {
     return siz_w;
   }
+
+  //  in a sweep's walk, the list is made again after it
+  //
+  if ( _sweep_walk_t ) {
+    _sweep_pag_w += siz_w;
+    return siz_w;
+  }
+
+  return _dell_put(som_p, pag_w, siz_w);
+}
+
+/* _dell_put(): list the free run of [siz_w] pages whose head is [pag_w]
+**              (at [som_p]): its pages are free in the directory. a run
+**              at the heap's end leaves it instead. produces the run's
+**              size.
+*/
+static c3_w
+_dell_put(u3_post som_p, c3_w pag_w, c3_w siz_w)
+{
+  u3a_dell *cac_u, *fre_u, *del_u = NULL;
+  c3_w      nex_w;
+  u3_post   fre_p;
 
   //  XX groace
   //
@@ -1823,6 +1852,76 @@ _sweep_crash(void)
       && !(u3C.wag_h & u3o_check_corrupt);
 }
 
+/* _dell_rebuild(): after a sweep's walk, list the directory's free runs.
+**
+**   the walk freed pages in the directory only. the runs are found
+**   first, all of them, and the list is made again from them in page
+**   order: what listing them allocates (entries, a page of chunks, a
+**   bigger directory) comes from runs already listed or from the hat,
+**   and is never one of those still to list. the old entries go last.
+*/
+static void
+_dell_rebuild(void)
+{
+  u3p(u3a_crag) *dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  u3_post        old_p = HEAP.fre_p;
+  c3_w           len_w = HEAP.len_w;
+  c3_w           num_w = 0, pag_w, i_w;
+  c3_w          *run_w;
+
+  for ( pag_w = 0; pag_w < len_w; pag_w++ ) {
+    if (  (u3a_free_pg == dir_u[pag_w])
+       && (!pag_w || (u3a_free_pg != dir_u[pag_w - 1])) )
+    {
+      num_w++;
+    }
+  }
+
+  //  [first page, pages] of each run, in the sweep's off-loom buffer
+  //
+  run_w = u3a_mark_alloc(num_w << 1);
+
+  for ( i_w = 0, pag_w = 0; pag_w < len_w; pag_w++ ) {
+    if ( u3a_free_pg == dir_u[pag_w] ) {
+      if ( !pag_w || (u3a_free_pg != dir_u[pag_w - 1]) ) {
+        run_w[i_w << 1] = pag_w;
+        run_w[(i_w << 1) + 1] = 0;
+        i_w++;
+      }
+      run_w[((i_w - 1) << 1) + 1]++;
+    }
+  }
+
+  //  the old entries' pages are counted free, and are counted again
+  //  as they are listed
+  //
+  {
+    u3a_dell* fre_u = u3tn(u3a_dell, old_p);
+
+    while ( fre_u ) {
+      _box_count( -(c3_ws)(fre_u->siz_w << u3a_page) );
+      fre_u = u3tn(u3a_dell, fre_u->nex_p);
+    }
+  }
+
+  HEAP.fre_p = HEAP.erf_p = 0;
+
+  for ( i_w = 0; i_w < num_w; i_w++ ) {
+    c3_w siz_w = run_w[(i_w << 1) + 1];
+
+    //  a run's head is its first page in north, its last in south
+    //
+    pag_w = run_w[i_w << 1] - (HEAP.off_ws * (siz_w - 1));
+    (void)_dell_put(page_to_post(pag_w), pag_w, siz_w);
+  }
+
+  while ( old_p ) {
+    u3_post nex_p = u3to(u3a_dell, old_p)->nex_p;
+    _ifree(old_p);
+    old_p = nex_p;
+  }
+}
+
 static c3_w
 _sweep_directory(void)
 {
@@ -1858,6 +1957,9 @@ _sweep_directory(void)
       }
     }
   }
+
+  _sweep_walk_t = 1;
+  _sweep_pag_w  = 0;
 
   for ( pag_w = 0; pag_w < HEAP.len_w; pag_w++ ) {
     blk_w = pag_w >> u3a_word_bits_log;
@@ -1943,6 +2045,12 @@ _sweep_directory(void)
         }
       }
     }
+  }
+
+  _sweep_walk_t = 0;
+
+  if ( _sweep_pag_w ) {
+    _dell_rebuild();
   }
 
   _sweep_leq_w = leq_w;
@@ -2155,6 +2263,9 @@ _sweep_counts(void)
     }
   }
 
+  _sweep_walk_t = 1;
+  _sweep_pag_w  = 0;
+
   for ( pag_w = 0; pag_w < HEAP.len_w; pag_w++ ) {
     blk_w = pag_w >> u3a_word_bits_log;
     bit_w = pag_w & (u3a_word_bits-1);
@@ -2284,6 +2395,12 @@ _sweep_counts(void)
         }
       }
     }
+  }
+
+  _sweep_walk_t = 0;
+
+  if ( _sweep_pag_w ) {
+    _dell_rebuild();
   }
 
   _sweep_leq_w = leq_w;

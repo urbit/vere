@@ -30,7 +30,18 @@
     a = u3h(u3h(u3t(cor)));
     b = u3t(u3h(u3t(cor)));
 
-    if ( (c3n == u3ud(a)) )
+    //  the formula returns 1 for an exponent of 0 and the base for 1,
+    //  without reading the base
+    //
+    if ( 0 == b ) {
+      return 1;
+    }
+    else if ( 1 == b ) {
+      return u3k(a);
+    }
+
+    if ( (c3n == u3ud(a)) ||
+         (c3n == u3ud(b)) )
     {
       return u3m_bail(c3__exit);
     } else {
