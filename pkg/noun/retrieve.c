@@ -761,6 +761,71 @@ u3r_bite(u3_noun bite, u3_atom* bloq, u3_atom *step)
   }
 }
 
+/* u3r_bloq_fit(): [bloq] laundered to a bloq under a word's width.
+*/
+void
+u3r_bloq_fit(u3_atom bloq, c3_g* a_g, c3_w* dif_w)
+{
+  c3_w boq_w;
+
+  if ( (c3y == u3a_is_cat(bloq)) && (bloq <= u3a_word_bits_log) ) {
+    *a_g   = (c3_g)bloq;
+    *dif_w = 0;
+  }
+  else {
+    //  a bloq wider than a word is 2^(bloq - log) words: its steps are
+    //  scaled, never the bloq used in a shift, and slabs are sized in
+    //  words, not in whole blocks
+    //
+    *a_g   = u3a_word_bits_log;
+    *dif_w = ( c3y == u3r_safe_word(bloq, &boq_w) )
+             ? (boq_w - u3a_word_bits_log)
+             : u3r_step_max;
+  }
+}
+
+/* u3r_step_fit(): [step] scaled by [dif_w], saturated.
+*/
+c3_w
+u3r_step_fit(u3_atom step, c3_w dif_w)
+{
+  c3_w ste_w;
+
+  if ( 0 == step ) {
+    return 0;
+  }
+  if (  (c3n == u3r_safe_word(step, &ste_w))
+     || (dif_w >= u3a_word_bits)
+     || (ste_w > (u3r_step_max >> dif_w)) )
+  {
+    return u3r_step_max;
+  }
+  return ste_w << dif_w;
+}
+
+/* u3r_met_fit(): [b]'s length in [a_g], in whole bloqs of 2^dif_w.
+*/
+c3_w
+u3r_met_fit(c3_g a_g, c3_w dif_w, u3_atom b)
+{
+  c3_w met_w = u3r_met(a_g, b);
+
+  if ( !met_w || !dif_w ) {
+    return met_w;
+  }
+  if ( dif_w >= u3a_word_bits ) {
+    return u3r_step_max;
+  }
+  {
+    c3_w mas_w = u3r_step_max >> (u3a_word_bits - dif_w);
+    c3_w bot_w = (met_w >> dif_w) + !!(met_w & mas_w);
+
+    return ( bot_w > (u3r_step_max >> dif_w) )
+           ? u3r_step_max
+           : (bot_w << dif_w);
+  }
+}
+
 /* u3r_p():
 **
 **   & [0] if [a] is of the form [b *c].

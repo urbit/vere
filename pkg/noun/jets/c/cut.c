@@ -12,24 +12,25 @@
            u3_atom c,
            u3_atom d)
   {
-    c3_w b_w, c_w;
-    if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-      return u3m_bail(c3__fail);
-    }
+    c3_g a_g;
+    c3_w dif_w, b_w, c_w;
+
+    u3r_bloq_fit(a, &a_g, &dif_w);
+    b_w = u3r_step_fit(b, dif_w);
+    c_w = u3r_step_fit(c, dif_w);
 
     {
-      c3_g a_g   = a;
       c3_w len_w = u3r_met(a_g, d);
 
-      //  .len_w always fits a word: an offset that doesn't starts past
-      //  the end of .d, and a width that doesn't runs past it
+      //  .len_w always fits a word: an offset that doesn't (saturated)
+      //  starts past the end of .d, and a width that doesn't runs past it
       //
-      if ( !_(u3r_safe_word(b, &b_w)) || (b_w >= len_w) ) {
+      if ( b_w >= len_w ) {
         return 0;
       }
       //  .b_w < .len_w here, so this can't wrap like .b_w + .c_w
       //
-      if ( !_(u3r_safe_word(c, &c_w)) || (c_w > len_w - b_w) ) {
+      if ( c_w > len_w - b_w ) {
         c_w = len_w - b_w;
       }
       if ( 0 == c_w ) {

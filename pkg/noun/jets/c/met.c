@@ -13,11 +13,25 @@
     if ( 0 == b ) {
       return 0;
     }
-    else if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-      return u3m_bail(c3__fail);;
-    }
     else {
-      c3_w met_w = u3r_met(a, b);
+      c3_g a_g;
+      c3_w dif_w, met_w;
+
+      u3r_bloq_fit(a, &a_g, &dif_w);
+      met_w = u3r_met(a_g, b);
+
+      //  whole bloqs of [a]: a nonzero atom is one bloq of a bloq wider
+      //  than it
+      //
+      if ( dif_w ) {
+        if ( dif_w >= u3a_word_bits ) {
+          met_w = 1;
+        }
+        else {
+          c3_w low_w = met_w & (u3r_step_max >> (u3a_word_bits - dif_w));
+          met_w = (met_w >> dif_w) + !!low_w;
+        }
+      }
 
       if ( !_(u3a_is_cat(met_w)) ) {
         return u3i_word(met_w);
