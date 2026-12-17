@@ -6,14 +6,50 @@
 #include "noun.h"
 
 
+  /* u3qc_pow(): [a] to the power [b]: a base of 0 or 1 is itself; a
+  **             power that fits a chub by squaring and multiplying in
+  **             one, else through GMP.
+  */
   u3_noun
   u3qc_pow(u3_atom a,
            u3_atom b)
   {
+    if ( 0 == b ) {
+      return 1;
+    }
+
+    //  whatever the exponent: the formula's squares of 0 and 1
+    //
+    if ( (0 == a) || (1 == a) ) {
+      return a;
+    }
+
+    //  a base of 2 or more to an exponent past a direct atom: past any
+    //  atom's length (the formula runs out of memory)
+    //
     if ( !_(u3a_is_cat(b)) ) {
       return u3m_bail(c3__fail);
     }
-    else {
+
+    if ( _(u3a_is_cat(a)) ) {
+      c3_d pro_d = 1;
+      c3_d bas_d = a;
+      c3_w exp_w = b;
+
+      while ( 1 ) {
+        if ( (exp_w & 1) && __builtin_mul_overflow(pro_d, bas_d, &pro_d) ) {
+          break;
+        }
+        if ( !(exp_w >>= 1) ) {
+          return u3i_chub(pro_d);
+        }
+        if ( __builtin_mul_overflow(bas_d, bas_d, &bas_d) ) {
+          break;
+        }
+      }
+    }
+
+    {
       mpz_t a_mp;
 
       u3r_mp(a_mp, a);

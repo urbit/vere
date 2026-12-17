@@ -2392,6 +2392,16 @@ _test_bloq_fit(void)
   //  a count past any list's length
   //
   ret_i &= _bloq_is("scag", u3qb_scag(big, lis), u3k(lis));
+
+  //  +pow: a base of 0 or 1 to any exponent, powers in a chub and past
+  //
+  ret_i &= _bloq_is("pow 1 big", u3qc_pow(1, big), 1);
+  ret_i &= _bloq_is("pow 0 big", u3qc_pow(0, big), 0);
+  ret_i &= _bloq_is("pow 10 3", u3qc_pow(10, 3), 1000);
+  ret_i &= _bloq_is("pow 3 40", u3qc_pow(3, 40), u3i_chub(12157665459056928801ULL));
+  ret_i &= _bloq_is("pow 2 70", u3qc_pow(2, 70), u3qc_bex(70));
+  ret_i &= _bloq_is("pow 3 41", u3qc_pow(3, 41),
+                    u3ka_mul(3, u3i_chub(12157665459056928801ULL)));
   ret_i &= _bloq_is("slag", u3qb_slag(big, lis), u3_nul);
 
   //  answers the formulas give before they read a cell
