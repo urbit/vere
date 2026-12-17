@@ -1329,14 +1329,14 @@ u3s_etch_ux(u3_atom a)
     return c3_s3('0', 'x', '0');
   }
 
-  c3_w     sep_w = u3r_met(4, a) - 1;                //  number of separators
-  c3_w     las_w = u3r_met(2, u3r_short(sep_w, a));  //  digits before separator
-  c3_w     len_w = 2 + las_w + (sep_w * 5);          //  output bytes
+  c3_w     sep_w = u3r_met(4, a) - 1;                   //  number of separators
+  c3_w     las_w = u3r_met(2, u3r_short(sep_w, a));     //  digits before separator
+  c3_d     len_d = 2 + (c3_d)las_w + ((c3_d)sep_w * 5); //  output bytes
   u3i_slab sab_u;
-  u3i_slab_bare(&sab_u, 3, len_w);
+  u3i_slab_bare(&sab_u, 3, len_d);
   sab_u.buf_w[sab_u.len_w - 1] = 0;
 
-  _cs_etch_ux_bytes(a, sep_w, sab_u.buf_y + len_w - 1);
+  _cs_etch_ux_bytes(a, sep_w, sab_u.buf_y + len_d - 1);
 
   return u3i_slab_moot_bytes(&sab_u);
 }
@@ -1354,7 +1354,7 @@ u3s_etch_ux_c(u3_atom a, c3_c** out_c)
   c3_y*  buf_y;
   c3_w   sep_w = u3r_met(4, a) - 1;
   c3_w   las_w = u3r_met(2, u3r_short(sep_w, a));
-  size_t len_i = 2 + las_w + (sep_w * 5);
+  size_t len_i = 2 + (size_t)las_w + ((size_t)sep_w * 5);
 
   buf_y = c3_malloc(1 + len_i);
   buf_y[len_i] = 0;
