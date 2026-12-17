@@ -709,6 +709,11 @@ void (*u3m_Pave_f)(void);
 */
 void (*u3m_Love_f)(void);
 
+/* u3m_Reap_f: called as an inner road's exit has merged its bytecode
+**             into its parent's (tests).
+*/
+void (*u3m_Reap_f)(void);
+
 /* _pave_parts(): build the home road's heap and tables. an inner
 **   road's parts are made when they're first used: its heap and cell
 **   cache (with the cells a bail needs, see u3a_cell_spare()) by its
@@ -1873,6 +1878,17 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3e_Phase = u3e_pha_take_jet;
   jed_u = u3j_take(jed_u);
 
+  //  the junior jet state goes into ours before the bytecode: a call
+  //  site the merge brings up names its core's location, which must
+  //  be registered here by then. an exit cut short after this (a
+  //  signal, which unwinds every live road to home and promotes each,
+  //  or a bail in the takes below, which fails our road) leaves
+  //  registrations that no program uses, never a program whose call
+  //  site has none
+  //
+  u3e_Phase = u3e_pha_reap_jet;
+  u3j_reap(jed_u);
+
   //  merge bytecode straight from junior memory, writing only changes
   //
   //    [kid_p] marks the junior road live again meanwhile, so that
@@ -1882,6 +1898,8 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3R->kid_p = kid_p;
   u3n_reap(byc_p);
   u3R->kid_p = 0;
+
+  if ( c3_unlikely(0 != u3m_Reap_f) && !hom_t ) u3m_Reap_f();
 
   u3e_Phase = u3e_pha_take_per;
   if ( per_p ) per_p = u3h_take(per_p);
@@ -1958,8 +1976,6 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
 
   //  integrate junior caches
   //
-  u3e_Phase = u3e_pha_reap_jet;
-  u3j_reap(jed_u);
   u3e_Phase = u3e_pha_reap_per;
   if ( per_p ) u3z_reap(u3z_memo_keep, per_p);
   u3e_Phase = u3e_pha_reap_for;
