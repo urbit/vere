@@ -94,13 +94,14 @@ u3qa_add(u3_atom a,
 
     a_buf_w = u3r_word_buffer(&a, &a_len_w);
     b_buf_w = u3r_word_buffer(&b, &b_len_w);
-    //  u3i_slab_init(&sab_u, 5, c3_max(a_len_w, b_len_w) + 1);
-    //  we have to do more measuring to avoid growing atom buffers on each
-    //  addition as u3a_wtrim noops as of 3e8473d
+    //  sized by the longer's bits and one, so that a sum without a carry
+    //  out of the top word isn't a word longer (u3a_wtrim() is a no-op).
+    //  bare: every word below the longer's length is written, and the
+    //  carry word (the last, zeroed by u3i_slab_bare()) only if needed
     //
     c3_w a_met0_w = u3r_met(0, a),
          b_met0_w = u3r_met(0, b);
-    u3i_slab_init(&sab_u, 0, c3_max(a_met0_w, b_met0_w) + 1);
+    u3i_slab_bare(&sab_u, 0, (c3_d)c3_max(a_met0_w, b_met0_w) + 1);
     
     c_buf_w = sab_u.buf_w;
 
