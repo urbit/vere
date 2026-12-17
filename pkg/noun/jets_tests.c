@@ -1860,6 +1860,95 @@ _test_order(void)
   return ret_i;
 }
 
+/* _mat_rub_is(): [pro] is [p q].
+*/
+static c3_o
+_mat_rub_is(u3_noun pro, u3_atom p, u3_atom q)
+{
+  u3_noun exp = u3nc(p, q);
+  c3_o    ret_o = u3r_sing(pro, exp);
+
+  u3z(exp);
+  return ret_o;
+}
+
+/* _test_mat_rub(): +mat and +rub on known values, and +rub of +mat.
+*/
+static c3_i
+_test_mat_rub(void)
+{
+  c3_i ret_i = 1;
+
+  //  [p q] of +mat, and +rub of q from 0 is [p a]
+  //
+  {
+    c3_d    big_d[3] = { 0x123456789abcdefULL, 0xfedcba9876543210ULL, 0x77 };
+    u3_atom   tes[8];
+    c3_w      i_w;
+
+    tes[0] = 0;
+    tes[1] = 1;
+    tes[2] = 2;
+    tes[3] = 0x7fff;
+    tes[4] = u3i_chub(0xffffffffffffULL);
+    tes[5] = u3i_chubs(3, big_d);
+    tes[6] = u3i_chub(0xfffffffffffffULL);    //  52 bits: 64 encoded
+    tes[7] = u3i_chub(0x1fffffffffffffULL);   //  53 bits: 65 encoded
+
+    for ( i_w = 0; i_w < 8; i_w++ ) {
+      u3_noun mat = u3qe_mat(tes[i_w]);
+      u3_noun rub = u3qe_rub(0, u3t(mat));
+
+      if (  (c3n == u3r_sing(u3h(mat), u3h(rub)))
+         || (c3n == u3r_sing(tes[i_w], u3t(rub))) )
+      {
+        fprintf(stderr, "test jets: mat/rub: round trip %" PRIc3_w ": wrong\r\n",
+                i_w);
+        ret_i = 0;
+      }
+      u3z(mat);
+      u3z(rub);
+      u3z(tes[i_w]);
+    }
+  }
+
+  //  known: (mat 0) is [1 1], (mat 1) is [3 6], (mat 5) is [7 0x5c]
+  //
+  {
+    u3_noun pro;
+
+    pro = u3qe_mat(0);
+    if ( c3n == _mat_rub_is(pro, 1, 1) ) {
+      fprintf(stderr, "test jets: mat 0: wrong\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+    pro = u3qe_mat(1);
+    if ( c3n == _mat_rub_is(pro, 3, 6) ) {
+      fprintf(stderr, "test jets: mat 1: wrong\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+    pro = u3qe_mat(5);
+    if ( c3n == _mat_rub_is(pro, 7, 0x5c) ) {
+      fprintf(stderr, "test jets: mat 5: wrong\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+
+    //  (rub 3 0x5c<<3) reads from bit 3
+    //
+    pro = u3qe_rub(3, 0x5c << 3);
+    if ( c3n == _mat_rub_is(pro, 7, 5) ) {
+      fprintf(stderr, "test jets: rub at 3: wrong\r\n");
+      ret_i = 0;
+    }
+    u3z(pro);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -1954,6 +2043,11 @@ _test_jets(void)
 
   if ( !_test_order() ) {
     fprintf(stderr, "test jets: order: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_mat_rub() ) {
+    fprintf(stderr, "test jets: mat/rub: failed\r\n");
     ret_i = 0;
   }
 

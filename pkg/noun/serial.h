@@ -185,4 +185,15 @@
         u3_weak
         u3s_sift_ud(u3_atom a);
 
+      /* u3s_mat(): +mat, length-encode [a]: [p q], [q] of [p] bits.
+      */
+        u3_noun
+        u3s_mat(u3_atom a);
+
+      /* u3s_rub(): +rub, length-decode [b] from bit [a]: [p q], [p] the
+      **            bits read, [q] the value.
+      */
+        u3_noun
+        u3s_rub(u3_atom a, u3_atom b);
+
 #endif /* ifndef U3_SERIAL_H */
