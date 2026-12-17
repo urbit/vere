@@ -909,60 +909,6 @@ u3r_pqrs(u3_noun  a,
   else return c3n;
 }
 
-/* u3r_met():
-**
-**   Return the size of (b) in bits, rounded up to
-**   (1 << a_y).
-**
-**   For example, (a_y == 3) returns the size in bytes.
-**   NB: (a_y) must be < 37.
-*/
-// XX: 64 make 64 in 32 bit case too, change all callsites to c3_d
-c3_w
-u3r_met(c3_y  a_y,
-        u3_atom b)
-{
-  c3_dessert(u3_none != b);
-  c3_dessert(_(u3a_is_atom(b)));
-
-  if ( b == 0 ) {
-    return 0;
-  }
-  /* gal_w: number of words besides (daz_w) in (b).
-  ** daz_w: top word in (b).
-  */
-  c3_w gal_w;
-  c3_w daz_w;
-
-  if ( _(u3a_is_cat(b)) ) {
-    gal_w = 0;
-    daz_w = b;
-  }
-  else {
-    u3a_atom* b_u = u3a_to_ptr(b);
-
-    gal_w = (b_u->len_w) - 1;
-    daz_w = b_u->buf_w[gal_w];
-  }
-
-  /* 5 because 1<<2 bytes in c3_w, 1<<3 bits in byte.
-     aka log2(CHAR_BIT * sizeof gal_w)
-     a_y < 5 informs whether we shift return left or right
-     */
-  if (a_y < u3a_word_bits_log) {
-    c3_y max_y = (1 << a_y) - 1;
-    c3_y gow_y = u3a_word_bits_log - a_y;
-
-    if (gal_w > ((c3_w_max - (u3a_word_bits + max_y)) >> gow_y))
-      return u3m_bail(c3__fail);
-
-    return (gal_w << gow_y)
-      + ((c3_bits_word(daz_w) + max_y)
-         >> a_y);
-  }
-  c3_y gow_y = (a_y - u3a_word_bits_log);
-  return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
-}
 
 /* u3r_bit():
 **
