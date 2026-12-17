@@ -1425,3 +1425,187 @@ u3s_sift_ud(u3_atom a)
 
   return u3s_sift_ud_bytes(len_w, byt_y);
 }
+
+/* u3s_mat(): +mat, the length-encoding of [a]: [p q], [q] of [p] bits,
+**            written as the jam writes its atoms (ur_bsw_mat_bytes()),
+**            into a slab sized for it, as u3s_jam()'s is.
+*/
+u3_noun
+u3s_mat(u3_atom a)
+{
+  c3_w met_w;
+  c3_g c_g;
+  c3_d bit_d;
+
+  if ( 0 == a ) {
+    return u3nc(1, 1);
+  }
+
+  met_w = u3r_met(0, a);
+  c_g   = c3_bits_word(met_w);
+  bit_d = (2 * (c3_d)c_g) + met_w;
+
+  //  an encoding of 64 bits or less, in a chub: a one at [c], the low
+  //  (c - 1) bits of the length, then [a]
+  //
+  if ( c3_likely(bit_d <= 64) ) {
+    c3_d len_d = met_w & (((c3_d)1 << (c_g - 1)) - 1);
+    c3_d q_d   = ((c3_d)1 << c_g)
+               | (len_d << (c_g + 1))
+               | (u3r_chub(0, a) << (2 * c_g));
+
+    return u3nc((u3_atom)bit_d, u3i_chub(q_d));
+  }
+  else {
+    c3_d        dat_d = a;
+    const c3_y* byt_y = ( c3y == u3a_is_cat(a) )
+                        ? (const c3_y*)&dat_d
+                        : (const c3_y*)((u3a_atom*)u3a_to_ptr(a))->buf_w;
+    c3_d        fil_d;
+    u3i_slab    sab_u;
+    ur_sink_t   sik_u = {0};
+    ur_bsw_t    bsw_u;
+
+    //  the bytes of the encoding, and the room the writer wants past
+    //  its cursor, as u3s_jam() sizes its slab: it never asks for more
+    //
+    u3i_slab_bare(&sab_u, 3, (bit_d >> 3) + 1 + ur_sink_min);
+
+    sik_u.start = sik_u.cursor = sab_u.buf_y;
+    sik_u.end   = sik_u.start + ((c3_z)sab_u.len_w * u3a_word_bytes);
+    sik_u.pour  = _cs_jam_slab_full;
+    sik_u.fd    = -1;
+
+    ur_bsw_open(&bsw_u, &sik_u);
+    ur_bsw_mat_bytes(&bsw_u, met_w, byt_y);
+    ur_bsw_shut(&bsw_u);
+
+    fil_d = (c3_d)(sik_u.cursor - sik_u.start);
+
+    //  trim the slab to the words written, zeroing the rest of the last
+    //
+    {
+      c3_w wor_w = (c3_w)((fil_d + (u3a_word_bytes - 1)) / u3a_word_bytes);
+
+      memset(sab_u.buf_y + fil_d, 0,
+             ((c3_z)wor_w * u3a_word_bytes) - (c3_z)fil_d);
+      sab_u.len_w = wor_w;
+    }
+
+    return u3nc(u3i_chub(bit_d), u3i_slab_mint(&sab_u));
+  }
+}
+
+/* _cs_rub_slice(): [wid_d] bits of [b] (of [met_w]) at [off_d], as +cut.
+*/
+static u3_atom
+_cs_rub_slice(u3_atom b, c3_w met_w, c3_d off_d, c3_d wid_d)
+{
+  if ( off_d >= met_w ) {
+    return 0;
+  }
+  else {
+    c3_w     wid_w = (c3_w)c3_min(wid_d, (c3_d)met_w - off_d);
+    u3i_slab sab_u;
+
+    //  zeroed: under this line, u3r_chop() ors into its destination (it
+    //  stores, and u3i_slab_bare() zeros the last word, since #1277:
+    //  then this can be bare)
+    //
+    u3i_slab_init(&sab_u, 0, wid_w);
+    u3r_chop(0, (c3_w)off_d, wid_w, 0, sab_u.buf_w, b);
+    return u3i_slab_mint(&sab_u);
+  }
+}
+
+/* _cs_rub_wide(): +rub of a length of more than 64 bits (a malformed
+**                 input), in atoms: the zeros from [a_w] counted by word,
+**                 to the one below the end of [b].
+*/
+static u3_noun
+_cs_rub_wide(c3_w a_w, u3_atom b)
+{
+  c3_w        tmp_w;
+  const c3_w* buf_w = ( c3y == u3a_is_cat(b) )
+                      ? (tmp_w = b, &tmp_w)
+                      : ((u3a_atom*)u3a_to_ptr(b))->buf_w;
+  c3_w        idx_w = a_w >> u3a_word_bits_log;
+  c3_w        wor_w = buf_w[idx_w] >> (a_w & (u3a_word_bits - 1));
+  c3_w        c_w;
+
+  if ( wor_w ) {
+    c_w = c3_tz_w(wor_w);
+  }
+  else {
+    c_w = u3a_word_bits - (a_w & (u3a_word_bits - 1));
+
+    while ( !(wor_w = buf_w[++idx_w]) ) {
+      c_w += u3a_word_bits;
+    }
+    c_w += c3_tz_w(wor_w);
+  }
+
+  {
+    u3_atom d = u3i_chub((c3_d)a_w + c_w + 1);
+    u3_atom l = u3i_word(c_w - 1);
+    u3_atom e = u3ka_add(u3qc_bex(l), u3qc_cut(0, d, l, b));
+    u3_atom p = u3ka_add(u3i_chub(2 * (c3_d)c_w), u3k(e));
+    u3_atom f = u3ka_add(d, l);
+    u3_atom q = u3qc_cut(0, f, e, b);
+
+    u3z(e);
+    u3z(f);
+    return u3nc(p, q);
+  }
+}
+
+/* u3s_rub(): +rub, length-decode [b] from bit [a]: [p q], [p] the bits
+**            read and [q] the value. The length is read as cue reads its
+**            atoms' (ur_bsr_rub_len()).
+*/
+u3_noun
+u3s_rub(u3_atom a, u3_atom b)
+{
+  c3_w met_w = u3r_met(0, b);
+  c3_w a_w;
+
+  //  only zeros from [a]: the formula counts past (met 0 b) and crashes
+  //
+  if ( (c3n == u3r_safe_word(a, &a_w)) || (a_w >= met_w) ) {
+    return u3m_bail(c3__exit);
+  }
+  else {
+    c3_d         dat_d = b;
+    const c3_y*  byt_y = ( c3y == u3a_is_cat(b) )
+                         ? (const c3_y*)&dat_d
+                         : (const c3_y*)((u3a_atom*)u3a_to_ptr(b))->buf_w;
+    ur_bsr_t     bsr_u;
+    ur_cue_res_e res_e;
+    c3_d         e_d, p_d;
+
+    if ( ur_cue_good != ur_bsr_init(&bsr_u, u3r_met(3, b), byt_y) ) {
+      return u3m_bail(c3__fail);
+    }
+    ur_bsr_skip_any(&bsr_u, a_w);
+    res_e = ur_bsr_rub_len(&bsr_u, &e_d);
+
+    if ( c3_likely(ur_cue_good == res_e) ) {
+      //  the prefix's bits, then the value's
+      //
+      c3_d pre_d = bsr_u.bits - a_w;
+
+      if ( c3_likely(!__builtin_add_overflow(pre_d, e_d, &p_d)) ) {
+        return u3nc(u3i_chub(p_d), _cs_rub_slice(b, met_w, bsr_u.bits, e_d));
+      }
+    }
+    //  only zeros to the end
+    //
+    else if ( ur_cue_gone == res_e ) {
+      return u3m_bail(c3__exit);
+    }
+
+    //  a length of more than 64 bits, or a total past a chub
+    //
+    return _cs_rub_wide(a_w, b);
+  }
+}
