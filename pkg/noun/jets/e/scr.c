@@ -24,12 +24,10 @@
     if ( 0 == r || 0 == z ) {
       return u3m_bail(c3__exit);
     }
-    chk = u3qc_bex(31);
-    if ( (c3n == u3qa_lth(pwd_w, chk)) ||
-         (c3n == u3qa_lth(sal_w, chk)) ) {
+    if ( (pwd_w >= ((c3_w)1 << 31)) ||
+         (sal_w >= ((c3_w)1 << 31)) ) {
       return u3m_bail(c3__exit);
     }
-    u3z(chk);
     chk = u3kc_bex(u3ka_dec(u3qc_xeb(n)));
     if ( c3n == u3r_sing(n, chk) ) {
       return u3m_bail(c3__exit);
@@ -53,7 +51,7 @@
               z_w = u3r_half(0, z);
       c3_y   *pwd_y = u3a_malloc(pwd_w),
              *sal_y = u3a_malloc(sal_w),
-             *out_y = u3a_malloc(d);
+             *out_y = u3a_malloc(out_w);
       u3r_bytes(0, pwd_w, pwd_y, p);
       u3r_bytes(0, sal_w, sal_y, s);
       pro = ( 0 == urcrypt_scrypt(pwd_y, pwd_w,
