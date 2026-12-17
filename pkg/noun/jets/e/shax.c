@@ -186,7 +186,15 @@
   {
     u3_noun a, b;
 
+    //  a seed or length not an atom: the formula exits
+    //
     b = u3h(u3t(cor));
     a = u3h(u3t(u3t(u3t(cor))));
+
+    if (  (c3n == u3ud(a))
+       || (c3n == u3ud(b)) )
+    {
+      return u3m_bail(c3__exit);
+    }
     return u3qeo_raw(a, b);
   }

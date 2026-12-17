@@ -13,19 +13,6 @@
     if ( (c3__void == pac) ) {
       return c3__void;
     } else {
-      {
-        u3_noun p_con, q_con, r_con, hr_con, tr_con;
-
-        u3r_trel(con, &p_con, &q_con, &r_con);
-        u3r_cell(r_con, &hr_con, &tr_con);
-        if ( (c3y == u3du(hr_con)) &&
-             (u3_nul == u3h(hr_con)) &&
-             (u3_nul == u3t(hr_con)) )
-        {
-          u3l_log("old core");
-          abort();
-        }
-      }
       return u3nt(c3__core, u3k(pac), u3k(con));
     }
   }
@@ -34,8 +21,10 @@
   {
     u3_noun pac, con;
 
-    if ( c3n == u3r_mean(cor, {u3x_sam_2, &pac}, {u3x_sam_3, &con}) ) {
-      return u3m_bail(c3__fail);
+    //  a sample not a cell: the formula exits
+    //
+    if ( c3n == u3r_cell(u3h(u3t(cor)), &pac, &con) ) {
+      return u3m_bail(c3__exit);
     } else {
       return u3qf_core(pac, con);
     }

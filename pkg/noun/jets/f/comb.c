@@ -18,6 +18,11 @@
 
       if ( (c3y == u3r_p(mal, 0, &p_mal)) && (0 != p_mal) ) {
         if ( (c3y == u3r_p(buz, 0, &p_buz)) && (0 != p_buz) ) {
+          //  +peg takes atoms: on a cell, the formula decides
+          //
+          if ( (c3n == u3ud(p_mal)) || (c3n == u3ud(p_buz)) ) {
+            return u3_none;
+          }
           return u3nc(0,
                       u3qc_peg(p_mal, p_buz));
         }
@@ -25,6 +30,12 @@
                   c3y == u3r_p(p_buz, 0, &pp_buz) &&
                   c3y == u3r_p(q_buz, 0, &pq_buz) )
         {
+          if ( (c3n == u3ud(p_mal)) ||
+               (c3n == u3ud(pp_buz)) ||
+               (c3n == u3ud(pq_buz)) )
+          {
+            return u3_none;
+          }
           return u3nt(2,
                       u3nc(0,
                            u3qc_peg(p_mal, pp_buz)),

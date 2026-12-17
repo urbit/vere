@@ -11,6 +11,20 @@ typedef int (*urcrypt_siv)(c3_y*, size_t,
                            c3_y*, c3_y[16], c3_y*);
 
 
+/* _cqea_ads_ok(): is [ads] a list of atoms?
+*/
+static c3_t
+_cqea_ads_ok(u3_noun ads)
+{
+  while ( c3y == u3du(ads) ) {
+    if ( c3n == u3ud(u3h(ads)) ) {
+      return 0;
+    }
+    ads = u3t(ads);
+  }
+  return u3_nul == ads;
+}
+
 // soc_w = number of items
 // mat_w = size in bytes of assoc array
 // dat_w = size of allocation (array + atom storage)
@@ -189,16 +203,20 @@ u3wea_siva_en(u3_noun cor)
 {
   u3_noun key, ads, txt;
 
+  //  a key or text not an atom, or data not a list of atoms: the
+  //  formula exits
+  //
   txt = u3h(u3t(cor));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("siva-en", _cqea_siva_en(key, ads, txt));
   }
+  return u3l_punt("siva-en", _cqea_siva_en(key, ads, txt));
 }
 
 static u3_noun
@@ -223,18 +241,24 @@ u3wea_siva_de(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 
+  //  a key, iv, length or text not an atom, or data not a list of
+  //  atoms: the formula exits
+  //
   iv = u3h(u3h(u3t(cor)));
   len = u3h(u3t(u3h(u3t(cor))));
   txt = u3t(u3t(u3h(u3t(cor))));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(iv))
+     || (c3n == u3ud(len))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("siva-de", _cqea_siva_de(key, ads, iv, len, txt));
   }
+  return u3l_punt("siva-de", _cqea_siva_de(key, ads, iv, len, txt));
 }
 
 static u3_noun
@@ -258,16 +282,20 @@ u3wea_sivb_en(u3_noun cor)
 {
   u3_noun key, ads, txt;
 
+  //  a key or text not an atom, or data not a list of atoms: the
+  //  formula exits
+  //
   txt = u3h(u3t(cor));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("sivb-en", _cqea_sivb_en(key, ads, txt));
   }
+  return u3l_punt("sivb-en", _cqea_sivb_en(key, ads, txt));
 }
 
 static u3_noun
@@ -292,18 +320,24 @@ u3wea_sivb_de(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 
+  //  a key, iv, length or text not an atom, or data not a list of
+  //  atoms: the formula exits
+  //
   iv = u3h(u3h(u3t(cor)));
   len = u3h(u3t(u3h(u3t(cor))));
   txt = u3t(u3t(u3h(u3t(cor))));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(iv))
+     || (c3n == u3ud(len))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("sivb-de", _cqea_sivb_de(key, ads, iv, len, txt));
   }
+  return u3l_punt("sivb-de", _cqea_sivb_de(key, ads, iv, len, txt));
 }
 
 static u3_noun
@@ -326,16 +360,20 @@ u3wea_sivc_en(u3_noun cor)
 {
   u3_noun key, ads, txt;
 
+  //  a key or text not an atom, or data not a list of atoms: the
+  //  formula exits
+  //
   txt = u3h(u3t(cor));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("sivc-en", _cqea_sivc_en(key, ads, txt));
   }
+  return u3l_punt("sivc-en", _cqea_sivc_en(key, ads, txt));
 }
 
 static u3_noun
@@ -360,16 +398,22 @@ u3wea_sivc_de(u3_noun cor)
 {
   u3_noun key, ads, iv, len, txt;
 
+  //  a key, iv, length or text not an atom, or data not a list of
+  //  atoms: the formula exits
+  //
   iv = u3h(u3h(u3t(cor)));
   len = u3h(u3t(u3h(u3t(cor))));
   txt = u3t(u3t(u3h(u3t(cor))));
   key = u3h(u3h(u3t(u3t(u3t(cor)))));
   ads = u3t(u3h(u3t(u3t(u3t(cor)))));
 
-  if ( c3n == u3ud(key) ||
-       c3n == u3ud(txt) ) {
+  if (  (c3n == u3ud(key))
+     || (c3n == u3ud(iv))
+     || (c3n == u3ud(len))
+     || (c3n == u3ud(txt))
+     || !_cqea_ads_ok(ads) )
+  {
     return u3m_bail(c3__exit);
-  } else {
-    return u3l_punt("sivc-de", _cqea_sivc_de(key, ads, iv, len, txt));
   }
+  return u3l_punt("sivc-de", _cqea_sivc_de(key, ads, iv, len, txt));
 }
