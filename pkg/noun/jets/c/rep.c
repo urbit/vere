@@ -6,201 +6,175 @@
 
 #include "noun.h"
 
-/*
-  Get the lowest `n` bits of a word `w` using a bitmask.
+/* _rep_low(): an item's low word.
 */
-#define TAKEBITS(n,w) \
-  ((n)==u3a_word_bits) ? (w) :   \
-  ((n)==0)  ? 0   :   \
-  ((w) & (((c3_w)1 << (n)) - 1))
-
-/*
-  Divide, rounding up.
-*/
-#define DIVCEIL(x,y) \
-  (x==0) ? 0 :       \
-  1 + ((x - 1) / y);
-
-static u3_noun
-_bit_rep(u3_atom bits, u3_noun blox)
+static inline c3_w
+_rep_low(u3_atom i)
 {
-  if ( (c3n == u3a_is_cat(bits) || bits==0 || bits>(u3a_word_bits-1)) ) {
-    return u3m_bail(c3__fail);
+  c3_w len_w;
+
+  return u3r_word_buffer(&i, &len_w)[0];
+}
+
+/* _rep_words(): items of [wid_g] bits (a word or less), each its low
+**               [wid_g] bits, through one accumulator: each word of the
+**               product written once. The product ends with the last item
+**               with bits under the mask.
+*/
+static u3_atom
+_rep_words(c3_g wid_g, u3_noun c)
+{
+  c3_w     mas_w = ( wid_g >= u3a_word_bits )
+                   ? ~(c3_w)0
+                   : (((c3_w)1 << wid_g) - 1);
+  c3_w     num_w = 0, i_w;
+  c3_d     bit_d;
+  u3_noun  t;
+  c3_w     acc_w = 0;
+  c3_g     use_g = 0;
+  c3_w*    cur_w;
+  u3i_slab sab_u;
+
+  //  check the list (a cell item exits, as does a list ending in an
+  //  atom other than null), and find its last item with bits under the
+  //  mask: the product ends with its step
+  //
+  for ( i_w = 0, t = c; u3_nul != t; i_w++, t = u3t(t) ) {
+    u3_noun i_t = u3h(t);
+
+    if ( c3n == u3a_is_atom(i_t) ) {
+      return u3m_bail(c3__exit);
+    }
+    if ( _rep_low(i_t) & mas_w ) {
+      num_w = i_w + 1;
+    }
   }
 
-  //
-  //  Calculate input and output size.
-  //
-  c3_w num_blox_w = u3qb_lent(blox);
-  //  guard against 32-bit overflow of the bit count: num_blox_w * bits can
-  //  wrap, undersizing the slab before the FLUSH loop writes the full count.
-  //
-  c3_d bit_widt_d = (c3_d)num_blox_w * bits;
-  if ( bit_widt_d > 0xffffffffULL ) {
-    return u3m_bail(c3__fail);
-  }
-  c3_w bit_widt_w = (c3_w)bit_widt_d;
-
-  //  no blocks: nothing below would write the slab's one word
-  //
-  if ( !bit_widt_w ) {
+  if ( 0 == num_w ) {
     return 0;
   }
 
-  c3_w wor_widt_w = DIVCEIL(bit_widt_w, u3a_word_bits);
-  u3i_slab  sab_u;
-  u3i_slab_bare(&sab_u, u3a_word_bits_log, wor_widt_w);
+  bit_d = (c3_d)num_w * wid_g;
+  u3i_slab_bare(&sab_u, 0, bit_d);
+  cur_w = sab_u.buf_w;
 
-  //
-  //  Fill the atom buffer with bits from each block.
-  //
-  //  Bits are pushed into the `acc_w` register and flushed to the buffer
-  //  once full.
-  //
-  //  acc_w  register
-  //  use_w  number of register bits filled (used)
-  //  cur_w  next buffer word to flush into.
-  //
-  {
-    c3_w acc_w=0, use_w=0, *cur_w=sab_u.buf_w;
+  for ( ; num_w; num_w--, c = u3t(c) ) {
+    c3_w val_w = _rep_low(u3h(c)) & mas_w;
 
-#   define FLUSH() *cur_w++=acc_w; acc_w=use_w=0
-#   define SLICE(sz,off,val) TAKEBITS(sz, val) << off
+    acc_w |= val_w << use_g;
 
-    for (c3_w i=0; i<num_blox_w; i++) {
-      u3_noun blok_h = u3h(blox);
-      blox = u3t(blox);
-
-      if ( c3n == u3a_is_cat(blok_h) ) {
-        return u3m_bail(c3__fail);
-      }
-
-      c3_w blok_w = blok_h;
-
-      for (c3_w rem_in_blok_w=bits; rem_in_blok_w;) {
-        c3_w rem_in_acc_w = u3a_word_bits - use_w;
-        if (rem_in_blok_w == rem_in_acc_w) {              //  EQ
-          acc_w |= SLICE(rem_in_blok_w, use_w, blok_w);
-          FLUSH();
-          rem_in_blok_w = 0;
-        }
-        else if (rem_in_blok_w < rem_in_acc_w) {          //  LT
-          acc_w |= SLICE(rem_in_blok_w, use_w, blok_w);
-          use_w += rem_in_blok_w;
-          rem_in_blok_w = 0;
-        }
-        else {                                            //  GT
-          acc_w |= SLICE(rem_in_acc_w, use_w, blok_w);
-          rem_in_blok_w -= rem_in_acc_w;
-          blok_w = blok_w >> rem_in_acc_w;
-          FLUSH();
-        }
-      }
+    if ( (c3_w)use_g + wid_g < u3a_word_bits ) {
+      use_g += wid_g;
     }
-
-    //
-    //  If the last word isn't fully used, it will still need to be
-    //  flushed.
-    //
-    if (use_w) {
-      FLUSH();
+    else {
+      //  the word is full: what didn't fit starts the next
+      //
+      *cur_w++ = acc_w;
+      acc_w    = ( use_g ) ? (val_w >> (u3a_word_bits - use_g)) : 0;
+      use_g    = (c3_g)(use_g + wid_g - u3a_word_bits);
     }
+  }
+
+  if ( use_g ) {
+    *cur_w = acc_w;
   }
 
   return u3i_slab_mint(&sab_u);
 }
 
-static u3_noun
-_block_rep(u3_atom a,
-           u3_noun b)
+/* _rep_bytes(): items of [ste_d] bytes, the product [end_d] bytes: each
+**               item's low bytes, then zeros to the end of its step.
+*/
+static u3_atom
+_rep_bytes(c3_d ste_d, c3_d end_d, u3_noun c)
 {
-  if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-    return u3m_bail(c3__fail);
+  u3i_slab sab_u;
+  c3_y*    buf_y;
+  c3_d     pos_d = 0;
+
+  u3i_slab_bare(&sab_u, 3, end_d);
+  buf_y = sab_u.buf_y;
+
+  for ( ; pos_d < end_d; c = u3t(c) ) {
+    u3_atom     i_c   = u3h(c);
+    c3_d        wid_d = c3_min(ste_d, end_d - pos_d);
+    c3_d        cnt_d = c3_min((c3_d)u3r_met(3, i_c), wid_d);
+    c3_w        len_w;
+    const c3_y* dat_y = (const c3_y*)u3r_word_buffer(&i_c, &len_w);
+
+    memcpy(buf_y + pos_d, dat_y, cnt_d);
+    memset(buf_y + pos_d + cnt_d, 0, wid_d - cnt_d);
+    pos_d += wid_d;
   }
-  else {
-    c3_g       a_g = a;
-    c3_w     tot_w = 0;
-    u3i_slab sab_u;
 
-    /* Measure and validate the slab required.
-    */
-    {
-      u3_noun cab = b;
-
-      while ( 1 ) {
-        u3_noun h_cab;
-        c3_w    len_w;
-
-        if ( 0 == cab ) {
-          break;
-        }
-        else if ( c3n == u3du(cab) ) {
-          return u3m_bail(c3__exit);
-        }
-        else if ( c3n == u3ud(h_cab = u3h(cab)) ) {
-          return u3m_bail(c3__exit);
-        }
-        else if ( (tot_w + (len_w = u3r_met(a_g, h_cab))) < tot_w ) {
-          return u3m_bail(c3__fail);
-        }
-        tot_w++;
-        cab = u3t(cab);
-      }
-
-      if ( 0 == tot_w ) {
-        return 0;
-      }
-
-      u3i_slab_bare(&sab_u, a_g, tot_w);
-    }
-
-    /* Chop the list atoms in.
-    */
-    {
-      u3_noun cab = b;
-      c3_w  pos_w = 0;
-
-      while ( 0 != cab ) {
-        u3_noun h_cab = u3h(cab);
-
-        u3r_chop(a_g, 0, 1, pos_w, sab_u.buf_w, h_cab);
-        pos_w++;
-        cab = u3t(cab);
-      }
-    }
-
-    return u3i_slab_mint(&sab_u);
-  }
+  return u3i_slab_mint(&sab_u);
 }
 
+/* _rep_chops(): items of [b_w] blocks of [a_g], the product [end_w]
+**               blocks: each item its whole step (to the product's end),
+**               zeros past its data.
+*/
+static u3_atom
+_rep_chops(c3_g a_g, c3_w b_w, c3_w end_w, u3_noun c)
+{
+  u3i_slab sab_u;
+  c3_w     pos_w = 0;
+
+  u3i_slab_bare(&sab_u, a_g, end_w);
+
+  for ( ; pos_w < end_w; c = u3t(c) ) {
+    c3_w wid_w = c3_min(b_w, end_w - pos_w);
+
+    u3r_chop(a_g, 0, wid_w, pos_w, sab_u.buf_w, u3h(c));
+    pos_w += wid_w;
+  }
+
+  return u3i_slab_mint(&sab_u);
+}
+
+/* u3qc_rep(): +rep, the items of [c], each cut to [b] blocks of [a], one
+**             after another:
+**
+**   (add $(i +(i), b t.b) (lsh [bloq (mul step i)] (end [bloq step] i.b)))
+**
+**   The product ends with the last nonzero item: past it, the formula
+**   adds zeros.
+*/
 u3_noun
 u3qc_rep(u3_atom a,
          u3_atom b,
          u3_noun c)
 {
-  c3_g a_g;
-  c3_w dif_w, b_w;
+  c3_g    a_g;
+  c3_w    dif_w, b_w, end_w = 0, i_w;
+  u3_noun t;
 
   u3r_bloq_fit(a, &a_g, &dif_w);
   b_w = u3r_step_fit(b, dif_w);
 
-  if ( 1 == b_w ) {
-    return _block_rep(a_g, c);
-  }
-
-  if ( (0 == a_g) && b_w && (b_w < u3a_word_bits) ) {
-    return _bit_rep(b_w, c);
-  }
-
-  //  each item cut to [b_w] blocks, at [b_w] times its index. the product
-  //  ends with the last nonzero item; one past any atom's length (or a
-  //  saturated step) runs the formula out of memory
+  //  nothing of any item
   //
-  c3_w     end_w = 0;
-  c3_w     i_w;
-  u3_noun  t;
-  u3i_slab sab_u;
+  if ( 0 == b_w ) {
+    for ( t = c; u3_nul != t; t = u3t(t) ) {
+      if ( c3n == u3a_is_atom(u3h(t)) ) {
+        return u3m_bail(c3__exit);
+      }
+    }
+    return 0;
+  }
 
+  //  a step of a word's bits or less: through words
+  //
+  if ( b_w <= (u3a_word_bits >> a_g) ) {
+    return _rep_words((c3_g)(b_w << a_g), c);
+  }
+
+  //  measure, and check the list: an item that's a cell exits, as does
+  //  a list ending in an atom other than null (the formula takes its
+  //  head). the end: [b_w] blocks for each item, to the last item's
+  //  data. one past any atom's length (or a saturated step) runs the
+  //  formula out of memory
+  //
   for ( i_w = 0, t = c; u3_nul != t; i_w++, t = u3t(t) ) {
     u3_noun i_t = u3h(t);
     c3_w    wid_w, pos_w;
@@ -223,23 +197,20 @@ u3qc_rep(u3_atom a,
     return 0;
   }
 
-  u3i_slab_bare(&sab_u, a_g, end_w);
-
-  //  each item its whole step (to the product's end): past an item's
-  //  data, a chop writes zeros, so the steps cover the slab
+  //  a wider step of bytes or more: by bytes
   //
-  {
-    c3_w pos_w = 0;
+  if ( a_g >= 3 ) {
+    c3_g sif_g = a_g - 3;
+    c3_d ste_d = ( (c3_d)b_w > (~(c3_d)0 >> sif_g) )
+                 ? ~(c3_d)0
+                 : ((c3_d)b_w << sif_g);
 
-    for ( t = c; (u3_nul != t) && (pos_w < end_w); t = u3t(t) ) {
-      c3_w wid_w = c3_min(b_w, end_w - pos_w);
-
-      u3r_chop(a_g, 0, wid_w, pos_w, sab_u.buf_w, u3h(t));
-      pos_w += wid_w;
-    }
+    return _rep_bytes(ste_d, (c3_d)end_w << sif_g, c);
   }
 
-  return u3i_slab_mint(&sab_u);
+  //  a wider step of blocks under a byte: by chops
+  //
+  return _rep_chops(a_g, b_w, end_w, c);
 }
 
 u3_noun
