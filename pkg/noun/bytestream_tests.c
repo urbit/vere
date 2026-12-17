@@ -79,6 +79,92 @@ _test_skip_line_end(void)
   return 0;
 }
 
+/* _test_indirect_p_octs(): indirect p_octs (>= 2^31 on 32-bit) must use
+**   the unpacked c3_w length, and cat_octs must not wrap 32-bit sums.
+*/
+static c3_i
+_test_indirect_p_octs(void)
+{
+  u3_atom len  = u3i_word(0x80000000U);
+  u3_noun octs = u3nc(u3k(len), 0);
+  c3_i    ret  = 0;
+
+  //  skip-line with no newline should position at p_octs_w (0x80000000),
+  //  not at the tagged indirect pointer value of p_octs.
+  //
+  {
+    u3_noun res = _qe_bytestream_skip_line(0, octs);
+
+    if ( (u3_none == res) || (c3n == u3r_sing(u3h(res), len)) ) {
+      fprintf(stderr, "skip-line indirect p_octs: length mismatch\r\n");
+      ret = 1;
+    }
+    if ( u3_none != res ) u3z(res);
+  }
+
+  //  find-byte / seek-byte at pos == p_octs_w (0x80000000) must not match
+  //  a leading zero past the end of the stream.
+  //
+  {
+    u3_noun fnd = _qe_bytestream_find_byte(0, len, octs);
+    u3_noun sek = _qe_bytestream_seek_byte(0, len, octs);
+
+    if ( u3_nul != fnd ) {
+      fprintf(stderr, "find-byte indirect p_octs (at end): false match\r\n");
+      ret = 1;
+    }
+    if ( (u3_none == sek) || (u3_nul != u3h(sek)) ) {
+      fprintf(stderr, "seek-byte indirect p_octs (at end): false match\r\n");
+      ret = 1;
+    }
+    if ( u3_none != fnd ) u3z(fnd);
+    if ( u3_none != sek ) u3z(sek);
+  }
+
+  //  find-byte / seek-byte below p_octs_w (0x88000000 < 0x90000000) must
+  //  find the leading zero.
+  //
+  {
+    u3_atom big = u3i_word(0x90000000U);
+    u3_atom pos = u3i_word(0x88000000U);
+    u3_noun bct = u3nc(big, 0);
+    u3_noun fnd = _qe_bytestream_find_byte(0, pos, bct);
+    u3_noun sek = _qe_bytestream_seek_byte(0, pos, bct);
+
+    if ( (u3_none == fnd) || (u3_nul == fnd) || (c3n == u3r_sing(u3t(fnd), pos)) ) {
+      fprintf(stderr, "find-byte indirect p_octs (in range): missed zero\r\n");
+      ret = 1;
+    }
+    if ( (u3_none == sek) || (u3_nul == u3h(sek)) || (c3n == u3r_sing(u3t(u3h(sek)), pos)) ) {
+      fprintf(stderr, "seek-byte indirect p_octs (in range): missed zero\r\n");
+      ret = 1;
+    }
+    if ( u3_none != fnd ) u3z(fnd);
+    if ( u3_none != sek ) u3z(sek);
+    u3z(pos);
+    u3z(bct);
+  }
+
+  //  cat-octs of two 0x80000000-byte zero streams must produce 0x100000000,
+  //  not wrap 32-bit addition to 0.
+  //
+  {
+    u3_atom exp = u3i_chub(0x100000000ULL);
+    u3_noun res = _qe_bytestream_cat_octs(octs, octs);
+
+    if ( (u3_none == res) || (c3n == u3r_sing(u3h(res), exp)) || (0 != u3t(res)) ) {
+      fprintf(stderr, "cat-octs: 32-bit length sum wrapped\r\n");
+      ret = 1;
+    }
+    if ( u3_none != res ) u3z(res);
+    u3z(exp);
+  }
+
+  u3z(octs);
+  u3z(len);
+  return ret;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -90,6 +176,7 @@ main(int argc, char* argv[])
 
   ret_i |= _test_skip_line_oob();
   ret_i |= _test_skip_line_end();
+  ret_i |= _test_indirect_p_octs();
 
   if ( ret_i ) {
     fprintf(stderr, "test bytestream: failed\r\n");
