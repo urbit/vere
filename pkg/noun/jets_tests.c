@@ -1266,6 +1266,129 @@ _test_lug(void)
   return ret_i;
 }
 
+/* _lug_soft(): +lug of [a b t s] (transferred) under u3m_soft(), a
+** punt as %punt; _drg_soft(): +drg of [a b].
+*/
+static u3_noun
+_lug_soft(u3_noun arg)
+{
+  u3_noun a, b, t, s, pro;
+
+  u3x_qual(arg, &a, &b, &t, &s);
+  pro = u3qef_lug(a, b, t, s);
+  u3z(arg);
+  return ( u3_none == pro ) ? c3_s4('p', 'u', 'n', 't') : pro;
+}
+
+static u3_noun
+_drg_soft(u3_noun arg)
+{
+  u3_noun pro = u3qef_drg(u3h(arg), u3t(arg));
+
+  u3z(arg);
+  return ( u3_none == pro ) ? c3_s4('p', 'u', 'n', 't') : pro;
+}
+
+/* _fl_soft_check(): [fun_f] of [arg] fails with [mot], or if [mot] is 0
+** produces [exp] (transferred).
+*/
+static c3_i
+_fl_soft_check(u3_funk fun_f, u3_noun arg, c3_m mot, u3_noun exp,
+               const c3_c* cas_c)
+{
+  u3_noun pro = u3m_soft(0, fun_f, arg);
+  c3_i  ret_i = 1;
+
+  if ( mot ? (mot != u3h(pro))
+           : ((0 != u3h(pro)) || (c3n == u3r_sing(exp, u3t(pro)))) )
+  {
+    fprintf(stderr, "test fl fail: %s\r\n", cas_c);
+    u3m_p("got", pro);
+    ret_i = 0;
+  }
+
+  u3z(pro);
+  u3z(exp);
+  return ret_i;
+}
+
+/* _test_fl_total(): +lug and +drg where their formulas exit, punt or go
+** on: the jets reproduce each, or punt.
+*/
+static c3_i
+_test_fl_total(void)
+{
+  //  f32 options, as _lug_check()'s; 25 bits, so no sticky bit needed
+  //
+  u3_noun opt = u3nt(u3nt(24, 297, 253), c3__z, c3__d);
+  u3_noun one = u3nc(0, 0x1000001);
+  u3_noun pun = c3_s4('p', 'u', 'n', 't');
+  u3_noun big = u3i_chub(1ULL << 63);   //  indirect at both widths
+  c3_i  ret_i = 1;
+
+  //  the formula exits on a sticky bit that isn't a loobean
+  //
+  ret_i &= _fl_soft_check(_lug_soft, u3nq(u3k(one), u3k(opt), c3__ne, 2),
+                          c3__exit, 0, "lug: a sticky bit of 2");
+
+  //  and falls through its ?-s on a mode not of the seven
+  //
+  ret_i &= _fl_soft_check(_lug_soft,
+                          u3nq(u3k(one), u3k(opt), c3_s2('a', 'b'), c3y),
+                          0, pun, "lug: a mode not of the seven");
+
+  //  a precision below 2 goes on in the formula: the jet punts
+  //
+  ret_i &= _fl_soft_check(_lug_soft,
+                          u3nq(u3k(one), u3nt(u3nt(1, 297, 253), c3__z, c3__d),
+                               c3__ne, c3y),
+                          0, pun, "lug: a precision of 1");
+  ret_i &= _fl_soft_check(_drg_soft,
+                          u3nc(u3k(one), u3nt(u3nt(1, 297, 253), c3__z, c3__d)),
+                          0, pun, "drg: a precision of 1");
+
+  //  a precision past a word can't be shifted by
+  //
+  ret_i &= _fl_soft_check(_lug_soft,
+                          u3nq(u3k(one),
+                               u3nt(u3nt(u3i_chub(1ULL << 40), 297, 253),
+                                    c3__z, c3__d),
+                               c3__ne, c3y),
+                          c3__fail, 0, "lug: a precision past a word");
+
+  //  the rounding and denormal modes may be any atom: neither arm reads
+  //  the first, and the second is only compared
+  //
+  ret_i &= _fl_soft_check(_lug_soft,
+                          u3nq(u3k(one),
+                               u3nt(u3nt(24, 297, 253), u3k(big), u3k(big)),
+                               c3__ne, c3y),
+                          0, u3qef_lug(one, opt, c3__ne, c3y),
+                          "lug: indirect modes");
+  ret_i &= _fl_soft_check(_drg_soft,
+                          u3nc(u3k(one),
+                               u3nt(u3nt(24, 297, 253), u3k(big), u3k(big))),
+                          0, u3qef_drg(one, opt), "drg: indirect modes");
+
+  //  an exponent of -2^40 shifts the significand out whole: zero or
+  //  the smallest subnormal, without (bex (dec q)) for that q
+  //
+  {
+    u3_noun dep = u3nc(u3i_chub((1ULL << 41) - 1), 0x1000001);
+
+    ret_i &= _fl_soft_check(_lug_soft, u3nq(u3k(dep), u3k(opt), c3__fl, c3y),
+                            0, u3nq(c3__f, c3y, 0, 0), "lug: %fl far below");
+    ret_i &= _fl_soft_check(_lug_soft, u3nq(u3k(dep), u3k(opt), c3__ce, c3y),
+                            0, u3nq(c3__f, c3y, 297, 1), "lug: %ce far below");
+    ret_i &= _fl_soft_check(_lug_soft, u3nq(u3k(dep), u3k(opt), c3__ne, c3y),
+                            0, u3nq(c3__f, c3y, 0, 0), "lug: %ne far below");
+    u3z(dep);
+  }
+
+  u3z(opt); u3z(one); u3z(big);
+  return ret_i;
+}
+
 /* _hsl_soft(): +hsl:scr on the sample [arg] (transferred).
 */
 static u3_noun
@@ -2385,6 +2508,11 @@ _test_jets(void)
 
   if ( !_test_mas() ) {
     fprintf(stderr, "test jets: mas: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_fl_total() ) {
+    fprintf(stderr, "test jets: fl: failed\r\n");
     ret_i = 0;
   }
 
