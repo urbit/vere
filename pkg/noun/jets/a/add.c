@@ -117,10 +117,18 @@ u3wa_add(u3_noun cor)
   a = u3h(u3h(u3t(cor)));
   b = u3t(u3h(u3t(cor)));
 
-  if ( (c3n == u3ud(a)) ||
-       (c3n == u3ud(b)) )
-  {
+  //  the formula takes an [a] of 0 before it reads [b]: any noun. an
+  //  atom [a] past that increments a cell [b], an exit; a cell [a] is
+  //  decremented forever
+  //
+  if ( 0 == a ) {
+    return u3k(b);
+  }
+  if ( c3n == u3ud(a) ) {
     return u3m_bail(c3__fail);
+  }
+  if ( c3n == u3ud(b) ) {
+    return u3m_bail(c3__exit);
   }
   else {
     return u3qa_add(a, b);

@@ -23,7 +23,20 @@ u3wa_gth(u3_noun cor)
   if (  (c3n == u3ud(b))
      || (c3n == u3ud(a)) )
   {
-    return u3m_bail(c3__fail);
+    //  !(lte a b): +lth's early answers on a cell
+    //
+    {
+      u3_weak lth;
+
+      if ( c3y == u3r_sing(a, b) ) {
+        return c3n;
+      }
+      lth = u3qa_lth_noun(a, b);
+      if ( u3_none == lth ) {
+        return u3m_bail(c3__fail);
+      }
+      return ( c3y == lth ) ? c3n : c3y;
+    }
   }
   else {
     return u3qa_gth(a, b);

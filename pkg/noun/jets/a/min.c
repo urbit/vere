@@ -23,7 +23,16 @@ u3wa_min(u3_noun cor)
   if (  (c3n == u3ud(b))
      || (c3n == u3ud(a)) )
   {
-    return u3m_bail(c3__fail);
+    //  ?:((lth a b) a b): +lth's early answers on a cell
+    //
+    {
+      u3_weak lth = u3qa_lth_noun(a, b);
+
+      if ( u3_none == lth ) {
+        return u3m_bail(c3__fail);
+      }
+      return u3k( (c3y == lth) ? a : b );
+    }
   }
   else {
     return u3qa_min(a, b);

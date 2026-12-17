@@ -22,7 +22,16 @@ u3wa_gte(u3_noun cor)
   if (  (c3n == u3ud(b))
      || (c3n == u3ud(a)) )
   {
-    return u3m_bail(c3__fail);
+    //  !(lth a b): +lth's early answers on a cell
+    //
+    {
+      u3_weak lth = u3qa_lth_noun(a, b);
+
+      if ( u3_none == lth ) {
+        return u3m_bail(c3__fail);
+      }
+      return ( c3y == lth ) ? c3n : c3y;
+    }
   }
   else {
     return u3qa_gte(a, b);

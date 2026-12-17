@@ -176,6 +176,11 @@ u3wa_mul(u3_noun cor)
   a = u3h(u3h(u3t(cor)));
   b = u3t(u3h(u3t(cor)));
 
+  //  the formula takes an [a] of 0 before it reads [b]
+  //
+  if ( 0 == a ) {
+    return 0;
+  }
   if ( (c3n == u3ud(a)) ||
        (c3n == u3ud(b)) )
   {

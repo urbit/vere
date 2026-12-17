@@ -13,7 +13,12 @@
       return u3_nul;
     }
     else if ( !_(u3a_is_cat(a)) ) {
-      return u3m_bail(c3__fail);
+      //  a count past any list's length: null, if it ends in null (the
+      //  formula takes the tail of any other atom, as u3t() exits)
+      //
+      for ( u3_noun t = b; u3_nul != t; t = u3t(t) ) {}
+
+      return u3_nul;
     }
     else {
       c3_w len_w = a;
