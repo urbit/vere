@@ -2395,6 +2395,10 @@ _test_bloq_fit(void)
 
   //  +pow: a base of 0 or 1 to any exponent, powers in a chub and past
   //
+  ret_i &= _bloq_is("ham", u3qc_ham(dat), 32);
+  ret_i &= _bloq_is("ham big", u3qc_ham(big), 1);
+  ret_i &= _bloq_is("ctz", u3qc_ctz(dat), 0);
+  ret_i &= _bloq_is("ctz big", u3qc_ctz(big), 70);
   ret_i &= _bloq_is("pow 1 big", u3qc_pow(1, big), 1);
   ret_i &= _bloq_is("pow 0 big", u3qc_pow(0, big), 0);
   ret_i &= _bloq_is("pow 10 3", u3qc_pow(10, 3), 1000);
