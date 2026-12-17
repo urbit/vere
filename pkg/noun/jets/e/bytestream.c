@@ -1,6 +1,7 @@
 #include <types.h>
 #include <imprison.h>
 #include <jets/k.h>
+#include <jets/q.h>
 #include <nock.h>
 #include <retrieve.h>
 #include <xtract.h>
@@ -130,17 +131,26 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     return u3k(octs_a);
   }
 
-  c3_d p_octs_d = (c3_d)p_octs_a_w + p_octs_b_w;
-
+  //  the length is exact at both widths: at 64 bits two lengths of a
+  //  word can sum past one
+  //
+  u3_atom p_octs = u3qa_add(p_octs_a, p_octs_b);
   u3_noun ret;
 
   //  Both a and b are 0.
   //
   if (len_w == 0 && lem_w == 0) {
-    ret = u3nc(u3i_chub(p_octs_d), u3i_word(0));
+    ret = u3nc(p_octs, u3i_word(0));
   }
   else {
     u3i_slab sab_u;
+
+    //  b's data at a's length past a word: no room for it
+    //
+    if ( lem_w > (c3_w)~(c3_w)0 - p_octs_a_w ) {
+      u3z(p_octs);
+      return u3m_bail(c3__fail);
+    }
 
     u3i_slab_bare(&sab_u, 3, (c3_d)p_octs_a_w + lem_w);
     sab_u.buf_w[sab_u.len_w - 1] = 0;
@@ -150,7 +160,7 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     memcpy(sab_u.buf_y + p_octs_a_w, seb_y, lem_w);
 
     u3_noun q_octs = u3i_slab_moot(&sab_u);
-    ret = u3nc(u3i_chub(p_octs_d), q_octs);
+    ret = u3nc(p_octs, q_octs);
   }
   return ret;
 }

@@ -165,6 +165,70 @@ _test_indirect_p_octs(void)
   return ret;
 }
 
+/* u3m_soft_top(): manage.c's top-level wrapper, with a pad of our own:
+**                 [0 product], [2 trace] for an exit, [3 mote trace].
+*/
+u3_noun
+u3m_soft_top(c3_w    mil_w,
+             c3_w    pad_w,
+             u3_funk fun_f,
+             u3_noun arg,
+             void    (*hom_f)(void));
+
+/* _cat_octs_soft(): cat-octs of [a b] (transferred), a punt as %punt.
+*/
+static u3_noun
+_cat_octs_soft(u3_noun arg)
+{
+  u3_noun pro = _qe_bytestream_cat_octs(u3h(arg), u3t(arg));
+
+  u3z(arg);
+  return ( u3_none == pro ) ? c3_s4('p', 'u', 'n', 't') : pro;
+}
+
+/* _test_cat_octs_wide(): cat-octs of two streams a word long: the
+**   length is their sum, past a word (at 64 bits too); with b's data
+**   placed past a word, the jet bails %fail, rather than wrap the size
+**   of the buffer it writes.
+*/
+static c3_i
+_test_cat_octs_wide(void)
+{
+  u3_atom max = u3i_word(~(c3_w)0);
+  c3_i    ret = 0;
+
+  {
+    u3_noun oct = u3nc(u3k(max), 0);
+    u3_atom exp = u3qa_add(max, max);
+    u3_noun res = _qe_bytestream_cat_octs(oct, oct);
+
+    if ( (u3_none == res) || (c3n == u3r_sing(u3h(res), exp)) || (0 != u3t(res)) ) {
+      fprintf(stderr, "cat-octs: two word-long lengths wrapped\r\n");
+      ret = 1;
+    }
+    if ( u3_none != res ) u3z(res);
+    u3z(exp);
+    u3z(oct);
+  }
+
+  {
+    u3_noun arg = u3nc(u3nc(u3k(max), 1), u3nc(2, 0x101));
+    //  a small pad: this test's loom is a megabyte
+    //
+    u3_noun pro = u3m_soft_top(0, 1 << 10, _cat_octs_soft, arg, 0);
+
+    if ( (3 != u3h(pro)) || (c3__fail != u3h(u3t(pro))) ) {
+      fprintf(stderr, "cat-octs: data past a word: expected %%fail\r\n");
+      u3m_p("got", pro);
+      ret = 1;
+    }
+    u3z(pro);
+  }
+
+  u3z(max);
+  return ret;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -177,6 +241,7 @@ main(int argc, char* argv[])
   ret_i |= _test_skip_line_oob();
   ret_i |= _test_skip_line_end();
   ret_i |= _test_indirect_p_octs();
+  ret_i |= _test_cat_octs_wide();
 
   if ( ret_i ) {
     fprintf(stderr, "test bytestream: failed\r\n");
