@@ -82,17 +82,8 @@ u3qc_rip(u3_atom a,
          u3_atom b,
          u3_atom c)
 {
-  if ( c3n == u3a_is_cat(a) ) {
-    return u3m_bail(c3__fail);
-  }
-
-  if ( c3n == u3a_is_cat(b) ) {
-    return u3m_bail(c3__fail);
-  }
-
-  if ( a >= u3a_word_bits ) {
-    return u3m_bail(c3__fail);
-  }
+  c3_g a_g;
+  c3_w dif_w, b_w;
 
   //  a step of 0 cuts nothing off a nonzero atom: the formula never
   //  ends. below, the list's length would divide by it
@@ -101,14 +92,23 @@ u3qc_rip(u3_atom a,
     return u3m_bail(c3__fail);
   }
 
-  //  items of a word or less. the shift is a word's: at 64 bits, [a]
-  //  can be 32 or more, past the width of an int
+  u3r_bloq_fit(a, &a_g, &dif_w);
+  b_w = u3r_step_fit(b, dif_w);
+
+  //  an item as long as [c] or longer (saturated) is all of it
   //
-  if ( b <= ((c3_w)u3a_word_bits >> a) ) {
-    return _word_rip((c3_g)(b << a), c);
+  if ( b_w >= u3r_met(a_g, c) ) {
+    return ( 0 == c ) ? u3_nul : u3nc(u3k(c), u3_nul);
   }
 
-  return _slab_rip((c3_g)a, b, c);
+  //  items of a word or less. the shift is a word's: at 64 bits, [a_g]
+  //  can be 32 or more, past the width of an int
+  //
+  if ( b_w <= ((c3_w)u3a_word_bits >> a_g) ) {
+    return _word_rip((c3_g)(b_w << a_g), c);
+  }
+
+  return _slab_rip(a_g, b_w, c);
 }
 
 u3_noun

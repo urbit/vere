@@ -178,52 +178,67 @@ u3qc_rep(u3_atom a,
          u3_atom b,
          u3_noun c)
 {
-  if ( c3n == u3a_is_cat(a) ||
-       c3n == u3a_is_cat(b) ) {
-    return u3m_bail(c3__fail);
+  c3_g a_g;
+  c3_w dif_w, b_w;
+
+  u3r_bloq_fit(a, &a_g, &dif_w);
+  b_w = u3r_step_fit(b, dif_w);
+
+  if ( 1 == b_w ) {
+    return _block_rep(a_g, c);
   }
 
-  if ( 1 == b ) {
-    return _block_rep(a, c);
+  if ( (0 == a_g) && b_w && (b_w < u3a_word_bits) ) {
+    return _bit_rep(b_w, c);
   }
 
-  if ( 0 == a ) {
-    return _bit_rep(b, c);
-  }
-
-  c3_w  len_w = u3qb_lent(c);
-
-  if ( c3n == u3a_is_cat(len_w) ) {
-    return u3m_bail(c3__fail);
-  }
-
-  if (a >= u3a_word_bits) {
-    return u3m_bail(c3__fail);
-  }
-
-  //  the product's length in blocks must not wrap: the slab is sized by
-  //  it, and each chop below is placed by an offset within it
+  //  each item cut to [b_w] blocks, at [b_w] times its index. the product
+  //  ends with the last nonzero item; one past any atom's length (or a
+  //  saturated step) runs the formula out of memory
   //
-  c3_w sep_w;
-
-  if ( __builtin_mul_overflow((c3_w)b, len_w, &sep_w) ) {
-    return u3m_bail(c3__fail);
-  }
-
+  c3_w     end_w = 0;
+  c3_w     i_w;
+  u3_noun  t;
   u3i_slab sab_u;
-  u3i_slab_bare(&sab_u, a, sep_w);
-  c3_w    i_w = 0;
-  
-  while ( u3_nul != c ) {
-    u3_noun i_c = u3h(c);
-    if ( c3n == u3a_is_atom(i_c) ) {
+
+  for ( i_w = 0, t = c; u3_nul != t; i_w++, t = u3t(t) ) {
+    u3_noun i_t = u3h(t);
+    c3_w    wid_w, pos_w;
+
+    if ( c3n == u3a_is_atom(i_t) ) {
       return u3m_bail(c3__exit);
     }
-    u3r_chop(a, 0, b, b * i_w, sab_u.buf_w, i_c);
-    c = u3t(c);
-    i_w++;
+    if ( 0 == (wid_w = c3_min(u3r_met(a_g, i_t), b_w)) ) {
+      continue;
+    }
+    if (  (i_w && (u3r_step_max == b_w))
+       || __builtin_mul_overflow(b_w, i_w, &pos_w)
+       || __builtin_add_overflow(pos_w, wid_w, &end_w) )
+    {
+      return u3m_bail(c3__fail);
+    }
   }
-  
+
+  if ( 0 == end_w ) {
+    return 0;
+  }
+
+  u3i_slab_bare(&sab_u, a_g, end_w);
+
+  //  each item its whole step (to the product's end): past an item's
+  //  data, a chop writes zeros, so the steps cover the slab
+  //
+  {
+    c3_w pos_w = 0;
+
+    for ( t = c; (u3_nul != t) && (pos_w < end_w); t = u3t(t) ) {
+      c3_w wid_w = c3_min(b_w, end_w - pos_w);
+
+      u3r_chop(a_g, 0, wid_w, pos_w, sab_u.buf_w, u3h(t));
+      pos_w += wid_w;
+    }
+  }
+
   return u3i_slab_mint(&sab_u);
 }
 

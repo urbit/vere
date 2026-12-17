@@ -12,14 +12,19 @@
            u3_atom len,
            u3_atom dat)
   {
-    if ( !_(u3a_is_cat(boz)) || (boz >= u3a_word_bits) ||
-         !_(u3a_is_cat(len)) ) {
-      return u3m_bail(c3__fail);
-    }
+    //  as the formula composes them: each launders [boz], and the shift
+    //  can't underflow, as [dat] is cut to [len] blocks
+    //
+    u3_atom cut = u3qc_end(boz, len, dat);
+    u3_atom met = u3qc_met(boz, cut);
+    u3_atom sif = u3qa_sub(len, met);
+    u3_atom swp = u3kc_swp(u3k(boz), cut);
+    u3_atom pro = u3qc_lsh(boz, sif, swp);
 
-    dat = u3qc_end(boz, len, dat);
-    c3_w met = u3r_met(boz, dat);
-    return u3kc_lsh(boz, (len - met), u3kc_swp(boz, dat));
+    u3z(met);
+    u3z(sif);
+    u3z(swp);
+    return pro;
   }
 
   u3_noun

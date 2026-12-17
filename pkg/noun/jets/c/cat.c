@@ -11,19 +11,27 @@
            u3_atom b,
            u3_atom c)
   {
-    if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-      return u3m_bail(c3__fail);
-    }
-    else {
-      c3_g   a_g = a;
-      c3_w   lew_w = u3r_met(a_g, b);
-      c3_w   ler_w = u3r_met(a_g, c);
-      c3_w   all_w;
+    {
+      c3_g   a_g;
+      c3_w   dif_w, lew_w, ler_w, all_w;
+
+      //  [c] goes above [b] in whole bloqs of [a]
+      //
+      u3r_bloq_fit(a, &a_g, &dif_w);
+      ler_w = u3r_met(a_g, c);
+
+      if ( 0 == ler_w ) {
+        return u3k(b);
+      }
+      lew_w = u3r_met_fit(a_g, dif_w, b);
 
       //  the length must not wrap: the slab is sized by it, and [c]
-      //  is written at [lew_w]
+      //  is written at [lew_w]. past a word, the formula runs out of
+      //  memory
       //
-      if ( __builtin_add_overflow(lew_w, ler_w, &all_w) ) {
+      if (  (u3r_step_max == lew_w)
+         || __builtin_add_overflow(lew_w, ler_w, &all_w) )
+      {
         return u3m_bail(c3__fail);
       }
 
