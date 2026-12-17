@@ -620,7 +620,7 @@ u3i_vint_imp(u3_noun a)
   }
   else {
     u3i_slab sab_u;
-    u3i_slab_init(&sab_u, 0, u3r_met(0, a) + 1);
+    u3i_slab_init(&sab_u, 0, (c3_d)u3r_met(0, a) + 1);
 
     u3a_atom* pug_u = u3a_to_ptr(a);
 

@@ -100,7 +100,7 @@ u3qa_add(u3_atom a,
     //
     c3_w a_met0_w = u3r_met(0, a),
          b_met0_w = u3r_met(0, b);
-    u3i_slab_init(&sab_u, 0, c3_max(a_met0_w, b_met0_w) + 1);
+    u3i_slab_init(&sab_u, 0, (c3_d)c3_max(a_met0_w, b_met0_w) + 1);
     
     c_buf_w = sab_u.buf_w;
 
