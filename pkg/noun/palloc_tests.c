@@ -783,6 +783,49 @@ _test_palloc_d(void)
 
 /* main(): run all test cases.
 */
+/* _test_edge(): the heap's last page, in the directory's last slot, is
+**   a run of one page: the word past the directory is nobody's, and
+**   says nothing of it.
+*/
+static void
+_test_edge(void)
+{
+  u3p(u3a_crag) *dir_u;
+  u3_post        las_p = 0;
+  c3_w           len_w;
+
+  memset(&(HEAP), 0x0, sizeof(HEAP));
+  u3R->hat_p = u3R->rut_p;
+  HEAP.rut_p = u3R->rut_p;
+  _init_heap();
+  _jump_reset();
+
+  while ( HEAP.len_w < HEAP.siz_w ) {
+    las_p = _alloc_pages(1);
+  }
+
+  //  in a page of the heap, or past it: the mark of a run's next page
+  //
+  dir_u = u3to(u3p(u3a_crag), HEAP.pag_p);
+  dir_u[HEAP.siz_w] = u3a_rest_pg;
+  len_w = HEAP.len_w;
+
+  _ifree(las_p);
+
+  if ( (len_w - 1) != HEAP.len_w ) {
+    fprintf(stderr, "palloc edge: freed the last of %"PRIc3_w" pages, "
+                    "heap is %"PRIc3_w"\r\n", len_w, HEAP.len_w);
+    exit(1);
+  }
+
+  //  and comes back where it was
+  //
+  if ( las_p != _alloc_pages(1) ) {
+    fprintf(stderr, "palloc edge: the last page went elsewhere\r\n");
+    exit(1);
+  }
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -795,6 +838,9 @@ main(int argc, char* argv[])
   _test_print_chunks();
   _test_print_pages(10);
   fprintf(stderr, "\n");
+
+  _test_edge();
+  fprintf(stderr, "palloc edge okeedokee\n\n");
 
   _test_jump();
   fprintf(stderr, "palloc jump okeedokee\n\n");
