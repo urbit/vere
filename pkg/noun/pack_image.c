@@ -470,23 +470,29 @@ _pi_fix(c3_w* dst_w, u3_post src_p)
 
 /* output
 */
+/* _pi_write_at(): write [len_z] bytes to the image at byte [off_d], all
+**                 of them or (ok_o) none that count.
+*/
+static void
+_pi_write_at(c3_d off_d, const void* buf_v, c3_z len_z)
+{
+  const c3_c* err_c;
+
+  if ( c3n == _pi_u.ok_o ) return;
+
+  if ( (err_c = u3e_pwrite_all(_pi_u.fid_i, buf_v, len_z, off_d)) ) {
+    fprintf(stderr, "pack: image write: %s\r\n", err_c);
+    _pi_u.ok_o = c3n;
+  }
+}
+
 /* _pi_write(): write [pgs_w] pages to the image at loom page [lom_w],
 **              all of them or (ok_o) none that count.
 */
 static void
 _pi_write(c3_w lom_w, c3_w* buf_w, c3_w pgs_w)
 {
-  const c3_c* err_c;
-
-  if ( c3n == _pi_u.ok_o ) return;
-
-  if ( (err_c = u3e_pwrite_all(_pi_u.fid_i, buf_w,
-                               (c3_z)pgs_w * _PI_PB,
-                               (c3_d)lom_w * _PI_PB)) )
-  {
-    fprintf(stderr, "pack: image write: %s\r\n", err_c);
-    _pi_u.ok_o = c3n;
-  }
+  _pi_write_at((c3_d)lom_w * _PI_PB, buf_w, (c3_z)pgs_w * _PI_PB);
 }
 
 static void
@@ -753,69 +759,21 @@ _pi_reloc_har_v(u3a_pack_vis* vis_u, u3_post* har_p)
   }
 }
 
-/* u3a_pack_image(): write the home road, packed, to [fid_i] (a new
-**                   image), reading the loom only. produces the
-**                   image's pages, or 0 if it couldn't be written; the
-**                   loom is as it was either way.
+/* _pi_tail(): after the data: the cached page free-list entry, the pages
+**             of records, the directory, and the pages under the heap
+**             with the home road's struct, its roots rewritten by
+**             [non_f] and [har_f] (on the copy, in [ptr_v]). produces
+**             the directory's pages, and its first page in [dir_w].
 */
-c3_w
-u3a_pack_image(c3_i fid_i, u3a_pack_roots_f rot_f)
+static c3_w
+_pi_tail(u3a_pack_roots_f rot_f,
+         void (*non_f)(u3a_pack_vis*, u3_noun*),
+         void (*har_f)(u3a_pack_vis*, u3_post*),
+         c3_w* out_w)
 {
-  c3_w    len_w = HEAP.len_w;
-  c3_w    tot_w = 0;
-  c3_w    dat_w, dir_w, dis_w;
+  c3_w    dir_w, dis_w;
   c3_w*   buf_w;
   u3_post cac_p, wee_p[u3a_crag_no];
-
-  u3_assert( &(u3H->rod_u) == u3R );
-  u3_assert( 1 == HEAP.dir_ws );
-  u3_assert( !(u3R->rut_p & (_PI_PW - 1)) );
-  u3_assert( !u3R->cel.cel_p );
-
-  memset(&_pi_u, 0, sizeof(_pi_u));
-  _pi_u.ok_o  = c3y;
-  _pi_u.fid_i = fid_i;
-  _pi_u.bas_w = u3R->rut_p >> u3a_page;
-  _pi_u.typ_y = c3_calloc((u3R->hat_p >> (u3a_min_log + 2)) + 1);
-
-  u3a_pack_init();
-  _pi_seek();
-  dat_w = _pi_u.nex_w;
-
-  {
-    u3a_pack_vis vis_u = { _pi_trace_noun_v, _pi_trace_har_v, 0 };
-    rot_f(&vis_u);
-  }
-
-  if ( c3n == _pi_u.ok_o ) {
-    fprintf(stderr, "pack: image: trace out of room\r\n");
-    goto done;
-  }
-
-  _pi_u.sac_w = _PI_BAT;
-  _pi_u.sta_w = c3_malloc(_PI_BAT * _PI_PB);
-  _pi_u.dic_w = dat_w + (dat_w >> 6) + 64;
-  _pi_u.dir_p = c3_calloc((c3_z)_pi_u.dic_w * sizeof(u3_post));
-
-  //  the data
-  //
-  for ( c3_w pag_w = 0; pag_w < len_w; pag_w++ ) {
-    c3_w dir_w = u3a_Gack.buf_w[pag_w];
-
-    if ( u3a_head_pg == dir_w ) {
-      c3_w end_w = pag_w + 1;
-
-      while ( (end_w < len_w) && (u3a_rest_pg == u3a_Gack.buf_w[end_w]) ) {
-        end_w++;
-      }
-      _pi_pages(pag_w, end_w - pag_w);
-      pag_w = end_w - 1;
-    }
-    else if ( (u3a_rest_pg < dir_w) && _pi_kept(pag_w) ) {
-      _pi_chunks(pag_w);
-    }
-  }
-  _pi_stage_flush();
 
   //  the cached page free-list entry, and the pages of records: each
   //  listed before its class's partial data page
@@ -877,13 +835,81 @@ u3a_pack_image(c3_i fid_i, u3a_pack_roots_f rot_f)
     rod_u->hat_p = rod_u->rut_p + ((dir_w + dis_w) << u3a_page);
 
     {
-      u3a_pack_vis vis_u = { _pi_reloc_noun_v, _pi_reloc_har_v, buf_w };
+      u3a_pack_vis vis_u = { non_f, har_f, buf_w };
       rot_f(&vis_u);
     }
 
     _pi_write(0, buf_w, _pi_u.bas_w);
     c3_free(buf_w);
   }
+
+  *out_w = dir_w;
+  return dis_w;
+}
+
+/* u3a_pack_image(): write the home road, packed, to [fid_i] (a new
+**                   image), reading the loom only. produces the
+**                   image's pages, or 0 if it couldn't be written; the
+**                   loom is as it was either way.
+*/
+c3_w
+u3a_pack_image(c3_i fid_i, u3a_pack_roots_f rot_f)
+{
+  c3_w    len_w = HEAP.len_w;
+  c3_w    tot_w = 0;
+  c3_w    dat_w, dir_w, dis_w;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+  u3_assert( 1 == HEAP.dir_ws );
+  u3_assert( !(u3R->rut_p & (_PI_PW - 1)) );
+  u3_assert( !u3R->cel.cel_p );
+
+  memset(&_pi_u, 0, sizeof(_pi_u));
+  _pi_u.ok_o  = c3y;
+  _pi_u.fid_i = fid_i;
+  _pi_u.bas_w = u3R->rut_p >> u3a_page;
+  _pi_u.typ_y = c3_calloc((u3R->hat_p >> (u3a_min_log + 2)) + 1);
+
+  u3a_pack_init();
+  _pi_seek();
+  dat_w = _pi_u.nex_w;
+
+  {
+    u3a_pack_vis vis_u = { _pi_trace_noun_v, _pi_trace_har_v, 0 };
+    rot_f(&vis_u);
+  }
+
+  if ( c3n == _pi_u.ok_o ) {
+    fprintf(stderr, "pack: image: trace out of room\r\n");
+    goto done;
+  }
+
+  _pi_u.sac_w = _PI_BAT;
+  _pi_u.sta_w = c3_malloc(_PI_BAT * _PI_PB);
+  _pi_u.dic_w = dat_w + (dat_w >> 6) + 64;
+  _pi_u.dir_p = c3_calloc((c3_z)_pi_u.dic_w * sizeof(u3_post));
+
+  //  the data
+  //
+  for ( c3_w pag_w = 0; pag_w < len_w; pag_w++ ) {
+    c3_w dir_w = u3a_Gack.buf_w[pag_w];
+
+    if ( u3a_head_pg == dir_w ) {
+      c3_w end_w = pag_w + 1;
+
+      while ( (end_w < len_w) && (u3a_rest_pg == u3a_Gack.buf_w[end_w]) ) {
+        end_w++;
+      }
+      _pi_pages(pag_w, end_w - pag_w);
+      pag_w = end_w - 1;
+    }
+    else if ( (u3a_rest_pg < dir_w) && _pi_kept(pag_w) ) {
+      _pi_chunks(pag_w);
+    }
+  }
+  _pi_stage_flush();
+
+  dis_w = _pi_tail(rot_f, _pi_reloc_noun_v, _pi_reloc_har_v, &dir_w);
 
   if ( c3y == _pi_u.ok_o ) {
     tot_w = _pi_u.bas_w + dir_w + dis_w;

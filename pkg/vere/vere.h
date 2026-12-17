@@ -1558,4 +1558,11 @@
         c3_w
         u3_meld_all(FILE*, c3_w opt_w);
 
+      /* u3_meld_image(): u3_meld_all() in one walk, into a new image (a
+      **                  save), per options [opt_w] but for the report.
+      **                  melds in place where that can't run.
+      */
+        c3_w
+        u3_meld_image(FILE*, c3_w opt_w);
+
 #endif /* ifndef U3_VERE_H */

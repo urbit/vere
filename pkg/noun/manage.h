@@ -281,6 +281,14 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
     */
       c3_w
       u3m_pack_image(void);
+
+    /* u3m_meld_image(): canonicalize and pack the home road into a new
+    **                   image, which becomes the image and the loom. a
+    **                   save. c3n where it can't run (the caller melds
+    **                   in place); else [gan_w] is the u3a_open() delta.
+    */
+      c3_o
+      u3m_meld_image(c3_w* gan_w);
         
       /* u3m_sole_try(): canonicalize the noun against the home-road set,
       **                 on any road (on inner roads, junior cells only).

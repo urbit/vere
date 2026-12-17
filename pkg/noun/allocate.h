@@ -848,6 +848,14 @@ typedef void (*u3a_pack_roots_f)(u3a_pack_vis*);
 c3_w
 u3a_pack_image(c3_i fid_i, u3a_pack_roots_f rot_f);
 
+/* u3a_meld_image(): write the home road, canonicalized and packed, to
+**                   [fid_i] (a new image), reading the loom only.
+**                   produces the image's pages, or 0 if it couldn't be
+**                   written.
+*/
+c3_w
+u3a_meld_image(c3_i fid_i, u3a_pack_roots_f rot_f);
+
 /* u3a_pack_image_done(): after the new image is mapped over the loom.
 */
 void

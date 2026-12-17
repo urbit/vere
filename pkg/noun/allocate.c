@@ -15,6 +15,7 @@
 
 #include "palloc.c"
 #include "pack_image.c"
+#include "meld_image.c"
 
 u3_road* u3a_Road;
 u3a_mark u3a_Mark;

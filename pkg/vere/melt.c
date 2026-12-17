@@ -1054,6 +1054,65 @@ u3_melt_all(FILE *fil_u, c3_w opt_w)
   return u3a_idle(u3R) - pre_w;
 }
 
+/* u3_meld_image(): u3_meld_all() in one walk, into a new image.
+**
+**   the caches are dropped as melt drops them; melt's report isn't made.
+**   every noun the roots reach is canonicalized, where melt leaves those
+**   under the other runtime tables and roots as they are. the batteries
+**   are pruned once the state is canonical, as melt prunes them.
+*/
+c3_w
+u3_meld_image(FILE *fil_u, c3_w opt_w)
+{
+  c3_w gan_w;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  if ( opt_w & u3_melt_memo ) {
+    u3h_free(u3R->cax.per_p);
+    u3R->cax.per_p = u3h_new_cache(u3C.per_w);
+  }
+
+  if ( opt_w & u3_melt_ford ) {
+    u3h_free(u3R->cax.for_p);
+    u3R->cax.for_p = u3h_new_cache(u3C.per_w);
+  }
+
+  if ( (opt_w & u3_melt_memo) && (opt_w & u3_melt_ford) ) {
+    u3h_free(u3R->dup_p);
+    u3R->dup_p = u3h_new();
+  }
+
+  if ( c3n == u3m_meld_image(&gan_w) ) {
+    if ( fil_u ) {
+      fprintf(fil_u, "meld: no new image here: melding in place\r\n");
+    }
+    return u3_meld_all(fil_u, opt_w & ~(c3_w)(u3_melt_memo | u3_melt_ford));
+  }
+
+  if ( opt_w & u3_melt_cold ) {
+    c3_w pre_w = u3a_open(u3R);
+    c3_w tot_w, dea_w;
+    c3_w num_w = u3j_prune(&tot_w, &dea_w);
+
+    u3h_free(u3R->dup_p);
+    u3R->dup_p = u3h_new();
+
+    if ( fil_u ) {
+      fprintf(fil_u, "meld: dropped %" PRIc3_w " of %" PRIc3_w
+                     " batteries (%" PRIc3_w " unreachable, %" PRIc3_w
+                     " kept as parents)\r\n",
+                     num_w, tot_w, dea_w, dea_w - num_w);
+    }
+    gan_w += u3a_open(u3R) - pre_w;
+  }
+
+  u3j_boot(c3n);
+  u3j_ream();
+
+  return gan_w;
+}
+
 c3_w
 u3_meld_all(FILE *fil_u, c3_w opt_w)
 {
