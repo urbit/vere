@@ -1878,16 +1878,24 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
   u3e_Phase = u3e_pha_take_jet;
   jed_u = u3j_take(jed_u);
 
-  //  the junior jet state goes into ours before the bytecode: a call
-  //  site the merge brings up names its core's location, which must
-  //  be registered here by then. an exit cut short after this (a
-  //  signal, which unwinds every live road to home and promotes each,
-  //  or a bail in the takes below, which fails our road) leaves
-  //  registrations that no program uses, never a program whose call
-  //  site has none
+  //  into an inner road, the junior jet state goes into ours before
+  //  the bytecode: a call site the merge brings up names its core's
+  //  location, which must be registered here by then. an exit cut
+  //  short after this (a signal, which unwinds every live road to home
+  //  and promotes each, or a bail in the takes below, which fails our
+  //  road) leaves registrations that no program uses, never a program
+  //  whose call site has none
   //
-  u3e_Phase = u3e_pha_reap_jet;
-  u3j_reap(jed_u);
+  //    an exit to home reaps with the caches, below: its takes free
+  //    nothing on the home road (u3a_Take_open_t), and the reap frees
+  //    the taken tables and what their entries replace. no signal cuts
+  //    it short: it runs after _cm_signal_done(), in u3m_soft_top() or
+  //    in the recovery's unwind
+  //
+  if ( !hom_t ) {
+    u3e_Phase = u3e_pha_reap_jet;
+    u3j_reap(jed_u);
+  }
 
   //  merge bytecode straight from junior memory, writing only changes
   //
@@ -1976,6 +1984,10 @@ _cm_love(u3_noun pro, void (*hom_f)(void))
 
   //  integrate junior caches
   //
+  if ( hom_t ) {
+    u3e_Phase = u3e_pha_reap_jet;
+    u3j_reap(jed_u);
+  }
   u3e_Phase = u3e_pha_reap_per;
   if ( per_p ) u3z_reap(u3z_memo_keep, per_p);
   u3e_Phase = u3e_pha_reap_for;
