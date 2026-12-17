@@ -216,7 +216,7 @@ _qe_bytestream_can_octs(u3_noun octs_list) {
 
   //  The first pass sums the lengths, and finds where the data ends: the
   //  end of the last octs with data, cut to its length. The second
-  //  copies each octs' data to its offset; the rest of the buffer is
+  //  writes each octs' length (to the end of the data): its data, then
   //  zeros.
   //
   c3_d tot_d = 0;
@@ -265,9 +265,9 @@ _qe_bytestream_can_octs(u3_noun octs_list) {
   u3i_slab sab_u;
   c3_d     off_d = 0;
 
-  u3i_slab_init(&sab_u, 3, end_d);
+  u3i_slab_bare(&sab_u, 3, end_d);
 
-  for ( i = octs_list; u3_nul != i; i = u3t(i) ) {
+  for ( i = octs_list; (u3_nul != i) && (off_d < end_d); i = u3t(i) ) {
     u3_atom p_octs, q_octs;
     c3_w    p_octs_w, len_w, lead_w;
     c3_y*   sea_y;
@@ -280,8 +280,15 @@ _qe_bytestream_can_octs(u3_noun octs_list) {
       return u3_none;
     }
 
-    memcpy(sab_u.buf_y + off_d, sea_y, len_w);
-    off_d += p_octs_w;
+    //  the data is within the product: it ends at or before [end_d]
+    //
+    {
+      c3_d wid_d = c3_min((c3_d)p_octs_w, end_d - off_d);
+
+      memcpy(sab_u.buf_y + off_d, sea_y, len_w);
+      memset(sab_u.buf_y + off_d + len_w, 0, wid_d - len_w);
+      off_d += wid_d;
+    }
   }
 
   //  data cut to its length can end in zeros
