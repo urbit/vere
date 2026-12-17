@@ -130,7 +130,7 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     return u3k(octs_a);
   }
 
-  c3_d p_octs_d = p_octs_a_w + p_octs_b_w;
+  c3_d p_octs_d = (c3_d)p_octs_a_w + p_octs_b_w;
 
   u3_noun ret;
 
@@ -327,7 +327,7 @@ _qe_bytestream_skip_line(u3_atom pos, u3_noun octs)
   }
   // Newline not found, position at the end (guard deref: pos_w may be >= len_w)
   if (pos_w >= len_w || *(sea_y + pos_w) != '\n') {
-    pos_w = p_octs;
+    pos_w = p_octs_w;
   }
   else {
     pos_w++;
@@ -390,7 +390,7 @@ _qe_bytestream_find_byte(u3_atom bat, u3_atom pos, u3_noun octs)
   //  in the stream, it means pos_w points at
   //  the first leading zero.
   //
-  if (pos_w < p_octs && bat_w == 0) {
+  if (pos_w < p_octs_w && bat_w == 0) {
     return u3nc(u3_nul, u3i_word(pos_w));
   }
 
@@ -449,7 +449,7 @@ _qe_bytestream_seek_byte(u3_atom bat, u3_atom pos, u3_noun octs)
 
   // find leading zero: see comment in *_find_byte
   //
-  if (pos_w < p_octs && bat_w == 0) {
+  if (pos_w < p_octs_w && bat_w == 0) {
       u3_noun idx = u3nc(u3_nul, u3i_word(pos_w));
       u3_noun new_bays = u3nc(u3i_word(pos_w), u3k(octs));
       return u3nc(idx, new_bays);
