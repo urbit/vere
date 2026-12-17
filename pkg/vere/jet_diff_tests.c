@@ -72,7 +72,9 @@
 ///     JET_DIFF_FUZ_ONLY a substring of the driver paths to fuzz, and
 ///     JET_DIFF_FUZ_CASE the one case to run. Each arm runs in a child
 ///     process, so that a crash is reported, with its case (on Windows,
-///     which has no fork, in this one: a crash ends the run).
+///     which has no fork, in this one: a crash ends the run). The arms
+///     whose random samples never pass the formula's checks are fuzzed
+///     again from a seed (below), unless JET_DIFF_FUZ_SEED=0.
 ///
 /// To try something by hand: JET_DIFF_TRY names a file of Hoon, a list
 /// of traps (compiled after _lib_c, as the generators are), and
@@ -2607,6 +2609,7 @@ static c3_t _fuz_sha_t;             //  this case keeps the shape
 static c3_i _fuz_pip_i = -1;        //  in a child: the pipe to its parent
 static c3_w _fuz_cap_w;             //  largest atom, in bits
 static c3_d _fuz_cal_d;             //  calls of the driver under test
+static c3_t _fuz_sed_t;             //  the core is a seed
 static u3_noun (*_fuz_fun_f)(u3_noun);
 
 /* _fuz_jump(): count a call of the driver under test, and make it.
@@ -2754,6 +2757,76 @@ _fuz_noun(u3_noun tem, c3_w dep_w)
   }
   else {
     return u3nc(_fuz_noun(0, dep_w - 1), _fuz_noun(0, dep_w - 1));
+  }
+}
+
+/* _fuz_near(): a noun near [tem], a seed's value: one atom in it
+**              changed, to depth [dep_w], or below that a shape kept.
+**              _fuz_leaves() counts the leaves to that depth, and
+**              _fuz_near_at() changes leaf [lef_w].
+*/
+static u3_noun _fuz_near(u3_noun tem, c3_w dep_w);
+
+static c3_w
+_fuz_leaves(u3_noun tem, c3_w dep_w)
+{
+  return ( (c3y == u3du(tem)) && dep_w )
+    ? _fuz_leaves(u3h(tem), dep_w - 1) + _fuz_leaves(u3t(tem), dep_w - 1)
+    : 1;
+}
+
+static u3_noun
+_fuz_near_at(u3_noun tem, c3_w dep_w, c3_w* lef_w)
+{
+  if ( (c3y == u3du(tem)) && dep_w ) {
+    c3_w hed_w = _fuz_leaves(u3h(tem), dep_w - 1);
+
+    if ( *lef_w < hed_w ) {
+      return u3nc(_fuz_near_at(u3h(tem), dep_w - 1, lef_w), u3k(u3t(tem)));
+    }
+    *lef_w -= hed_w;
+    return u3nc(u3k(u3h(tem)), _fuz_near_at(u3t(tem), dep_w - 1, lef_w));
+  }
+  return _fuz_near(tem, 0);
+}
+
+static u3_noun
+_fuz_near(u3_noun tem, c3_w dep_w)
+{
+  if ( c3y == u3du(tem) ) {
+    //  a leaf chosen evenly, or one time in eight the whole of it
+    //  refilled in its shape
+    //
+    if ( !dep_w || !(_fuz_rand() % 8) ) {
+      return _fuz_noun(tem, 2);
+    }
+    {
+      c3_w lef_w = (c3_w)(_fuz_rand() % _fuz_leaves(tem, dep_w));
+      return _fuz_near_at(tem, dep_w, &lef_w);
+    }
+  }
+  else {
+    //  0 and 1, a step either way, a bit flipped, a power of 2 at the
+    //  edges of the checks drivers make (2^30, a word, a chub) or one
+    //  past it, or any atom
+    //
+    static const c3_w pow_w[] = { 30, 31, 32, 63, 64 };
+
+    switch ( _fuz_rand() % 8 ) {
+      case 0:  return 0;
+      case 1:  return 1;
+      case 2:  return u3qa_inc(tem);
+      case 3:  return ( 0 == tem ) ? 0 : u3qa_dec(tem);
+      case 4: {
+        c3_w bit_w = (c3_w)(_fuz_rand() % (u3r_met(0, tem) + 1));
+        return u3kc_mix(u3k(tem), u3qc_bex(bit_w));
+      }
+      case 5: {
+        u3_atom pow = u3qc_bex(pow_w[_fuz_rand() % (sizeof(pow_w) / sizeof(pow_w[0]))]);
+        return ( _fuz_rand() & 1 ) ? u3ka_add(pow, 1) : pow;
+      }
+      default: return _fuz_atom();
+    }
   }
 }
 
@@ -2937,7 +3010,8 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
   c3_c     nam_c[300];
 
   memset(&sum_u, 0, sizeof(sum_u));
-  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w, pax_c, axe_w);
+  snprintf(nam_c, sizeof(nam_c), "%s .%" PRIc3_w "%s", pax_c, axe_w,
+                                 _fuz_sed_t ? " seeded" : "");
 
   _fuz_fun_f   = ham_u->fun_f;
   ham_u->fun_f = _fuz_jump;
@@ -2956,10 +3030,26 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
       if ( 8 != write(_fuz_pip_i, &cas_d, 8) ) _exit(3);
     }
 
-    for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
-      u3_weak tem = u3r_at(u3h(i), cor);
+    if ( !_fuz_sed_t ) {
+      for ( u3_noun i = axs; u3_nul != i; i = u3t(i) ) {
+        u3_weak tem = u3r_at(u3h(i), cor);
+        mut = u3i_edit(mut, u3h(i),
+                       _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+      }
+    }
+    //  from a seed: one case in four as it is, so that both sides
+    //  return, the rest with one axis moved near the seed's value
+    //
+    else if ( (cas_d & 3) && (u3_nul != axs) ) {
+      u3_noun i = axs;
+      u3_weak tem;
+
+      for ( c3_d k_d = _fuz_rand() % u3qb_lent(axs); k_d; k_d-- ) {
+        i = u3t(i);
+      }
+      tem = u3r_at(u3h(i), cor);
       mut = u3i_edit(mut, u3h(i),
-                     _fuz_noun((u3_none == tem) ? 0 : tem, 4));
+                     _fuz_near((u3_none == tem) ? 0 : tem, 8));
     }
 
     jet = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
@@ -3121,9 +3211,10 @@ _fuz_fork(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
     }
     else {
       _fuz_cra_w++;
-      fprintf(stderr, "fuzz: %s .%" PRIc3_w " case %llu: the process died "
+      fprintf(stderr, "fuzz: %s .%" PRIc3_w "%s case %llu: the process died "
                       "(%s %d)\r\n",
-                      pax_c, axe_w, (unsigned long long)cas_d,
+                      pax_c, axe_w, _fuz_sed_t ? " seeded" : "",
+                      (unsigned long long)cas_d,
                       WIFSIGNALED(sat_i) ? "signal" : "exit",
                       WIFSIGNALED(sat_i) ? WTERMSIG(sat_i) : WEXITSTATUS(sat_i));
     }
@@ -3182,6 +3273,60 @@ _fuz_loc(u3_noun kev)
   u3z(act);
 }
 
+/* _fuz_sed_c: seeds, Hoon of a core with a sample its formula takes, for
+**             each arm whose random samples never pass the formula's
+**             checks: an aes siv decryption of what its encryption made,
+**             scrypt with a small cost, and +fl's rounding and printing
+**             on a number of more than its precision.
+*/
+static const c3_c* _fuz_sed_c[] = {
+  "=/  k  (end [3 32] (shal 64 'key'))  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de siva:aes:crypto k v)  "
+  "g(+< (~(en siva:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  k  (end [3 48] (shal 64 'key'))  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de sivb:aes:crypto k v)  "
+  "g(+< (~(en sivb:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  k  (shal 64 'key')  =/  v  ~['header' 'nonce']  "
+  "=/  g  ~(de sivc:aes:crypto k v)  "
+  "g(+< (~(en sivc:aes:crypto k v) 'a plaintext of more than two blocks'))",
+  "=/  g  hsl:scr:crypto  g(+< ['password' 8 'NaCl' 4 4 1 1 32])",
+  "=/  g  hsh:scr:crypto  g(+< ['password' 'NaCl' 4 1 1 32])",
+  "=/  g  lug:+:fl  g(+< [%ne [-5 (add (bex 120) 0x1.2345)] |])",
+  "=/  g  drg:+:fl  g(+< [--3 (add (bex 112) 0x1.2345)])",
+  0
+};
+
+/* _fuz_sow(): fuzz the arms of the core [hon_c] builds, from it.
+*/
+static void
+_fuz_sow(const c3_c* hon_c)
+{
+  c3_w    mil_w = _mil_w;
+  u3_noun cor;
+  u3_weak loc;
+  c3_l    jax_l;
+
+  //  compiling takes longer than a case may
+  //
+  _mil_w = 20000;
+  cor    = _sure("fuzz", hon_c, _w_wish, u3i_string(hon_c));
+  _mil_w = mil_w;
+
+  if ( u3_none == (loc = u3j_spot(cor, &jax_l)) ) {
+    fprintf(stderr, "fuzz: a seed isn't registered: %s\r\n", hon_c);
+    _fuz_bad_d++;
+    u3z(cor);
+  }
+  else {
+    u3_noun kev = u3nc(loc, cor);
+
+    _fuz_sed_t = 1;
+    _fuz_loc(kev);
+    _fuz_sed_t = 0;
+    u3z(kev);
+  }
+}
+
 /* _fuzz(): the census, then the fuzzer. produces 1 if no differences.
 */
 static c3_t
@@ -3205,6 +3350,12 @@ _fuzz(c3_h kel_h)
 
   _census(kel_h);
   u3h_walk(_cen_loc_p, _fuz_loc);
+
+  if ( !(env_c = getenv("JET_DIFF_FUZ_SEED")) || strcmp(env_c, "0") ) {
+    for ( const c3_c** sed_c = _fuz_sed_c; *sed_c; sed_c++ ) {
+      _fuz_sow(*sed_c);
+    }
+  }
 
   fprintf(stderr, "fuzz: %" PRIc3_w " arms, %llu differences, %" PRIc3_w
                   " crashed; %" PRIc3_w " never called, %" PRIc3_w " never "
