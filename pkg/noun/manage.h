@@ -392,6 +392,11 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
       */
         extern void (*u3m_Love_f)(void);
 
+      /* u3m_Reap_f: called as an inner road's exit has merged its
+      **             bytecode into its parent's (tests).
+      */
+        extern void (*u3m_Reap_f)(void);
+
       /* u3m_hold(), u3m_hold_done(): hold off async signals (alarm,
       **   interrupt, term) for work that must finish together, such as a
       **   write to home memory and its count, or an operation on the
