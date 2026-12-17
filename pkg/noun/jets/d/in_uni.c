@@ -5,6 +5,7 @@
 #include "jets/w.h"
 
 #include "noun.h"
+#include "tree_join.h"
 
 /* internal functions
 */
@@ -68,16 +69,16 @@ _in_uni(u3_noun a, u3_noun b)
 }
 
 u3_noun
-u3kdi_uni(u3_noun a,
+u3kdi_uni_135(u3_noun a,
           u3_noun b)
 {
-  u3_noun c = u3qdi_uni(a, b);
+  u3_noun c = u3qdi_uni_135(a, b);
   u3z(a); u3z(b);
   return c;
 }
 
 u3_noun
-u3qdi_uni(u3_noun a,
+u3qdi_uni_135(u3_noun a,
           u3_noun b)
 {
   if ( c3y == u3r_sing(a, b) ) {
@@ -89,10 +90,40 @@ u3qdi_uni(u3_noun a,
 }
 
 u3_noun
+u3wdi_uni_135(u3_noun cor)
+{
+  u3_noun a, b;
+  u3x_mean(cor, {u3x_sam, &b}, {u3x_con_sam, &a});
+  return u3qdi_uni_135(a, b);
+}
+
+//  as of the kelvin after 135: split and join
+//
+u3_noun
+u3qdi_uni(u3_noun a,
+          u3_noun b)
+{
+  if ( c3y == u3r_sing(a, b) ) {
+    return u3k(a);
+  }
+  else {
+    return _tree_uni(a, b, 0);
+  }
+}
+
+u3_noun
+u3kdi_uni(u3_noun a,
+          u3_noun b)
+{
+  u3_noun c = u3qdi_uni(a, b);
+  u3z(a); u3z(b);
+  return c;
+}
+
+u3_noun
 u3wdi_uni(u3_noun cor)
 {
   u3_noun a, b;
   u3x_mean(cor, {u3x_sam, &b}, {u3x_con_sam, &a});
   return u3qdi_uni(a, b);
 }
-
