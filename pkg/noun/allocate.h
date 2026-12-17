@@ -6,6 +6,7 @@
 #include "options.h"
 #include "rsignal.h"
 #include "c3/c3.h"
+#include "far.h"
 #include <stddef.h>
 
   /**  Constants.
@@ -203,6 +204,40 @@
       U3_DEFINE_PAIR(u3a_atom, U3A_ATOM_BODY);
       U3_DEFINE_PAIR(u3a_cell, U3A_CELL_BODY);
 
+    /* u3a_far: where a far atom's bytes are (see far.h). an indirect
+    **   atom is far if the top bit of its [len_w] is set; the rest of
+    **   [len_w] is then the words of this, which is all its [buf_w]
+    **   holds. it's bytes, the same in a loom of either word size, and
+    **   a mug of 0 is one not yet computed, as for any atom.
+    **
+    **   the bytes are those of the spans, end to end; the last is never
+    **   a zero, and there are more of them than fit a direct atom.
+    */
+      typedef struct __attribute__((packed)) {
+        c3_d     len_d;                       //  bytes
+        c3_d     num_d;                       //  spans
+        u3f_span spa_u[0];
+      } u3a_far;
+
+#     define  u3a_far_flag  (((c3_w)1) << (u3a_word_bits - 1))
+
+#     define  u3a_atom_far(vat_u)   ( 0 != ((vat_u)->len_w & u3a_far_flag) )
+#     define  u3a_atom_hold(vat_u)  ( (vat_u)->len_w & ~u3a_far_flag )
+#     define  u3a_far_of(vat_u)     ( (u3a_far*)(void*)(vat_u)->buf_w )
+
+      /* u3a_far_size(): words of a u3a_far of [num_w] spans.
+      */
+#     define  u3a_far_size(num_w)                                        \
+        ( (c3_w)( (sizeof(u3a_far) + ((num_w) * sizeof(u3f_span))        \
+                   + sizeof(c3_w) - 1) / sizeof(c3_w) ) )
+
+      /* u3a_far_fits(): c3y if an atom of [len_d] bytes is to be far.
+      */
+#     define  u3a_far_fits(len_d)                                        \
+        __(  u3f_Min_d                                                   \
+          && ((c3_d)(len_d) >= u3f_Min_d)                                \
+          && ((c3_d)(len_d) > sizeof(c3_w)) )
+
 #     define  u3a_head_h(som)  (((u3a_cell_h *)u3a_to_ptr_h(som))->hed)
 #     define  u3a_tail_h(som)  (((u3a_cell_h *)u3a_to_ptr_h(som))->tel)
 #     define  u3a_head_d(som)  (((u3a_cell_d *)u3a_to_ptr_d(som))->hed)
@@ -290,7 +325,8 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
   U3_W(S) san_p;                                /*  next word of the sand zone (inner roads)  */ \
   U3_W(S) bas_p;                                /*  rut before the sand zone (inner roads)    */ \
   U3_W(S) big_w;                                /*  words counted beside sand (inner roads)   */ \
-  U3_W(S) fut_w[22];                            /*  futureproof buffer                        */ \
+  U3_W(S) far_p;                                /*  far files' counts (home road; far.h)      */ \
+  U3_W(S) fut_w[21];                            /*  futureproof buffer                        */ \
                                                                                                  \
   U3_PASTE(u3a_road_esc, S) esc;                /*  escape buffer                             */ \
                                                                                                  \
@@ -1050,6 +1086,18 @@ u3a_post_info(u3_post);
         */
           void
           u3a_lose_later(u3_noun som);
+
+        /* u3a_far_make(): a far atom, on u3R, of the [num_w] spans at
+        **   [spa_u], with the mug [mug_m] if it's known (see u3a_far).
+        */
+          u3_atom
+          u3a_far_make(const u3f_span* spa_u, c3_w num_w, c3_m mug_m);
+
+        /* u3a_far_each(): each file the home road names, and how many
+        **   times.
+        */
+          void
+          u3a_far_each(void (*fun_f)(const c3_y*, c3_d, void*), void* ptr_v);
 
         /* u3a_take(): gain, copying juniors.
         */

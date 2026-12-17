@@ -223,7 +223,7 @@ _main_init(void)
   u3_Host.ops_u.lut_y = 31;     /* aka  2G */
 #endif
   u3_Host.ops_u.lom_y = 31;
-  u3_Host.ops_u.jum_y = 23;     /* aka 1MB */
+  u3_Host.ops_u.jum_y = 40;     /* aka 128GB: a whole message */
 
   u3_Host.ops_u.siz_i =
 #if defined(U3_OS_windows)
@@ -348,6 +348,7 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "gc-abort",            no_argument,       NULL, 13 },
     { "no-migrate",          no_argument,       NULL, 14 },
     { "sand-zone",           required_argument, NULL, 15 },
+    { "far-min",             required_argument, NULL, 16 },
     //
     { NULL, 0, NULL, 0 },
   };
@@ -418,10 +419,29 @@ _main_getopt(c3_i argc, c3_c** argv)
         u3C.san_w = u3_Host.ops_u.san_w;
         break;
       }
+      case 16: {  //  far-min
+        c3_c* end_c;
+
+        (void)strtoull(optarg, &end_c, 0);
+
+        if ( !*optarg || *end_c ) {
+          fprintf(stderr, "invalid --far-min: '%s'\r\n", optarg);
+          return c3n;
+        }
+        //  read by the king and by mars, which inherits it (see
+        //  _disk_far_home() and _lord_plea_ripe())
+        //
+#ifdef U3_OS_windows
+        _putenv_s("U3_FAR_MIN", optarg);
+#else
+        setenv("U3_FAR_MIN", optarg, 1);
+#endif
+        break;
+      }
       //  special args
       //
       case c3__bloq: {
-        if (_main_readw(optarg, 30, &arg_h)) {
+        if (_main_readw(optarg, 63, &arg_h)) {
           return c3n;
         } else u3_Host.ops_u.jum_y = arg_h;
         if ( 13 > u3_Host.ops_u.jum_y ) {
@@ -951,6 +971,8 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-q, --quiet                   Quiet\n",
     "-R, --versions                Report urbit build info\n",
     "-S, --skip-battery-hashes     Disable battery hashing\n",
+    "    --far-min BYTES           Atoms this long are kept in files, not in\n"
+    "                              the loom (default 1048576; 0 for none)\n",
     "    --sand-zone MB            Megabytes a computation allocates before it\n"
     "                              counts references (default 4, or 8 on\n"
     "                              the 64-bit loom; 0 for none)\n",

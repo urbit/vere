@@ -16,6 +16,7 @@
         struct {                              //  internals
           u3a_atom* _vat_u;                   //  heap atom (nullable)
           c3_w      _sat_w;                   //  static storage
+          u3f_slab  _far_u;                   //  file, if it's to be far
         } _;                                  //
         union {                               //
           c3_y*      buf_y;                   //  bytes
@@ -120,6 +121,56 @@
           u3_atom
           u3i_bytes(c3_w        a_w,
                     const c3_y* b_y);
+
+        /* u3i_far(): the atom of the [num_w] spans at [spa_u] (see
+        **   far.h), which is theirs to change, with the mug [mug_m] if
+        **   it's known: far, or in the loom if it's too short to be.
+        */
+          u3_atom
+          u3i_far(u3f_span* spa_u, c3_w num_w, c3_m mug_m);
+
+        /* u3i_far_cut(): [len_d] bytes at [off_d] of the far atom [a],
+        **   as an atom that shares its files (see far.h). RETAIN.
+        */
+          u3_atom
+          u3i_far_cut(u3_atom a, c3_d off_d, c3_d len_d);
+
+        /* u3i_bond: an atom built of pieces of others, end to end, with
+        **   no bytes of a far atom copied.
+        */
+          typedef struct _u3i_bond {
+            u3f_span* spa_u;                  //  the pieces so far
+            c3_w      num_w;
+            c3_w      cap_w;
+            u3f_pour* por_u;                  //  bytes of loom atoms, pending
+            c3_d      por_d;                  //  how many
+          } u3i_bond;
+
+        /* u3i_bond_init(): begin.
+        */
+          void
+          u3i_bond_init(u3i_bond* bon_u);
+
+        /* u3i_bond_atom(): next, [len_d] bytes at [off_d] of [a]: zeros
+        **   past its end. RETAIN.
+        */
+          void
+          u3i_bond_atom(u3i_bond* bon_u, u3_atom a, c3_d off_d, c3_d len_d);
+
+        /* u3i_bond_mint(): the atom of the pieces; ends [bon_u].
+        */
+          u3_atom
+          u3i_bond_mint(u3i_bond* bon_u);
+
+        /* u3i_bond_free(): give the pieces up.
+        */
+          void
+          u3i_bond_free(u3i_bond* bon_u);
+
+        /* u3i_pour(): the atom of a pour, which it ends.
+        */
+          u3_atom
+          u3i_pour(u3f_pour* por_u);
 
         /* u3i_words(): Copy [a] words from [b] into an atom.
         */

@@ -436,6 +436,14 @@ void
 ur_bsw_atom_bytes(ur_bsw_t *bsw, uint64_t len, const uint8_t *byt);
 
 /*
+**  write an atom tag (0) and the run-length prefix of [len], which is
+**  not zero, then [bits] bits of [byt]: for what a reader that knows
+**  how will take as something other than an atom of [len] bits.
+*/
+void
+ur_bsw_atom_far(ur_bsw_t *bsw, uint64_t len, uint64_t bits, const uint8_t *byt);
+
+/*
 **  write a backref tag (1, 1) and N (up to 32) run-length prefixed bits.
 */
 void

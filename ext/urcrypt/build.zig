@@ -30,7 +30,11 @@ pub fn build(b: *std.Build) void {
 
     lib.linkLibrary(libsecp256k1(b, target, optimize, no_lto));
     lib.linkLibrary(libargon2(b, target, optimize, no_lto));
-    lib.linkLibrary(libblake3(b, target, optimize, no_lto));
+    //  blake3 is also used on its own (see pkg/noun/far.c)
+    //
+    const blake3 = libblake3(b, target, optimize, no_lto);
+    lib.linkLibrary(blake3);
+    b.installArtifact(blake3);
     lib.linkLibrary(libed25519(b, target, optimize, no_lto));
     lib.linkLibrary(libge_additions(b, target, optimize, no_lto));
     lib.linkLibrary(libkeccak_tiny(b, target, optimize, no_lto));

@@ -1233,9 +1233,19 @@ main(int argc, char* argv[])
     exit(1);
   }
 
-  if ( !_test_slab_trim() ) {
-    fprintf(stderr, "test slab trim: failed\r\n");
-    exit(1);
+  //  where a slab is in the loom: not a question for one that's a file
+  //  (see U3_FAR_TEST in manage.c)
+  //
+  {
+    c3_d min_d = u3f_Min_d;
+
+    u3f_Min_d = 0;
+
+    if ( !_test_slab_trim() ) {
+      fprintf(stderr, "test slab trim: failed\r\n");
+      exit(1);
+    }
+    u3f_Min_d = min_d;
   }
 
   if ( !_test_jam_road() ) {

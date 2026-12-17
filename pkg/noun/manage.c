@@ -333,13 +333,15 @@ _cm_signal_handle_alrm(int x)
 typedef struct {
   size_t wok_i;
   size_t res_i;
+  c3_d   far_d;                       //  likewise files being made (far.h)
 } _cm_yards;
 
 static inline _cm_yards
 _cm_yards_here(void)
 {
   return (_cm_yards){ u3a_yard_here(&u3a_Yard_wok),
-                      u3a_yard_here(&u3a_Yard_res) };
+                      u3a_yard_here(&u3a_Yard_res),
+                      u3f_here() };
 }
 
 static inline void
@@ -347,6 +349,63 @@ _cm_yards_back(_cm_yards end_u)
 {
   u3a_yard_back(&u3a_Yard_wok, end_u.wok_i);
   u3a_yard_back(&u3a_Yard_res, end_u.res_i);
+  u3f_back(end_u.far_d);
+}
+
+/* _cm_far_tidy(): back on the home road, nothing points into a far
+**   file's mapping, and what the computation made and nothing kept is
+**   garbage (see far.h): the mappings and those files go.
+*/
+static inline void
+_cm_far_tidy(void)
+{
+  if ( &(u3H->rod_u) == u3R ) {
+    u3f_tidy();
+  }
+}
+
+/* _cm_far_done(): delete a store made by _cm_far_env().
+*/
+static c3_c* _cm_far_dir_c;
+
+static void
+_cm_far_done(void)
+{
+  u3f_back(0);
+  u3f_tidy();
+  u3f_wipe(_cm_far_dir_c);
+}
+
+/* _cm_far_env(): for unit tests: with U3_FAR_TEST in the environment,
+**   and no store yet, atoms of that many bytes are far, in a store of
+**   temporaries that goes when the process exits. not for a ship,
+**   whose king and mars share a store (see U3_FAR_MIN in disk.c).
+*/
+static void
+_cm_far_env(void)
+{
+  const c3_c* min_c = getenv("U3_FAR_TEST");
+
+  if ( min_c && (c3n == u3f_live()) ) {
+    const c3_c* tmp_c = getenv("TMPDIR");
+    c3_c        dir_c[1024];
+
+    //  windows names its own
+    //
+    if ( !tmp_c ) tmp_c = getenv("TEMP");
+    if ( !tmp_c ) tmp_c = getenv("TMP");
+
+    snprintf(dir_c, sizeof(dir_c), "%s/u3-far-%d",
+             tmp_c ? tmp_c : "/tmp", (c3_i)getpid());
+
+    u3f_init(dir_c, c3y);
+    u3f_Min_d = strtoull(min_c, 0, 0);
+
+    if ( !_cm_far_dir_c ) {
+      _cm_far_dir_c = strdup(dir_c);
+      atexit(_cm_far_done);
+    }
+  }
 }
 
 //  the ends at u3m_soft_top(), for a signal's recovery
@@ -667,6 +726,24 @@ u3m_file(c3_c* pas_c)
     u3l_log("%s: %s", pas_c, strerror(errno));
     return u3m_bail(c3__fail);
   }
+  //  a file long enough to be a far atom goes to the store (see far.h),
+  //  and isn't read into memory
+  //
+  if (  (c3y == u3f_live())
+     && _(u3a_far_fits((c3_d)buf_b.st_size)) )
+  {
+    u3f_span spa_u;
+    c3_m     mug_m;
+
+    close(fid_i);
+
+    if ( c3n == u3f_file(pas_c, &spa_u, &mug_m) ) {
+      u3l_log("%s: could not be stored", pas_c);
+      return u3m_bail(c3__fail);
+    }
+    return u3i_far(&spa_u, 1, mug_m);
+  }
+
   fln_w = buf_b.st_size;
   pad_y = c3_malloc(buf_b.st_size);
 
@@ -802,6 +879,22 @@ STATIC_ASSERT( U3N_VERLAT < (1U << 5), "5-bit bytecode version" );
 STATIC_ASSERT( ((u3m_road_min / 2) > u3a_heap_init_no),
                "a road's room for its first heap" );
 
+/* _migrate_v6(): a version 5 home road, of the same word size, is
+**   made version 6: one that may hold far atoms (see u3a_far), and
+**   counts their files in [far_p]. nothing moves: [far_p] was a word of
+**   the futureproof buffer, zero in every version 5 loom, and zero is
+**   no files. what changes is that a binary from before far atoms will
+**   refuse the loom by its version.
+*/
+static void
+_migrate_v6(void)
+{
+  u3_assert( !u3R->far_p );
+
+  u3H->ver_d = U3V_VER6;
+  fprintf(stderr, "loom: migrated from version 5 to 6\r\n");
+}
+
 /* _find_home(): in restored image, point to home road.
 */
 static void
@@ -809,7 +902,9 @@ _find_home(void)
 {
   c3_d ver_d = *((c3_d*)u3_Loom);
 
-  if ( ver_d != U3V_VERLAT ) {
+  //  version 5 becomes 6 in place, below: see _migrate_v6()
+  //
+  if ( (ver_d != U3V_VERLAT) && (ver_d != U3V_VER5) ) {
     fprintf(stderr, "loom: checkpoint version mismatch: "
                     "have %" PRIu64 ", need %" PRIu64 "\r\n",
                     ver_d, U3V_VERLAT);
@@ -848,6 +943,10 @@ _find_home(void)
     //  where it's wrong
     //
     u3R->mat_p = u3R->cap_p = top_p;
+  }
+
+  if ( U3V_VER5 == ver_d ) {
+    _migrate_v6();
   }
 
   for (c3_w i_w = 0; i_w < c3_array_len(u3R->fut_w); i_w++) {
@@ -2096,6 +2195,7 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
     //
     pro = _cm_signal_recover(sig_m, arg);
     _cm_trap_e = _cm_trap_none;
+    _cm_far_tidy();
     return pro;
   }
 
@@ -2157,6 +2257,7 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
   u3z(arg);
 
   _cm_trap_e = _cm_trap_none;
+  _cm_far_tidy();
 
   /* Return the product.
   */
@@ -3100,6 +3201,13 @@ u3m_save(void)
   //
   u3m_sole_hint();
 
+  //  the files the image names are on disk before it is
+  //
+  if ( c3n == u3f_sync() ) {
+    fprintf(stderr, "loom: save: far files not synced\r\n");
+    u3_assert(0);
+  }
+
   {
     c3_y pha_y = u3e_Phase;
     u3e_Phase = u3e_pha_save;
@@ -3223,6 +3331,7 @@ u3m_init(size_t len_i)
   _cm_limits();
   _cm_signals();
   _cm_crypto();
+  _cm_far_env();
 
   u3a_init_once();
 
@@ -4416,7 +4525,7 @@ _cm_mend_tally(u3_noun old)
     u3e_Meter.cmw_d[_cm_note.cls_w] +=
       ( c3y == u3a_is_cell(old) )
       ? c3_wiseof(u3a_cell)
-      : c3_wiseof(u3a_atom) + ((u3a_atom*)u3a_to_ptr(old))->len_w;
+      : c3_wiseof(u3a_atom) + u3a_atom_hold((u3a_atom*)u3a_to_ptr(old));
   }
 }
 

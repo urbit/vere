@@ -14,12 +14,17 @@ typedef c3_y lss_hash[32];
 
 typedef lss_hash lss_pair[2];
 
+// Takes the pair of the i-th leaf, in place of the builder's array.
+typedef void (*lss_pair_f)(void* ptr_v, c3_h i, lss_hash l, lss_hash r);
+
 typedef struct _lss_builder {
   lss_hash  trees[32];
   c3_h      leaves;
   c3_h      counter;
   lss_hash  *proof;
-  lss_pair  *pairs;
+  lss_pair  *pairs;   // NULL if the pairs go to put_f
+  lss_pair_f put_f;
+  void*      ptr_v;
 } lss_builder;
 
 void lss_builder_ingest(lss_builder* bil_u, c3_y* leaf_y, c3_h leaf_h);
@@ -36,6 +41,11 @@ lss_hash* lss_builder_finalize(lss_builder* bil_u);
 lss_pair* lss_builder_pair(lss_builder* bil_u, c3_h i);
 
 void lss_builder_init(lss_builder* bil_u, c3_h leaves);
+
+// As lss_builder_init(), but the pairs are given to put_f as they're made,
+// in no order, and never held: for a message with too many to hold.
+// lss_builder_pair() isn't for such a builder.
+void lss_builder_init_with(lss_builder* bil_u, c3_h leaves, lss_pair_f put_f, void* ptr_v);
 
 void lss_builder_free(lss_builder* bil_u);
 

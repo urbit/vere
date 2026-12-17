@@ -61,8 +61,12 @@ static void _lss_builder_merge(lss_builder* bil_u, c3_h height, lss_hash l, lss_
   // instead add the right subtree to the initial proof
   if ( bil_u->counter >> (height+1) ) {
     c3_h i = (bil_u->counter&~((1<<(height+1))-1)) - (1<<height);
-    memcpy(bil_u->pairs[i][0], l, sizeof(lss_hash));
-    memcpy(bil_u->pairs[i][1], r, sizeof(lss_hash));
+    if ( bil_u->put_f ) {
+      bil_u->put_f(bil_u->ptr_v, i, l, r);
+    } else {
+      memcpy(bil_u->pairs[i][0], l, sizeof(lss_hash));
+      memcpy(bil_u->pairs[i][1], r, sizeof(lss_hash));
+    }
   } else {
     if (height == 0) {
       memcpy(bil_u->proof[0], l, sizeof(lss_hash)); // proof always begins with [0, 1)
@@ -126,6 +130,17 @@ void lss_builder_init(lss_builder* bil_u, c3_h leaves) {
   bil_u->counter = 0;
   bil_u->proof = c3_calloc(lss_proof_size(leaves) * sizeof(lss_hash));
   bil_u->pairs = c3_calloc(leaves * sizeof(lss_pair));
+  bil_u->put_f = 0;
+  bil_u->ptr_v = 0;
+}
+
+void lss_builder_init_with(lss_builder* bil_u, c3_h leaves, lss_pair_f put_f, void* ptr_v) {
+  bil_u->leaves = leaves;
+  bil_u->counter = 0;
+  bil_u->proof = c3_calloc(lss_proof_size(leaves) * sizeof(lss_hash));
+  bil_u->pairs = 0;
+  bil_u->put_f = put_f;
+  bil_u->ptr_v = ptr_v;
 }
 
 void lss_builder_free(lss_builder* bil_u) {

@@ -637,6 +637,7 @@ static u3j_core _135_tri__sha_d[] =
   };
 
 static u3j_harm _135_tri_shax_a[] = {{".2", u3we_shax}, {}};
+static u3j_harm _135_tri_jam_shax_a[] = {{".2", u3we_jam_shax}, {}};
 static u3j_harm _135_tri_shay_a[] = {{".2", u3we_shay}, {}};
 static u3j_harm _135_tri_shas_a[] = {{".2", u3we_shas}, {}};
 static u3j_harm _135_tri_shal_a[] = {{".2", u3we_shal}, {}};
@@ -802,6 +803,15 @@ static u3j_core _135_hex_blake3_d[] =
 static u3j_core _135_hex_blake3_impl_d[] =
   { { "compress", 7, _135_hex_blake3_compress_a, 0, no_hashes },
     { "blake3",   7, 0,          _135_hex_blake3_d, no_hashes },
+    {}
+  };
+
+static u3j_harm _135_hex_lss_build_a[] = {{".2", u3we_lss_build, c3y}, {}};
+static u3j_harm _135_hex_lss_spine_a[] = {{".2", u3we_lss_spine, c3y}, {}};
+
+static u3j_core _135_hex_lss_d[] =
+  { { "build", 7, _135_hex_lss_build_a, 0, no_hashes },
+    { "spine", 7, _135_hex_lss_spine_a, 0, no_hashes },
     {}
   };
 
@@ -1028,6 +1038,7 @@ static u3j_core _135_hex_d[] =
     { "mimes",  31, 0, _135_hex_mimes_d,  no_hashes },
     { "json",   31, 0, _135_hex_json_d,   no_hashes },
     { "checksum", 15, 0, _135_hex_checksum_d, no_hashes},
+    { "lss", 15, 0, _135_hex_lss_d, no_hashes },
     { "wasm-sur-v0", 3, 0, _135_hex_wasm_sur_d, no_hashes },
     { "bytestream-v0", 31, 0, _135_hex_bytestream_d, no_hashes},
     { "zlib-v0", 31, 0, _135_hex__zlib_d, no_hashes },
@@ -1104,6 +1115,7 @@ static u3j_core _135_tri_d[] =
 
     { "sha",  7, 0,               _135_tri__sha_d, no_hashes },
     { "shax", 7, _135_tri_shax_a, 0,               no_hashes },
+    { "jam-shax", 7, _135_tri_jam_shax_a, 0,       no_hashes },
     { "shay", 7, _135_tri_shay_a, 0,               no_hashes },
     { "shas", 7, _135_tri_shas_a, 0,               no_hashes },
     { "shal", 7, _135_tri_shal_a, 0,               no_hashes },

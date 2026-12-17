@@ -1707,9 +1707,19 @@ main(int argc, char* argv[])
   }
   fprintf(stderr, "test full bail: ok\r\n");
 
-  if ( !_test_sand() ) {
-    fprintf(stderr, "test sand: failed\r\n");
-    exit(1);
+  //  where atoms are in the loom: not a question for those in files
+  //  (see U3_FAR_TEST in manage.c)
+  //
+  {
+    c3_d min_d = u3f_Min_d;
+
+    u3f_Min_d = 0;
+
+    if ( !_test_sand() ) {
+      fprintf(stderr, "test sand: failed\r\n");
+      exit(1);
+    }
+    u3f_Min_d = min_d;
   }
   fprintf(stderr, "test sand: ok\r\n");
 

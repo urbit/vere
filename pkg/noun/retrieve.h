@@ -138,6 +138,110 @@
         c3_h
         u3r_mug_both(c3_h lef_h, c3_h rit_h);
 
+      /* u3r_peek: the words of an indirect atom, wherever they are.
+      */
+        typedef struct {
+          c3_w        len_w;
+          const c3_w* buf_w;
+        } u3r_peek;
+
+      /* u3r_far_words(): the words of a far atom, [*len_w] of them:
+      **   mapped, until the event ends (see u3f_tidy()).
+      */
+        const c3_w*
+        u3r_far_words(const u3a_atom* vat_u, c3_w* len_w);
+
+      /* u3r_far_bytes(): the bytes of a far atom, [*len_d] of them:
+      **   mapped, until the event ends.
+      */
+        const c3_y*
+        u3r_far_bytes(const u3a_atom* vat_u, c3_d* len_d);
+
+      /* u3r_look(): the words of [vat_u], at [pek_u], which is produced.
+      **   in place of reading [len_w] and [buf_w] of an atom, which
+      **   aren't its words if it's far (see u3a_far).
+      */
+        static inline const u3r_peek*
+        u3r_look(u3r_peek* pek_u, const u3a_atom* vat_u)
+        {
+          if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+            pek_u->buf_w = u3r_far_words(vat_u, &pek_u->len_w);
+          }
+          else {
+            pek_u->len_w = vat_u->len_w;
+            pek_u->buf_w = vat_u->buf_w;
+          }
+          return pek_u;
+        }
+
+      /* u3r_is_far(): true if [a] is a far atom (see u3a_far).
+      */
+        static inline c3_t
+        u3r_is_far(u3_noun a)
+        {
+          return (c3y == u3a_is_pug(a))
+              && u3a_atom_far((u3a_atom*)u3a_to_ptr(a));
+        }
+
+      /* u3r_bloq_bytes(): the bytes of [num] blocks of size [a_g],
+      **   which is 3 or more, at [byt_d]. false if they're more than
+      **   could be counted: [byt_d] is then more than any atom has.
+      */
+        c3_o
+        u3r_safe_chub(u3_noun dat, c3_d* out_d);
+
+        static inline c3_t
+        u3r_bloq_bytes(c3_g a_g, u3_atom num, c3_d* byt_d)
+        {
+          c3_y sif_y = a_g - 3;
+          c3_d num_d;
+
+          if (  (c3n == u3r_safe_chub(num, &num_d))
+             || (num_d > ((c3_d_max >> 1) >> sif_y)) )
+          {
+            *byt_d = c3_d_max >> 1;
+            return 0;
+          }
+          *byt_d = num_d << sif_y;
+          return 1;
+        }
+
+      /* u3r_bytes_peek(): the bytes of [vat_u], wherever they are: as
+      **   u3r_look().
+      */
+        static inline const c3_y*
+        u3r_bytes_peek(const u3a_atom* vat_u)
+        {
+          if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+            c3_d len_d;
+
+            return u3r_far_bytes(vat_u, &len_d);
+          }
+          return (const c3_y*)vat_u->buf_w;
+        }
+
+      /* u3r_bytes_lend(): the first [len_d] bytes of [a], zeros past
+      **   its end: where they are, if they're all there to read, and
+      **   else in an allocation, which is set at [fre_y] for the caller
+      **   to u3a_free(). what's lent is good while [a] is, and the
+      **   event (see u3f_tidy()).
+      */
+        const c3_y*
+        u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y);
+
+      /* u3r_spans(): the spans of [len_d] bytes of [a], if it's a far
+      **   atom: at [spa_u], which holds one more than an atom can have,
+      **   for zeros past its end. produces their count, or 0.
+      */
+        c3_w
+        u3r_spans(u3_atom a, c3_d len_d, u3f_span* spa_u);
+
+      /* u3r_met_d(): as u3r_met(), whatever the length.
+      */
+        c3_d
+        u3r_met_d(c3_y    a_y,
+                  u3_atom b);
+
       /* u3r_mug_bytes(): Compute the mug of `buf`, `len`, LSW first.
       */
         c3_h

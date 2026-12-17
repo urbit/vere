@@ -31,7 +31,7 @@ _muk(u3_atom sed, c3_h len_h, u3_atom key)
     //
     key_y = ( c3y == u3a_is_cat(key) )
             ? (c3_y*)&key
-            : (c3_y*)((u3a_atom*)u3a_to_ptr(key))->buf_w;
+            : (c3_y*)u3r_bytes_peek(u3a_to_ptr(key));
   }
 
   MurmurHash3_x86_32(key_y, len_h, sed_h, &out_h);

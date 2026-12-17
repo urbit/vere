@@ -155,6 +155,9 @@ typedef struct _u3_etcher {
   c3_h  cap_h;
   c3_d  bit_d; // for _etch_bits
   c3_y  off_y; // for _etch_bits
+  c3_t  jum_t; // a jumbo frame: its data isn't etched, and is
+  c3_d  jum_d; //   this long, and the mug of its body, data and
+  c3_h  jum_h; //   all, is this
 } u3_etcher;
 
 c3_d mesa_num_leaves(c3_d tot_d);
@@ -168,6 +171,26 @@ c3_h mesa_etch_pact_to_buf(c3_y* buf_y, c3_h cap_h, u3_mesa_pact *pac_u);
 void etcher_init(u3_etcher* ech_u, c3_y* buf_y, c3_h cap_h);
 void _mesa_etch_name(u3_etcher *ech_u, u3_mesa_name* nam_u);
 c3_c* mesa_sift_pact_from_buf(u3_mesa_pact *pac_u, c3_y* buf_y, c3_h len_h);
+
+//  a jumbo frame is a page whose data is a whole message, which may be
+//  far longer than what's held of it. these sift and etch all of one but
+//  its data, whose length ([dat_d]) needn't fit the 32 bits of a
+//  packet's.
+//
+//    mesa_sift_jumbo(): sift the start of a jumbo frame, from at least
+//    its first bytes up to its data. [off_d] is where the data starts.
+//    in [pac_u] the data's pointer is null, and its length 0.
+//
+//    mesa_etch_jumbo(): etch a jumbo frame up to its data, of which
+//    there are to be [dat_d] bytes. produces the length etched. the
+//    head holds a mug of all that follows it, data too, which only the
+//    caller can compute: [mug_h], of the bytes etched past the first
+//    eight and then the data, as an atom.
+//
+c3_c* mesa_sift_jumbo(u3_mesa_pact *pac_u, c3_y* buf_y, c3_h len_h,
+                      c3_d* dat_d, c3_d* off_d);
+c3_h  mesa_etch_jumbo(c3_y* buf_y, c3_h cap_h, u3_mesa_pact *pac_u,
+                      c3_d dat_d, c3_h mug_h);
 
 void inc_hopcount(u3_mesa_head*);
 

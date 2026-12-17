@@ -570,9 +570,111 @@ typedef struct _u3_hgen {
   } sat_e;
   u3_hbod*        bod_u;             // pending body
   u3_hbod*        nud_u;             // pending free
+  struct _u3_hlen* len_u;            // pending body, lent (after [bod_u])
   u3_hhed*        hed_u;             // pending free
   u3_hreq*        req_u;             // originating request
 } u3_hgen;
+
+/* u3_hlen: body bytes still in their atom: copied out, and sent, a
+**   window at a time as the socket takes them, so that a large body is
+**   never held here whole. a far atom's (see noun/far.h) are read from
+**   its files.
+*/
+typedef struct _u3_hlen {
+  struct _u3_hlen* nex_u;
+  u3_atom          dat;              // the atom (ours)
+  c3_d             off_d;            // bytes sent
+  c3_d             lef_d;            // bytes to go
+} u3_hlen;
+
+#define _http_lend_min  (1ULL << 22)  //  bodies this long are lent
+#define _http_lend_win  (1ULL << 22)  //  bytes copied out at a time
+
+/* _http_lend_free(): give up lent bodies.
+*/
+static void
+_http_lend_free(u3_hlen* len_u)
+{
+  while ( len_u ) {
+    u3_hlen* nex_u = len_u->nex_u;
+
+    u3z(len_u->dat);
+    c3_free(len_u);
+    len_u = nex_u;
+  }
+}
+
+/* _http_lend_octs(): octs as a lent body, or 0 if it's short and
+**   nothing lent comes before it.
+*/
+static u3_hlen*
+_http_lend_octs(u3_hgen* gen_u, u3_noun oct)
+{
+  c3_d len_d;
+
+  if ( c3n == u3r_safe_chub(u3h(oct), &len_d) ) {
+    u3m_bail(c3__fail); return 0;
+  }
+
+  if ( !gen_u->len_u && (len_d < _http_lend_min) ) {
+    return 0;
+  }
+
+  {
+    u3_hlen* len_u = c3_malloc(sizeof(*len_u));
+
+    len_u->nex_u = 0;
+    len_u->dat   = u3k(u3t(oct));
+    len_u->off_d = 0;
+    len_u->lef_d = len_d;
+    return len_u;
+  }
+}
+
+/* _http_lend_next(): the next window of the lent bodies, as a body.
+*/
+static u3_hbod*
+_http_lend_next(u3_hgen* gen_u)
+{
+  u3_hlen* len_u = gen_u->len_u;
+  c3_d     now_d = c3_min(len_u->lef_d, _http_lend_win);
+  u3_hbod* bod_u = c3_malloc(1 + now_d + sizeof(*bod_u));
+
+  bod_u->nex_u = 0;
+  bod_u->len_w = now_d;
+  bod_u->hun_y[now_d] = 0;
+
+  if (  (c3y == u3a_is_pug(len_u->dat))
+     && u3a_atom_far((u3a_atom*)u3a_to_ptr(len_u->dat)) )
+  {
+    u3a_far* far_u = u3a_far_of((u3a_atom*)u3a_to_ptr(len_u->dat));
+
+    if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                         len_u->off_d, now_d, bod_u->hun_y) )
+    {
+      u3l_log("http: body read failed");
+      memset(bod_u->hun_y, 0, now_d);
+    }
+  }
+  else {
+    u3r_bytes((c3_w)len_u->off_d, (c3_w)now_d, bod_u->hun_y, len_u->dat);
+  }
+
+  len_u->off_d += now_d;
+  len_u->lef_d -= now_d;
+
+  if ( !len_u->lef_d ) {
+    gen_u->len_u = len_u->nex_u;
+    len_u->nex_u = 0;
+    _http_lend_free(len_u);
+  }
+  return bod_u;
+}
+
+/* _http_hgen_body(): add octs to a response's pending body.
+*/
+static void
+_http_hgen_body(u3_hgen* gen_u, u3_noun oct);
 
 /* _http_req_close(): clean up & deallocate request
 */
@@ -1310,6 +1412,34 @@ _http_hgen_dispose(void* ptr_v)
   gen_u->nud_u = 0;
   _cttp_bods_free(gen_u->bod_u);
   gen_u->bod_u = 0;
+  _http_lend_free(gen_u->len_u);
+  gen_u->len_u = 0;
+}
+
+/* _http_hgen_body(): add octs to a response's pending body.
+*/
+static void
+_http_hgen_body(u3_hgen* gen_u, u3_noun oct)
+{
+  u3_hlen* len_u = _http_lend_octs(gen_u, oct);
+
+  if ( len_u ) {
+    u3_hlen** pre_u = &gen_u->len_u;
+
+    while ( *pre_u ) {
+      pre_u = &(*pre_u)->nex_u;
+    }
+    *pre_u = len_u;
+    u3z(oct);
+  }
+  else {
+    u3_hbod** pre_u = &gen_u->bod_u;
+
+    while ( *pre_u ) {
+      pre_u = &(*pre_u)->nex_u;
+    }
+    *pre_u = _cttp_bod_from_octs(oct);
+  }
 }
 
 /* _http_hgen_send(): send (some/more of a) response.
@@ -1320,7 +1450,16 @@ _http_hgen_send(u3_hgen* gen_u)
   u3_hreq*     req_u = gen_u->req_u;
   h2o_req_t*   rec_u = req_u->rec_u;
   c3_w         len_w;
-  h2o_iovec_t* vec_u = _cttp_bods_to_vec(gen_u->bod_u, &len_w);
+  h2o_iovec_t* vec_u;
+  c3_t         mor_t;
+
+  //  with nothing else pending, a window of what's lent
+  //
+  if ( !gen_u->bod_u && gen_u->len_u ) {
+    gen_u->bod_u = _http_lend_next(gen_u);
+  }
+  mor_t = ( 0 != gen_u->len_u );
+  vec_u = _cttp_bods_to_vec(gen_u->bod_u, &len_w);
 
   //  not ready again until _proceed
   //
@@ -1332,6 +1471,18 @@ _http_hgen_send(u3_hgen* gen_u)
   _cttp_bods_free(gen_u->nud_u);
   gen_u->nud_u = gen_u->bod_u;
   gen_u->bod_u = 0;
+
+  //  more of ours to send: in progress, whatever arvo has said
+  //
+  if ( mor_t && (u3_hgen_fail != gen_u->sat_e) ) {
+    h2o_send(rec_u, vec_u, len_w, H2O_SEND_STATE_IN_PROGRESS);
+
+    if ( u3_hgen_wait == gen_u->sat_e ) {
+      uv_timer_start(req_u->tim_u, _http_req_timer_cb, 45 * 1000, 0);
+    }
+    c3_free(vec_u);
+    return;
+  }
 
   switch ( gen_u->sat_e ) {
     case u3_hgen_wait: {
@@ -1386,7 +1537,7 @@ _http_hgen_proceed(h2o_generator_t* neg_u, h2o_req_t* rec_u)
 
   gen_u->red = c3y;
 
-  if ( gen_u->bod_u || (u3_hgen_wait != gen_u->sat_e) ) {
+  if ( gen_u->bod_u || gen_u->len_u || (u3_hgen_wait != gen_u->sat_e) ) {
     _http_hgen_send(gen_u);
   }
 }
@@ -1458,9 +1609,12 @@ _http_start_respond(u3_hreq* req_u,
   gen_u->red   = c3y;
   gen_u->sat_e = ( c3y == complete || emp_t ) ? u3_hgen_done : u3_hgen_wait;
 
-  gen_u->bod_u = ( u3_nul == data ) ? 0
-               : ( emp_t )          ? 0
-               : _cttp_bod_from_octs(u3k(u3t(data)));
+  gen_u->bod_u = 0;
+  gen_u->len_u = 0;
+
+  if ( (u3_nul != data) && !emp_t ) {
+    _http_hgen_body(gen_u, u3k(u3t(data)));
+  }
 
   gen_u->nud_u = 0;
   gen_u->hed_u = deh_u;
@@ -1470,8 +1624,9 @@ _http_start_respond(u3_hreq* req_u,
   //  transfer-encoding: chunked
   //
   if ( 1 == has_len_i ) {
-    rec_u->res.content_length = ( 0 == gen_u->bod_u ) ?
-                                0 : gen_u->bod_u->len_w;
+    rec_u->res.content_length = gen_u->bod_u ? gen_u->bod_u->len_w
+                              : gen_u->len_u ? gen_u->len_u->lef_d
+                              : 0;
   }
 
   req_u->gen_u = gen_u;
@@ -1508,20 +1663,7 @@ _http_continue_respond(u3_hreq* req_u,
   gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
 
   if ( u3_nul != data ) {
-    u3_hbod* bod_u = _cttp_bod_from_octs(u3k(u3t(data)));
-
-    if ( 0 == gen_u->bod_u ) {
-      gen_u->bod_u = bod_u;
-    }
-    else {
-      u3_hbod* pre_u = gen_u->bod_u;
-
-      while ( 0 != pre_u->nex_u ) {
-        pre_u = pre_u->nex_u;
-      }
-
-      pre_u->nex_u = bod_u;
-    }
+    _http_hgen_body(gen_u, u3k(u3t(data)));
   }
 
   if ( c3y == gen_u->red ) {
@@ -1560,6 +1702,133 @@ _http_cancel_respond(u3_hreq* req_u)
   }
 }
 
+/*  request bodies long enough to be far atoms (see noun/far.h), or
+**  chunked, whose length isn't known: h2o gives them to us as they
+**  arrive (see ext/h2o/patches/h2o-2.2.6/lib), and they're written to
+**  a file, never held. others are buffered by h2o whole. over http/2,
+**  a body with no content-length is.
+*/
+struct st_h2o_http1_entity_sink_t {
+  void* (*open)(h2o_req_t* rec_u, size_t len_i);
+  int   (*write)(void* ptr_v, const char* byt_c, size_t len_i);
+};
+extern const struct st_h2o_http1_entity_sink_t* h2o_http1_entity_sink;
+
+/* u3_hsin: a request body on its way to a file.
+*/
+typedef struct _u3_hsin {
+  struct _u3_hsin* nex_u;
+  h2o_req_t*       rec_u;             //  the request
+  u3f_pour*        por_u;             //  the file, until it's whole
+  c3_d             len_d;             //  the body's length
+  u3_weak          dat;               //  the atom, once it's made
+} u3_hsin;
+
+static u3_hsin* _http_sin_u;
+
+/* _http_sink_dispose(): the request is gone, and its body with it.
+*/
+static void
+_http_sink_dispose(void* ptr_v)
+{
+  u3_hsin*  sin_u = ptr_v;
+  u3_hsin** pre_u;
+
+  for ( pre_u = &_http_sin_u; *pre_u; pre_u = &(*pre_u)->nex_u ) {
+    if ( *pre_u == sin_u ) {
+      *pre_u = sin_u->nex_u;
+      break;
+    }
+  }
+
+  if ( sin_u->por_u ) {
+    u3f_pour_drop(sin_u->por_u);
+  }
+  if ( u3_none != sin_u->dat ) {
+    u3z(sin_u->dat);
+  }
+}
+
+static void*
+_http_sink_open(h2o_req_t* rec_u, size_t len_i)
+{
+  u3_hsin* sin_u;
+  u3f_pour* por_u;
+
+  //  a chunked body's length isn't known ([len_i] is SIZE_MAX): it's
+  //  taken whatever it turns out to be, and is a loom atom if it's
+  //  short
+  //
+  if (  (c3n == u3f_live())
+     || (c3n == u3a_far_fits((c3_d)len_i))
+     || !(por_u = u3f_pour_open()) )
+  {
+    return 0;
+  }
+
+  sin_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*sin_u),
+                               _http_sink_dispose);
+  sin_u->rec_u = rec_u;
+  sin_u->por_u = por_u;
+  sin_u->len_d = 0;
+  sin_u->dat   = u3_none;
+  sin_u->nex_u = _http_sin_u;
+  _http_sin_u  = sin_u;
+
+  return sin_u;
+}
+
+static int
+_http_sink_write(void* ptr_v, const char* byt_c, size_t len_i)
+{
+  u3_hsin* sin_u = ptr_v;
+
+  sin_u->len_d += len_i;
+
+  return ( c3y == u3f_pour_add(sin_u->por_u, (const c3_y*)byt_c, len_i) )
+         ? 0 : -1;
+}
+
+static const struct st_h2o_http1_entity_sink_t _http_sink_u = {
+  _http_sink_open, _http_sink_write
+};
+
+/* _http_sink_octs(): the (unit octs) of a request's body, if it went
+**   to a file; u3_none if it didn't.
+*/
+static u3_weak
+_http_sink_octs(h2o_req_t* rec_u)
+{
+  u3_hsin* sin_u;
+
+  for ( sin_u = _http_sin_u; sin_u; sin_u = sin_u->nex_u ) {
+    if ( sin_u->rec_u == rec_u ) {
+      break;
+    }
+  }
+  if ( !sin_u ) {
+    return u3_none;
+  }
+
+  if ( sin_u->por_u ) {
+    u3f_pour* por_u = sin_u->por_u;
+    u3f_span  spa_u;
+    c3_m      mug_m;
+
+    sin_u->por_u = 0;
+
+    if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+      u3l_log("http: request body could not be stored");
+      sin_u->dat = 0;
+    }
+    else {
+      sin_u->dat = u3i_far(&spa_u, 1, mug_m);
+    }
+  }
+
+  return u3nt(u3_nul, u3i_chub(sin_u->len_d), u3k(sin_u->dat));
+}
+
 /* _http_rec_to_httq(): convert h2o_req_t to httq
 */
 static u3_weak
@@ -1580,7 +1849,11 @@ _http_rec_to_httq(h2o_req_t* rec_u)
                   _http_vec_to_atom(rec_u->authority)),
              hed);
 
-  u3_noun bod = _http_vec_to_octs(rec_u->entity);
+  u3_weak bod = _http_sink_octs(rec_u);
+
+  if ( u3_none == bod ) {
+    bod = _http_vec_to_octs(rec_u->entity);
+  }
 
   return u3nq(med, url, hed, bod);
 }
@@ -2215,9 +2488,14 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
   h2o_u->fig_u.server_name = h2o_iovec_init(
                                H2O_STRLIT("urbit/vere-" URBIT_VERSION));
 
-  //  set maximum request size to 512 MiB
+  h2o_http1_entity_sink = &_http_sink_u;
+
+  //  the largest request: what a word can count. a body long enough to
+  //  be a far atom is not kept in the loom (see noun/far.h)
   //
-  h2o_u->fig_u.max_request_entity_size = 512 * 1024 * 1024;
+  h2o_u->fig_u.max_request_entity_size = ( sizeof(size_t) > 4 )
+                                       ? (1ULL << 40)
+                                       : 0xffffffffUL;
 
   // XX default pending vhost/custom-domain design
   // XX revisit the effect of specifying the port

@@ -6,21 +6,102 @@
 
 #include "noun.h"
 #include "urcrypt.h"
+#include "ur/ur.h"
+#include <nettle/sha2.h>
 
+
+  /* _cqe_sha_done(): the bytes hashed are done with.
+  */
+  static void
+  _cqe_sha_done(c3_y* fre_y)
+  {
+    if ( fre_y ) {
+      u3a_free(fre_y);
+    }
+  }
+
+  /*  a far atom is hashed a piece at a time, as its bytes are read:
+  **  [len_d] bytes of it, zeros past its end. urcrypt's are the same
+  **  hashes, of bytes all in one place.
+  */
+  static c3_o
+  _cqe_sha_256_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
+  {
+    sha256_update(ptr_v, len_d, byt_y);
+    return c3y;
+  }
+
+  static c3_o
+  _cqe_sha_512_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
+  {
+    sha512_update(ptr_v, len_d, byt_y);
+    return c3y;
+  }
+
+  /* _cqe_sha_256(), _cqe_sha_512(): hash [len_d] bytes of [dat].
+  */
+  static void
+  _cqe_sha_256(u3_atom dat, c3_d len_d, c3_y* out_y)
+  {
+    u3f_span spa_u[u3f_span_max + 1];
+    c3_w     num_w = u3r_spans(dat, len_d, spa_u);
+
+    if ( num_w ) {
+      struct sha256_ctx ctx_u;
+
+      sha256_init(&ctx_u);
+
+      if ( c3n == u3f_scan(spa_u, num_w, _cqe_sha_256_scan, &ctx_u) ) {
+        u3m_bail(c3__fail);
+      }
+      sha256_digest(&ctx_u, out_y);
+    }
+    else {
+      c3_y*       fre_y;
+      const c3_y* dat_y = u3r_bytes_lend(dat, len_d, &fre_y);
+
+      urcrypt_shay(dat_y, len_d, out_y);
+      _cqe_sha_done(fre_y);
+    }
+  }
+
+  static void
+  _cqe_sha_512(u3_atom dat, c3_d len_d, c3_y* out_y)
+  {
+    u3f_span spa_u[u3f_span_max + 1];
+    c3_w     num_w = u3r_spans(dat, len_d, spa_u);
+
+    if ( num_w ) {
+      struct sha512_ctx ctx_u;
+
+      sha512_init(&ctx_u);
+
+      if ( c3n == u3f_scan(spa_u, num_w, _cqe_sha_512_scan, &ctx_u) ) {
+        u3m_bail(c3__fail);
+      }
+      sha512_digest(&ctx_u, out_y);
+    }
+    else {
+      c3_y*       fre_y;
+      const c3_y* dat_y = u3r_bytes_lend(dat, len_d, &fre_y);
+
+      urcrypt_shal(dat_y, len_d, out_y);
+      _cqe_sha_done(fre_y);
+    }
+  }
 
   static u3_atom
   _cqe_shay(u3_atom wid,
             u3_atom dat)
   {
-    c3_w len_w;
-    if ( !u3r_word_fit(&len_w, wid) ) {
+    c3_d len_d;
+    if ( c3n == u3r_safe_chub(wid, &len_d) ) {
       return u3m_bail(c3__fail);
     }
     else {
-      c3_y  out_y[32];
-      c3_y* dat_y = u3r_bytes_alloc(0, len_w, dat);
-      urcrypt_shay(dat_y, len_w, out_y);
-      u3a_free(dat_y);
+      c3_y out_y[32];
+
+      _cqe_sha_256(dat, len_d, out_y);
       return u3i_bytes(32, out_y);
     }
   }
@@ -28,11 +109,9 @@
   static u3_atom
   _cqe_shax(u3_atom a)
   {
-    c3_w  len_w;
-    c3_y  out_y[32];
-    c3_y* dat_y = u3r_bytes_all(&len_w, a);
-    urcrypt_shay(dat_y, len_w, out_y);
-    u3a_free(dat_y);
+    c3_y out_y[32];
+
+    _cqe_sha_256(a, u3r_met_d(3, a), out_y);
     return u3i_bytes(32, out_y);
   }
 
@@ -40,15 +119,14 @@
   _cqe_shal(u3_atom wid,
             u3_atom dat)
   {
-    c3_w len_w;
-    if ( !u3r_word_fit(&len_w, wid) ) {
+    c3_d len_d;
+    if ( c3n == u3r_safe_chub(wid, &len_d) ) {
       return u3m_bail(c3__fail);
     }
     else {
-      c3_y  out_y[64];
-      c3_y* dat_y = u3r_bytes_alloc(0, len_w, dat);
-      urcrypt_shal(dat_y, len_w, out_y);
-      u3a_free(dat_y);
+      c3_y out_y[64];
+
+      _cqe_sha_512(dat, len_d, out_y);
       return u3i_bytes(64, out_y);
     }
   }
@@ -65,6 +143,55 @@
     urcrypt_shas(sal_y, sal_w, ruz_y, ruz_w, out_y);
     u3a_free(sal_y);
     u3a_free(ruz_y);
+    return u3i_bytes(32, out_y);
+  }
+
+  /*  +jam-shax: the sha-256 of a noun's jam, hashed as it's written:
+  **  the jam is never held, or stored.
+  */
+    typedef struct {
+      struct sha256_ctx ctx_u;
+      c3_d              len_d;            //  bytes hashed
+      c3_y              buf_y[1 << 16];
+    } _cqe_jam_shax;
+
+  static void
+  _cqe_jam_shax_pour(ur_sink_t* sik_u, c3_d wan_d)
+  {
+    _cqe_jam_shax* jam_u = sik_u->ptr;
+    c3_d           fil_d = (c3_d)(sik_u->cursor - sik_u->start);
+
+    sha256_update(&jam_u->ctx_u, fil_d, sik_u->start);
+    jam_u->len_d  += fil_d;
+    sik_u->base   += fil_d;
+    sik_u->cursor  = sik_u->start;
+  }
+
+  u3_noun
+  u3we_jam_shax(u3_noun cor)
+  {
+    u3_noun        a     = u3x_at(u3x_sam, cor);
+    _cqe_jam_shax* jam_u = u3a_malloc(sizeof(*jam_u));
+    ur_sink_t      sik_u = {0};
+    c3_y           out_y[32];
+    c3_d           len_d;
+
+    sha256_init(&jam_u->ctx_u);
+    jam_u->len_d = 0;
+
+    sik_u.start = sik_u.cursor = jam_u->buf_y;
+    sik_u.end   = sik_u.start + sizeof(jam_u->buf_y);
+    sik_u.pour  = _cqe_jam_shax_pour;
+    sik_u.ptr   = jam_u;
+    sik_u.fd    = -1;
+
+    //  the jam is an atom: no zero bytes follow its last bit
+    //
+    len_d = (u3s_jam_sink(a, &sik_u) + 7) >> 3;
+    sha256_update(&jam_u->ctx_u, len_d - jam_u->len_d, sik_u.start);
+    sha256_digest(&jam_u->ctx_u, out_y);
+    u3a_free(jam_u);
+
     return u3i_bytes(32, out_y);
   }
 

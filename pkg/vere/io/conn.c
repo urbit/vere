@@ -180,17 +180,25 @@ _conn_moat_free(void* ptr_v, ssize_t err_i, const c3_c* err_c)
   c3_free(ptr_v);
 }
 
+static void
+_conn_chan_done(u3_chan* can_u, c3_t pok_t);
+
+/* _conn_send_done(): a message sent from a file has all gone out: the
+**   channel may owe nothing now.
+*/
+static void
+_conn_send_done(void* ptr_v)
+{
+  _conn_chan_done(ptr_v, 0);
+}
+
 /* _conn_send_noun(): jam and send noun over chan.
 */
 static void
 _conn_send_noun(u3_chan* can_u, u3_noun nun)
 {
-  c3_y* byt_y;
-  c3_d  len_d;
-
-  u3s_ram_xeno(nun, &len_d, &byt_y);
-  u3z(nun);
-  u3_newt_send((u3_mojo*)&can_u->mor_u, len_d, byt_y);
+  u3_newt_send_noun_with((u3_mojo*)&can_u->mor_u, nun,
+                         _conn_send_done, can_u);
 }
 
 /* _conn_find_chan(): lookup channel by connection number.
@@ -309,6 +317,7 @@ _conn_chan_done(u3_chan* can_u, c3_t pok_t)
      || met_u
      || can_u->ran_u
      || can_u->fyr_w
+     || (c3y == u3_newt_busy((u3_mojo*)&can_u->mor_u))
      || uv_is_closing((uv_handle_t*)&can_u->mor_u.pyp_u) )
   {
     return;
@@ -775,7 +784,7 @@ _conn_moor_poke(void* ptr_v, c3_d len_d, c3_y* byt_y)
   c3_i      err_i = 0;
   c3_c*     err_c;
 
-  jar = u3s_cue_xeno_with(con_u->sil_u, len_d, byt_y);
+  jar = u3_newt_cue((u3_moat*)&can_u->mor_u, con_u->sil_u, len_d, byt_y);
   if ( u3_none == jar ) {
     err_i = -1; err_c = "cue-none";
     goto _moor_poke_out;

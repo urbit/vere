@@ -30,6 +30,21 @@
         c3_d
         u3s_jam(u3i_slab* sab_u, u3_noun a);
 
+      /* u3s_jam_mint(): the jam of [a]: +jam. a result long enough to
+      **   be far is written as it's made, and never held.
+      */
+        u3_atom
+        u3s_jam_mint(u3_noun a);
+
+      /* u3s_jam_sink(): +jam of [a] into [sik_u], a piece at a time,
+      **   with the caller's road for its table. produces the length in
+      **   bits: the sink may hold zero bytes past it.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_sink(u3_noun a, struct ur_sink_s* sik_u);
+
       /* u3s_jam_xeno(): jam with off-loom buffer (re-)allocation: +jam's
       **                 bytes. it takes no references, and leaves
       **                 nothing on the caller's road but the mugs and
@@ -52,6 +67,45 @@
       */
         c3_d
         u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+      /* u3s_jam_xeno_sink(): jam into a sink, the bytes of +jam: for a
+      **   jam too long to hold. produces the length in bits; the sink's
+      **   error says if it's whole.
+      */
+        struct ur_sink_s;
+
+        c3_d
+        u3s_jam_xeno_sink(u3_noun a, struct ur_sink_s* sik_u);
+
+      /* u3s_ram_xeno_fd(): jam by pointer, to a file: for a jam too
+      **   long to hold. [len_d] is its length in bytes. c3n if a write
+      **   failed.
+      */
+        c3_o
+        u3s_ram_xeno_fd(u3_noun a, c3_i fid_i, c3_d* len_d);
+
+      /* u3s_long(): c3y if the atoms of [a] come to [lim_d] bytes or
+      **   more, as far as its first [max_w] nouns say.
+      */
+        c3_o
+        u3s_long(u3_noun a, c3_d lim_d, c3_w max_w);
+
+      /* u3s_jam_xeno_far(), u3s_ram_xeno_far(): as u3s_jam_xeno() and
+      **   u3s_ram_xeno(), but a far atom is written as its name, and its
+      **   files are kept (see far.h): for the king, mars and the event
+      **   log, never for anything Hoon or another program reads.
+      */
+        c3_d
+        u3s_jam_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+        c3_d
+        u3s_ram_xeno_far(u3_noun a, c3_d* len_d, c3_y** byt_y);
+
+      /* u3s_cue_xeno_far(): far atoms by name are expected by [sil_u],
+      **   or aren't (as at first): one is otherwise a failure.
+      */
+        void
+        u3s_cue_xeno_far(u3_cue_xeno* sil_u, c3_t far_t);
 
       /* u3s_cue(): cue [a]
       */

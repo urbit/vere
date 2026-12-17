@@ -14,9 +14,10 @@
 static u3_atom
 _mul_word(u3_atom a, c3_w d_w)
 {
-  u3a_atom*   a_u   = u3a_to_ptr(a);
-  const c3_w* a_buf_w = a_u->buf_w;
-  c3_w        a_len_w = a_u->len_w;
+  u3r_peek    a_u;
+  u3r_look(&a_u, u3a_to_ptr(a));
+  const c3_w* a_buf_w = a_u.buf_w;
+  c3_w        a_len_w = a_u.len_w;
   c3_d        car_d = 0;
   u3i_slab    sab_u;
 
@@ -40,12 +41,13 @@ _mul_word(u3_atom a, c3_w d_w)
 static u3_atom
 _mul_limbs(u3_atom a, u3_atom b)
 {
-  u3a_atom*   a_u = u3a_to_ptr(a);
-  u3a_atom*   b_u = u3a_to_ptr(b);
-  const c3_w* a_buf_w = a_u->buf_w;
-  const c3_w* b_buf_w = b_u->buf_w;
-  c3_w        a_len_w = a_u->len_w;
-  c3_w        b_len_w = b_u->len_w;
+  u3r_peek    a_u, b_u;
+  u3r_look(&a_u, u3a_to_ptr(a));
+  u3r_look(&b_u, u3a_to_ptr(b));
+  const c3_w* a_buf_w = a_u.buf_w;
+  const c3_w* b_buf_w = b_u.buf_w;
+  c3_w        a_len_w = a_u.len_w;
+  c3_w        b_len_w = b_u.len_w;
 
   //  mpn_mul() takes the longer operand first
   //

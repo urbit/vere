@@ -26,9 +26,11 @@ _word_rip(c3_g wid_g, u3_atom c)
     len_w = c ? 1 : 0;
   }
   else {
-    u3a_atom* c_u = u3a_to_ptr(c);
-    buf_w = c_u->buf_w;
-    len_w = c_u->len_w;
+    u3r_peek pek_u;
+
+    u3r_look(&pek_u, u3a_to_ptr(c));
+    buf_w = pek_u.buf_w;
+    len_w = pek_u.len_w;
   }
 
   if ( !len_w ) {

@@ -118,7 +118,8 @@ u3r_at(u3_atom a, u3_noun b)
       return u3_none;
     }
     else {
-      u3a_atom* a_u = u3a_to_ptr(a);
+      u3r_peek a_u_v;
+      const u3r_peek* a_u = u3r_look(&a_u_v, u3a_to_ptr(a));
       c3_w len_w      = a_u->len_w;
 
       b = _frag_word(a_u->buf_w[len_w - 1], b);
@@ -259,6 +260,98 @@ _cr_sing_mug(u3a_noun* a_u, u3a_noun* b_u)
   return c3y;
 }
 
+/* u3r_far_words(): the words of a far atom, [*len_w] of them: mapped,
+**   until the event ends (see u3f_tidy()).
+*/
+const c3_w*
+u3r_far_words(const u3a_atom* vat_u, c3_w* len_w)
+{
+  const u3a_far* far_u = u3a_far_of(vat_u);
+  c3_d           wor_d = (far_u->len_d + sizeof(c3_w) - 1) / sizeof(c3_w);
+  const c3_y*    byt_y;
+
+  if ( wor_d > c3_w_max ) {
+    u3m_bail(c3__fail);
+  }
+  if ( !(byt_y = u3f_flat(far_u->spa_u, (c3_w)far_u->num_d)) ) {
+    u3m_bail(c3__fail);
+  }
+
+  *len_w = (c3_w)wor_d;
+  return (const c3_w*)(const void*)byt_y;
+}
+
+/* u3r_far_bytes(): the bytes of a far atom, [*len_d] of them: mapped,
+**   until the event ends.
+*/
+const c3_y*
+u3r_far_bytes(const u3a_atom* vat_u, c3_d* len_d)
+{
+  const u3a_far* far_u = u3a_far_of(vat_u);
+  const c3_y*    byt_y = u3f_flat(far_u->spa_u, (c3_w)far_u->num_d);
+
+  if ( !byt_y ) {
+    u3m_bail(c3__fail);
+  }
+
+  *len_d = far_u->len_d;
+  return byt_y;
+}
+
+/* _cr_sing_far(): the equality of two indirect atoms, one far at least.
+*/
+static c3_o
+_cr_sing_far(u3a_atom* a_u, u3a_atom* b_u)
+{
+  if ( !u3a_atom_far(a_u) ) {
+    u3a_atom* c_u = a_u;
+
+    a_u = b_u;
+    b_u = c_u;
+  }
+
+  {
+    u3a_far* far_u = u3a_far_of(a_u);
+
+    if ( u3a_atom_far(b_u) ) {
+      u3a_far* fab_u = u3a_far_of(b_u);
+
+      return u3f_sing(far_u->spa_u, (c3_w)far_u->num_d,
+                      fab_u->spa_u, (c3_w)fab_u->num_d);
+    }
+
+    //  a loom atom: its last word is its only one that's short
+    //
+    {
+      c3_d        len_d = (c3_d)b_u->len_w * sizeof(c3_w);
+      const c3_y* byt_y = (const c3_y*)b_u->buf_w;
+      c3_y        buf_y[1 << 15];
+      c3_d        off_d = 0;
+
+      if (  (far_u->len_d > len_d)
+         || ((far_u->len_d + sizeof(c3_w)) <= len_d) )
+      {
+        return c3n;
+      }
+
+      while ( off_d < len_d ) {
+        c3_d now_d = c3_min(len_d - off_d, sizeof(buf_y));
+
+        if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                             off_d, now_d, buf_y) )
+        {
+          return u3m_bail(c3__fail);
+        }
+        if ( 0 != memcmp(buf_y, byt_y + off_d, now_d) ) {
+          return c3n;
+        }
+        off_d += now_d;
+      }
+    }
+  }
+  return c3y;
+}
+
 /* _cr_sing_atom(): check if atom [a] is indirect and equal to noun [b]
 */
 static inline c3_o
@@ -280,6 +373,9 @@ _cr_sing_atom(u3_atom a, u3_noun b)
     //
     if ( c3n == _cr_sing_mug((u3a_noun*)a_u, (u3a_noun*)b_u) ) {
       return c3n;
+    }
+    else if ( c3_unlikely(u3a_atom_far(a_u) || u3a_atom_far(b_u)) ) {
+      return _cr_sing_far(a_u, b_u);
     }
     else {
       c3_w a_w = a_u->len_w;
@@ -644,8 +740,10 @@ u3r_nord(u3_noun a,
           return 2;
         }
         else {
-          u3a_atom* a_u = u3a_to_ptr(a);
-          u3a_atom* b_u = u3a_to_ptr(b);
+          u3r_peek a_u_v;
+          const u3r_peek* a_u = u3r_look(&a_u_v, u3a_to_ptr(a));
+          u3r_peek b_u_v;
+          const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
 
           c3_w w_rez = a_u->len_w;
           c3_w w_mox = b_u->len_w;
@@ -876,6 +974,15 @@ u3r_met(c3_y  a_y,
   else {
     u3a_atom* b_u = u3a_to_ptr(b);
 
+    if ( c3_unlikely(u3a_atom_far(b_u)) ) {
+      c3_d met_d = u3r_met_d(a_y, b);
+
+      if ( met_d > c3_w_max ) {
+        return u3m_bail(c3__fail);
+      }
+      return (c3_w)met_d;
+    }
+
     gal_w = (b_u->len_w) - 1;
     daz_w = b_u->buf_w[gal_w];
   }
@@ -899,6 +1006,121 @@ u3r_met(c3_y  a_y,
   return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
 }
 
+/* u3r_bytes_lend(): the first [len_d] bytes of [a], in place if they
+**   are all there.
+*/
+const c3_y*
+u3r_bytes_lend(u3_atom a, c3_d len_d, c3_y** fre_y)
+{
+  *fre_y = 0;
+
+  if ( c3y == u3a_is_pug(a) ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    if ( u3a_atom_far(vat_u) ) {
+      c3_d        hav_d;
+      const c3_y* byt_y = u3r_far_bytes(vat_u, &hav_d);
+
+      //  zeros follow them to an 8-byte boundary (see u3f_flat())
+      //
+      if ( len_d <= ((hav_d + 7) & ~7ULL) ) {
+        return byt_y;
+      }
+    }
+    else if ( len_d <= ((c3_d)vat_u->len_w * sizeof(c3_w)) ) {
+      return (const c3_y*)vat_u->buf_w;
+    }
+  }
+
+  if ( len_d > c3_w_max ) {
+    u3m_bail(c3__fail);
+  }
+
+  *fre_y = u3a_malloc((c3_w)len_d);
+  u3r_bytes(0, (c3_w)len_d, *fre_y, a);
+  return *fre_y;
+}
+
+/* u3r_spans(): the spans of [len_d] bytes of [a], if it's a far
+**   atom: at [spa_u], which holds one more than an atom can have, for
+**   zeros past its end. produces their count, or 0.
+*/
+c3_w
+u3r_spans(u3_atom a, c3_d len_d, u3f_span* spa_u)
+{
+  if ( c3y == u3a_is_pug(a) ) {
+    u3a_atom* vat_u = u3a_to_ptr(a);
+
+    if ( u3a_atom_far(vat_u) ) {
+      u3a_far* far_u = u3a_far_of(vat_u);
+      c3_w     num_w = (c3_w)far_u->num_d;
+      c3_d     hav_d = 0;
+      c3_w     i_w;
+
+      for ( i_w = 0; (i_w < num_w) && (hav_d < len_d); i_w++ ) {
+        spa_u[i_w] = far_u->spa_u[i_w];
+        spa_u[i_w].len_d = c3_min(spa_u[i_w].len_d, len_d - hav_d);
+        hav_d += spa_u[i_w].len_d;
+      }
+
+      if ( hav_d < len_d ) {
+        memset(&spa_u[i_w], 0, sizeof(*spa_u));
+        spa_u[i_w++].len_d = len_d - hav_d;
+      }
+      return i_w;
+    }
+  }
+  return 0;
+}
+
+/* u3r_met_d(): as u3r_met(), whatever the length.
+*/
+c3_d
+u3r_met_d(c3_y    a_y,
+          u3_atom b)
+{
+  c3_d bit_d;
+
+  if ( b == 0 ) {
+    return 0;
+  }
+  else if ( _(u3a_is_cat(b)) ) {
+    bit_d = c3_bits_word(b);
+  }
+  else {
+    u3a_atom* b_u = u3a_to_ptr(b);
+
+    if ( c3_unlikely(u3a_atom_far(b_u)) ) {
+      u3a_far* far_u = u3a_far_of(b_u);
+      c3_y     top_y;
+
+      if ( a_y >= 3 ) {
+        c3_y gow_y = a_y - 3;
+
+        return (far_u->len_d + ((1ULL << gow_y) - 1)) >> gow_y;
+      }
+
+      if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                           far_u->len_d - 1, 1, &top_y) )
+      {
+        return u3m_bail(c3__fail);
+      }
+      if ( far_u->len_d > (c3_d_max >> 3) ) {
+        return u3m_bail(c3__fail);
+      }
+      bit_d = ((far_u->len_d - 1) << 3) + c3_bits_word((c3_w)top_y);
+    }
+    else {
+      c3_w gal_w = b_u->len_w - 1;
+
+      bit_d = ((c3_d)gal_w << u3a_word_bits_log)
+            + c3_bits_word(b_u->buf_w[gal_w]);
+    }
+  }
+
+  return (bit_d + ((1ULL << a_y) - 1)) >> a_y;
+}
+
 /* u3r_bit():
 **
 **   Return bit (a_w) of (b).
@@ -917,7 +1139,8 @@ u3r_bit(c3_w    a_w,
     else return (1 & (b >> a_w));
   }
   else {
-    u3a_atom* b_u   = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
     c3_y        vut_y = (a_w & (u3a_word_bits - 1));
     c3_w        pix_w = (a_w >> u3a_word_bits_log);
 
@@ -950,7 +1173,8 @@ u3r_byte(c3_w    a_w,
     else return (255 & (b >> (a_w << 3)));
   }
   else {
-    u3a_atom* b_u   = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
     c3_y      vut_y = (a_w & (u3a_word_bytes - 1));
     c3_w      pix_w = (a_w >> u3a_word_bytes_shift);
 
@@ -988,6 +1212,15 @@ u3r_bytes(c3_w    a_w,
   }
   else {
     u3a_atom* d_u = u3a_to_ptr(d);
+
+    if ( c3_unlikely(u3a_atom_far(d_u)) ) {
+      u3a_far* far_u = u3a_far_of(d_u);
+
+      if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d, a_w, b_w, c_y) ) {
+        u3m_bail(c3__fail);
+      }
+      return;
+    }
 
     buf_y = (c3_y*)d_u->buf_w;
     len_w = d_u->len_w * sizeof(c3_w);
@@ -1081,7 +1314,8 @@ u3r_mp(mpz_t   a_mp,
     _mpz_init_set_word(a_mp, b);
   }
   else {
-    u3a_atom* b_u = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
     c3_w    len_w = b_u->len_w;
     c3_d    bit_d = (c3_d)len_w << u3a_word_bits_log;
 
@@ -1110,7 +1344,8 @@ u3r_short(c3_w  a_w,
 
   if ( c3y == u3a_is_cat(b) ) wor_w = b;
   else {
-    u3a_atom* b_u = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
     c3_w    nix_w = a_w >> u3a_word_words;
 
     if ( nix_w >= b_u->len_w ) {
@@ -1161,7 +1396,8 @@ u3r_half(c3_w    a_w,
 #endif
   }
   else {
-    u3a_atom* b_u = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
 #ifdef VERE64
     if ( a_w >= (b_u->len_w * 2) ) {
 #else
@@ -1197,7 +1433,8 @@ u3r_chub(c3_w  a_w,
     else return b;
   }
   else {
-    u3a_atom* b_u = u3a_to_ptr(b);
+    u3r_peek b_u_v;
+    const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
 
     if ( a_w >= b_u->len_w ) {
       return 0;
@@ -1597,6 +1834,87 @@ u3r_chop_words(c3_g  met_g,
   _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, len_w, src_w);
 }
 
+/* _cr_chop_far(): as u3r_chop_words(), from a far atom (see far.h):
+**   its bytes are read a window at a time, and never mapped.
+*/
+static void
+_cr_chop_far(c3_g            met_g,
+             c3_w            fum_w,
+             c3_w            wid_w,
+             c3_w            tou_w,
+             c3_w*           dst_w,
+             const u3a_atom* vat_u)
+{
+  const u3a_far* far_u = u3a_far_of(vat_u);
+  c3_d           end_d = far_u->len_d << 3;
+  c3_w           cop_w;
+
+  //  the bloqs of the span the atom holds
+  //
+  if (  (met_g > 60)
+     || ((c3_d)fum_w > ((c3_d_max >> 1) >> met_g))
+     || (((c3_d)fum_w << met_g) >= end_d) )
+  {
+    cop_w = 0;
+  }
+  else {
+    c3_d hav_d = (end_d - ((c3_d)fum_w << met_g)
+                  + ((1ULL << met_g) - 1)) >> met_g;
+
+    cop_w = ( (c3_d)wid_w > hav_d ) ? (c3_w)hav_d : wid_w;
+  }
+
+  //  past the atom's end: zeros
+  //
+  if ( wid_w > cop_w ) {
+    static const c3_w zer_w = 0;
+
+    u3r_chop_words(met_g, 0, wid_w - cop_w, tou_w + cop_w, dst_w, 1, &zer_w);
+  }
+
+  wid_w = cop_w;
+
+  if ( !wid_w ) {
+    return;
+  }
+
+  {
+    //  a megabyte at a time, or a block if that's more
+    //
+    c3_w  per_w = (met_g >= 23) ? 1 : c3_min(wid_w, (c3_w)1 << (23 - met_g));
+    c3_d  cap_d = ((((c3_d)per_w << met_g) + 7) >> 3) + 1;
+    c3_w  cap_w = (c3_w)((cap_d + sizeof(c3_w) - 1) / sizeof(c3_w));
+    c3_w  sak_w[64];
+    c3_w* buf_w = (cap_w <= 64) ? sak_w : u3a_malloc((c3_z)cap_w * sizeof(c3_w));
+
+    while ( wid_w ) {
+      c3_w now_w = c3_min(wid_w, per_w);
+      c3_d pos_d = (c3_d)fum_w << met_g;
+      c3_d ned_d = ((pos_d & 7) + ((c3_d)now_w << met_g) + 7) >> 3;
+      c3_w ned_w = (c3_w)((ned_d + sizeof(c3_w) - 1) / sizeof(c3_w));
+
+      buf_w[ned_w - 1] = 0;
+
+      if ( c3n == u3f_read(far_u->spa_u, (c3_w)far_u->num_d,
+                           pos_d >> 3, ned_d, (c3_y*)buf_w) )
+      {
+        u3m_bail(c3__fail);
+      }
+
+      u3r_chop_words(met_g, (c3_w)((pos_d & 7) >> met_g), now_w, tou_w,
+                     dst_w, ned_w, buf_w);
+
+      fum_w += now_w;
+      tou_w += now_w;
+      wid_w -= now_w;
+    }
+
+    if ( buf_w != sak_w ) {
+      u3a_free(buf_w);
+    }
+  }
+}
+
 /* u3r_chop_atom(): u3r_chop() out of line.
 */
 void
@@ -1611,10 +1929,15 @@ u3r_chop_atom(c3_g    met_g,
     _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, src ? 1 : 0, &src);
   }
   else {
-    u3a_atom* src_u = u3a_to_ptr(src);
+    u3a_atom* vat_u = u3a_to_ptr(src);
 
     u3_assert(u3_none != src);
     u3_assert(_(u3a_is_atom(src)));
+
+    if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+      _cr_chop_far(met_g, fum_w, wid_w, tou_w, dst_w, vat_u);
+      return;
+    }
 
     //  bloqs under a word, into a span within one destination word,
     //  from bits the source holds
@@ -1626,7 +1949,7 @@ u3r_chop_atom(c3_g    met_g,
       c3_g wid_g = wid_w << met_g;
       c3_d tou_d = (c3_d)tou_w << met_g;
       c3_g bit_g = tou_d & (u3a_word_bits - 1);
-      c3_d len_d = (c3_d)src_u->len_w << u3a_word_bits_log;
+      c3_d len_d = (c3_d)vat_u->len_w << u3a_word_bits_log;
 
       if (  ((c3_w)bit_g + wid_g <= u3a_word_bits)
          && (fum_w <= ((len_d - wid_g) >> met_g)) )
@@ -1636,14 +1959,14 @@ u3r_chop_atom(c3_g    met_g,
         _cr_chop_put(dst_w + (tou_d >> u3a_word_bits_log),
                      bit_g,
                      wid_g,
-                     _cr_chop_read(src_u->buf_w + (fum_d >> u3a_word_bits_log),
+                     _cr_chop_read(vat_u->buf_w + (fum_d >> u3a_word_bits_log),
                                    fum_d & (u3a_word_bits - 1),
                                    wid_g));
         return;
       }
     }
 
-    _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, src_u->len_w, src_u->buf_w);
+    _cr_chop_words(met_g, fum_w, wid_w, tou_w, dst_w, vat_u->len_w, vat_u->buf_w);
   }
 }
 
@@ -1898,7 +2221,18 @@ _cr_mug_next(u3a_pile* pil_u, u3_noun veb)
       //
       else if ( c3y == u3a_is_atom(veb) ) {
         u3a_atom* vat_u = (u3a_atom*)veb_u;
-        c3_h      mug_h = u3r_mug_words(vat_u->buf_w, vat_u->len_w);
+        c3_h      mug_h;
+
+        if ( c3_unlikely(u3a_atom_far(vat_u)) ) {
+          u3a_far* far_u = u3a_far_of(vat_u);
+
+          if ( !(mug_h = u3f_mug(far_u->spa_u, (c3_w)far_u->num_d)) ) {
+            return u3m_bail(c3__fail);
+          }
+        }
+        else {
+          mug_h = u3r_mug_words(vat_u->buf_w, vat_u->len_w);
+        }
         vat_u->mug_w = mug_h;
         return mug_h;
       }
@@ -2082,6 +2416,10 @@ u3r_word_buffer(u3_atom* a, c3_w* len_w)
     return a;
   }
   u3a_atom* pug_u = u3a_to_ptr(*a);
+
+  if ( c3_unlikely(u3a_atom_far(pug_u)) ) {
+    return (c3_w*)u3r_far_words(pug_u, len_w);
+  }
   *len_w = pug_u->len_w;
   return pug_u->buf_w;
 }
@@ -2104,15 +2442,17 @@ u3r_comp(u3_atom a, u3_atom b)
   
   if ( a == b ) return 0;
 
-  u3a_atom* a_u = u3a_to_ptr(a);
-  u3a_atom* b_u = u3a_to_ptr(b);
+  u3r_peek a_u_v;
+  const u3r_peek* a_u = u3r_look(&a_u_v, u3a_to_ptr(a));
+  u3r_peek b_u_v;
+  const u3r_peek* b_u = u3r_look(&b_u_v, u3a_to_ptr(b));
 
   if (a_u->len_w != b_u->len_w) {
     return _comp_words(a_u->len_w, b_u->len_w);
   }
 
-  c3_w* a_w = a_u->buf_w;
-  c3_w* b_w = b_u->buf_w;
+  const c3_w* a_w = a_u->buf_w;
+  const c3_w* b_w = b_u->buf_w;
 
   for (c3_w i_w = a_u->len_w; i_w--;) {
     if ( a_w[i_w] != b_w[i_w] ) {

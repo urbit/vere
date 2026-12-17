@@ -85,6 +85,12 @@ pub fn build(b: *std.Build) !void {
         .no_lto = no_lto,
     });
 
+    const nettle = b.dependency("nettle", .{
+        .target = target,
+        .optimize = optimize,
+        .no_lto = no_lto,
+    });
+
     const openssl = b.dependency("openssl", .{
         .target = target,
         .optimize = optimize,
@@ -170,6 +176,9 @@ pub fn build(b: *std.Build) !void {
     if (t.os.tag == .linux)
         pkg_noun.linkLibrary(unwind.artifact("unwind"));
     pkg_noun.linkLibrary(urcrypt.artifact("urcrypt"));
+    pkg_noun.linkLibrary(urcrypt.artifact("blake3"));
+    //  sha-2 a piece at a time (jets/e/shax.c)
+    pkg_noun.linkLibrary(nettle.artifact("nettle"));
     pkg_noun.linkLibrary(whereami.artifact("whereami"));
     pkg_noun.linkLibrary(zlib.artifact("z"));
     pkg_noun.linkLibrary(wasm3.artifact("wasm3"));
@@ -236,6 +245,7 @@ const c_source_files = [_][]const u8{
     "allocate.c",
     "crib.c",
     "events.c",
+    "far.c",
     "hashtable.c",
     "imprison.c",
     "jets.c",
@@ -446,6 +456,7 @@ const install_headers = [_][]const u8{
     "crib.h",
     "error.h",
     "events.h",
+    "far.h",
     "hashtable.h",
     "imprison.h",
     "jets.h",

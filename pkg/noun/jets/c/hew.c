@@ -5,9 +5,9 @@
 
 #include "noun.h"
 
-static c3_w
+static c3_d
 _hew_in(c3_g     a_g,
-        c3_w   pos_w,
+        c3_d   pos_d,
         u3_atom  vat,
         u3_noun  sam,
         u3_noun* out)
@@ -16,33 +16,52 @@ _hew_in(c3_g     a_g,
 
   while ( c3y == u3r_cell(sam, &h, &t) ) {
     *out  = u3i_defcons(&l, &r);
-    pos_w = _hew_in(a_g, pos_w, vat, h, l);
+    pos_d = _hew_in(a_g, pos_d, vat, h, l);
     sam   = t;
     out   = r;
   }
 
-  if ( !_(u3a_is_cat(sam)) ) {
-    return u3m_bail(c3__fail);
-  }
-
   if ( !sam ) {
     *out = 0;
-    return pos_w;
+    return pos_d;
   }
   else {
-    c3_w     wid_w = (c3_w)sam;
-    c3_w     new_w = pos_w + wid_w;
-    u3i_slab sab_u;
+    c3_d wid_d, new_d;
 
-    if ( new_w < pos_w ) {
+    if (  (c3n == u3r_safe_chub(sam, &wid_d))
+       || ((new_d = pos_d + wid_d) < pos_d) )
+    {
       return u3m_bail(c3__fail);
     }
 
-    u3i_slab_bare(&sab_u, a_g, wid_w);
-    u3r_chop(a_g, pos_w, wid_w, 0, sab_u.buf_w, vat);
+    //  whole bytes of a far atom: a slice, with nothing copied
+    //
+    if (  u3r_is_far(vat)
+       && (new_d <= ((c3_d_max >> 1) >> a_g))
+       && !((pos_d << a_g) & 7)
+       && !((wid_d << a_g) & 7) )
+    {
+      *out = u3i_far_cut(vat, (pos_d << a_g) >> 3, (wid_d << a_g) >> 3);
+    }
+    else if ( (pos_d > c3_w_max) || (wid_d > c3_w_max) ) {
+      //  past the end of any atom that isn't far
+      //
+      if ( pos_d >= u3r_met_d(a_g, vat) ) {
+        *out = 0;
+      }
+      else {
+        return u3m_bail(c3__fail);
+      }
+    }
+    else {
+      u3i_slab sab_u;
 
-    *out = u3i_slab_mint(&sab_u);
-    return new_w;
+      u3i_slab_bare(&sab_u, a_g, wid_d);
+      u3r_chop(a_g, (c3_w)pos_d, (c3_w)wid_d, 0, sab_u.buf_w, vat);
+
+      *out = u3i_slab_mint(&sab_u);
+    }
+    return new_d;
   }
 }
 
@@ -52,17 +71,19 @@ u3qc_hew(u3_atom boq,
          u3_atom vat,
          u3_noun sam)
 {
+  c3_d pos_d;
+
   if ( !_(u3a_is_cat(boq)) || (boq >= u3a_word_bits) ) {
     return u3m_bail(c3__fail);
   }
 
-  if ( !_(u3a_is_cat(sep)) ) {
+  if ( c3n == u3r_safe_chub(sep, &pos_d) ) {
     return u3m_bail(c3__fail);
   }
 
   u3_noun pro;
-  c3_w  pos_w = _hew_in((c3_g)boq, (c3_w)sep, vat, sam, &pro);
-  return u3nt(pro, boq, u3i_word(pos_w));
+  pos_d = _hew_in((c3_g)boq, pos_d, vat, sam, &pro);
+  return u3nt(pro, boq, u3i_chub(pos_d));
 }
 
 u3_noun

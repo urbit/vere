@@ -63,7 +63,7 @@ _decompress(u3_atom pos, u3_noun octs, int window_bits)
   }
   else {
     u3a_atom* vat_u = u3a_to_ptr(q_octs);
-    input = (c3_y*)vat_u->buf_w + pos_w;
+    input = (c3_y*)u3r_bytes_peek(vat_u) + pos_w;
   }
 
   int ret;

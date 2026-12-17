@@ -23,6 +23,8 @@
     u3_noun          hed;               //  headers
     u3_hbod*         bod_u;             //  exit of body queue
     u3_hbod*         dob_u;             //  entry of body queue
+    c3_d             len_d;             //  body bytes so far
+    u3f_pour*        por_u;             //  the body, once it's long
   } u3_cres;
 
 /* u3_creq: outgoing http request.
@@ -313,6 +315,10 @@ static void
 _cttp_cres_free(u3_cres* res_u)
 {
   _cttp_bods_free(res_u->bod_u);
+
+  if ( res_u->por_u ) {
+    u3f_pour_drop(res_u->por_u);
+  }
   c3_free(res_u);
 }
 
@@ -327,10 +333,43 @@ _cttp_cres_new(u3_creq* ceq_u, c3_w sas_w)
 
 /* _cttp_cres_fire_body(): attach response body buffer
 */
-static void
+static c3_o
 _cttp_cres_fire_body(u3_cres* res_u, u3_hbod* bod_u)
 {
   u3_assert(!bod_u->nex_u);
+
+  res_u->len_d += bod_u->len_w;
+
+  //  a body long enough to be a far atom (see noun/far.h) is written to
+  //  a file as it arrives, and not held here
+  //
+  if (  !res_u->por_u
+     && (c3y == u3f_live())
+     && _(u3a_far_fits(res_u->len_d)) )
+  {
+    u3_hbod* old_u = res_u->bod_u;
+
+    if ( !(res_u->por_u = u3f_pour_open()) ) {
+      c3_free(bod_u);
+      return c3n;
+    }
+
+    for ( ; old_u; old_u = old_u->nex_u ) {
+      if ( c3n == u3f_pour_add(res_u->por_u, old_u->hun_y, old_u->len_w) ) {
+        c3_free(bod_u);
+        return c3n;
+      }
+    }
+    _cttp_bods_free(res_u->bod_u);
+    res_u->bod_u = res_u->dob_u = 0;
+  }
+
+  if ( res_u->por_u ) {
+    c3_o ret_o = u3f_pour_add(res_u->por_u, bod_u->hun_y, bod_u->len_w);
+
+    c3_free(bod_u);
+    return ret_o;
+  }
 
   if ( !(res_u->bod_u) ) {
     res_u->bod_u = res_u->dob_u = bod_u;
@@ -339,6 +378,7 @@ _cttp_cres_fire_body(u3_cres* res_u, u3_hbod* bod_u)
     res_u->dob_u->nex_u = bod_u;
     res_u->dob_u = bod_u;
   }
+  return c3y;
 }
 
 /* _cttp_mcut_pork(): measure/cut path/extension.
@@ -757,6 +797,25 @@ _cttp_creq_respond(u3_creq* ceq_u)
 {
   u3_cres* res_u = ceq_u->res_u;
 
+  if ( res_u->por_u ) {
+    u3f_pour* por_u = res_u->por_u;
+    u3f_span  spa_u;
+    c3_m      mug_m;
+
+    res_u->por_u = 0;
+
+    if ( c3n == u3f_pour_mint(por_u, &spa_u, &mug_m) ) {
+      _cttp_creq_fail(ceq_u, "response body could not be stored");
+      return;
+    }
+
+    _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
+               u3nt(u3_nul, u3i_chub(res_u->len_d),
+                            u3i_far(&spa_u, 1, mug_m)));
+    _cttp_creq_free(ceq_u);
+    return;
+  }
+
   _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
              ( !res_u->bod_u ) ? u3_nul :
              u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u)));
@@ -787,8 +846,13 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
       _cttp_creq_fail(ceq_u, "response body chunk too large");
       return -1;
     }
-    _cttp_cres_fire_body(ceq_u->res_u,
-                         _cttp_bod_new(buf_u->size, buf_u->bytes));
+    if ( c3n == _cttp_cres_fire_body(ceq_u->res_u,
+                                     _cttp_bod_new(buf_u->size,
+                                                   buf_u->bytes)) )
+    {
+      _cttp_creq_fail(ceq_u, "response body could not be stored");
+      return -1;
+    }
     h2o_buffer_consume(&cli_u->sock->input, buf_u->size);
   }
 

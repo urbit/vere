@@ -337,14 +337,14 @@ _mars_gift(u3_mars* mar_u, u3_noun pro)
     c3_t pek_t = ( u3e_pha_peek == u3e_Phase );
 
     u3e_Phase = pek_t ? u3e_pha_jam_pek : u3e_pha_jam;
-    u3s_ram_xeno(pro, &gif_u->len_d, &gif_u->hun_y);
+    u3s_ram_xeno_far(pro, &gif_u->len_d, &gif_u->hun_y);
 
     if ( c3n == u3_newt_fits(gif_u->len_d) ) {
       u3_weak ovr = _mars_gift_over(pro, gif_u->len_d);
 
       if ( u3_none != ovr ) {
         c3_free(gif_u->hun_y);
-        u3s_ram_xeno(ovr, &gif_u->len_d, &gif_u->hun_y);
+        u3s_ram_xeno_far(ovr, &gif_u->len_d, &gif_u->hun_y);
         u3z(ovr);
       }
     }
@@ -697,7 +697,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
         pro = u3nt(c3__poke, c3y, _mars_sure_feck(mar_u, pre_w, pro));
 
         u3e_Phase = u3e_pha_jam;
-        u3s_ram_xeno(pro, &len_d, &hun_y);
+        u3s_ram_xeno_far(pro, &len_d, &hun_y);
         u3e_Phase = u3e_pha_io_free;
         u3z(pro);
 
@@ -712,7 +712,7 @@ _mars_work(u3_mars* mar_u, u3_noun jar)
                           PRIc3_d "): dropped\r\n",
                           mar_u->dun_d, len_d, u3_newt_max());
           c3_free(hun_y);
-          u3s_ram_xeno(nul, &len_d, &hun_y);
+          u3s_ram_xeno_far(nul, &len_d, &hun_y);
           u3z(nul);
         }
 
@@ -1819,6 +1819,7 @@ void
 u3_mars_work(u3_mars* mar_u)
 {
   mar_u->sil_u = u3s_cue_xeno_init();
+  u3s_cue_xeno_far(mar_u->sil_u, 1);
 
   _mars_measure_init(mar_u, 0);
 
@@ -1850,14 +1851,17 @@ u3_mars_work(u3_mars* mar_u)
     c3_d  len_d;
     c3_y* hun_y;
     u3_noun wyn = u3_nul;
+    //  version 3: far atoms by name, in the epoch's folder (far.h)
+    //
     u3_noun msg = u3nq(c3__ripe,
-                       u3nc(2, wyn),
+                       u3nc(3, wyn),
                        u3nc(u3i_chubs(2, mar_u->met_u.who_d),
                             mar_u->met_u.fak_o),
-                       u3nc(u3i_chub(mar_u->dun_d),
-                            mar_u->mug_h));
+                       u3nt(u3i_chub(mar_u->dun_d),
+                            mar_u->mug_h,
+                            u3i_chub(mar_u->log_u->epo_d)));
 
-    u3s_ram_xeno(msg, &len_d, &hun_y);
+    u3s_ram_xeno_far(msg, &len_d, &hun_y);
     u3_newt_send(mar_u->out_u, len_d, hun_y);
     u3z(msg);
   }
@@ -2277,7 +2281,12 @@ u3_mars_boot(void* ram_u, c3_d len_d, c3_y* hun_y)
   }
 
   {
-    u3_weak jar = u3s_cue_xeno(len_d, hun_y);
+    u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+    u3_weak        jar;
+
+    u3s_cue_xeno_far(sil_u, 1);
+    jar = u3s_cue_xeno_with(sil_u, len_d, hun_y);
+    u3s_cue_xeno_done(sil_u);
     if (  (u3_none == jar)
        || (c3n == u3r_p(jar, c3__boot, &com)) )
     {

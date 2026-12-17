@@ -243,9 +243,9 @@ _lord_plea_ripe(u3_lord* god_u, u3_noun dat)
   }
 
   {
-    u3_noun a, b, c, pro, wyn, who, fak, eve, mug;
+    u3_noun a, b, c, pro, wyn, who, fak, eve, mug, epo;
     c3_y pro_y;
-    c3_d eve_d;
+    c3_d eve_d, epo_d;
     c3_h mug_h;
 
     //  XX parse out version values
@@ -254,17 +254,33 @@ _lord_plea_ripe(u3_lord* god_u, u3_noun dat)
        || (c3n == u3r_cell(a, &pro, &wyn))
        || (c3n == u3r_safe_byte(pro, &pro_y))
        || (c3n == u3r_cell(b, &who, &fak))
-       || (c3n == u3r_cell(c, &eve, &mug))
+       || (c3n == u3r_trel(c, &eve, &mug, &epo))
        || (c3n == u3r_safe_chub(eve, &eve_d))
-       || (c3n == u3r_safe_half(mug, &mug_h)) )
+       || (c3n == u3r_safe_half(mug, &mug_h))
+       || (c3n == u3r_safe_chub(epo, &epo_d)) )
     {
       return _lord_plea_foul(god_u, c3__ripe, dat);
     }
 
-    if ( 2 != pro_y ) {
+    if ( 3 != pro_y ) {
       fprintf(stderr, "pier: unsupported ipc protocol version %u\r\n", pro_y);
       _lord_bail(god_u);
       return;
+    }
+
+    //  far atoms (see far.h): kept in mars' epoch, with temporaries of
+    //  our own, which nothing of ours from before can still be using
+    //
+    {
+      const c3_c* min_c = getenv("U3_FAR_MIN");
+      c3_c        pax_c[8193];
+
+      snprintf(pax_c, sizeof(pax_c), "%s/.urb/far/urth", god_u->pax_c);
+      u3f_init(pax_c, c3y);
+      snprintf(pax_c, sizeof(pax_c), "%s/.urb/log/0i%" PRIc3_d "/far",
+               god_u->pax_c, epo_d);
+      u3f_home(pax_c);
+      u3f_Min_d = min_c ? strtoull(min_c, 0, 0) : u3f_min_default;
     }
 
     //  XX save mug_l
@@ -669,7 +685,7 @@ _lord_writ_send(u3_lord* god_u, u3_writ* wit_u)
     u3t_event_trace("king ipc jam", 'B');
 #endif
 
-    u3s_ram_xeno(jar, &len_d, &byt_y);
+    u3s_ram_xeno_far(jar, &len_d, &byt_y);
 
 #ifdef LORD_TRACE_JAM
     u3t_event_trace("king ipc jam", 'E');
@@ -689,7 +705,7 @@ _lord_jam(u3_noun jar, c3_d* len_d, c3_y** byt_y)
   u3t_event_trace("king ipc jam", 'B');
 #endif
 
-  u3s_ram_xeno(jar, len_d, byt_y);
+  u3s_ram_xeno_far(jar, len_d, byt_y);
 
 #ifdef LORD_TRACE_JAM
   u3t_event_trace("king ipc jam", 'E');
@@ -1163,6 +1179,7 @@ u3_lord_init(c3_c* pax_c, c3_h wag_h, c3_d key_d[4], u3_lord_cb cb_u)
 
   {
     god_u->sil_u = u3s_cue_xeno_init();
+    u3s_cue_xeno_far(god_u->sil_u, 1);
   }
 
   //  start reading from proc
@@ -1327,7 +1344,7 @@ u3_lord_boot(c3_c* pax_c,
   //  encode the boot sequence before the serf is spawned: one too
   //  large to send fails the boot
   //
-  u3s_ram_xeno(msg, &len_d, &byt_y);
+  u3s_ram_xeno_far(msg, &len_d, &byt_y);
   u3z(msg);
 
   if ( c3n == u3_newt_fits(len_d) ) {
@@ -1436,6 +1453,7 @@ u3_lord_boot(c3_c* pax_c,
 
   {
     bot_u->sil_u = u3s_cue_xeno_init();
+    u3s_cue_xeno_far(bot_u->sil_u, 1);
   }
 
   //  start reading from proc

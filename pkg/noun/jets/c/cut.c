@@ -13,8 +13,33 @@
            u3_atom d)
   {
     c3_w b_w, c_w;
-    if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
+    if ( !_(u3a_is_cat(a)) || (a >= 64) ) {
       return u3m_bail(c3__fail);
+    }
+
+    //  whole bytes of a far atom: a slice, with nothing copied
+    //
+    if ( (a >= 3) && u3r_is_far(d) ) {
+      c3_d off_d, len_d;
+
+      u3r_bloq_bytes((c3_g)a, b, &off_d);
+      u3r_bloq_bytes((c3_g)a, c, &len_d);
+      return u3i_far_cut(d, off_d, len_d);
+    }
+    //  blocks longer than a word: as their bytes
+    //
+    else if ( a >= u3a_word_bits ) {
+      c3_d    off_d, len_d;
+      u3_atom off, len, pro;
+
+      u3r_bloq_bytes((c3_g)a, b, &off_d);
+      u3r_bloq_bytes((c3_g)a, c, &len_d);
+
+      off = u3i_chub(off_d);
+      len = u3i_chub(len_d);
+      pro = u3qc_cut(3, off, len, d);
+      u3z(off); u3z(len);
+      return pro;
     }
 
     {
