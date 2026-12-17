@@ -516,14 +516,17 @@
       u3e_pwrite_all(c3_i fid_i, const void* buf_v, c3_z len_z, c3_d off_d);
 
     /* u3e_pack_open(): open a new image for a pack to write; -1 if it
-    **                  can't be. (not on windows, nor u3e_pack_commit())
+    **                  can't be. in a dry run, an unlinked file. (not
+    **                  on windows, nor u3e_pack_commit())
     */
       c3_i
       u3e_pack_open(void);
 
     /* u3e_pack_commit(): sync the new image of [tot_w] pages a pack
     **                    wrote to [fid_i], put it in the image's place,
-    **                    and map it over the loom. c3n (always, with
+    **                    and map it over the loom (read it in, with
+    **                    --no-demand). in a dry run it replaces the
+    **                    image in this process only. c3n (always, with
     **                    no pages): it is gone, and the image and the
     **                    loom are as they were.
     */

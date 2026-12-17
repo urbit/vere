@@ -1872,13 +1872,27 @@ _ce_image_rof(c3_i fid_i)
 /* _ce_image_mfd(): the descriptor to map the image open as [fid_i]
 **                  from: its read-only twin, to map shared; or [fid_i],
 **                  to map privately (no twin).
+**
+**   an image with no name (a dry run's new one, unlinked once open)
+**   can't be opened again, and is mapped privately: nothing writes it,
+**   so the mapping keeps no copies of its pages.
 */
 static c3_i
 _ce_image_mfd(c3_i fid_i)
 {
-  c3_i rof_i;
+  struct stat buf_u;
+  c3_i        rof_i;
 
   if ( !_ce_shr.shr_d ) {
+    return fid_i;
+  }
+
+  if ( !fstat(fid_i, &buf_u) && !buf_u.st_nlink ) {
+    if ( -1 != _ce_shr.rof_i ) {
+      close(_ce_shr.rof_i);
+      _ce_shr.rof_i = -1;
+    }
+
     return fid_i;
   }
 
@@ -3210,6 +3224,7 @@ _ce_fresh_tally(c3_w tot_w, c3_w* sip_w)
 
 #ifndef U3_OS_windows
 static void _ce_loom_mapf(c3_i fid_i, c3_w pgs_w, c3_w old_w);
+static void _ce_loom_protect(c3_w pgs_w, c3_w old_w);
 #ifdef U3_SNAPSHOT_VALIDATION
 static c3_o _ce_loom_track_sane(void);
 static c3_o _ce_loom_fine(void);
@@ -3226,6 +3241,26 @@ u3e_pack_open(void)
   c3_c new_c[8193 + 16];
   c3_i fid_i;
 
+  //  a dry run's new image is only this process's: unlinked once open
+  //  (one left by a crash before the unlink is overwritten: the pier is
+  //  locked to one process)
+  //
+  if ( u3C.wag_h & u3o_dryrun ) {
+    snprintf(new_c, sizeof(new_c), "%s/.urb/chk/%s.bin.dry",
+                    u3P.dir_c, u3P.img_u.nam_c);
+
+    if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0600)) ) {
+      fprintf(stderr, "loom: pack: open %s: %s\r\n", new_c, strerror(errno));
+    }
+    else if ( c3_unlink(new_c) ) {
+      fprintf(stderr, "loom: pack: unlink %s: %s\r\n", new_c, strerror(errno));
+      close(fid_i);
+      fid_i = -1;
+    }
+
+    return fid_i;
+  }
+
   _ce_fresh_paths(dir_c, old_c, new_c);
 
   if ( -1 == (fid_i = c3_open(new_c, O_RDWR | O_CREAT | O_TRUNC, 0666)) ) {
@@ -3233,6 +3268,69 @@ u3e_pack_open(void)
   }
 
   return fid_i;
+}
+
+/* _ce_pread_all(): read [len_z] bytes at [off_d], retrying a short read.
+**                  0, or why not.
+*/
+static const c3_c*
+_ce_pread_all(c3_i fid_i, void* buf_v, c3_z len_z, c3_d off_d)
+{
+  c3_y* buf_y = buf_v;
+
+  while ( len_z ) {
+    c3_zs ret_zs = pread(fid_i, buf_y, len_z, (off_t)off_d);
+
+    if ( 0 < ret_zs ) {
+      buf_y += ret_zs;
+      off_d += ret_zs;
+      len_z -= ret_zs;
+    }
+    else if ( ret_zs && (EINTR == errno) ) {
+      continue;
+    }
+    else {
+      return ret_zs ? strerror(errno) : "end of file";
+    }
+  }
+
+  return 0;
+}
+
+/* _ce_loom_fill(): read the first [pgs_w] pages of [fid_i] into a loom
+**                  that isn't mapped from its image, of [old_w] pages,
+**                  and protect them as a save does.
+**
+**   a read that fails is fatal: the image is already the new one, and
+**   the loom holds part of it (as a failed mapping is fatal).
+*/
+static void
+_ce_loom_fill(c3_i fid_i, c3_w pgs_w, c3_w old_w)
+{
+  c3_w top_w = c3_max(pgs_w, old_w);
+  c3_w i_w;
+
+  if (  top_w
+     && (0 != mprotect(_ce_ptr(0), _ce_len(top_w), (PROT_READ | PROT_WRITE))) )
+  {
+    fprintf(stderr, "loom: fill: unprotect (%"PRIc3_w" pages): %s\r\n",
+                    top_w, strerror(errno));
+    u3_assert(0);
+  }
+
+  for ( i_w = 0; i_w < pgs_w; i_w += _ce_patch_bat ) {
+    c3_w        num_w = c3_min((c3_w)_ce_patch_bat, pgs_w - i_w);
+    const c3_c* err_c = _ce_pread_all(fid_i, _ce_ptr(i_w),
+                                      _ce_len(num_w), _ce_len(i_w));
+
+    if ( err_c ) {
+      fprintf(stderr, "loom: fill: read (%"PRIc3_w" pages at %"PRIc3_w"): %s\r\n",
+                      num_w, i_w, err_c);
+      u3_assert(0);
+    }
+  }
+
+  _ce_loom_protect(pgs_w, old_w);
 }
 
 /* u3e_pack_commit(): sync the new image of [tot_w] pages a pack wrote to
@@ -3251,19 +3349,40 @@ u3e_pack_commit(c3_i fid_i, c3_w tot_w)
 
   _ce_fresh_paths(dir_c, old_c, new_c);
 
-  if ( !tot_w ) {
-    return _ce_fresh_fail("write", "the pack failed", fid_i, new_c);
+  //  a dry run's image was never linked: nothing to sync or rename, and
+  //  it replaces the image in this process only
+  //
+  if ( u3C.wag_h & u3o_dryrun ) {
+    if ( !tot_w ) {
+      fprintf(stderr, "loom: fresh image write: the pack failed; discarded\r\n");
+      close(fid_i);
+      return c3n;
+    }
+
+    close(u3P.img_u.fid_i);
+    u3P.img_u.fid_i = fid_i;
+    u3P.img_u.pgs_w = tot_w;
+  }
+  else {
+    if ( !tot_w ) {
+      return _ce_fresh_fail("write", "the pack failed", fid_i, new_c);
+    }
+
+    if ( -1 == c3_sync(fid_i) ) {
+      return _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
+    }
+
+    if ( c3n == _ce_fresh_commit(fid_i, tot_w, dir_c, old_c, new_c) ) {
+      return c3n;
+    }
   }
 
-  if ( -1 == c3_sync(fid_i) ) {
-    return _ce_fresh_fail("sync", strerror(errno), fid_i, new_c);
+  if ( u3C.wag_h & u3o_no_demand ) {
+    _ce_loom_fill(fid_i, tot_w, old_w);
   }
-
-  if ( c3n == _ce_fresh_commit(fid_i, tot_w, dir_c, old_c, new_c) ) {
-    return c3n;
+  else {
+    _ce_loom_mapf(fid_i, tot_w, old_w);
   }
-
-  _ce_loom_mapf(fid_i, tot_w, old_w);
 
 #ifdef U3_SNAPSHOT_VALIDATION
   u3_assert( c3y == _ce_loom_track_sane() );
