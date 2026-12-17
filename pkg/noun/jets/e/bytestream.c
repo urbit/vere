@@ -52,6 +52,27 @@ _x_octs_buffer(u3_atom* p_octs, u3_atom *q_octs,
   return c3y;
 }
 
+/* _x_octs_slice(): bytes [pos_w, pos_w + n_w) of octs data [sea_y], of
+**                  [len_w] bytes once cut to its length, as an atom.
+*/
+static u3_atom
+_x_octs_slice(c3_y* sea_y, c3_w len_w, c3_w pos_w, c3_w n_w)
+{
+  if ( pos_w >= len_w ) {
+    return 0;
+  }
+  return u3i_bytes(c3_min(n_w, len_w - pos_w), sea_y + pos_w);
+}
+
+/* _x_octs_past(): are [n_w] bytes from [pos_w] past length [p_octs_w]?
+**                 (without a sum, which can wrap)
+*/
+static c3_t
+_x_octs_past(c3_w pos_w, c3_w n_w, c3_w p_octs_w)
+{
+  return (pos_w > p_octs_w) || (n_w > (p_octs_w - pos_w));
+}
+
 u3_noun
 _qe_bytestream_rip_octs(u3_atom p_octs, u3_atom q_octs) {
 
@@ -88,6 +109,12 @@ u3we_bytestream_rip_octs(u3_noun cor){
 
   u3_noun sam = u3x_at(u3x_sam, cor);
 
+  //  the formula takes a length of 0 before it reads the data
+  //
+  if ( (c3y == u3du(sam)) && (0 == u3h(sam)) ) {
+    return u3_nul;
+  }
+
   u3_atom p_octs, q_octs;
   _x_octs(sam, &p_octs, &q_octs);
 
@@ -123,11 +150,13 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     return u3_none;
   }
 
-  if (p_octs_a_w == 0) {
+  //  one side is empty: the other, unless its data is past its length
+  //
+  if ( (0 == p_octs_a_w) && (u3r_met(3, q_octs_b) <= p_octs_b_w) ) {
     return u3k(octs_b);
   }
 
-  if (p_octs_b_w == 0) {
+  if ( (0 == p_octs_b_w) && (u3r_met(3, q_octs_a) <= p_octs_a_w) ) {
     return u3k(octs_a);
   }
 
@@ -159,7 +188,9 @@ _qe_bytestream_cat_octs(u3_noun octs_a, u3_noun octs_b) {
     memset(sab_u.buf_y + len_w, 0, lead_w);
     memcpy(sab_u.buf_y + p_octs_a_w, seb_y, lem_w);
 
-    u3_noun q_octs = u3i_slab_moot(&sab_u);
+    //  b's data cut to its length can end in zeros
+    //
+    u3_noun q_octs = u3i_slab_mint(&sab_u);
     ret = u3nc(p_octs, q_octs);
   }
   return ret;
@@ -183,116 +214,78 @@ _qe_bytestream_can_octs(u3_noun octs_list) {
     return u3nc(0, 0);
   }
 
-  if (u3_nul == u3t(octs_list)) {
-    return u3k(u3h(octs_list));
-  }
-
-  /* We can octs in two steps:
-   * first loop iteration computes the total required
-   * buffer size in bytes, factoring in the leading bytes
-   * of the final octs. The second loop iterates over each octs,
-   * copying the data to the output buffer.
-   */
-
-  // Compute total size
+  //  The first pass sums the lengths, and finds where the data ends: the
+  //  end of the last octs with data, cut to its length. The second
+  //  copies each octs' data to its offset; the rest of the buffer is
+  //  zeros.
   //
   c3_d tot_d = 0;
+  c3_d end_d = 0;
+  c3_w num_w = 0;
+  u3_noun i;
 
-  u3_noun octs_list_start = octs_list;
-  u3_noun octs;
-
-  while (octs_list != u3_nul) {
-
-    octs = u3h(octs_list);
+  for ( i = octs_list; u3_nul != i; i = u3t(i) ) {
+    u3_noun octs = u3h(i);
+    c3_w    p_octs_w, met_w;
 
     if (c3n == u3a_is_atom(u3h(octs)) ||
         c3n == u3a_is_atom(u3t(octs))) {
-      u3m_bail(c3__exit);
+      return u3m_bail(c3__exit);
     }
-    c3_w p_octs_w;
 
     if (c3n == u3r_safe_word(u3h(octs), &p_octs_w)) {
       return u3_none;
     }
-    // Check for overflow
+
+    //  the sum past a chub (at 64 bits): drop to Hoon
     //
-    if ( p_octs_w > (UINT64_MAX - tot_d)){
+    if ( p_octs_w > (UINT64_MAX - tot_d) ) {
       return u3_none;
     }
-    tot_d += p_octs_w;
 
-    octs_list = u3t(octs_list);
+    met_w = c3_min(u3r_met(3, u3t(octs)), p_octs_w);
+
+    if ( met_w ) {
+      end_d = tot_d + met_w;
+    }
+    tot_d += p_octs_w;
+    num_w++;
   }
 
-  //  Compute leading zeros of last non-zero octs -- the buffer
-  //  size is decreased by this much.
+  //  one octs, its data within its length: itself
   //
-  //  =leading-zeros (sub p.octs (met 3 q.octs))
-  //
-  //  p.octs fits into a word -- this has been verified
-  //  in the loop above.
-  //
-  //  The resulting buf_len_w is correct only if the last
-  //  octs is non-zero: but at the return u3i_slab_mint
-  //  takes care of trimming.
-  //
-  c3_w last_lead_w = (u3r_word(0, u3h(octs)) - u3r_met(3, u3t(octs)));
-  c3_d buf_len_w = tot_d - last_lead_w;
+  if ( (1 == num_w) && (u3r_met(3, u3t(u3h(octs_list))) <= tot_d) ) {
+    return u3k(u3h(octs_list));
+  }
 
-  if (buf_len_w == 0) {
-    return u3nc(u3i_word(tot_d), 0);
+  if ( 0 == end_d ) {
+    return u3nc(u3i_chub(tot_d), 0);
   }
 
   u3i_slab sab_u;
-  u3i_slab_bare(&sab_u, 3, buf_len_w);
-  c3_y* buf_y = sab_u.buf_y;
+  c3_d     off_d = 0;
 
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
+  u3i_slab_init(&sab_u, 3, end_d);
 
-  c3_y* sea_y;
-  u3_atom p_octs, q_octs;
-  c3_w p_octs_w, q_octs_w;
-  c3_w len_w, lead_w;
+  for ( i = octs_list; u3_nul != i; i = u3t(i) ) {
+    u3_atom p_octs, q_octs;
+    c3_w    p_octs_w, len_w, lead_w;
+    c3_y*   sea_y;
 
-  // Bytes written so far
-  //
-  c3_d wit_d = 0;
-
-  octs_list = octs_list_start;
-
-  while (octs_list != u3_nul) {
-
-    octs = u3h(octs_list);
-
-    _x_octs(octs, &p_octs, &q_octs);
+    _x_octs(u3h(i), &p_octs, &q_octs);
     if (c3n == _x_octs_buffer(&p_octs, &q_octs,
                               &p_octs_w, &sea_y,
-                              &len_w, &lead_w)){
+                              &len_w, &lead_w)) {
+      u3i_slab_free(&sab_u);
       return u3_none;
     }
 
-    if (p_octs_w == 0) {
-      octs_list = u3t(octs_list);
-      continue;
-    }
-
-    memcpy(buf_y, sea_y, len_w);
-    buf_y += len_w;
-    wit_d += len_w;
-
-    // More bytes to follow, write leading zeros
-    //
-    if (wit_d < buf_len_w)  {
-      memset(buf_y, 0, lead_w);
-      buf_y += lead_w;
-      wit_d += lead_w;
-    }
-
-    octs_list = u3t(octs_list);
+    memcpy(sab_u.buf_y + off_d, sea_y, len_w);
+    off_d += p_octs_w;
   }
 
-  u3_assert((buf_y - sab_u.buf_y) == buf_len_w);
-
+  //  data cut to its length can end in zeros
+  //
   return u3nc(u3i_chub(tot_d), u3i_slab_mint(&sab_u));
 }
 
@@ -506,7 +499,7 @@ _qe_bytestream_read_byte(u3_atom pos, u3_noun octs)
     return u3_none;
   }
 
-  if (pos_w + 1 > p_octs_w) {
+  if ( _x_octs_past(pos_w, 1, p_octs_w) ) {
     u3m_bail(c3__exit);
   }
 
@@ -549,10 +542,6 @@ _qe_bytestream_read_octs(u3_atom n, u3_atom pos, u3_noun octs)
     return u3_none;
   }
 
-  if (n_w == 0) {
-    return u3nc(u3nc(0,0), u3nc(u3k(pos), u3k(octs)));
-  }
-
   u3_atom p_octs, q_octs;
 
   _x_octs(octs, &p_octs, &q_octs);
@@ -568,43 +557,18 @@ _qe_bytestream_read_octs(u3_atom n, u3_atom pos, u3_noun octs)
     return u3_none;
   }
 
-  if (pos_w + n_w > p_octs_w) {
+  //  the stream must hold n bytes past pos, even for none
+  //
+  if ( _x_octs_past(pos_w, n_w, p_octs_w) ) {
     u3m_bail(c3__exit);
   }
 
-  // Number of bytes to read, excluding leading zeros
-  //
-  c3_w red_w = n_w;
-
-  if (pos_w + n_w > len_w) {
-    if (pos_w < len_w) {
-      red_w = len_w - pos_w;
-    }
-    // leading zeros - nothing to read
-    //
-    else {
-      red_w = 0;
-    }
+  if (n_w == 0) {
+    return u3nc(u3nc(0,0), u3nc(u3k(pos), u3k(octs)));
   }
 
-  u3_noun read_octs;
-
-  if (red_w == 0) {
-    read_octs = u3nc(u3i_word(n_w), 0);
-  }
-  else {
-    u3i_slab sab_u;
-    u3i_slab_bare(&sab_u, 3, n_w);
-    sab_u.buf_w[sab_u.len_w - 1]  = 0;
-
-    memcpy(sab_u.buf_y, sea_y + pos_w, red_w);
-
-    if (red_w < n_w) {
-      memset(sab_u.buf_y + red_w, 0, (n_w - red_w));
-    }
-
-    read_octs = u3nc(u3i_word(n_w), u3i_slab_moot(&sab_u));
-  }
+  u3_noun read_octs = u3nc(u3i_word(n_w),
+                           _x_octs_slice(sea_y, len_w, pos_w, n_w));
 
   u3_noun new_bays = u3nc(u3i_word(pos_w + n_w), u3k(octs));
 
@@ -634,32 +598,11 @@ _qe_peek_octs(c3_w n_w, c3_w pos_w, c3_w p_octs_w, c3_y* sea_y,
     return u3nc(0, 0);
   }
 
-  if (pos_w + n_w > p_octs_w) {
+  if ( _x_octs_past(pos_w, n_w, p_octs_w) ) {
     return u3m_bail(c3__exit);
   }
 
-  // Read leading zeros only
-  //
-  if (pos_w >= len_w) {
-    return u3nc(u3i_word(n_w), 0);
-  }
-  // Number of remaining buffer bytes
-  c3_w reb_w = len_w - pos_w;
-
-  u3i_slab sab_u;
-  c3_w my_len_w;
-
-  if (n_w < reb_w) {
-    my_len_w = n_w;
-  }
-  else {
-    my_len_w = reb_w;
-  }
-  u3i_slab_bare(&sab_u, 3, my_len_w);
-  sab_u.buf_w[sab_u.len_w - 1] = 0;
-  memcpy(sab_u.buf_y, sea_y + pos_w, my_len_w);
-
-  return u3nc(u3i_word(n_w), u3i_slab_moot(&sab_u));
+  return u3nc(u3i_word(n_w), _x_octs_slice(sea_y, len_w, pos_w, n_w));
 }
 u3_noun _qe_bytestream_chunk(u3_atom size, u3_noun pos, u3_noun octs)
 {
@@ -694,24 +637,30 @@ u3_noun _qe_bytestream_chunk(u3_atom size, u3_noun pos, u3_noun octs)
     return u3_none;
   }
 
+  //  +in-size subtracts pos from the length
+  //
+  if (pos_w > p_octs_w) {
+    return u3m_bail(c3__exit);
+  }
+
   u3_noun hun = u3_nul;
 
-  while (pos_w < p_octs) {
+  while (pos_w < p_octs_w) {
     // Remaining bytes
     //
-    c3_w rem = (p_octs - pos_w);
+    c3_w rem = (p_octs_w - pos_w);
 
-    if (rem < size) {
+    if (rem < size_w) {
       u3_noun octs = _qe_peek_octs(rem, pos_w, p_octs_w, sea_y,
                                    len_w);
       hun = u3nc(octs, hun);
       pos_w += rem;
     }
     else {
-      u3_noun octs = _qe_peek_octs(size, pos_w, p_octs_w, sea_y,
+      u3_noun octs = _qe_peek_octs(size_w, pos_w, p_octs_w, sea_y,
                                    len_w);
       hun = u3nc(octs, hun);
-      pos_w += size;
+      pos_w += size_w;
     }
   }
 
@@ -723,11 +672,18 @@ u3we_bytestream_chunk(u3_noun cor)
 {
   u3_atom size;
   u3_atom pos;
-  u3_noun octs;
+  u3_noun sea, octs;
 
   u3x_mean(cor, {u3x_sam_2, &size},
-                {u3x_sam_6, &pos},
-                {u3x_sam_7, &octs});
+                {u3x_sam_3, &sea});
+
+  //  the formula takes a size of 0 before it reads the stream
+  //
+  if ( 0 == size ) {
+    return u3_nul;
+  }
+
+  u3x_cell(sea, &pos, &octs);
 
   return _qe_bytestream_chunk(size, pos, octs);
 }
@@ -797,7 +753,7 @@ _qe_bytestream_extract(u3_noun sea, u3_noun rac)
       break;
     }
 
-    if (pos_w + sip_w > p_octs_w) {
+    if ( _x_octs_past(pos_w, sip_w, p_octs_w) ) {
       u3z(dal);
       return u3_none;
     }
@@ -893,7 +849,7 @@ _qe_bytestream_fuse_extract(u3_noun sea, u3_noun rac)
       break;
     }
 
-    if (pos_w + sip_w > p_octs_w) {
+    if ( _x_octs_past(pos_w, sip_w, p_octs_w) ) {
       u3z(dal);
       return u3_none;
     }
@@ -939,11 +895,20 @@ u3_noun
 _qe_bytestream_need_bits(u3_atom n, u3_noun bits)
 {
   u3_atom num, bit;
-  u3_noun bays;
+  u3_noun bays, rest;
 
-  u3x_mean(bits, {2, &num},
-                 {6, &bit},
-                 {7, &bays});
+  //  the formula reads num and compares before the rest
+  //
+  u3x_cell(bits, &num, &rest);
+
+  if ( c3n == u3ud(n) || c3n == u3ud(num) ) {
+    return u3m_bail(c3__exit);
+  }
+  if ( c3y == u3qa_gte(num, n) ) {
+    return u3k(bits);
+  }
+
+  u3x_cell(rest, &bit, &bays);
 
 
   c3_w n_w, num_w;
@@ -967,16 +932,20 @@ _qe_bytestream_need_bits(u3_atom n, u3_noun bits)
   //
   c3_w need_bits_w = n_w - num_w;
 
-  // Requires indirect atom, drop to Hoon
-  //
-  if (need_bits_w > BITS_D) {
-    return u3_none;
-  }
-
   c3_w need_bytes_w = need_bits_w / 8;
 
   if (need_bits_w % 8) {
     need_bytes_w += 1;
+  }
+
+  //  the accumulator, with every byte added, past a chub, or with bits
+  //  above num that the adds could carry into: drop to Hoon
+  //
+  if (  (num_w > BITS_D)
+     || (need_bytes_w > ((BITS_D - num_w) / 8))
+     || (bit_d >> num_w) )
+  {
+    return u3_none;
   }
 
   c3_w pos_w;
@@ -1005,14 +974,14 @@ _qe_bytestream_need_bits(u3_atom n, u3_noun bits)
     return u3_none;
   }
 
-  if (pos_w + need_bytes_w > p_octs_w) {
+  if ( _x_octs_past(pos_w, need_bytes_w, p_octs_w) ) {
     u3m_bail(c3__exit);
   }
 
   while (need_bytes_w--) {
 
     if (pos_w < len_w) {
-      bit_d += *(sea_y + pos_w) << num_w;
+      bit_d |= (c3_d)*(sea_y + pos_w) << num_w;
     }
     num_w += 8;
     pos_w++;
@@ -1048,6 +1017,12 @@ _qe_bytestream_drop_bits(u3_atom n, u3_noun bits)
   u3_atom num, bit;
   u3_noun bays;
 
+  //  the formula takes an n of 0 before it reads the bits
+  //
+  if ( 0 == n ) {
+    return u3k(bits);
+  }
+
   u3x_mean(bits, {2, &num},
                  {6, &bit},
                  {7, &bays});
@@ -1069,14 +1044,10 @@ _qe_bytestream_drop_bits(u3_atom n, u3_noun bits)
     return u3k(bits);
   }
 
-  c3_w dop_w = n_w;
-
-  if (dop_w > num_w) {
-    dop_w = num_w;
-  }
-
-  bit_d >>= dop_w;
-  num_w -= dop_w;
+  //  every bit of n is dropped, even past num
+  //
+  bit_d = ( n_w >= BITS_D ) ? 0 : (bit_d >> n_w);
+  num_w = ( num_w > n_w ) ? (num_w - n_w) : 0;
 
   return u3nt(u3i_word(num_w), u3i_chub(bit_d), u3k(bays));
 }
@@ -1097,11 +1068,23 @@ _qe_bytestream_peek_bits(u3_atom n, u3_noun bits)
 {
 
   u3_atom num, bit;
-  u3_noun bays;
+  u3_noun bays, rest;
 
-  u3x_mean(bits, {2, &num},
-                 {6, &bit},
-                 {7, &bays});
+  //  the formula reads num, and takes an n of 0, before the rest
+  //
+  u3x_cell(bits, &num, &rest);
+
+  if ( c3n == u3ud(n) || c3n == u3ud(num) ) {
+    return u3m_bail(c3__exit);
+  }
+  if ( c3n == u3qa_gte(num, n) ) {
+    return u3m_bail(c3__exit);
+  }
+  if ( 0 == n ) {
+    return 0;
+  }
+
+  u3x_cell(rest, &bit, &bays);
 
   c3_w n_w, num_w;
   c3_d bit_d;
@@ -1191,7 +1174,7 @@ _qe_bytestream_read_bits(u3_atom n, u3_noun bits)
     bet_d = bit_d & mak_d;
   }
 
-  bit_d >>= n_w;
+  bit_d = ( n_w == BITS_D ) ? 0 : (bit_d >> n_w);
   num_w -= n_w;
 
   u3_noun new_bits = u3nt(u3i_word(num_w), u3i_chub(bit_d), u3k(bays));
@@ -1218,9 +1201,21 @@ _qe_bytestream_byte_bits(u3_noun bits)
   u3_atom num, bit;
   u3_noun bays;
 
-  u3x_mean(bits, {2, &num},
-                 {6, &bit},
-                 {7, &bays});
+  u3_noun rest;
+
+  //  the formula reads num, and takes a whole number of bytes, before
+  //  the rest
+  //
+  u3x_cell(bits, &num, &rest);
+
+  if ( c3n == u3ud(num) ) {
+    return u3m_bail(c3__exit);
+  }
+  if ( 0 == (u3r_byte(0, num) & 0x7) ) {
+    return u3k(bits);
+  }
+
+  u3x_cell(rest, &bit, &bays);
 
   c3_w num_w;
   c3_d bit_d;
