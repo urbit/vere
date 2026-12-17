@@ -189,9 +189,9 @@ _decompress(u3_atom pos, u3_noun octs, int window_bits)
     return u3m_bail(c3__exit);
   }
 
-  u3_noun decompressed_octs = u3nc(strm.total_out, u3i_slab_mint(&sab_u));
-  u3_noun new_pos = pos_w + strm.total_in;
-  u3_noun new_stream = u3nc(u3i_word(new_pos), u3k(octs));
+  u3_noun decompressed_octs = u3nc(u3i_chub(strm.total_out), u3i_slab_mint(&sab_u));
+  c3_d    new_pos_d = (c3_d)pos_w + strm.total_in;
+  u3_noun new_stream = u3nc(u3i_chub(new_pos_d), u3k(octs));
 
   return u3nc(decompressed_octs, new_stream);
 }
