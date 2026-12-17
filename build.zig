@@ -805,6 +805,17 @@ fn buildBinary(
                 .deps = noun_test_deps,
             },
             .{
+                .name = "tls-read-test",
+                .file = "pkg/vere/tls_read_tests.c",
+                .deps = &.{
+                    h2o.artifact("h2o"),
+                    libuv.artifact("libuv"),
+                    openssl.artifact("ssl"),
+                    openssl.artifact("crypto"),
+                },
+                .nix = true,
+            },
+            .{
                 .name = "events-test",
                 .file = "pkg/noun/events_tests.c",
                 .deps = noun_test_deps,
