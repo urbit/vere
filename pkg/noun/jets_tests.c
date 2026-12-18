@@ -2261,6 +2261,40 @@ _test_plot(void)
   return ret_i;
 }
 
+/* _test_float_punt(): the float drivers punt on an atom that isn't a
+**                     rounding mode (the formula decides), and compute
+**                     with one.
+*/
+static c3_i
+_test_float_punt(void)
+{
+  c3_i ret_i = 1;
+  u3_noun (*add_f[4])(u3_noun) = { u3wes_add, u3wet_add, u3wer_add, u3weq_add };
+  const c3_c* nam_c[4] = { "rh", "rs", "rd", "rq" };
+
+  for ( c3_w i_w = 0; i_w < 4; i_w++ ) {
+    //  [bat [[a b] [pay [r pay]]]]: the mode at axis 30
+    //
+    u3_noun bad = u3nt(0, u3nc(0, 0), u3nt(0, c3_s1('x'), 0));
+    u3_noun gud = u3nt(0, u3nc(0, 0), u3nt(0, c3__n, 0));
+    u3_weak pro;
+
+    if ( u3_none != (pro = add_f[i_w](bad)) ) {
+      fprintf(stderr, "test jets: %s add: a bad mode didn't punt\r\n", nam_c[i_w]);
+      u3z(pro);
+      ret_i = 0;
+    }
+    if ( 0 != (pro = add_f[i_w](gud)) ) {
+      fprintf(stderr, "test jets: %s add: 0 + 0 isn't 0\r\n", nam_c[i_w]);
+      ret_i = 0;
+    }
+    u3z(pro);
+    u3z(bad); u3z(gud);
+  }
+
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -2295,6 +2329,11 @@ _test_jets(void)
 
   if ( !_test_plot() ) {
     fprintf(stderr, "test jets: plot: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_float_punt() ) {
+    fprintf(stderr, "test jets: float punt: failed\r\n");
     ret_i = 0;
   }
 

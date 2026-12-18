@@ -35,6 +35,17 @@
     }
   }
 
+  /* _rounding_ok(): [a] is a rounding mode. on another atom a driver
+  **                 punts: the formula exits where it consults the mode,
+  **                 and returns where it doesn't (a zero, infinite or NaN
+  **                 operand), which the driver can't tell beforehand.
+  */
+  static inline c3_t
+  _rounding_ok(u3_atom a)
+  {
+    return (c3__n == a) || (c3__z == a) || (c3__u == a) || (c3__d == a);
+  }
+
   static inline void
   _set_rounding(u3_atom a)
   {
@@ -94,7 +105,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_add(a, b, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_add(a, b, r) : u3_none;
     }
   }
 
@@ -134,7 +147,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_sub(a, b, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_sub(a, b, r) : u3_none;
     }
   }
 
@@ -174,7 +189,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_mul(a, b, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_mul(a, b, r) : u3_none;
     }
   }
 
@@ -214,7 +231,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_div(a, b, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_div(a, b, r) : u3_none;
     }
   }
 
@@ -248,7 +267,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_sqt(a, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_sqt(a, r) : u3_none;
     }
   }
 
@@ -293,7 +314,9 @@
       return u3m_bail(c3__exit);
     }
     else {
-      return u3qeq_fma(a, b, c, u3x_at(30, cor));
+      u3_noun r = u3x_at(30, cor);
+
+      return ( _rounding_ok(r) ) ? u3qeq_fma(a, b, c, r) : u3_none;
     }
   }
 
