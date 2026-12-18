@@ -971,7 +971,8 @@ static const c3_c _text_gen_c[] =
 /* hash: the SHA family, +og's random bits, the Feistel cipher of +ob,
 ** HMAC, BLAKE2b, Keccak and RIPEMD-160, each against its own formula, on
 ** data of up to 290 bytes with lengths that are its own, longer (zeros
-** follow) or shorter (the data is cut).
+** follow) or shorter (the data is cut). HMAC also on blocks of 1020 to
+** 1035 bytes, past a pad of 255 words.
 */
 static const c3_c* _hash_cor_c[] = {
   "tri/shax", "tri/shay", "tri/shas", "tri/shal", "tri/sha/sha1", "tri/og/raw",
@@ -982,14 +983,14 @@ static const c3_c* _hash_cor_c[] = {
 static const c3_c* _hash_ops_c[] = {
   "shax", "shay", "shas", "shal", "sha-1", "raw:og",
   "fein:ob", "fynd:ob", "fynd of fein", "hmac sha-1", "hmac sha-256", "hmac sha-512",
-  "blake2b", "keccak-224", "keccak-256", "keccak-384", "keccak-512", "ripemd-160",
+  "hmac wide block", "blake2b", "keccak-224", "keccak-256", "keccak-384", "keccak-512", "ripemd-160",
   0
 };
 
 static const c3_c* _hash_off_c[] = {
   "tri/shax", "tri/shay", "tri/shas", "tri/shal", "tri/sha/sha1", "tri/og/raw",
   "tri/ob/fein", "tri/ob/fynd", "tri/ob", "hex/hmac", "hex/hmac", "hex/hmac",
-  "hex/blake/blake2b", "hex/kecc/k224", "hex/kecc/k256", "hex/kecc/k384", "hex/kecc/k512", "hex/ripemd",
+  "hex/hmac", "hex/blake/blake2b", "hex/kecc/k224", "hex/kecc/k256", "hex/kecc/k384", "hex/kecc/k512", "hex/ripemd",
   0
 };
 
@@ -1045,6 +1046,7 @@ static const c3_c _hash_gen_c[] =
   "      |.((hmac-sha1l:hmac:crypto ok oa))\n"
   "      |.((hmac-sha256l:hmac:crypto ok oa))\n"
   "      |.((hmac-sha512l:hmac:crypto ok oa))\n"
+  "      |.((hmac:hmac:crypto [sha-256l:sha (add 1.020 (r [s %hb] 16)) 32] ok oa))\n"
   "      |.(?.(slo 0 (blake2b:blake:crypto ba bk w)))\n"
   "      |.(?.(slo 0 (keccak-224:keccak:crypto oa)))\n"
   "      |.(?.(slo 0 (keccak-256:keccak:crypto oa)))\n"

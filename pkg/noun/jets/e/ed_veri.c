@@ -33,6 +33,10 @@
   {
     u3_noun sig, msg, pub;
     u3_noun len, dat;
+
+    //  the formula runs under +mole: a sample of the wrong shape is
+    //  not valid, as a signature that fails is
+    //
     if ( c3n == u3r_mean(cor,
                          {u3x_sam_2, &sig}, {u3x_sam_6, &msg},
                          {u3x_sam_7, &pub}) ||
@@ -41,7 +45,7 @@
          (c3n == u3ud(pub)) ||
          (c3n == u3ud(len)) ||
          (c3n == u3ud(dat)) ) {
-      return u3m_bail(c3__fail);
+      return c3n;
     } else {
       return _cqee_veri_octs(sig, len, dat, pub);
     }

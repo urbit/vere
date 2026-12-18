@@ -2170,6 +2170,50 @@ _test_order(void)
   return ret_i;
 }
 
+/* _po_kick(): a +po driver on a core with sample [a].
+*/
+static u3_noun
+_po_kick(u3_noun (*fun_f)(u3_noun), u3_atom a)
+{
+  u3_noun cor = u3nt(0, u3k(a), 0);
+  u3_noun pro = fun_f(cor);
+
+  u3z(cor);
+  return pro;
+}
+
+/* _test_po_wide(): +ins:po and +ind:po compare all of their atom with
+**                  each syllable: one past three bytes matches none.
+*/
+static c3_i
+_test_po_wide(void)
+{
+  c3_i    ret_i = 1;
+  u3_atom zod   = c3_s3('z', 'o', 'd');
+  u3_atom wid   = u3i_word(zod | ((c3_w)1 << 24));
+  u3_noun hav  = u3nc(0, 0);
+  u3_noun pro;
+
+  if ( c3n == u3r_sing(pro = _po_kick(u3wcp_ind, zod), hav) ) {
+    fprintf(stderr, "test jets: po: ind zod\r\n");
+    ret_i = 0;
+  }
+  u3z(pro); u3z(hav);
+  if ( u3_nul != (pro = _po_kick(u3wcp_ind, wid)) ) {
+    fprintf(stderr, "test jets: po: ind of four bytes matched\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+  if ( u3_nul != (pro = _po_kick(u3wcp_ins, wid)) ) {
+    fprintf(stderr, "test jets: po: ins of four bytes matched\r\n");
+    ret_i = 0;
+  }
+  u3z(pro);
+  u3z(wid);
+
+  return ret_i;
+}
+
 /* _plot_fax_soft(), _plot_met_soft(): +fax:plot and +met:plot under
 **                                     u3m_soft(), on [a b].
 */
@@ -2290,6 +2334,11 @@ _test_jets(void)
   
   if ( !_test_json_en_size() ) {
     fprintf(stderr, "test jets: json_en_size: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_po_wide() ) {
+    fprintf(stderr, "test jets: po wide: failed\r\n");
     ret_i = 0;
   }
 
