@@ -2345,6 +2345,27 @@ _test_bloq_fit(void)
   ret_i &= _bloq_is("rap", u3qc_rap(40, lis), u3k(dat));
   ret_i &= _bloq_is("rep", u3qc_rep(40, 1, lis), u3k(dat));
   {
+    //  an item of more than a word, cut: [0 4] by words, 3 by words,
+    //  [3 3] by bytes, [0 40] by chops, 5 a word an item
+    //
+    c3_d    wid_d[2] = { 0x1122334455667788ULL, 0x99ULL };
+    u3_atom wid = u3i_chubs(2, wid_d);
+    u3_noun lit = u3nt(u3k(wid), 3, u3_nul);
+    u3_noun byt = u3nq(0x11, 0x22, 0x33, u3_nul);
+
+    ret_i &= _bloq_is("rep bits big", u3qc_rep(0, 4, lit), 0x38);
+    ret_i &= _bloq_is("rep bytes", u3qc_rep(3, 1, byt), 0x332211);
+    ret_i &= _bloq_is("rep wide bytes", u3qc_rep(3, 3, lit),
+                      u3i_chub(0x000003667788ULL));
+    ret_i &= _bloq_is("rep chops", u3qc_rep(0, 40, lit),
+                      u3i_chub(0x34455667788ULL));
+    ret_i &= _bloq_is("rep words", u3qc_rep(5, 1, lit),
+                      u3i_chub(0x0000000355667788ULL));
+    u3z(wid);
+    u3z(lit);
+    u3z(byt);
+  }
+  {
     u3_noun can = u3nt(u3nc(1, u3k(dat)), u3nc(3, 0), u3_nul);
     u3_noun hew = u3nc(1, 2);
 
@@ -2371,6 +2392,20 @@ _test_bloq_fit(void)
   //  a count past any list's length
   //
   ret_i &= _bloq_is("scag", u3qb_scag(big, lis), u3k(lis));
+
+  //  +pow: a base of 0 or 1 to any exponent, powers in a chub and past
+  //
+  ret_i &= _bloq_is("ham", u3qc_ham(dat), 32);
+  ret_i &= _bloq_is("ham big", u3qc_ham(big), 1);
+  ret_i &= _bloq_is("ctz", u3qc_ctz(dat), 0);
+  ret_i &= _bloq_is("ctz big", u3qc_ctz(big), 70);
+  ret_i &= _bloq_is("pow 1 big", u3qc_pow(1, big), 1);
+  ret_i &= _bloq_is("pow 0 big", u3qc_pow(0, big), 0);
+  ret_i &= _bloq_is("pow 10 3", u3qc_pow(10, 3), 1000);
+  ret_i &= _bloq_is("pow 3 40", u3qc_pow(3, 40), u3i_chub(12157665459056928801ULL));
+  ret_i &= _bloq_is("pow 2 70", u3qc_pow(2, 70), u3qc_bex(70));
+  ret_i &= _bloq_is("pow 3 41", u3qc_pow(3, 41),
+                    u3ka_mul(3, u3i_chub(12157665459056928801ULL)));
   ret_i &= _bloq_is("slag", u3qb_slag(big, lis), u3_nul);
 
   //  answers the formulas give before they read a cell

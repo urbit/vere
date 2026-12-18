@@ -8,14 +8,19 @@
 u3_atom
 u3qc_ctz(u3_atom a)
 {
-  c3_w wor_w, i_w = 0;
+  c3_w        wor_w, i_w = 0, len_w;
+  const c3_w* buf_w;
 
   if ( 0 == a ) {
     return 0;
   }
 
+  //  in place: a nonzero atom has a nonzero word
+  //
+  buf_w = u3r_word_buffer(&a, &len_w);
+
   do {
-    wor_w = u3r_word(i_w++, a);
+    wor_w = buf_w[i_w++];
   }
   while ( !wor_w );
 

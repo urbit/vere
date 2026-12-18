@@ -133,25 +133,25 @@ u3_noun
 u3qa_mul(u3_atom a,
          u3_atom b)
 {
-#ifndef VERE64
   if ( _(u3a_is_cat(a)) && _(u3a_is_cat(b)) ) {
+#ifndef VERE64
+    //  two direct atoms of 31 bits: a product of 62
+    //
+    return u3i_chub((c3_d)a * (c3_d)b);
 #else
-  c3_g bit_g = c3_bits_chub(a) + c3_bits_chub(b);
-  if (bit_g <= 64) {
+    c3_d c_d;
+
+    if ( !__builtin_mul_overflow((c3_d)a, (c3_d)b, &c_d) ) {
+      return u3i_chub(c_d);
+    }
+    return _mul_mpn(a, b);
 #endif
-    c3_d c = ((c3_d) a) * ((c3_d) b);
-#ifdef VERE64
-    bit_g = bit_g - c3_bits_chub(c);
-    if (1 < bit_g) goto gmp_mul;
-#endif
-    return u3i_chub(c);
   }
   else if ( (0 == a) || (0 == b) ) {
     return 0;
   }
   else {
 #ifdef VERE64
-    gmp_mul:
     return _mul_mpn(a, b);
 #else
     //  one operand direct: a word at a time
