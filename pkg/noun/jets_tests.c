@@ -2209,7 +2209,8 @@ _test_plot_fail(const c3_c* cap_c, u3_noun arg)
 
 /* _test_plot(): lengths that don't fit a word bail, where they wrapped
 **               (writing past +fax's slab, a wrong length from +met);
-**               a measured slice ([%m ~]) at bloq 5.
+**               a measured slice ([%m ~]) at bloq 5; slices of
+**               indirect data.
 */
 static c3_i
 _test_plot(void)
@@ -2256,6 +2257,35 @@ _test_plot(void)
     }
 
     u3z(pla); u3z(met); u3z(fax); u3z(exm); u3z(exf);
+  }
+
+  //  slices ([%c ~], [%m ~]) of indirect data: [8 4] in bytes of
+  //  0xab.0000.0000.0000.0000.0001, as the formula has them
+  //
+  {
+    c3_y    dat_y[11] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xab };
+    u3_atom dat = u3i_bytes(sizeof(dat_y), dat_y);
+    u3_noun plc = u3nl(u3nt(u3nc('c', u3_nul), u3nc(8, 4), u3k(dat)));
+    u3_noun plm = u3nl(u3nt(u3nc('m', u3_nul), u3nc(8, 4), u3k(dat)));
+    u3_noun mec = u3m_soft(0, _plot_met_soft, u3nc(3, u3k(plc)));
+    u3_noun mem = u3m_soft(0, _plot_met_soft, u3nc(3, u3k(plm)));
+    u3_noun fac = u3m_soft(0, _plot_fax_soft, u3nc(3, u3k(plc)));
+    u3_noun fam = u3m_soft(0, _plot_fax_soft, u3nc(3, u3k(plm)));
+    u3_noun xec = u3nt(0, 3, 4);
+    u3_noun xem = u3nt(0, 3, 3);
+    u3_noun xac = u3nq(0, 0xab0000, 3, 4);
+    u3_noun xam = u3nq(0, 0xab0000, 3, 3);
+
+    if (  (c3n == u3r_sing(xec, mec)) || (c3n == u3r_sing(xem, mem))
+       || (c3n == u3r_sing(xac, fac)) || (c3n == u3r_sing(xam, fam)) )
+    {
+      fprintf(stderr, "test jets: plot: slice of indirect data\r\n");
+      ret_i = 0;
+    }
+
+    u3z(dat); u3z(plc); u3z(plm);
+    u3z(mec); u3z(mem); u3z(fac); u3z(fam);
+    u3z(xec); u3z(xem); u3z(xac); u3z(xam);
   }
 
   return ret_i;
