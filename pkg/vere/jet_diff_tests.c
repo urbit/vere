@@ -2761,6 +2761,8 @@ _fuz_noun(u3_noun tem, c3_w dep_w)
 **              knows? [_fuz_cells()] counts down from a limit.
 */
 static c3_d _fuz_cod_d;             //  axes kept for code
+static c3_d _fuz_kon_d;             //  axes kept for tables
+static u3_noun _fuz_kon;            //  the tables (see _fuz_free())
 
 static c3_w
 _fuz_cells(u3_noun non, c3_w lim_w)
@@ -2794,6 +2796,20 @@ _fuz_code(u3_noun non)
     return 1;
   }
   return 0;
+}
+
+/* _fuz_table(): is [non] one of the tables in [_fuz_kon], or a cell of
+**               two of them?
+*/
+static c3_t
+_fuz_table(u3_noun non)
+{
+  for ( u3_noun i = _fuz_kon; u3_nul != i; i = u3t(i) ) {
+    if ( c3y == u3r_sing(non, u3h(i)) ) {
+      return 1;
+    }
+  }
+  return (c3y == u3du(non)) && _fuz_table(u3h(non)) && _fuz_table(u3t(non));
 }
 
 /* _fuz_free(): the data axes of [cor], at location [loc], as a list,
@@ -2840,6 +2856,13 @@ _fuz_free(u3_noun cor, u3_noun loc, u3_atom axe)
        && _fuz_code(sib) )
     {
       _fuz_cod_d++;
+      continue;
+    }
+    //  and the tables a core carries for its arms, which no caller
+    //  changes: +po's syllables, compiled into its drivers
+    //
+    if ( (u3_none != sib) && _fuz_table(sib) ) {
+      _fuz_kon_d++;
       continue;
     }
     axs = u3nc(u3qc_peg(axe, sib_w), axs);
@@ -3171,14 +3194,25 @@ _fuzz(c3_h kel_h)
   if ( (env_c = getenv("JET_DIFF_FUZ_CASE")) ) _fuz_one_d = strtoull(env_c, 0, 10);
   _fuz_pat_c = getenv("JET_DIFF_FUZ_ONLY");
 
+  //  +po's syllable tables, the face sis and dex in its context
+  //
+  {
+    u3_noun tab = _sure("fuzz", "the tables",
+                        _w_wish, u3i_string("=>(po [sis dex])"));
+    _fuz_kon = u3nl(u3k(u3h(tab)), u3k(u3t(tab)));
+    u3z(tab);
+  }
+
   _census(kel_h);
   u3h_walk(_cen_loc_p, _fuz_loc);
 
   fprintf(stderr, "fuzz: %" PRIc3_w " arms, %llu differences, %" PRIc3_w
                   " crashed; %" PRIc3_w " never called, %" PRIc3_w " never "
-                  "with two equal products; %llu axes kept for code\r\n",
+                  "with two equal products; %llu axes kept for code, %llu for "
+                  "tables\r\n",
                   _fuz_arm_w, (unsigned long long)_fuz_bad_d, _fuz_cra_w,
-                  _fuz_unc_w, _fuz_vac_w, (unsigned long long)_fuz_cod_d);
+                  _fuz_unc_w, _fuz_vac_w, (unsigned long long)_fuz_cod_d,
+                  (unsigned long long)_fuz_kon_d);
   return (0 == _fuz_bad_d) && (0 == _fuz_cra_w);
 }
 

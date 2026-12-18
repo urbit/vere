@@ -33,6 +33,12 @@ u3_noun
 u3wdi_tap(u3_noun cor)
 {
   u3_noun a;
+
+  //  the trap's accumulator, ~ as the arm makes it: punt on another
+  //
+  if ( u3_nul != u3x_at(u3x_sam, cor) ) {
+    return u3_none;
+  }
   u3x_mean(cor, {u3x_con_sam, &a});
   return u3qdi_tap(a);
 }
