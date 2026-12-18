@@ -219,45 +219,6 @@
         u3r_fing(u3_noun a,
                  u3_noun b);
 
-      /* u3r_fing_cell():
-      **
-      **   Yes iff `[p q]` and `b` are the same copy of the same noun.
-      */
-        c3_o
-        u3r_fing_cell(u3_noun p,
-                      u3_noun q,
-                      u3_noun b);
-
-      /* u3r_fing_mixt():
-      **
-      **   Yes iff `[p q]` and `b` are the same copy of the same noun.
-      */
-        c3_o
-        u3r_fing_mixt(const c3_c* p_c,
-                      u3_noun     q,
-                      u3_noun     b);
-
-      /* u3r_fing_trel():
-      **
-      **   Yes iff `[p q r]` and `b` are the same copy of the same noun.
-      */
-        c3_o
-        u3r_fing_trel(u3_noun p,
-                      u3_noun q,
-                      u3_noun r,
-                      u3_noun b);
-
-      /* u3r_fing_qual():
-      **
-      **   Yes iff `[p q r s]` and `b` are the same copy of the same noun.
-      */
-        c3_o
-        u3r_fing_qual(u3_noun p,
-                      u3_noun q,
-                      u3_noun r,
-                      u3_noun s,
-                      u3_noun b);
-
       /* u3r_sing_wed(): equality of the nouns in slots [a] and [b],
       **                 unifying the slots when equal: either may be
       **                 rewritten to hold the other's value. each slot
@@ -310,45 +271,6 @@
         c3_o
         u3r_sing_c(const c3_c* a_c,
                    u3_noun     b);
-
-      /* u3r_sing_cell():
-      **
-      **   Yes iff `[p q]` and `b` are the same noun.
-      */
-        c3_o
-        u3r_sing_cell(u3_noun p,
-                      u3_noun q,
-                      u3_noun b);
-
-      /* u3r_sing_mixt():
-      **
-      **   Yes iff `[p q]` and `b` are the same noun.
-      */
-        c3_o
-        u3r_sing_mixt(const c3_c* p_c,
-                      u3_noun     q,
-                      u3_noun     b);
-
-      /* u3r_sing_trel():
-      **
-      **   Yes iff `[p q r]` and `b` are the same noun.
-      */
-        c3_o
-        u3r_sing_trel(u3_noun p,
-                      u3_noun q,
-                      u3_noun r,
-                      u3_noun b);
-
-      /* u3r_sing_qual():
-      **
-      **   Yes iff `[p q r s]` and `b` are the same noun.
-      */
-        c3_o
-        u3r_sing_qual(u3_noun p,
-                      u3_noun q,
-                      u3_noun r,
-                      u3_noun s,
-                      u3_noun b);
 
       /* u3r_nord():
       **
