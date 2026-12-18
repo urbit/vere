@@ -907,7 +907,6 @@ _cj_kick_z(u3_noun cor, u3j_core* cop_u, u3j_harm* ham_u, u3_atom axe)
       u3a_lop(cod_w);
 #endif
       if ( u3_none == pro ) {
-        u3z(cor);
         return pro;
       }
       ham_u->liv = c3n;
