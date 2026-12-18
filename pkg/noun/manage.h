@@ -275,6 +275,12 @@ extern c3_h u3m_Ford_fresh_road_depth_h;
       */
         c3_w
         u3m_pack(void);
+
+    /* u3m_pack_image(): pack the home road into a new image, which
+    **                   becomes the image and the loom. a save.
+    */
+      c3_w
+      u3m_pack_image(void);
         
       /* u3m_sole_try(): canonicalize the noun against the home-road set,
       **                 on any road (on inner roads, junior cells only).

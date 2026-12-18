@@ -208,8 +208,9 @@ skipped; measure-piers/scripts/measure-report-proto.py reads them.
                                             image (its pages when the operation ran),
                                             before and after (home heap pages), dirty
                                             (pages the next save will write), melt,
-                                            reclaim, seek, rewrite, move, ream (ms by
-                                            step; a meld is a melt and a pack), peak
+                                            reclaim, seek, rewrite, move, ream, emit
+                                            (ms by step; a meld is a melt and a pack;
+                                            emit is the write of a new image), peak
                                             (the most the process has had resident,
                                             bytes: since it started, not the operation's)
 
@@ -540,7 +541,8 @@ def main():
             by = o.get("by")
             if by:
                 steps = ", ".join(f"{k} {int(by[k]) / 1000:.1f}" for k in
-                                  ("melt", "reclaim", "seek", "rewrite", "move", "ream")
+                                  ("melt", "reclaim", "seek", "rewrite", "move", "ream",
+                                   "emit")
                                   if by.get(k, "0").isdigit() and int(by[k]))
                 print(f"      image {by.get('image', '?')} pages; heap "
                       f"{by.get('before', '?')} to {by.get('after', '?')} pages; "

@@ -614,7 +614,7 @@ _test_patch_apply_roundtrip(void)
 }
 
 #ifndef U3_OS_windows
-/* _test_pwrite_all(): _ce_pwrite_all() finishes a write that pwrite()
+/* _test_pwrite_all(): u3e_pwrite_all() finishes a write that pwrite()
 **   takes in short pieces and between interruptions, and says why when
 **   a write fails or takes nothing.
 */
@@ -644,7 +644,7 @@ _test_pwrite_all(void)
   _tw_u.max_z = 1000;
   _tw_u.int_w = 3;
 
-  u3_assert( 0 == _ce_pwrite_all(fid_i, buf_y, len_z, _ce_page) );
+  u3_assert( 0 == u3e_pwrite_all(fid_i, buf_y, len_z, _ce_page) );
   u3_assert( _tw_u.cal_w > (len_z / 1000) );
 
   _tw_u.on_t = 0;
@@ -659,7 +659,7 @@ _test_pwrite_all(void)
   _tw_u.lef_z = 5000;
   _tw_u.err_i = ENOSPC;
 
-  err_c = _ce_pwrite_all(fid_i, buf_y, len_z, 0);
+  err_c = u3e_pwrite_all(fid_i, buf_y, len_z, 0);
   u3_assert( err_c && !strcmp(err_c, strerror(ENOSPC)) );
   u3_assert( 2 == _tw_u.cal_w );
 
@@ -670,7 +670,7 @@ _test_pwrite_all(void)
   _tw_u.lim_t = 1;
   _tw_u.lef_z = 5000;
 
-  err_c = _ce_pwrite_all(fid_i, buf_y, len_z, 0);
+  err_c = u3e_pwrite_all(fid_i, buf_y, len_z, 0);
   u3_assert( err_c && !strcmp(err_c, "no progress") );
 
   memset(&_tw_u, 0, sizeof(_tw_u));
