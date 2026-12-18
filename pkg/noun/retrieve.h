@@ -7,6 +7,7 @@
 #include "allocate.h"
 #include "error.h"
 #include "gmp.h"
+#include "manage.h"
 #include "types.h"
 
     /** u3r_*: read without ever crashing.
@@ -454,10 +455,55 @@
       **
       **   For example, (a_y == 3) returns the size in bytes.
       **   NB: (a_y) must be < 37.
+      **
+      **   Inline: most callers pass a constant bloq, which folds its
+      **   arithmetic away.
+      **
+      **   XX: 64 make 64 in 32
       */
-        c3_w
+        static inline c3_w
         u3r_met(c3_y    a_y,
-                u3_atom b);
+                u3_atom b)
+        {
+          c3_w gal_w, daz_w;
+
+          c3_dessert(u3_none != b);
+          c3_dessert(_(u3a_is_atom(b)));
+
+          if ( b == 0 ) {
+            return 0;
+          }
+
+          //  gal_w: words below the top one; daz_w: the top word
+          //
+          if ( _(u3a_is_cat(b)) ) {
+            gal_w = 0;
+            daz_w = b;
+          }
+          else {
+            u3a_atom* b_u = u3a_to_ptr(b);
+
+            gal_w = (b_u->len_w) - 1;
+            daz_w = b_u->buf_w[gal_w];
+          }
+
+          if ( a_y < u3a_word_bits_log ) {
+            c3_y max_y = (1 << a_y) - 1;
+            c3_y gow_y = u3a_word_bits_log - a_y;
+
+            if ( gal_w > ((c3_w_max - (u3a_word_bits + max_y)) >> gow_y) ) {
+              return u3m_bail(c3__fail);
+            }
+
+            return (gal_w << gow_y)
+                 + ((c3_bits_word(daz_w) + max_y) >> a_y);
+          }
+          else {
+            c3_y gow_y = (a_y - u3a_word_bits_log);
+
+            return ((gal_w + 1) + (((c3_w)1 << gow_y) - 1)) >> gow_y;
+          }
+        }
 
       /* u3r_bit():
       **
@@ -742,10 +788,23 @@
       u3r_safe(u3_noun fol, u3_weak* out);
 
       /* u3r_word_buffer(): returns word buffer pointer of atom `*a`
-      ** and the length of the buffer
+      ** and the length of the buffer: a direct atom is one word, 0
+      ** included. Inline: it is a test and two loads.
       */
-      c3_w*
-      u3r_word_buffer(u3_atom* a, c3_w* len_w);
+        static inline c3_w*
+        u3r_word_buffer(u3_atom* a, c3_w* len_w)
+        {
+          if ( _(u3a_is_cat(*a)) ) {
+            *len_w = 1;
+            return a;
+          }
+          else {
+            u3a_atom* pug_u = u3a_to_ptr(*a);
+
+            *len_w = pug_u->len_w;
+            return pug_u->buf_w;
+          }
+        }
 
       /* u3r_comp(): compares two atoms:
       ** returns 1 if a > b, -1 if a < b, 0 if they are equal
