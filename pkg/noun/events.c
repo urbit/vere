@@ -2176,22 +2176,30 @@ u3e_fault(u3_post low_p, u3_post hig_p, u3_post off_p)
   //  paves the loom before u3e_init(), so page zero can fault first.
   //
   if ( gar_w && (pag_w == gar_w) ) {
-    u3e_flaw fal_e = _ce_ward_clip(low_p >> u3a_page, hig_p >> u3a_page);
+    u3e_flaw fal_e;
+    c3_t     str_t = 0;
 
-    if ( u3e_flaw_good != fal_e ) {
-      return fal_e;
+    //  as in u3e_ward(): the move of the guard finishes, or the old
+    //  page stays protected (an alarm isn't masked in this handler)
+    //
+    u3m_hold();
+    fal_e = _ce_ward_clip(low_p >> u3a_page, hig_p >> u3a_page);
+
+    if ( u3e_flaw_good == fal_e ) {
+      if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w)) ) {
+        fal_e = u3e_flaw_sham;
+        str_t = 1;
+      }
+      else if ( _ce_flaw_mprotect(pag_w) ) {
+        fal_e = u3e_flaw_base;
+      }
     }
+    u3m_hold_done();
 
-    if ( !(u3P.dit_d[blk_w] & ((c3_d)1 << bit_w)) ) {
+    if ( str_t ) {
       fprintf(stderr, "loom: strange guard (%"PRIc3_w")\r\n", pag_w);
-      return u3e_flaw_sham;
     }
-
-    if ( _ce_flaw_mprotect(pag_w) ) {
-      return u3e_flaw_base;
-    }
-
-    return u3e_flaw_good;
+    return fal_e;
   }
 #endif
 
@@ -4524,8 +4532,14 @@ u3e_ward(u3_post low_p, u3_post hig_p)
   }
 
   if ( !((pag_w > nop_w) && (pag_w < sop_w)) ) {
+    //  the new guard is posted, then the old one released: a signal in
+    //  between would leave the old page protected, no longer the guard,
+    //  and the next touch of it a fault on a dirty page
+    //
+    u3m_hold();
     u3_assert( !_ce_ward_post(nop_w, sop_w) );
     u3_assert( !_ce_flaw_mprotect(pag_w) );
+    u3m_hold_done();
     u3_assert( u3P.dit_d[pag_w >> u3a_chub_bits_log] & ((c3_d)1 << (pag_w & (u3a_chub_bits-1))) );
   }
 #endif
