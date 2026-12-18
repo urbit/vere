@@ -362,6 +362,14 @@ u3_noun
 u3qg_plot_met(u3_noun a_p, u3_noun b_p)
 {
   c3_g out_g;
+
+  //  an empty list: the formula's +fax gives [0 a.p 0] before it reads
+  //  the bloq
+  //
+  if ( (c3y == u3a_is_atom(a_p)) && (u3_nul == b_p) ) {
+    return u3nc(u3k(a_p), 0);
+  }
+
   c3_w sep_w = _met_pair(NULL, 0, a_p, b_p, &out_g);
 
   return u3nc(out_g, u3i_word(sep_w));
@@ -383,6 +391,13 @@ u3_noun
 u3qg_plot_fax(u3_noun a_p, u3_noun b_p)
 {
   c3_g     out_g;
+
+  //  an empty list: [0 a.p 0], before the formula reads the bloq
+  //
+  if ( (c3y == u3a_is_atom(a_p)) && (u3_nul == b_p) ) {
+    return u3nt(0, u3k(a_p), 0);
+  }
+
   c3_w     sep_w = _met_pair(NULL, 0, a_p, b_p, &out_g);
   u3i_slab sab_u;
 

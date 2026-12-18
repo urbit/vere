@@ -72,14 +72,22 @@
   u3wee_veri(u3_noun cor)
   {
     u3_noun a, b, c;
-    if ( (c3n == u3r_mean(cor,
+    if ( c3n == u3r_mean(cor,
                          {u3x_sam_2, &a}, {u3x_sam_6, &b},
-                         {u3x_sam_7, &c})) ||
-         (c3n == u3ud(a)) ||
-         (c3n == u3ud(b)) ||
-         (c3n == u3ud(c)) ) {
+                         {u3x_sam_7, &c}) ) {
       return u3m_bail(c3__fail);
-    } else {
+    }
+    //  the formula measures the message outside +mole: a cell exits.
+    //  the signature and key go to +veri-octs, under +mole: a cell is
+    //  not valid
+    //
+    else if ( c3n == u3ud(b) ) {
+      return u3m_bail(c3__exit);
+    }
+    else if ( (c3n == u3ud(a)) || (c3n == u3ud(c)) ) {
+      return c3n;
+    }
+    else {
       return _cqee_veri(a, b, c);
     }
   }

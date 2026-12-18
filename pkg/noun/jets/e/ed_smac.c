@@ -63,6 +63,12 @@
     b = u3h(u3t(u3h(u3t(cor))));
     c = u3t(u3t(u3h(u3t(cor))));
 
+    //  the formula multiplies [a] by [b]: by 0, before it reads [b]
+    //
+    if ( (0 == a) && (c3n == u3ud(b)) ) {
+      b = 0;
+    }
+
     if ( (c3n == u3ud(a)) ||
          (c3n == u3ud(b)) ||
          (c3n == u3ud(c)) )

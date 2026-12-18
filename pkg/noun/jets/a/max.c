@@ -23,7 +23,21 @@ u3wa_max(u3_noun cor)
   if (  (c3n == u3ud(b))
      || (c3n == u3ud(a)) )
   {
-    return u3m_bail(c3__fail);
+    //  ?:((gth a b) a b), as !(lte a b): +lth's early answers on a cell
+    //
+    {
+      u3_weak lth;
+
+      if ( c3y == u3r_sing(a, b) ) {
+        return u3k(b);
+      }
+      lth = u3qa_lth_noun(a, b);
+
+      if ( u3_none == lth ) {
+        return u3m_bail(c3__fail);
+      }
+      return u3k( (c3y == lth) ? b : a );
+    }
   }
   else {
     return u3qa_max(a, b);

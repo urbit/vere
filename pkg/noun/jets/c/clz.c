@@ -8,21 +8,26 @@
 u3_atom
 u3qc_clz(u3_atom boq, u3_atom sep, u3_atom a)
 {
-  if ( !_(u3a_is_cat(boq)) || (boq >= u3a_word_bits) ) {
-    return u3m_bail(c3__fail);
+  c3_g boq_g;
+  c3_w sep_w, tot_w;
+
+  //  a span of more bits than a word counts: (2^boq * sep) less the
+  //  bits of [a] cut to it, in atoms, as the formula computes it
+  //
+  if (  (c3n == u3a_is_cat(boq)) || (boq >= u3a_word_bits)
+     || (c3n == u3r_safe_word(sep, &sep_w))
+     || (((sep_w << (c3_g)boq) >> (c3_g)boq) != sep_w) )
+  {
+    u3_atom tot = u3ka_mul(u3qc_bex(boq), u3k(sep));
+    u3_atom cut = u3qc_end(boq, sep, a);
+    c3_w    met_w = u3r_met(0, cut);
+
+    u3z(cut);
+    return u3ka_sub(tot, u3i_word(met_w));
   }
 
-  if ( !_(u3a_is_cat(sep)) ) {
-    return u3m_bail(c3__fail);
-  }
-
-  c3_g boq_g = boq;
-  c3_w sep_w = sep;
-  c3_w tot_w = sep_w << boq_g;
-
-  if ( (tot_w >> boq_g) != sep_w ) {
-    return u3m_bail(c3__fail);
-  }
+  boq_g = boq;
+  tot_w = sep_w << boq_g;
 
   c3_w met_w = u3r_met(0, a);
 

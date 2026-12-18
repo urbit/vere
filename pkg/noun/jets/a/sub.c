@@ -108,6 +108,11 @@ u3wa_sub(u3_noun cor)
   a = u3h(u3h(u3t(cor)));
   b = u3t(u3h(u3t(cor)));
 
+  //  the formula takes a [b] of 0 before it reads [a]: any noun
+  //
+  if ( 0 == b ) {
+    return u3k(a);
+  }
   if ( (c3n == u3ud(b)) ||
        (c3n == u3ud(a)) )
   {

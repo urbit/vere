@@ -372,6 +372,30 @@
         c3_o
         u3r_bite(u3_noun bite, u3_atom* bloq, u3_atom *step);
 
+      /* u3r_bloq_fit(): [bloq] laundered: a bloq [*a_g] of a word or
+      **   less, and the shift [*dif_w] that takes a count of [bloq]s to
+      **   [*a_g]s. A bloq of a word or less is itself, shift 0; a wider
+      **   one is a word's bloq, its shift saturated at a word.
+      */
+        void
+        u3r_bloq_fit(u3_atom bloq, c3_g* a_g, c3_w* dif_w);
+
+      /* u3r_step_fit(): [step], a count of bloqs, as a count of the bloq
+      **   [u3r_bloq_fit()] made, by its shift [dif_w]: saturated at
+      **   u3r_step_max, more bloqs than any atom has.
+      */
+#       define u3r_step_max  (~(c3_w)0)
+
+        c3_w
+        u3r_step_fit(u3_atom step, c3_w dif_w);
+
+      /* u3r_met_fit(): u3r_met() in [a_g], rounded up to whole bloqs of
+      **   the bloq [u3r_bloq_fit()] laundered, by its shift [dif_w]:
+      **   saturated at u3r_step_max.
+      */
+        c3_w
+        u3r_met_fit(c3_g a_g, c3_w dif_w, u3_atom b);
+
       /* u3r_p():
       **
       **   & [0] if [a] is of the form [b *c].

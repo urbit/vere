@@ -2261,6 +2261,171 @@ _test_plot(void)
   return ret_i;
 }
 
+/* _bloq_is(): [pro] is [exp]; both are lost.
+*/
+static c3_i
+_bloq_is(const c3_c* cap_c, u3_noun pro, u3_noun exp)
+{
+  c3_i ret_i = (c3y == u3r_sing(pro, exp));
+
+  if ( !ret_i ) {
+    fprintf(stderr, "test jets: bloq fit: %s: wrong\r\n", cap_c);
+  }
+  u3z(pro);
+  u3z(exp);
+  return ret_i;
+}
+
+/* _test_bloq_fit(): the bit jets on bloqs of a word's width and more,
+**                   whose formulas take them, and the jets that return
+**                   where their formulas return before reading what's
+**                   too big or a cell.
+*/
+static c3_i
+_test_bloq_fit(void)
+{
+  c3_i    ret_i = 1;
+  u3_atom big = u3qc_bex(70);
+  u3_atom dat = u3i_chub(0x123456789abcdefULL);
+  u3_atom one = u3i_word(1);
+  u3_noun lis = u3nt(u3k(dat), 0, u3_nul);
+
+  //  a block of a word's bits or more holds any atom whole
+  //
+  ret_i &= _bloq_is("cut 32", u3qc_cut(32, 0, 1, dat), u3k(dat));
+  ret_i &= _bloq_is("cut big", u3qc_cut(big, 0, 1, dat), u3k(dat));
+  ret_i &= _bloq_is("cut past", u3qc_cut(40, 1, 1, dat), 0);
+  ret_i &= _bloq_is("cut big past", u3qc_cut(big, big, 1, dat), 0);
+  ret_i &= _bloq_is("cut none", u3qc_cut(32, 0, 0, dat), 0);
+  ret_i &= _bloq_is("rsh", u3qc_rsh(32, 1, dat), 0);
+  ret_i &= _bloq_is("rsh 0", u3qc_rsh(big, 0, dat), u3k(dat));
+  ret_i &= _bloq_is("end", u3qc_end(40, 1, dat), u3k(dat));
+  ret_i &= _bloq_is("end 0", u3qc_end(big, 0, dat), 0);
+  ret_i &= _bloq_is("lsh 0", u3qc_lsh(big, big, 0), 0);
+  ret_i &= _bloq_is("lsh none", u3qc_lsh(40, 0, dat), u3k(dat));
+  ret_i &= _bloq_is("met", u3qc_met(32, dat), 1);
+  ret_i &= _bloq_is("met big", u3qc_met(big, dat), 1);
+  ret_i &= _bloq_is("cat", u3qc_cat(40, dat, 0), u3k(dat));
+  ret_i &= _bloq_is("swp", u3qc_swp(40, dat), u3k(dat));
+  ret_i &= _bloq_is("swp bytes", u3qc_swp(3, 0x112233), 0x332211);
+  ret_i &= _bloq_is("swp bits", u3qc_swp(0, 0xd), 0xb);
+  {
+    u3_noun cor = u3nt(0, u3nc(u3nc(1, 2), 0), 0);
+
+    ret_i &= _bloq_is("swp cell 0", u3wc_swp(cor), 0);
+    u3z(cor);
+  }
+  {
+    c3_d    two_d[2] = { 0x2222333344445555ULL, 0x1111ULL };
+    c3_d    owt_d[2] = { 0x1111ULL, 0x2222333344445555ULL };
+    u3_atom two = u3i_chubs(2, two_d);
+
+    ret_i &= _bloq_is("swp blocks", u3qc_swp(6, two), u3i_chubs(2, owt_d));
+    u3z(two);
+  }
+  ret_i &= _bloq_is("rev", u3qc_rev(40, one, dat), u3k(dat));
+  {
+    c3_d    two_d[2] = { 2, 1 };
+    c3_d    owt_d[2] = { 1, 2 };
+    u3_atom two = u3i_chubs(2, two_d);
+    u3_atom ffs = u3i_chub(0x111122223333ULL);
+
+    ret_i &= _bloq_is("rev bytes", u3qc_rev(3, 4, 0x1122), 0x22110000);
+    ret_i &= _bloq_is("rev cut", u3qc_rev(3, 2, 0x112233), 0x3322);
+    ret_i &= _bloq_is("rev bits", u3qc_rev(0, 8, 0xd), 0xb0);
+    ret_i &= _bloq_is("rev pairs", u3qc_rev(1, 5, 0x27), 0x360);
+    ret_i &= _bloq_is("rev halves", u3qc_rev(4, 3, ffs),
+                      u3i_chub(0x333322221111ULL));
+    ret_i &= _bloq_is("rev chubs", u3qc_rev(6, 2, two), u3i_chubs(2, owt_d));
+    ret_i &= _bloq_is("rev none", u3qc_rev(3, 0, ffs), 0);
+    u3z(two);
+    u3z(ffs);
+  }
+  ret_i &= _bloq_is("rip", u3qc_rip(40, 1, dat), u3nc(u3k(dat), u3_nul));
+  ret_i &= _bloq_is("rap", u3qc_rap(40, lis), u3k(dat));
+  ret_i &= _bloq_is("rep", u3qc_rep(40, 1, lis), u3k(dat));
+  {
+    u3_noun can = u3nt(u3nc(1, u3k(dat)), u3nc(3, 0), u3_nul);
+    u3_noun hew = u3nc(1, 2);
+
+    ret_i &= _bloq_is("can", u3qc_can(40, can), u3k(dat));
+    ret_i &= _bloq_is("hew", u3qc_hew(40, 0, dat, hew),
+                      u3nt(u3nc(u3k(dat), 0), 40, 3));
+    u3z(can);
+    u3z(hew);
+  }
+  ret_i &= _bloq_is("clz", u3qc_clz(40, 1, dat),
+                    u3ka_sub(u3qc_bex(40), 57));
+  ret_i &= _bloq_is("fax", u3qg_plot_fax(40, u3_nul), u3nt(0, 40, 0));
+
+  //  +sew: within [e], [e] above the span, a span past any atom, and
+  //  [d] cut to nothing at an offset past any atom
+  //
+  ret_i &= _bloq_is("sew", u3qc_sew(3, 1, 2, 0xaabb, 0x11223344),
+                    0x11aabb44);
+  ret_i &= _bloq_is("sew top", u3qc_sew(3, 1, 1, 0xff, 0x112233), 0x11ff33);
+  ret_i &= _bloq_is("sew wide", u3qc_sew(0, 0, 0x7fffffff, 1, 0), 1);
+  ret_i &= _bloq_is("sew past", u3qc_sew(0, 2, big, 1, 0xff), 0x7);
+  ret_i &= _bloq_is("sew none", u3qc_sew(0, big, 1, 0x100, 0x55), 0x55);
+
+  //  a count past any list's length
+  //
+  ret_i &= _bloq_is("scag", u3qb_scag(big, lis), u3k(lis));
+  ret_i &= _bloq_is("slag", u3qb_slag(big, lis), u3_nul);
+
+  //  answers the formulas give before they read a cell
+  //
+  {
+    u3_noun cel = u3nc(1, 2);
+    u3_noun cor;
+
+#   define _CORE(a, b)  u3nt(0, u3nc(a, b), 0)
+    cor = _CORE(0, u3k(cel));
+    ret_i &= _bloq_is("add", u3wa_add(cor), u3k(cel));
+    u3z(cor);
+    cor = _CORE(u3k(cel), 0);
+    ret_i &= _bloq_is("sub", u3wa_sub(cor), u3k(cel));
+    u3z(cor);
+    cor = _CORE(0, u3k(cel));
+    ret_i &= _bloq_is("mul", u3wa_mul(cor), 0);
+    u3z(cor);
+    cor = _CORE(u3k(cel), u3k(cel));
+    ret_i &= _bloq_is("lth same", u3wa_lth(cor), c3n);
+    u3z(cor);
+    cor = _CORE(0, u3k(cel));
+    ret_i &= _bloq_is("lth 0", u3wa_lth(cor), c3y);
+    u3z(cor);
+    cor = _CORE(u3k(cel), 0);
+    ret_i &= _bloq_is("lth cell", u3wa_lth(cor), c3n);
+    u3z(cor);
+    cor = _CORE(u3k(cel), u3nc(5, 6));
+    ret_i &= _bloq_is("veri", u3wee_veri(cor), c3n);
+    u3z(cor);
+    cor = _CORE(0, u3nc(u3k(cel), 0));
+    ret_i &= _bloq_is("smac", u3wee_smac(cor), 0);
+    u3z(cor);
+    cor = _CORE(u3k(cel), 0);
+    ret_i &= _bloq_is("gte", u3wa_gte(cor), c3y);
+    ret_i &= _bloq_is("gth", u3wa_gth(cor), c3y);
+    ret_i &= _bloq_is("lte", u3wa_lte(cor), c3n);
+    ret_i &= _bloq_is("min", u3wa_min(cor), 0);
+    ret_i &= _bloq_is("max", u3wa_max(cor), u3k(cel));
+    u3z(cor);
+    cor = _CORE(u3k(cel), u3k(cel));
+    ret_i &= _bloq_is("lte same", u3wa_lte(cor), c3y);
+    ret_i &= _bloq_is("gth same", u3wa_gth(cor), c3n);
+    u3z(cor);
+#   undef _CORE
+
+    u3z(cel);
+  }
+
+  u3z(big);
+  u3z(dat);
+  u3z(lis);
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -2375,6 +2540,11 @@ _test_jets(void)
 
   if ( !_test_divide() ) {
     fprintf(stderr, "test jets: divide: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_bloq_fit() ) {
+    fprintf(stderr, "test jets: bloq fit: failed\r\n");
     ret_i = 0;
   }
 

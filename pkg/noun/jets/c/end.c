@@ -10,18 +10,18 @@ u3qc_end(u3_atom a,
          u3_atom b,
          u3_atom c)
 {
-  if ( !_(u3a_is_cat(a)) || (a >= u3a_word_bits) ) {
-    return u3m_bail(c3__fail);
-  }
-  else {
-    c3_g a_g   = a;
-    c3_w len_w = u3r_met(a_g, c);
-    c3_w b_w;
+  {
+    c3_g a_g;
+    c3_w dif_w, len_w, b_w;
+
+    u3r_bloq_fit(a, &a_g, &dif_w);
+    b_w   = u3r_step_fit(b, dif_w);
+    len_w = u3r_met(a_g, c);
 
     //  .len_w fits a word (or u3r_met() bailed): a step that doesn't
-    //  runs past the end of .c. a step that does need not be direct
+    //  (saturated) runs past the end of .c
     //
-    if ( !_(u3r_safe_word(b, &b_w)) || (b_w >= len_w) ) {
+    if ( b_w >= len_w ) {
       return u3k(c);
     }
     else if ( 0 == b_w ) {
