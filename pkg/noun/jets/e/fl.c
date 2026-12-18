@@ -20,11 +20,16 @@
     mpz_t a;
   } ea;
 
+  /* _satom_to_mp(): signed atom [b] into [a_mp]. a direct atom by
+  **                 mpz_init_set_si() only where a long holds it: at 64
+  **                 bits on Windows a long is 32 bits, and a direct atom
+  **                 up to 63 (as u3r_mp()'s _mpz_init_set_word() knows).
+  */
   static void
   _satom_to_mp(mpz_t a_mp,
                u3_atom b)
   {
-    if ( _(u3a_is_cat(b)) ) {
+    if ( _(u3a_is_cat(b)) && (sizeof(long) >= sizeof(c3_ws)) ) {
       c3_ws c = (b + 1) >> 1;
       if ( (b & 1) ) {
         c = -c;
