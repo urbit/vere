@@ -110,6 +110,42 @@ _pour(const c3_y* byt_y, c3_d len_d, c3_d cut_d, u3f_span* spa_u, c3_m* mug_m)
   return u3f_pour_mint(por_u, spa_u, mug_m);
 }
 
+/* _cut(): how many spans a cut is, which doesn't fail.
+*/
+static c3_w
+_cut(const u3f_span* spa_u,
+     c3_w            num_w,
+     c3_d            off_d,
+     c3_d            len_d,
+     u3f_span*       out_u)
+{
+  c3_w cut_w;
+
+  _check( c3y == u3f_cut(spa_u, num_w, off_d, len_d, out_u, &cut_w) );
+  return cut_w;
+}
+
+/* _path(): the path of the file [rut_y] in [dir_c], at [pax_c].
+*/
+static void
+_path(const c3_c* dir_c, const c3_y* rut_y, c3_c* pax_c, size_t len_i)
+{
+  c3_c nam_c[65];
+
+  u3f_name(rut_y, nam_c);
+  snprintf(pax_c, len_i, "%s/%s", dir_c, nam_c);
+}
+
+/* _size(): the length of the file [pax_c], or -1.
+*/
+static c3_ds
+_size(const c3_c* pax_c)
+{
+  struct stat buf_u;
+
+  return ( 0 == stat(pax_c, &buf_u) ) ? (c3_ds)buf_u.st_size : -1;
+}
+
 /* _test_pour(): a pour names its file by its bytes, whatever the pieces.
 */
 static void
@@ -319,8 +355,9 @@ _test_span(void)
   //
   {
     u3f_span out_u[4];
-    c3_w     num_w = u3f_cut(&spa_u, 1, 5000, 20000, out_u);
+    c3_w     num_w;
 
+    _check( c3y == u3f_cut(&spa_u, 1, 5000, 20000, out_u, &num_w) );
     _check( 1 == num_w );
     _check( 5000 == out_u[0].off_d );
     _check( u3f_size(out_u, num_w) <= 20000 );
@@ -334,8 +371,9 @@ _test_span(void)
   //
   {
     u3f_span out_u[4];
-    c3_w     num_w = u3f_cut(&spa_u, 1, 90000, 40000, out_u);
+    c3_w     num_w;
 
+    _check( c3y == u3f_cut(&spa_u, 1, 90000, 40000, out_u, &num_w) );
     _check( 1 == num_w );
     _check( u3f_size(out_u, num_w) <= 10000 );
     _check( u3f_size(out_u, num_w) > 9000 );
@@ -346,9 +384,13 @@ _test_span(void)
   //
   {
     u3f_span out_u[4];
+    c3_w     num_w = 1;
 
-    _check( 0 == u3f_cut(&spa_u, 1, 100000, 50000, out_u) );
-    _check( 0 == u3f_cut(&spa_u, 1, len_d, 10, out_u) );
+    _check( c3y == u3f_cut(&spa_u, 1, 100000, 50000, out_u, &num_w) );
+    _check( 0 == num_w );
+    num_w = 1;
+    _check( c3y == u3f_cut(&spa_u, 1, len_d, 10, out_u, &num_w) );
+    _check( 0 == num_w );
   }
 
   //  a cat: a piece, zeros, a piece
@@ -358,10 +400,10 @@ _test_span(void)
     c3_w     num_w = 0;
     const c3_y* fla_y;
 
-    num_w += u3f_cut(&spa_u, 1, 0, 1000, &cat_u[num_w]);
+    num_w += _cut(&spa_u, 1, 0, 1000, &cat_u[num_w]);
     memset(&cat_u[num_w], 0, sizeof(u3f_span));
     cat_u[num_w++].len_d = 1000 - cat_u[0].len_d + 7777;
-    num_w += u3f_cut(&spa_u, 1, 200000, 100000, &cat_u[num_w]);
+    num_w += _cut(&spa_u, 1, 200000, 100000, &cat_u[num_w]);
     num_w  = u3f_cat(cat_u, num_w);
 
     _check( 3 == num_w );
@@ -404,8 +446,8 @@ _test_span(void)
     u3f_span cat_u[4];
     c3_w     num_w = 0;
 
-    num_w += u3f_cut(&spa_u, 1, 0, 5000, &cat_u[num_w]);
-    num_w += u3f_cut(&spa_u, 1, 5000, 5000, &cat_u[num_w]);
+    num_w += _cut(&spa_u, 1, 0, 5000, &cat_u[num_w]);
+    num_w += _cut(&spa_u, 1, 5000, 5000, &cat_u[num_w]);
     _check( 2 == num_w );
     _check( 1 == u3f_cat(cat_u, num_w) );
     _check( 10000 == cat_u[0].len_d );
@@ -425,7 +467,7 @@ _test_span(void)
     for ( i_w = 0; i_w < (u3f_span_max + 16); i_w++ ) {
       c3_d src_d = (i_w * 6007) % 90000;
       c3_d pec_d = (i_w < 3) ? 80000 : 50 + i_w;
-      c3_w got_w = u3f_cut(&spa_u, 1, src_d, pec_d, &cat_u[num_w]);
+      c3_w got_w = _cut(&spa_u, 1, src_d, pec_d, &cat_u[num_w]);
 
       _check( 1 == got_w );
       memcpy(exp_y + off_d, byt_y + src_d, cat_u[num_w].len_d);
@@ -502,7 +544,7 @@ _test_host(void)
   //
   {
     u3f_span out_u[2];
-    c3_w     num_w = u3f_cut(&spa_u, 1, 1234, 50000, out_u);
+    c3_w     num_w = _cut(&spa_u, 1, 1234, 50000, out_u);
 
     _check( c3y == u3f_save(out_u, num_w, 50000, out_c) );
     fil_u = fopen(out_c, "rb");
@@ -713,6 +755,276 @@ _test_full(void)
 #endif
 }
 
+/* _test_torn(): a kept file that isn't whole, as a crash before its
+**   sync leaves it: it's never read as zeros, and it's replaced when
+**   its bytes are made again.
+*/
+static void
+_test_torn(void)
+{
+  c3_y*    byt_y = _fill(90000, 37);
+  c3_c     pax_c[4096];
+  u3f_span spa_u, spb_u, out_u[2];
+  c3_m     mug_m;
+  c3_w     num_w;
+  c3_y     red_y[16];
+
+  _check( c3y == _pour(byt_y, 90000, 4096, &spa_u, &mug_m) );
+  _check( c3y == u3f_keep(spa_u.rut_y) );
+  _check( c3y == u3f_sync() );
+  u3f_tidy();
+
+  _path(hom_c, spa_u.rut_y, pax_c, sizeof(pax_c));
+  _check( 90000 == _size(pax_c) );
+  chmod(pax_c, 0600);
+  _check( 0 == truncate(pax_c, 40000) );
+
+  fprintf(stderr, "far_tests: expect errors: a file that ends early\r\n");
+
+  //  what's there is read; what isn't is no bytes at all
+  //
+  _check( c3y == u3f_read(&spa_u, 1, 100, 16, red_y) );
+  _check( 0 == memcmp(red_y, byt_y + 100, 16) );
+  _check( c3n == u3f_read(&spa_u, 1, 39990, 16, red_y) );
+  _check( c3n == u3f_read(&spa_u, 1, 80000, 16, red_y) );
+  _check( c3n == u3f_have(&spa_u) );
+  _check( 0 == u3f_mug(&spa_u, 1) );
+  _check( 0 == u3f_map(&spa_u) );
+  _check( c3n == u3f_cut(&spa_u, 1, 0, 90000, out_u, &num_w) );
+  _check( 0 == num_w );
+
+  //  made again, it's whole, at home, and owed a sync
+  //
+  _check( c3y == _pour(byt_y, 90000, 777, &spb_u, &mug_m) );
+  _check( 0 == memcmp(&spa_u, &spb_u, sizeof(spa_u)) );
+  _check( 90000 == _size(pax_c) );
+  _check( 0 == _files(tmp_c) );
+  _check( c3y == u3f_keep(spb_u.rut_y) );
+  _check( c3y == u3f_sync() );
+  _check( c3y == u3f_read(&spa_u, 1, 89990, 10, red_y) );
+  _check( 0 == memcmp(red_y, byt_y + 89990, 10) );
+  _check( mug_m == u3f_mug(&spa_u, 1) );
+
+  //  likewise in an epoch's folder: a link to one that's whole takes
+  //  the place of one that isn't
+  //
+  {
+    c3_c new_c[2048];
+    c3_c nex_c[4096];
+    c3_i fid_i;
+
+    snprintf(new_c, sizeof(new_c), "%s/torn", hos_c);
+    c3_mkdir(new_c, 0700);
+    _path(new_c, spa_u.rut_y, nex_c, sizeof(nex_c));
+
+    fid_i = open(nex_c, O_WRONLY | O_CREAT, 0400);
+    _check( -1 != fid_i );
+    _check( 5 == write(fid_i, "short", 5) );
+    close(fid_i);
+
+    _check( c3y == u3f_link(spa_u.rut_y, hom_c, new_c) );
+    _check( 90000 == _size(nex_c) );
+    _check( 1 == _files(new_c) );
+    u3f_wipe(new_c);
+  }
+
+  c3_free(byt_y);
+  u3f_tidy();
+}
+
+/* _test_owed(): a sync that fails leaves what it was to sync owed.
+*/
+static void
+_test_owed(void)
+{
+  c3_y*    byt_y = _fill(60000, 41);
+  c3_c     pax_c[4096];
+  u3f_span spa_u, spb_u;
+  c3_m     mug_m;
+
+  _check( c3y == _pour(byt_y, 60000, 4096, &spa_u, &mug_m) );
+  _check( c3y == u3f_keep(spa_u.rut_y) );
+
+  _path(hom_c, spa_u.rut_y, pax_c, sizeof(pax_c));
+  chmod(pax_c, 0600);
+  _check( 0 == unlink(pax_c) );
+
+  fprintf(stderr, "far_tests: expect errors: a file to sync is gone\r\n");
+  _check( c3n == u3f_sync() );
+  _check( c3n == u3f_sync() );
+
+  //  there again, it's synced, and nothing is owed
+  //
+  _check( c3y == _pour(byt_y, 60000, 4096, &spb_u, &mug_m) );
+  _check( c3y == u3f_keep(spb_u.rut_y) );
+  _check( c3y == u3f_sync() );
+  _check( 0 == u3f_sync_plan() );
+
+  c3_free(byt_y);
+  u3f_tidy();
+}
+
+#ifndef U3_OS_windows
+static c3_y*  gar_y;                  //  a guarded page
+static size_t gar_i;
+
+static void
+_guard_fault(c3_i sig_i)
+{
+  (void)sig_i;
+  mprotect(gar_y, gar_i, PROT_READ | PROT_WRITE);
+}
+#endif
+
+/* _test_guard(): a read into pages that can't be written until a
+**   handler has seen to them, as the loom's are.
+*/
+static void
+_test_guard(void)
+{
+#ifndef U3_OS_windows
+  c3_y*            byt_y = _fill(100000, 47);
+  struct sigaction new_u, seg_u, bus_u;
+  u3f_span         spa_u;
+  c3_m             mug_m;
+
+  gar_i = 1 << 17;
+  gar_y = mmap(0, gar_i, PROT_READ, MAP_ANON | MAP_PRIVATE, -1, 0);
+  _check( MAP_FAILED != (void*)gar_y );
+
+  memset(&new_u, 0, sizeof(new_u));
+  new_u.sa_handler = _guard_fault;
+  sigaction(SIGSEGV, &new_u, &seg_u);
+  sigaction(SIGBUS, &new_u, &bus_u);
+
+  _check( c3y == _pour(byt_y, 100000, 4096, &spa_u, &mug_m) );
+  _check( c3y == u3f_read(&spa_u, 1, 0, 100000, gar_y) );
+  _check( 0 == memcmp(gar_y, byt_y, 100000) );
+
+  sigaction(SIGSEGV, &seg_u, 0);
+  sigaction(SIGBUS, &bus_u, 0);
+  munmap(gar_y, gar_i);
+  c3_free(byt_y);
+  u3f_tidy();
+#endif
+}
+
+/* _test_take(): a file that's taken is the store's, or is where it was.
+*/
+static void
+_test_take(void)
+{
+  c3_y*    byt_y = _fill(80000, 53);
+  c3_c     pax_c[2048];
+  u3f_span spa_u;
+  c3_m     mug_m;
+  c3_y     red_y[16];
+  FILE*    fil_u;
+
+  snprintf(pax_c, sizeof(pax_c), "%s/take.bin", hos_c);
+
+  //  taken
+  //
+  fil_u = fopen(pax_c, "wb");
+  _check( fil_u && (80000 == fwrite(byt_y, 1, 80000, fil_u)) );
+  if ( fil_u ) fclose(fil_u);
+
+  _check( c3y == u3f_take(pax_c, &spa_u, &mug_m) );
+  _check( -1 == _size(pax_c) );
+  _check( 80000 == spa_u.len_d );
+  _check( mug_m == u3r_mug_bytes(byt_y, 80000) );
+  _check( c3y == u3f_read(&spa_u, 1, 79990, 10, red_y) );
+  _check( 0 == memcmp(red_y, byt_y + 79990, 10) );
+
+  //  taken again, when the store has its bytes: it's gone all the same
+  //
+  fil_u = fopen(pax_c, "wb");
+  _check( fil_u && (80000 == fwrite(byt_y, 1, 80000, fil_u)) );
+  if ( fil_u ) fclose(fil_u);
+
+  _check( c3y == u3f_take(pax_c, &spa_u, &mug_m) );
+  _check( -1 == _size(pax_c) );
+  _check( 1 == _files(tmp_c) );
+
+  //  one of nothing but zeros is no file, and is gone too
+  //
+  memset(red_y, 0, sizeof(red_y));
+  fil_u = fopen(pax_c, "wb");
+  _check( fil_u && (16 == fwrite(red_y, 1, 16, fil_u)) );
+  if ( fil_u ) fclose(fil_u);
+
+  {
+    u3f_span spb_u;
+
+    _check( c3y == u3f_take(pax_c, &spb_u, &mug_m) );
+    _check( 0 == spb_u.len_d );
+    _check( -1 == _size(pax_c) );
+    _check( 1 == _files(tmp_c) );
+  }
+
+#ifndef U3_OS_windows
+  //  with no descriptor to open it by, it can't be taken: it's where
+  //  it was, and whole
+  //
+  {
+    struct rlimit old_u, new_u;
+    c3_i          gap_i[256];
+    c3_w          gap_w = 0;
+    c3_i          top_i = -1, fid_i;
+    u3f_span      spb_u;
+
+    byt_y[5] ^= 0xff;
+    fil_u = fopen(pax_c, "wb");
+    _check( fil_u && (80000 == fwrite(byt_y, 1, 80000, fil_u)) );
+    if ( fil_u ) fclose(fil_u);
+
+    for ( fid_i = 0; fid_i < 256; fid_i++ ) {
+      struct stat buf_u;
+
+      if ( 0 == fstat(fid_i, &buf_u) ) top_i = fid_i;
+    }
+
+    while ( 1 ) {
+      fid_i = open("/dev/null", O_RDONLY);
+
+      if ( (-1 == fid_i) || (fid_i > top_i) ) {
+        if ( -1 != fid_i ) close(fid_i);
+        break;
+      }
+      gap_i[gap_w++] = fid_i;
+    }
+
+    _check( 0 == getrlimit(RLIMIT_NOFILE, &old_u) );
+    new_u = old_u;
+    new_u.rlim_cur = (rlim_t)(top_i + 1);
+    _check( 0 == setrlimit(RLIMIT_NOFILE, &new_u) );
+
+    fprintf(stderr, "far_tests: expect an error: no descriptors\r\n");
+    _check( c3n == u3f_take(pax_c, &spb_u, &mug_m) );
+
+    _check( 0 == setrlimit(RLIMIT_NOFILE, &old_u) );
+
+    while ( gap_w ) {
+      close(gap_i[--gap_w]);
+    }
+
+    _check( 80000 == _size(pax_c) );
+    _check( 1 == _files(tmp_c) );
+
+    fil_u = fopen(pax_c, "rb");
+    _check( fil_u && (16 == fread(red_y, 1, 16, fil_u)) );
+    if ( fil_u ) fclose(fil_u);
+    _check( 0 == memcmp(red_y, byt_y, 16) );
+
+    unlink(pax_c);
+  }
+#endif
+
+  c3_free(byt_y);
+  u3f_tidy();
+  _check( 0 == _files(tmp_c) );
+}
+
 /* main(): run all test cases.
 */
 int
@@ -767,6 +1079,14 @@ main(int argc, char* argv[])
   _test_back();
   fprintf(stderr, "far_tests: %s\r\n", "full");
   _test_full();
+  fprintf(stderr, "far_tests: %s\r\n", "torn");
+  _test_torn();
+  fprintf(stderr, "far_tests: %s\r\n", "owed");
+  _test_owed();
+  fprintf(stderr, "far_tests: %s\r\n", "guard");
+  _test_guard();
+  fprintf(stderr, "far_tests: %s\r\n", "take");
+  _test_take();
 
   //  clean up
   //

@@ -65,9 +65,11 @@
       struct _u3f_work;
       typedef struct _u3f_work u3f_pour;
 
-    /* u3f_debt: files to sync, and the folder they're in.
+    /* u3f_debt: files to sync, and the folder they're in; and the
+    **   debts before it that weren't paid.
     */
       typedef struct _u3f_debt {
+        struct _u3f_debt* nex_u;
         c3_c* dir_c;
         c3_w  num_w;
         c3_c* pax_c[0];
@@ -184,30 +186,36 @@
 
       /* u3f_take(): the host's file [pax_c], which must be on the
       **   store's filesystem, becomes a file of the store: moved, not
-      **   copied.
+      **   copied. if it can't be, or what unwinds a computation ends
+      **   this first, it's at [pax_c] still, less any zeros it ended in.
       */
         c3_o
         u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m);
 
       /* u3f_keep(): the file [rut_y] is to outlast u3f_tidy(): move it
-      **   home, if it isn't there.
+      **   home, if it isn't there. it isn't on disk until u3f_sync(),
+      **   and nothing that is may name it before then: what a crash
+      **   leaves of it is replaced when its bytes are next made.
       */
         c3_o
         u3f_keep(const c3_y* rut_y);
 
-      /* u3f_sync(): what was kept since the last call is on disk.
+      /* u3f_sync(): what was kept since the last call is on disk. if
+      **   it's c3n, all of it is owed still, to the next call.
       */
         c3_o
         u3f_sync(void);
 
-      /* u3f_sync_plan(): what was kept since the last call, as a debt
-      **   to pay with u3f_sync_work(); 0 if nothing was.
+      /* u3f_sync_plan(): what was kept since the last call, and what
+      **   earlier debts left unpaid, as a debt to pay with
+      **   u3f_sync_work(); 0 if there's nothing.
       */
         u3f_debt*
         u3f_sync_plan(void);
 
       /* u3f_sync_work(): the files of [det_u], and their folder's
-      **   entries, are on disk. frees [det_u]. on any thread.
+      **   entries, are on disk. [det_u] is no longer the caller's: if
+      **   it's c3n, the next u3f_sync_plan() has it. on any thread.
       */
         c3_o
         u3f_sync_work(u3f_debt* det_u);
@@ -215,7 +223,8 @@
     /** Reading.
     **/
       /* u3f_read(): [len_d] bytes at [off_d] of the [num_w] spans at
-      **   [spa_u], into [buf_y]. past their end, zeros.
+      **   [spa_u], into [buf_y]. past their end, zeros. c3n if a file
+      **   can't be read, or hasn't the bytes a span says.
       */
         c3_o
         u3f_read(const u3f_span* spa_u,
@@ -334,15 +343,17 @@
         u3f_size(const u3f_span* spa_u, c3_w num_w);
 
       /* u3f_cut(): [len_d] bytes at [off_d] of the spans at [spa_u],
-      **   as at most [num_w] spans at [out_u], trailing zeros off.
-      **   produces their count.
+      **   as at most [num_w] spans at [out_u], trailing zeros off:
+      **   [*cut_w] of them, which is 0 if they're all zeros. c3n if
+      **   their end couldn't be read to find where the zeros start.
       */
-        c3_w
+        c3_o
         u3f_cut(const u3f_span* spa_u,
                 c3_w            num_w,
                 c3_d            off_d,
                 c3_d            len_d,
-                u3f_span*       out_u);
+                u3f_span*       out_u,
+                c3_w*           cut_w);
 
       /* u3f_cat(): the [num_w] spans at [spa_u], which is theirs to
       **   change, as at most u3f_span_max: neighbors of one file are
@@ -355,7 +366,8 @@
     /** Epochs.
     **/
       /* u3f_link(): the file [rut_y] of the folder [old_c] is also in
-      **   [new_c]: linked, or copied if it can't be.
+      **   [new_c]: linked, or copied if it can't be. a copy is whole
+      **   and on disk before it has the name.
       */
         c3_o
         u3f_link(const c3_y* rut_y, const c3_c* old_c, const c3_c* new_c);

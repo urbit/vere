@@ -52,6 +52,7 @@ struct _u3f_work {
   c3_d              ser_d;            //  serial number
   c3_i              fid_i;            //  descriptor, or -1
   c3_c*             pax_c;            //  temporary's path, or 0
+  c3_c*             bak_c;            //  where it goes back to, or 0
   c3_y*             map_y;            //  mapping, or 0
   c3_d              map_d;            //  its length
   c3_o              bad_o;            //  a write failed
@@ -94,8 +95,10 @@ static struct _u3f_work* _far_wok_u;  //  under way, newest first
 static c3_d              _far_ser_d;  //  last serial number
 static _far_temp*        _far_tem_u;  //  named temporaries
 static _far_temp*        _far_owe_u;  //  kept, not yet synced
+static u3f_debt*         _far_bad_u;  //  debts that weren't paid
 static _far_maps*        _far_map_u;  //  maps
 static c3_d              _far_map_d;  //  bytes mapped
+static c3_d              _far_she_d;  //  of them, mapped at the last shed
 static _far_flat*        _far_fla_u;  //  spans made contiguous
 static c3_d              _far_num_d;  //  unnamed temporaries made
 
@@ -310,11 +313,22 @@ _far_work_end(struct _u3f_work* wok_u, c3_o del_o)
     close(wok_u->fid_i);
   }
   if ( wok_u->pax_c ) {
-    if ( c3y == del_o ) {
+    //  a file that was taken (see u3f_take()) and isn't the store's
+    //  after all is its owner's again
+    //
+    if (  (c3y == del_o)
+       && (  !wok_u->bak_c
+          || (0 != c3_rename(wok_u->pax_c, wok_u->bak_c)) ) )
+    {
+      if ( wok_u->bak_c ) {
+        fprintf(stderr, "far: give back %s: %s\r\n",
+                        wok_u->bak_c, strerror(errno));
+      }
       c3_unlink(wok_u->pax_c);
     }
     c3_free(wok_u->pax_c);
   }
+  c3_free(wok_u->bak_c);
   c3_free(wok_u);
 
   u3m_hold_done();
@@ -377,49 +391,95 @@ _far_have(const c3_c* dir_c, const c3_y* rut_y)
   return hav_o;
 }
 
-/* _far_pread(): read all of [len_d] at [off_d], zeros past the end.
+/* _far_size(): c3y if [pax_c] is a file, of [len_d] bytes.
+*/
+static c3_o
+_far_size(const c3_c* pax_c, c3_d* len_d)
+{
+  struct stat buf_u;
+
+  if ( 0 != stat(pax_c, &buf_u) ) {
+    return c3n;
+  }
+  *len_d = (c3_d)buf_u.st_size;
+  return c3y;
+}
+
+/* _far_move(): the file [old_c] is [new_c], in place of any there.
+*/
+static c3_i
+_far_move(const c3_c* old_c, const c3_c* new_c)
+{
+#ifdef U3_OS_windows
+  //  windows renames no file onto one that's there, and removes none
+  //  that's read-only
+  //
+  chmod(new_c, 0600);
+  c3_unlink(new_c);
+#endif
+  return c3_rename(old_c, new_c);
+}
+
+/* _far_pread_some(): read some of [len_d] at [off_d]: as pread().
+*/
+static ssize_t
+_far_pread_some(c3_i fid_i, c3_y* buf_y, c3_d len_d, c3_d off_d)
+{
+  ssize_t ret_i;
+
+  //  no signal moves a thread that's in the kernel and gets it
+  //  anywhere, on windows (see rsignal_post_longjmp()): one that
+  //  comes now is raised when the call is back
+  //
+#ifndef U3_OS_windows
+  u3m_hold();
+  ret_i = pread(fid_i, buf_y, len_d, (off_t)off_d);
+  u3m_hold_done();
+
+  if ( (ret_i >= 0) || (EFAULT != errno) ) {
+    return ret_i;
+  }
+#endif
+
+  //  the kernel writes to no page of the loom that isn't there yet, or
+  //  that's guarded until it's first written to: those are seen to by
+  //  a handler of ours, which a fault in the kernel doesn't reach, and
+  //  the read fails. so the bytes are read to the stack, and copied
+  //  from it. on windows there's no telling why a read failed, and
+  //  every one goes this way
+  //
+  {
+    c3_y bon_y[_far_wind];
+    c3_d now_d = c3_min(len_d, (c3_d)sizeof(bon_y));
+
+    u3m_hold();
+    ret_i = pread(fid_i, bon_y, now_d, (off_t)off_d);
+    u3m_hold_done();
+
+    if ( ret_i > 0 ) {
+      memcpy(buf_y, bon_y, (size_t)ret_i);
+    }
+  }
+  return ret_i;
+}
+
+/* _far_pread(): read all of [len_d] at [off_d]. a file that ends
+**   before them is one that isn't whole: that's a failure, not zeros.
 */
 static c3_o
 _far_pread(c3_i fid_i, c3_y* buf_y, c3_d len_d, c3_d off_d)
 {
   while ( len_d ) {
-    ssize_t ret_i;
-
-    //  no signal moves a thread that's in the kernel and gets it
-    //  anywhere, on windows (see rsignal_post_longjmp()): one that
-    //  comes now is raised when the call is back
-    //
-#ifdef U3_OS_windows
-    //  nor does the kernel write to a page of the loom that isn't there
-    //  yet: those come from a handler of ours, which a fault in the
-    //  kernel doesn't reach, and the read fails. so the bytes are read
-    //  to the stack, and copied from it
-    //
-    {
-      c3_y bon_y[_far_wind];
-      c3_d now_d = c3_min(len_d, (c3_d)sizeof(bon_y));
-
-      u3m_hold();
-      ret_i = pread(fid_i, bon_y, now_d, (off_t)off_d);
-      u3m_hold_done();
-
-      if ( ret_i > 0 ) {
-        memcpy(buf_y, bon_y, (size_t)ret_i);
-      }
-    }
-#else
-    u3m_hold();
-    ret_i = pread(fid_i, buf_y, len_d, (off_t)off_d);
-    u3m_hold_done();
-#endif
+    ssize_t ret_i = _far_pread_some(fid_i, buf_y, len_d, off_d);
 
     if ( ret_i < 0 ) {
       if ( EINTR == errno ) continue;
       return c3n;
     }
     if ( 0 == ret_i ) {
-      memset(buf_y, 0, len_d);
-      return c3y;
+      fprintf(stderr, "far: read: file ends at %" PRIu64 "\r\n", off_d);
+      errno = EIO;
+      return c3n;
     }
     buf_y += ret_i;
     off_d += (c3_d)ret_i;
@@ -451,6 +511,74 @@ _far_pwrite(c3_i fid_i, const c3_y* buf_y, c3_d len_d, c3_d off_d)
     len_d -= (c3_d)ret_i;
   }
   return c3y;
+}
+
+/* _far_copy(): the bytes of [old_c] are the file [new_c], on disk:
+**   written beside it, and renamed, so [new_c] is never part of them.
+*/
+static c3_o
+_far_copy(const c3_c* old_c, const c3_c* new_c)
+{
+  c3_y   buf_y[_far_wind];
+  size_t len_i = strlen(new_c) + 32;
+  c3_c*  mid_c = c3_malloc(len_i);
+  c3_d   off_d = 0;
+  c3_o   ret_o = c3y;
+  c3_i   old_i, mid_i;
+
+  snprintf(mid_c, len_i, "%s.%d", new_c, (c3_i)getpid());
+
+  u3m_hold();
+
+  chmod(mid_c, 0600);
+  c3_unlink(mid_c);
+  old_i = c3_open(old_c, O_RDONLY | O_CLOEXEC);
+  mid_i = c3_open(mid_c, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+
+  if ( (-1 == old_i) || (-1 == mid_i) ) {
+    ret_o = c3n;
+  }
+
+  while ( c3y == ret_o ) {
+    ssize_t ret_i = pread(old_i, buf_y, sizeof(buf_y), (off_t)off_d);
+
+    if ( ret_i < 0 ) {
+      if ( EINTR == errno ) continue;
+      ret_o = c3n;
+    }
+    else if ( 0 == ret_i ) {
+      break;
+    }
+    else {
+      ret_o  = _far_pwrite(mid_i, buf_y, (c3_d)ret_i, off_d);
+      off_d += (c3_d)ret_i;
+    }
+  }
+
+  if ( (c3y == ret_o) && (0 != c3_sync(mid_i)) ) {
+    ret_o = c3n;
+  }
+  if ( -1 != old_i ) close(old_i);
+  if ( -1 != mid_i ) close(mid_i);
+
+  if ( c3y == ret_o ) {
+    chmod(mid_c, 0400);
+
+    if ( 0 != _far_move(mid_c, new_c) ) {
+      ret_o = c3n;
+    }
+  }
+  if ( c3n == ret_o ) {
+    c3_i err_i = errno;
+
+    chmod(mid_c, 0600);
+    c3_unlink(mid_c);
+    errno = err_i;
+  }
+
+  u3m_hold_done();
+  c3_free(mid_c);
+  return ret_o;
 }
 
 /* _far_temp_path(): a new path among the temporaries. caller frees.
@@ -504,12 +632,20 @@ _far_temp_del(_far_temp** lis_u, const c3_y* rut_y)
 }
 
 /* _far_name_it(): the finished temporary of [wok_u] takes the name
-**   [rut_y], unless a file has it, and [wok_u] ends.
+**   [rut_y], unless a file of its length has it, and [wok_u] ends.
+**
+**   a file at home of that name and another length is what a crash
+**   left of one that was kept and not yet synced (see u3f_keep()):
+**   nothing durable names it, and this one takes its place.
 */
 static c3_o
 _far_name_it(struct _u3f_work* wok_u, const c3_y* rut_y)
 {
-  c3_o ret_o = c3y;
+  c3_c* hom_c = _far_dir_c ? _far_path(_far_dir_c, rut_y) : 0;
+  c3_c* tmp_c = _far_path(_far_tmp_c, rut_y);
+  c3_o  hom_o = c3n;                  //  it goes home
+  c3_o  ret_o = c3y;
+  c3_d  new_d, old_d;
 
   u3m_hold();
 
@@ -520,28 +656,55 @@ _far_name_it(struct _u3f_work* wok_u, const c3_y* rut_y)
     wok_u->fid_i = -1;
   }
 
-  if (  (_far_dir_c && (c3y == _far_have(_far_dir_c, rut_y)))
-     || (c3y == _far_have(_far_tmp_c, rut_y)) )
-  {
-    c3_unlink(wok_u->pax_c);
+  if ( c3n == _far_size(wok_u->pax_c, &new_d) ) {
+    fprintf(stderr, "far: name %s: %s\r\n", wok_u->pax_c, strerror(errno));
+    ret_o = c3n;
   }
   else {
-    c3_c* pax_c = _far_path(_far_tmp_c, rut_y);
+    c3_o hav_o = c3n;                 //  the store has these bytes
 
-    chmod(wok_u->pax_c, 0400);
+    if ( hom_c && (c3y == _far_size(hom_c, &old_d)) ) {
+      hav_o = __( old_d == new_d );
+      hom_o = __( old_d != new_d );
+    }
+    else if ( (c3y == _far_size(tmp_c, &old_d)) && (old_d == new_d) ) {
+      hav_o = c3y;
+    }
 
-    if ( 0 != c3_rename(wok_u->pax_c, pax_c) ) {
-      fprintf(stderr, "far: name %s: %s\r\n", pax_c, strerror(errno));
+    if ( c3y == hav_o ) {
+      //  and the file they were in isn't to go back to where it came
+      //  from (see u3f_take())
+      //
+      c3_free(wok_u->bak_c);
+      wok_u->bak_c = 0;
       c3_unlink(wok_u->pax_c);
-      ret_o = c3n;
     }
     else {
-      _far_temp_add(&_far_tem_u, rut_y);
+      const c3_c* pax_c = _(hom_o) ? hom_c : tmp_c;
+
+      chmod(wok_u->pax_c, 0400);
+
+      if ( 0 != _far_move(wok_u->pax_c, pax_c) ) {
+        fprintf(stderr, "far: name %s: %s\r\n", pax_c, strerror(errno));
+        ret_o = c3n;
+      }
+      else if ( c3y == hom_o ) {
+        fprintf(stderr, "far: %s was %" PRIu64 " bytes of %" PRIu64
+                        ": replaced\r\n", hom_c, old_d, new_d);
+        _far_temp_add(&_far_owe_u, rut_y);
+      }
+      else {
+        _far_temp_add(&_far_tem_u, rut_y);
+      }
     }
-    c3_free(pax_c);
   }
 
-  _far_work_end(wok_u, c3n);
+  c3_free(hom_c);
+  c3_free(tmp_c);
+
+  //  a failure gives the file up
+  //
+  _far_work_end(wok_u, (c3y == ret_o) ? c3n : c3y);
   u3m_hold_done();
 
   return ret_o;
@@ -657,6 +820,7 @@ u3f_tidy(void)
     c3_free(map_u);
   }
   _far_map_d = 0;
+  _far_she_d = 0;
 
   while ( _far_fla_u ) {
     _far_flat* fla_u = _far_fla_u;
@@ -912,6 +1076,8 @@ u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m)
 
   if ( !por_u->len_d ) {
     *mug_m = 0;
+    c3_free(por_u->bak_c);
+    por_u->bak_c = 0;
     _far_work_end(por_u, c3y);
     return c3y;
   }
@@ -1312,7 +1478,12 @@ u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
   u3m_hold();
   wok_u->pax_c = _far_temp_path();
 
+  //  from here until it has its name, whatever gives the file up, a
+  //  failure or what unwinds a computation (see u3f_back()), moves it
+  //  back to [pax_c]
+  //
   if ( 0 == c3_rename(pax_c, wok_u->pax_c) ) {
+    wok_u->bak_c = strdup(pax_c);
     chmod(wok_u->pax_c, 0600);
     wok_u->fid_i = c3_open(wok_u->pax_c, O_RDWR | O_CLOEXEC);
   }
@@ -1320,7 +1491,7 @@ u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
 
   if ( -1 == wok_u->fid_i ) {
     fprintf(stderr, "far: take %s: %s\r\n", pax_c, strerror(errno));
-    _far_work_end(wok_u, c3n);
+    _far_work_end(wok_u, wok_u->bak_c ? c3y : c3n);
     return c3n;
   }
   return _far_work_hash(wok_u, spa_u, mug_m);
@@ -1340,35 +1511,50 @@ u3f_keep(const c3_y* rut_y)
     //
     _far_temp_del(&_far_tem_u, rut_y);
   }
-  else if ( c3y == _far_have(_far_dir_c, rut_y) ) {
-    c3_c* tmp_c = _far_path(_far_tmp_c, rut_y);
-
-    //  XX windows: a temporary that's mapped stays until u3f_tidy()
-    //
-    if ( 0 == c3_unlink(tmp_c) ) {
-      _far_temp_del(&_far_tem_u, rut_y);
-    }
-    c3_free(tmp_c);
-  }
   else {
     c3_c* tmp_c = _far_path(_far_tmp_c, rut_y);
     c3_c* pax_c = _far_path(_far_dir_c, rut_y);
+    c3_d  tmp_d, hom_d;
+    c3_o  tmp_o = _far_size(tmp_c, &tmp_d);
+    c3_o  hom_o = _far_size(pax_c, &hom_d);
 
-    if ( 0 == c3_rename(tmp_c, pax_c) ) {
-      _far_temp_del(&_far_tem_u, rut_y);
-      _far_temp_add(&_far_owe_u, rut_y);
-    }
-    //  windows renames no file that's mapped: it gets a second name, or
-    //  a copy, and the temporary stays until u3f_tidy()
-    //
-    else if (  (0 == c3_link(tmp_c, pax_c))
-            || (c3y == _far_clone(tmp_c, pax_c)) )
-    {
-      _far_temp_add(&_far_owe_u, rut_y);
+    if ( (c3y == hom_o) && ((c3n == tmp_o) || (tmp_d == hom_d)) ) {
+      //  it's home already
+      //
+      //  XX windows: a temporary that's mapped stays until u3f_tidy()
+      //
+      if ( (c3y == tmp_o) && (0 == c3_unlink(tmp_c)) ) {
+        _far_temp_del(&_far_tem_u, rut_y);
+      }
     }
     else {
-      fprintf(stderr, "far: keep %s: %s\r\n", pax_c, strerror(errno));
-      ret_o = c3n;
+      //  what's home is of another length: see _far_name_it()
+      //
+      if ( c3y == hom_o ) {
+        chmod(pax_c, 0600);
+        c3_unlink(pax_c);
+      }
+
+      if ( 0 == c3_rename(tmp_c, pax_c) ) {
+        _far_temp_del(&_far_tem_u, rut_y);
+        _far_temp_add(&_far_owe_u, rut_y);
+      }
+      //  windows renames no file that's mapped, and no filesystem one
+      //  that's on another: it gets a second name, or a copy, and the
+      //  temporary stays until u3f_tidy()
+      //
+      //  XX a copy this long holds signals this long
+      //
+      else if (  (0 == c3_link(tmp_c, pax_c))
+              || (c3y == _far_clone(tmp_c, pax_c))
+              || (c3y == _far_copy(tmp_c, pax_c)) )
+      {
+        _far_temp_add(&_far_owe_u, rut_y);
+      }
+      else {
+        fprintf(stderr, "far: keep %s: %s\r\n", pax_c, strerror(errno));
+        ret_o = c3n;
+      }
     }
     c3_free(pax_c);
     c3_free(tmp_c);
@@ -1425,18 +1611,20 @@ u3f_have(const u3f_span* spa_u)
   return hav_o;
 }
 
-/* u3f_sync_plan(): what was kept since the last call, as a debt to
-**   pay with u3f_sync_work(); 0 if nothing was.
+/* u3f_sync_plan(): what was kept since the last call, and what
+**   earlier calls' debts left unpaid, as a debt to pay with
+**   u3f_sync_work(); 0 if there's nothing.
 */
 u3f_debt*
 u3f_sync_plan(void)
 {
-  u3f_debt* det_u;
+  u3f_debt*  bad_u = __atomic_exchange_n(&_far_bad_u, 0, __ATOMIC_SEQ_CST);
+  u3f_debt*  det_u;
   _far_temp* tem_u;
   c3_w       num_w = 0;
 
   if ( !_far_owe_u ) {
-    return 0;
+    return bad_u;
   }
 
   u3m_hold();
@@ -1446,6 +1634,7 @@ u3f_sync_plan(void)
   }
 
   det_u = c3_malloc(sizeof(*det_u) + (num_w * sizeof(c3_c*)));
+  det_u->nex_u = bad_u;
   det_u->dir_c = strdup(_far_dir_c);
   det_u->num_w = 0;
 
@@ -1460,11 +1649,11 @@ u3f_sync_plan(void)
   return det_u;
 }
 
-/* u3f_sync_work(): the files of [det_u], and their folder's entries,
-**   are on disk. frees [det_u]. on any thread.
+/* _far_sync_debt(): the files of the one debt [det_u], and their
+**   folder's entries, are on disk.
 */
-c3_o
-u3f_sync_work(u3f_debt* det_u)
+static c3_o
+_far_sync_debt(const u3f_debt* det_u)
 {
   c3_o ret_o = c3y;
   c3_w i_w;
@@ -1491,17 +1680,59 @@ u3f_sync_work(u3f_debt* det_u)
     if ( -1 != fid_i ) {
       close(fid_i);
     }
-    c3_free(det_u->pax_c[i_w]);
   }
 
   if ( c3n == _far_sync_dir(det_u->dir_c) ) {
     fprintf(stderr, "far: sync %s: %s\r\n", det_u->dir_c, strerror(errno));
     ret_o = c3n;
   }
-
-  c3_free(det_u->dir_c);
-  c3_free(det_u);
   return ret_o;
+}
+
+/* u3f_sync_work(): the files of [det_u], and their folder's entries,
+**   are on disk. on any thread. [det_u] is no longer the caller's: if
+**   any of it failed, all of it is owed still, and the next
+**   u3f_sync_plan() has it.
+*/
+c3_o
+u3f_sync_work(u3f_debt* det_u)
+{
+  u3f_debt* one_u;
+  u3f_debt* las_u = det_u;
+  c3_o      ret_o = c3y;
+
+  for ( one_u = det_u; one_u; one_u = one_u->nex_u ) {
+    if ( c3n == _far_sync_debt(one_u) ) {
+      ret_o = c3n;
+    }
+    las_u = one_u;
+  }
+
+  if ( c3n == ret_o ) {
+    u3f_debt* old_u = __atomic_load_n(&_far_bad_u, __ATOMIC_SEQ_CST);
+
+    do {
+      las_u->nex_u = old_u;
+    }
+    while ( !__atomic_compare_exchange_n(&_far_bad_u, &old_u, det_u, 0,
+                                         __ATOMIC_SEQ_CST,
+                                         __ATOMIC_SEQ_CST) );
+    return c3n;
+  }
+
+  while ( det_u ) {
+    c3_w i_w;
+
+    one_u = det_u;
+    det_u = one_u->nex_u;
+
+    for ( i_w = 0; i_w < one_u->num_w; i_w++ ) {
+      c3_free(one_u->pax_c[i_w]);
+    }
+    c3_free(one_u->dir_c);
+    c3_free(one_u);
+  }
+  return c3y;
 }
 
 /* u3f_sync(): what was kept since the last call is on disk.
@@ -1675,14 +1906,16 @@ u3f_shed(void)
     madvise(map_u->map_y, map_u->len_d, MADV_DONTNEED);
   }
 #endif
+  _far_she_d = _far_map_d;
 }
 
-/* _far_maps_shed(): past the budget, let the maps' pages go.
+/* _far_maps_shed(): let the maps' pages go, each time the budget has
+**   been mapped again.
 */
 static void
 _far_maps_shed(void)
 {
-  if ( _far_map_d > _far_shed ) {
+  if ( (_far_map_d - _far_she_d) > _far_shed ) {
     u3f_shed();
   }
 }
@@ -2094,17 +2327,21 @@ u3f_sing(const u3f_span* spa_u, c3_w num_w,
 /** Spans.
 **/
 
-/* u3f_cut(): [len_d] bytes at [off_d] of the spans, trailing zeros off.
+/* u3f_cut(): [len_d] bytes at [off_d] of the spans, trailing zeros
+**   off: [*cut_w] spans at [out_u]. c3n if their end couldn't be read.
 */
-c3_w
+c3_o
 u3f_cut(const u3f_span* spa_u,
         c3_w            num_w,
         c3_d            off_d,
         c3_d            len_d,
-        u3f_span*       out_u)
+        u3f_span*       out_u,
+        c3_w*           cut_w)
 {
   c3_w out_w = 0;
   c3_w i_w;
+
+  *cut_w = 0;
 
   for ( i_w = 0; (i_w < num_w) && len_d; i_w++ ) {
     c3_d spa_d = spa_u[i_w].len_d;
@@ -2142,7 +2379,7 @@ u3f_cut(const u3f_span* spa_u,
       c3_d zer_d;
 
       if ( c3n == u3f_read(las_u, 1, las_u->len_d - now_d, now_d, buf_y) ) {
-        return 0;
+        return c3n;
       }
 
       zer_d = _far_tail(buf_y, now_d);
@@ -2157,7 +2394,8 @@ u3f_cut(const u3f_span* spa_u,
     }
   }
 
-  return out_w;
+  *cut_w = out_w;
+  return c3y;
 }
 
 /* u3f_cat(): the spans at [spa_u] as at most u3f_span_max.
@@ -2300,46 +2538,34 @@ u3f_link_all(const c3_c* old_c, const c3_c* new_c)
 c3_o
 u3f_link(const c3_y* rut_y, const c3_c* old_c, const c3_c* new_c)
 {
-  c3_y  buf_y[_far_wind];
   c3_c* old_pax_c = _far_path(old_c, rut_y);
   c3_c* new_pax_c = _far_path(new_c, rut_y);
   c3_o  ret_o     = c3y;
 
-  if ( (0 != c3_link(old_pax_c, new_pax_c)) && (EEXIST != errno) ) {
-    c3_i old_i = c3_open(old_pax_c, O_RDONLY | O_CLOEXEC);
-    c3_i new_i = c3_open(new_pax_c,
-                         O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0400);
-    c3_d off_d = 0;
+  if ( 0 != c3_link(old_pax_c, new_pax_c) ) {
+    c3_o hav_o = __( EEXIST == errno );
+    c3_d old_d, new_d;
 
-    if ( (-1 == old_i) || (-1 == new_i) ) {
-      ret_o = c3n;
-    }
+    //  one that's there, and as long, is it. one that isn't as long is
+    //  what a crash left of a copy, or of the file (see
+    //  _far_name_it()), and goes
+    //
+    if (  (c3n == hav_o)
+       || (c3n == _far_size(old_pax_c, &old_d))
+       || (c3n == _far_size(new_pax_c, &new_d))
+       || (old_d != new_d) )
+    {
+      if ( c3y == hav_o ) {
+        chmod(new_pax_c, 0600);
+        c3_unlink(new_pax_c);
+      }
 
-    while ( c3y == ret_o ) {
-      ssize_t ret_i = pread(old_i, buf_y, sizeof(buf_y), (off_t)off_d);
-
-      if ( ret_i < 0 ) {
-        if ( EINTR == errno ) continue;
+      if (  (0 != c3_link(old_pax_c, new_pax_c))
+         && (c3n == _far_copy(old_pax_c, new_pax_c)) )
+      {
+        fprintf(stderr, "far: link %s: %s\r\n", new_pax_c, strerror(errno));
         ret_o = c3n;
       }
-      else if ( 0 == ret_i ) {
-        break;
-      }
-      else {
-        ret_o  = _far_pwrite(new_i, buf_y, (c3_d)ret_i, off_d);
-        off_d += (c3_d)ret_i;
-      }
-    }
-
-    if ( (c3y == ret_o) && (0 != c3_sync(new_i)) ) {
-      ret_o = c3n;
-    }
-    if ( -1 != old_i ) close(old_i);
-    if ( -1 != new_i ) close(new_i);
-
-    if ( c3n == ret_o ) {
-      fprintf(stderr, "far: link %s: %s\r\n", new_pax_c, strerror(errno));
-      c3_unlink(new_pax_c);
     }
   }
 
