@@ -487,12 +487,7 @@ u3i_bytes(c3_w        a_w,
     u3i_slab_bare(&sab_u, 3, a_w);
 
     u3t_on(mal_o);
-    {
-      //  zero-initialize last word
-      //
-      sab_u.buf_w[sab_u.len_w - 1] = 0;
-      memcpy(sab_u.buf_y, b_y, a_w);
-    }
+    memcpy(sab_u.buf_y, b_y, a_w);
     u3t_off(mal_o);
 
     return u3i_slab_moot_bytes(&sab_u);
