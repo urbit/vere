@@ -20,11 +20,16 @@
     mpz_t a;
   } ea;
 
+  /* _satom_to_mp(): signed atom [b] into [a_mp]. a direct atom by
+  **                 mpz_init_set_si() only where a long holds it: at 64
+  **                 bits on Windows a long is 32 bits, and a direct atom
+  **                 up to 63 (as u3r_mp()'s _mpz_init_set_word() knows).
+  */
   static void
   _satom_to_mp(mpz_t a_mp,
                u3_atom b)
   {
-    if ( _(u3a_is_cat(b)) ) {
+    if ( _(u3a_is_cat(b)) && (sizeof(long) >= sizeof(c3_ws)) ) {
       c3_ws c = (b + 1) >> 1;
       if ( (b & 1) ) {
         c = -c;
@@ -65,7 +70,16 @@
     }
   }
 
-  static void
+  /* _noun_to_flOptions(): options [b] into [a]; c3n where the jet
+  **                       punts: a precision below 2, where +lug and
+  **                       +drg go on (or +drg exits, at 0, in its
+  **                       (dec prc)). a precision past a word bails
+  **                       %fail: the formulas' shifts by it can't be
+  **                       made. the rounding mode isn't read here, and
+  **                       the denormal mode only compared, so either may
+  **                       be any atom.
+  */
+  static c3_o
   _noun_to_flOptions(flOptions* a,
                      u3_noun    b)
   {
@@ -78,35 +92,29 @@
     u3r_mp(i, f);
     if ( !mpz_fits_uint_p(i) ) {
       mpz_clear(i);
-      u3m_bail(c3__exit);
+      u3m_bail(c3__fail);
     }
     a->precision = mpz_get_ui(i);
     mpz_clear(i);
 
-    if ( a->precision < 2 ) u3m_bail(c3__exit);
+    if ( a->precision < 2 ) return c3n;
 
     _satom_to_mp(a->minExp, g);
     u3r_mp(a->expWidth, h);
 
-    if ( !(_(u3a_is_cat(d)) && _(u3a_is_cat(e))) ) {
-      mpz_clear(a->minExp);
-      mpz_clear(a->expWidth);
-      u3m_bail(c3__exit);
-    }
-    a->rMode = d;
-    a->eMode = e;
+    a->rMode = _(u3a_is_cat(d)) ? d : 0;
+    a->eMode = _(u3a_is_cat(e)) ? e : 0;
+    return c3y;
   }
 
+  /* _noun_to_ea(): [e=@s a=@u] [b] into [a]; the exponent of any size.
+  */
   static void
   _noun_to_ea(ea*     a,
               u3_noun b)
   {
     u3_atom c, d;
     u3x_cell(b, &c, &d);
-
-    if ( !(_(u3a_is_cat(c))) ) {
-      u3m_bail(c3__exit);
-    }
 
     _satom_to_mp(a->e, c);
     u3r_mp(a->a, d);
@@ -158,8 +166,28 @@
     mpz_t v, g, h;
     ea c;
     flOptions d;
+
+    //  a sticky bit that isn't a loobean: the formula exits at its first
+    //  use, ahead of anything that could fail but a zero significand,
+    //  which exits as well
+    //
+    if ( (c3y != j) && (c3n != j) ) {
+      return u3m_bail(c3__exit);
+    }
+    //  a mode not of the seven falls through the formula's ?-s to their
+    //  last cases, which differ (%na, then %nt): the formula decides
+    //
+    switch ( i ) {
+      default: return u3_none;
+      case c3__fl: case c3__ce: case c3__sm: case c3__lg:
+      case c3__ne: case c3__nt: case c3__na: break;
+    }
+
     _noun_to_ea(&c, a);
-    _noun_to_flOptions(&d, b);
+    if ( c3n == _noun_to_flOptions(&d, b) ) {
+      mpz_clear(c.a); mpz_clear(c.e);
+      return u3_none;
+    }
     if ( mpz_sgn(c.a) == 0 ) {
       mpz_clear(d.minExp); mpz_clear(d.expWidth);
       mpz_clear(c.a); mpz_clear(c.e);
@@ -177,13 +205,12 @@
     if ( (d.eMode != c3__i) &&
          (mpz_cmp(c.e, d.minExp) < 0) ) {
       mpz_sub(g, d.minExp, c.e);
-      if ( !mpz_fits_uint_p(g) ) {
-        mpz_clear(g);
-        mpz_clear(d.minExp); mpz_clear(d.expWidth);
-        mpz_clear(c.a); mpz_clear(c.e);
-        return u3m_bail(c3__exit);
-      }
-      q = mpz_get_ui(g);
+      //  a shift past the significand's width shifts it out whole, and
+      //  what is shifted out is below half of 2^q (the formula's
+      //  (bex (dec q))) for every such q: one past the width answers
+      //  for all of them
+      //
+      q = ( 0 < mpz_cmp_ui(g, m + 1) ) ? (c3_w)(m + 1) : (c3_w)mpz_get_ui(g);
     }
     q = c3_max(f, q);
     mpz_init(v);
@@ -349,17 +376,23 @@
     ea c;
     flOptions d;
     _noun_to_ea(&c, a);
-    _noun_to_flOptions(&d, b);
+    if ( c3n == _noun_to_flOptions(&d, b) ) {
+      mpz_clear(c.a); mpz_clear(c.e);
+      return u3_none;
+    }
     if ( mpz_sgn(c.a) == 0 ) {
       mpz_clear(d.minExp); mpz_clear(d.expWidth);
       mpz_clear(c.a); mpz_clear(c.e);
       u3m_bail(c3__exit);
     }
     _xpd(&c, &d);
+    //  an exponent past a signed word: the formula shifts by it, which
+    //  can't be made
+    //
     if ( !mpz_fits_sint_p(c.e) ) {
       mpz_clear(d.minExp); mpz_clear(d.expWidth);
       mpz_clear(c.a); mpz_clear(c.e);
-      u3m_bail(c3__exit);
+      u3m_bail(c3__fail);
     }
     mpz_t r, s, mn, mp, i, j, u, o;
     mpz_init_set(r, c.a);

@@ -18,6 +18,12 @@
     u3_noun chk;
     c3_w out_w;
 
+    //  the formula's last +pbl takes 2^30 bytes at most, and exits
+    //  on none, in (dec l)
+    //
+    if ( (0 == d) || (d > (1 << 30)) ) {
+      return u3m_bail(c3__exit);
+    }
     if ( !u3r_word_fit(&out_w, d) ) {
       return u3m_bail(c3__fail);
     }
