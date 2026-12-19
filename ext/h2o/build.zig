@@ -364,6 +364,7 @@ pub fn build(b: *std.Build) !void {
     h2o.addIncludePath(h2o_c.path("deps/golombset"));
     h2o.addIncludePath(h2o_c.path("deps/yoml"));
 
+    h2o.addIncludePath(patches.path("h2o-2.2.6/include"));
     h2o.addIncludePath(h2o_c.path("include"));
     h2o.addIncludePath(h2o_c.path("include/h2o"));
     h2o.addIncludePath(h2o_c.path("include/h2o/socket"));
@@ -378,6 +379,17 @@ pub fn build(b: *std.Build) !void {
         h2o.root_module.addCMacro("O_CLOEXEC", "0");
         h2o.root_module.addCMacro("H2O_NO_UNIX_SOCKETS", "");
     }
+
+    const h2o_flags: []const []const u8 = &.{
+        "-fno-sanitize=all",
+        "-std=c99",
+        "-g3",
+        "-O2",
+        "-pthread",
+        "-DH2O_USE_LIBUV",
+        "-DH2O_USE_PICOTLS",
+        if (t.os.tag == .linux) "-D_GNU_SOURCE" else "",
+    };
 
     h2o.addCSourceFiles(.{
         .root = h2o_c.path("lib"),
@@ -403,7 +415,7 @@ pub fn build(b: *std.Build) !void {
             "core/headers.c",
             "core/logconf.c",
             "core/proxy.c",
-            "core/request.c",
+            // "core/request.c",
             "core/token.c",
             "core/util.c",
             "handler/access_log.c",
@@ -440,10 +452,10 @@ pub fn build(b: *std.Build) !void {
             "handler/status/events.c",
             "handler/status/requests.c",
             "handler/throttle_resp.c",
-            "http1.c",
+            // "http1.c",
             "http2/cache_digests.c",
             "http2/casper.c",
-            "http2/connection.c",
+            // "http2/connection.c",
             "http2/frame.c",
             "http2/hpack.c",
             "http2/http2_debug_state.c",
@@ -451,19 +463,21 @@ pub fn build(b: *std.Build) !void {
             "http2/stream.c",
             "tunnel.c",
         },
-        .flags = &.{
-            "-fno-sanitize=all",
-            "-std=c99",
-            "-g3",
-            "-O2",
-            "-pthread",
-            "-DH2O_USE_LIBUV",
-            "-DH2O_USE_PICOTLS",
-            if (t.os.tag == .linux) "-D_GNU_SOURCE" else "",
-        },
+        .flags = h2o_flags,
     });
 
-    h2o.installHeadersDirectory(h2o_c.path("include"), "", .{});
+    h2o.addCSourceFiles(.{
+        .root = patches.path("h2o-2.2.6/lib"),
+        .files = &.{
+            "core/request.c",
+            "http1.c",
+            "http2/connection.c",
+        },
+        .flags = h2o_flags,
+    });
+
+    h2o.installHeadersDirectory(h2o_c.path("include/h2o"), "h2o", .{});
+    h2o.installHeader(patches.path("h2o-2.2.6/include/h2o.h"), "h2o.h");
 
     b.installArtifact(h2o);
 }

@@ -962,6 +962,14 @@
         c3_o
         u3_disk_blob_gc(u3_disk* log_u, c3_o dry_o, c3_d grace_sec_d);
 
+      /* u3_http_parse_range(): parse single HTTP Range header into [sta_d, end_d].
+      */
+        c3_i
+        u3_http_parse_range(const c3_c* val_c,
+                            size_t      len_i,
+                            c3_d        tot_d,
+                            c3_d*       sta_d,
+                            c3_d*       end_d);
 
       /* u3_disk_read_list(): synchronously read a cons list of events.
       */
