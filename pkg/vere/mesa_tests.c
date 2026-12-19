@@ -441,6 +441,131 @@ _test_wire_page_init_bad_boq(void)
   return ret_i;
 }
 
+/* _test_page_auth_fail_stops(): stop handling a page after auth failure.
+**
+**  When a follow-up fragment fails LSS verification, _mesa_req_pact_done()
+**  deletes the pending request via _mesa_del_request() and schedules the
+**  request arenas to be freed on the next libuv close turn.
+**  _mesa_hear_page() must stop immediately instead of continuing into
+**  _mesa_request_next_fragments() on the deleted request.
+*/
+static c3_i
+_test_page_auth_fail_stops(void)
+{
+  uv_loop_t loop_u;
+  uv_loop_init(&loop_u);
+
+  u3_ship  who_u = { 0x42, 0 };
+  u3_mesa* sam_u = _mk_driver(who_u);
+
+  u3_peer* per_u = new(&sam_u->par_u, u3_peer, 1);
+  _init_peer(sam_u, per_u);
+  per_u->her_u[0] = who_u[0];
+  per_u->her_u[1] = who_u[1];
+  _mesa_put_peer(sam_u, who_u, per_u);
+
+  //  build a valid 2-leaf LSS tree so fragment 0 verifies and fragment 1 can
+  //  be forged to trigger an LSS auth failure
+  //
+  c3_y         dat_y[2048];
+  lss_builder* bil_u = c3_calloc(sizeof(*bil_u));
+  memset(dat_y, 0x55, sizeof(dat_y));
+  lss_builder_init(bil_u, 2);
+  lss_builder_ingest(bil_u, dat_y, 1024);
+  lss_builder_ingest(bil_u, dat_y + 1024, 1024);
+  lss_hash* pro_u = lss_builder_finalize(bil_u);
+
+  arena        are_u = arena_create(1 << 20);
+  u3_pend_req* req_u = new(&are_u, u3_pend_req, 1);
+  memset(req_u, 0, sizeof(*req_u));
+  req_u->are_u = are_u;
+  req_u->bod_u = arena_create(1 << 20);
+  req_u->per_u = per_u;
+  req_u->ver_o = c3y;
+  req_u->tob_d = 2048;
+  req_u->tof_d = 2;
+  req_u->hav_d = 1;
+  req_u->nex_d = 1;
+  req_u->out_d = 0;
+
+  req_u->dat_y = new(&req_u->bod_u, c3_y, req_u->tob_d);
+  req_u->mis_u = new(&req_u->bod_u, lss_pair, req_u->tof_d);
+  req_u->wat_u = new(&req_u->bod_u, u3_pact_stat, req_u->tof_d + 2);
+  memset(req_u->wat_u, 0, sizeof(u3_pact_stat) * (req_u->tof_d + 2));
+  bitset_init(&req_u->was_u, req_u->tof_d, &req_u->bod_u);
+
+  req_u->gag_u = new(&req_u->are_u, u3_gage, 1);
+  _init_gage(req_u->gag_u);
+  req_u->gag_u->wnd_h = 4;
+
+  req_u->los_u = new(&req_u->are_u, lss_verifier, 1);
+  lss_verifier_init(req_u->los_u, 0, 2, pro_u, &req_u->are_u);
+  u3_assert( c3y == lss_verifier_ingest(req_u->los_u, dat_y, 1024,
+                                        lss_builder_pair(bil_u, 0)) );
+
+  uv_timer_init(&loop_u, &req_u->tim_u);
+
+  c3_c*        pax_c = "/test/auth-fail";
+  u3_mesa_name nam_u;
+  memset(&nam_u, 0, sizeof(nam_u));
+  nam_u.her_u[0] = who_u[0];
+  nam_u.her_u[1] = who_u[1];
+  nam_u.boq_y    = 13;
+  nam_u.fra_d    = 1;
+  nam_u.nit_o    = c3n;
+  nam_u.pat_c    = pax_c;
+  nam_u.pat_s    = strlen(pax_c);
+
+  _mesa_put_request(sam_u, &nam_u, req_u);
+
+  //  forged fragment 1 fails lss_verifier_ingest() and deletes req_u
+  //
+  c3_y bad_y[1024];
+  memset(bad_y, 0xaa, sizeof(bad_y));
+
+  u3_mesa_pict* pic_u = new(&sam_u->are_u, u3_mesa_pict, 1);
+  memset(pic_u, 0, sizeof(*pic_u));
+  pic_u->sam_u                         = sam_u;
+  pic_u->pac_u.hed_u.typ_y             = PACT_PAGE;
+  pic_u->pac_u.hed_u.hop_y             = 0;
+  pic_u->pac_u.pag_u.nam_u             = nam_u;
+  pic_u->pac_u.pag_u.dat_u.tob_d       = 2048;
+  pic_u->pac_u.pag_u.dat_u.len_h       = sizeof(bad_y);
+  pic_u->pac_u.pag_u.dat_u.fra_y       = bad_y;
+  pic_u->pac_u.pag_u.dat_u.aut_u.typ_e = AUTH_NONE;
+
+  sockaddr_in lan_u;
+  memset(&lan_u, 0, sizeof(lan_u));
+  lan_u.sin_family = AF_INET;
+
+  _mesa_hear_page(pic_u, lan_u);
+
+  c3_i ret_i = 0;
+
+  if ( 1 != sam_u->sat_u.aut_h ) {
+    fprintf(stderr, "mesa: auth failure counter not bumped (aut_h=%u)\r\n",
+                    sam_u->sat_u.aut_h);
+    ret_i = 1;
+  }
+
+  if ( 0 != _mesa_get_request(sam_u, &nam_u) ) {
+    fprintf(stderr, "mesa: failed request still present in map\r\n");
+    ret_i = 1;
+  }
+
+  //  drain the close callback registered by _mesa_del_request() so req_u
+  //  arenas are freed before teardown
+  //
+  uv_run(&loop_u, UV_RUN_DEFAULT);
+  uv_loop_close(&loop_u);
+
+  lss_builder_free(bil_u);
+  c3_free(sam_u->pir_u);
+  arena_free(&sam_u->are_u);
+  arena_free(&sam_u->par_u);
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -455,6 +580,7 @@ main(int argc, char* argv[])
   ret_i |= _test_frag_valid_accepted();
   ret_i |= _test_page_init_bad_boq();
   ret_i |= _test_wire_page_init_bad_boq();
+  ret_i |= _test_page_auth_fail_stops();
 
   if ( ret_i ) {
     fprintf(stderr, "test mesa: failed\r\n");
