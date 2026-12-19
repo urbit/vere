@@ -158,7 +158,10 @@ u3_disk_etch(u3_disk* log_u,
     c3_d  len_d = 0;
     c3_y* mat_y = 0;
 
-    if ( log_u->lob_u ) {
+    //  thin records only in epochs that declare them, so a runtime
+    //  that predates them refuses the epoch instead of failing to cue
+    //
+    if ( log_u->lob_u && (U3E_VER3 <= log_u->epv_h) ) {
       u3s_jam_xeno_thin(eve, U3_BLOB_THIN_INLINE,
                         u3_blob_thin_put_cb, log_u->lob_u,
                         &len_d, &mat_y);
@@ -369,9 +372,12 @@ u3_disk_sift(u3_disk* log_u,
          ^ (dat_y[2] << 16)
          ^ (dat_y[3] << 24);
 
+  //  no inflation cap: etch takes atoms of any size, and the log is
+  //  trusted. every noun in it already fit on this loom once. a cap
+  //  here makes an event that committed impossible to replay.
+  //
   if ( (len_i > 4) && (c3y == u3s_is_thin(len_i - 4, dat_y + 4)) ) {
-    u3_weak som = u3s_cue_xeno_thin(len_i - 4, dat_y + 4,
-                                    U3_BLOB_INFLATE_CAP,
+    u3_weak som = u3s_cue_xeno_thin(len_i - 4, dat_y + 4, 0,
                                     u3_blob_thin_get_cb,
                                     log_u->lob_u);
     if ( u3_none == som ) {
@@ -1258,6 +1264,7 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   //  load new epoch directory and set it in log_u
   log_u->epo_d = epo_d;
   log_u->ver_h = U3D_VERLAT;
+  log_u->epv_h = U3E_VERLAT;
 
   //  success
   return c3y;
@@ -2476,6 +2483,7 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
   log_u->dun_d = ( 0 != las_d ) ? las_d : lat_d;
   log_u->sen_d = log_u->dun_d;
   log_u->epo_d = lat_d;
+  log_u->epv_h = ver_h;
 
   //  NB: by virtue of getting here, we know the *pier* version number is at least 3
   //  (ie, this is the epoch system)
@@ -2505,7 +2513,8 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
       return _epoc_good;
     } break;
 
-    case U3E_VER2: {
+    case U3E_VER2:
+    case U3E_VER3: {
       if ( u3_dlod_epoc == lod_e ) {
         c3_c chk_c[8193];
         snprintf(chk_c, 8193, "%s/.urb/chk", log_u->dir_u->pax_c);

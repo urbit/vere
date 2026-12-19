@@ -180,6 +180,11 @@ _blob_rename(const char* src, const char* dst)
 #endif
 }
 
+static int _fsync_parent(const char* path);
+
+/* _mkdir_p(): mkdir -p. fsyncs the parent of each directory it creates,
+**   so an entry renamed in later cannot vanish with its directory.
+*/
 static int
 _mkdir_p(const char* path)
 {
@@ -189,15 +194,21 @@ _mkdir_p(const char* path)
   memcpy(tmp, path, n + 1);
 
   size_t start = ((n >= 2) && (':' == tmp[1])) ? 3 : 1;
-  for ( size_t i = start; i < n; i++ ) {
-    if ( ('/' == tmp[i]) || ('\\' == tmp[i]) ) {
+  for ( size_t i = start; i <= n; i++ ) {
+    if ( (i == n) || ('/' == tmp[i]) || ('\\' == tmp[i]) ) {
       char saved = tmp[i];
       tmp[i] = '\0';
-      if ( (0 != mkdir(tmp, 0755)) && (EEXIST != errno) ) return -errno;
+      if ( 0 == mkdir(tmp, 0755) ) {
+        int rc = _fsync_parent(tmp);
+        if ( rc ) return rc;
+      }
+      else if ( EEXIST != errno ) {
+        return -errno;
+      }
       tmp[i] = saved;
     }
   }
-  return ((0 != mkdir(tmp, 0755)) && (EEXIST != errno)) ? -errno : 0;
+  return 0;
 }
 
 static int
@@ -213,6 +224,22 @@ _fsync_dir(const char* dir)
   close(fd);
   return rc;
 #endif
+}
+
+/* _fsync_parent(): fsync the directory that holds [path].
+*/
+static int
+_fsync_parent(const char* path)
+{
+  const char* sep = strrchr(path, '/');
+  if ( !sep ) return _fsync_dir(".");
+
+  char   par[1024];
+  size_t len = (sep == path) ? 1 : (size_t)(sep - path);
+  if ( len >= sizeof(par) ) return -ENAMETOOLONG;
+  memcpy(par, path, len);
+  par[len] = '\0';
+  return _fsync_dir(par);
 }
 
 static void
@@ -384,6 +411,16 @@ _rotate_pack_locked(u3_blob* lob_u)
   int fd = open(pp, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
   if ( fd < 0 ) return -errno;
 
+  //  the new pack's directory entry must be durable before any record in
+  //  it is acknowledged
+  //
+  int rc = _fsync_dir(lob_u->pack_c);
+  if ( rc ) {
+    close(fd);
+    unlink(pp);
+    return rc;
+  }
+
   if ( lob_u->act_pfd >= 0 ) {
     (void)c3_sync(lob_u->act_pfd);
     close(lob_u->act_pfd);
@@ -435,7 +472,9 @@ _publish_cas_file(u3_blob* lob_u, const char* tmp_p, const uint8_t rot[32],
       unlink(tmp_p);
       return false;
     }
-    _fsync_dir(par_p);
+    if ( 0 != _fsync_dir(par_p) ) {
+      return false;
+    }
   }
   _write_bao_cache(lob_u, rot, pairs, pair_bytes);
   return true;

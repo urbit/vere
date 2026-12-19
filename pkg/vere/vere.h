@@ -545,6 +545,7 @@
           c3_i             lok_i;               //  lockfile
           c3_o             liv_o;               //  live
           c3_h             ver_h;               //  version (see version.h)
+          c3_h             epv_h;               //  current epoch version (U3E_VER*)
           void*            mdb_u;               //  lmdb env of current epoch
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed

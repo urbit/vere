@@ -982,10 +982,180 @@ _test_concurrent_rw(const char* root)
   printf("  [PASS] Concurrent multi-thread puts and verified reads (4T, 0 errors)\n");
 }
 
+/* _test_disk_replays_atom_above_inflate_cap(): an event etch accepts, sift
+**   must read back. the log is trusted local data, and a refusal here means
+**   a pier that cannot replay.
+*/
+static void
+_test_disk_replays_atom_above_inflate_cap(const char* root)
+{
+  char dir[512];
+  snprintf(dir, sizeof(dir), "%s/cap", root);
+  u3_blob* lob_u = u3_blob_open(dir, "mars", 0);
+  CHECK(lob_u);
+
+  u3_disk log_u;
+  memset(&log_u, 0, sizeof(log_u));
+  log_u.lob_u = lob_u;
+  log_u.epv_h = U3E_VER3;
+
+  size_t sz = (size_t)U3_BLOB_INFLATE_CAP + 4096;
+  c3_y*  p  = c3_malloc(sz);
+  _fill_pat(p, sz, 0xcafe, 0);
+  p[sz - 1] = 0x5a;
+
+  u3_noun eve = u3nc(u3i_string("into"), u3i_bytes((c3_w)sz, p));
+  c3_free(p);
+
+  c3_y*  dat_y = 0;
+  size_t len_i = u3_disk_etch(&log_u, eve, 0, &dat_y);
+  CHECK(c3y == u3s_is_thin(len_i - 4, dat_y + 4));
+
+  c3_h    mug_h = 0;
+  u3_noun job   = u3_none;
+  CHECK(c3y == u3_disk_sift(&log_u, len_i, dat_y, &mug_h, &job));
+  CHECK(c3y == u3r_sing(eve, job));
+
+  u3z(job);
+  u3z(eve);
+  c3_free(dat_y);
+  u3_blob_close(lob_u);
+  printf("  [PASS] Disk etch/sift replays an atom above U3_BLOB_INFLATE_CAP\n");
+}
+
+/* _test_etch_thin_only_in_v3_epochs(): an epoch older than U3E_VER3 must
+**   stay readable by the runtimes that wrote it, so etch writes it inline.
+*/
+static void
+_test_etch_thin_only_in_v3_epochs(const char* root)
+{
+  char dir[512];
+  snprintf(dir, sizeof(dir), "%s/epv", root);
+  u3_blob* lob_u = u3_blob_open(dir, "mars", 0);
+  CHECK(lob_u);
+
+  u3_disk log_u;
+  memset(&log_u, 0, sizeof(log_u));
+  log_u.lob_u = lob_u;
+
+  size_t sz = 512 * 1024;
+  c3_y*  p  = c3_malloc(sz);
+  _fill_pat(p, sz, 0xe9, 0);
+  p[sz - 1] = 0x33;
+  u3_noun eve = u3nc(u3i_string("into"), u3i_bytes((c3_w)sz, p));
+  c3_free(p);
+
+  c3_h  epv_h[2] = { U3E_VER2, U3E_VER3 };
+  c3_o  thn_o[2] = { c3n, c3y };
+  for ( c3_w i_w = 0; i_w < 2; i_w++ ) {
+    log_u.epv_h = epv_h[i_w];
+
+    c3_y*  dat_y = 0;
+    size_t len_i = u3_disk_etch(&log_u, eve, 0, &dat_y);
+    CHECK(thn_o[i_w] == u3s_is_thin(len_i - 4, dat_y + 4));
+
+    c3_h    mug_h = 0;
+    u3_noun job   = u3_none;
+    CHECK(c3y == u3_disk_sift(&log_u, len_i, dat_y, &mug_h, &job));
+    CHECK(c3y == u3r_sing(eve, job));
+    u3z(job);
+    c3_free(dat_y);
+  }
+
+  u3z(eve);
+  u3_blob_close(lob_u);
+  printf("  [PASS] Etch writes thin records only into v3 epochs\n");
+}
+
+/* _test_put_fails_when_dir_fsync_fails(): a put the log will depend on must
+**   not report success unless every directory entry it made is fsynced.
+**   a mode-0300 directory can be written into but not opened for fsync,
+**   so it stands in for a directory whose fsync fails.
+*/
+static void
+_test_put_fails_when_dir_fsync_fails(const char* root)
+{
+  //  root ignores the mode bits this relies on
+  //
+  if ( 0 == geteuid() ) {
+    printf("  [SKIP] Puts fail when a directory they changed cannot be fsynced (root)\n");
+    return;
+  }
+
+  char dir[512], hex[65], p1[768], p2[768];
+  c3_y rot[32];
+
+  //  (a) new cas/xx/yy: its parent cas/xx must be fsynced
+  //
+  {
+    snprintf(dir, sizeof(dir), "%s/fs_a", root);
+    u3_blob* lob_u = u3_blob_open(dir, "mars", 0);
+    CHECK(lob_u);
+
+    size_t sz  = 3 * 1024 * 1024;
+    c3_y*  buf = c3_malloc(sz);
+    _fill_pat(buf, sz, 0xa1, 0);
+    _ref_blake3(buf, sz, rot);
+    u3_blob_hex(rot, hex);
+
+    snprintf(p1, sizeof(p1), "%s/cas/%.2s", dir, hex);
+    CHECK(0 == mkdir(p1, 0300));
+    CHECK(c3n == u3_blob_put_bytes(lob_u, buf, sz, rot));
+    chmod(p1, 0755);
+
+    c3_free(buf);
+    u3_blob_close(lob_u);
+  }
+
+  //  (b) existing cas/xx/yy: the leaf must be fsynced after the rename
+  //
+  {
+    snprintf(dir, sizeof(dir), "%s/fs_b", root);
+    u3_blob* lob_u = u3_blob_open(dir, "mars", 0);
+    CHECK(lob_u);
+
+    size_t sz  = 3 * 1024 * 1024;
+    c3_y*  buf = c3_malloc(sz);
+    _fill_pat(buf, sz, 0xb2, 0);
+    _ref_blake3(buf, sz, rot);
+    u3_blob_hex(rot, hex);
+
+    snprintf(p1, sizeof(p1), "%s/cas/%.2s", dir, hex);
+    snprintf(p2, sizeof(p2), "%s/cas/%.2s/%.2s", dir, hex, hex + 2);
+    CHECK(0 == mkdir(p1, 0755));
+    CHECK(0 == mkdir(p2, 0300));
+    CHECK(c3n == u3_blob_put_bytes(lob_u, buf, sz, rot));
+    chmod(p2, 0755);
+
+    c3_free(buf);
+    u3_blob_close(lob_u);
+  }
+
+  //  (c) new pack file: pack/ must be fsynced
+  //
+  {
+    snprintf(dir, sizeof(dir), "%s/fs_c", root);
+    u3_blob* lob_u = u3_blob_open(dir, "mars", 0);
+    CHECK(lob_u);
+
+    c3_y small[4096];
+    _fill_pat(small, sizeof(small), 0xc3, 0);
+
+    snprintf(p1, sizeof(p1), "%s/pack", dir);
+    CHECK(0 == chmod(p1, 0300));
+    CHECK(c3n == u3_blob_put_bytes(lob_u, small, sizeof(small), rot));
+    chmod(p1, 0755);
+
+    u3_blob_close(lob_u);
+  }
+
+  printf("  [PASS] Puts fail when a directory they changed cannot be fsynced\n");
+}
+
 int
 main(void)
 {
-  u3m_boot_lite(1ULL << 26);
+  u3m_boot_lite(1ULL << 30);
 
   char root[256];
   snprintf(root, sizeof(root), "/tmp/vere-blob-test-%d", (int)getpid());
@@ -997,6 +1167,9 @@ main(void)
   _test_bao_tamper_and_bitrot(root);
   _test_crash_torn_pack_and_tmp_sweep(root);
   _test_thin_log_and_fuzz(root);
+  _test_disk_replays_atom_above_inflate_cap(root);
+  _test_etch_thin_only_in_v3_epochs(root);
+  _test_put_fails_when_dir_fsync_fails(root);
   _test_range_parser_edge_cases();
   _test_gc_and_rollback(root);
   _test_seeded_noun_dag_differential_fuzz(root);
