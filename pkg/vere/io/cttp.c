@@ -23,6 +23,7 @@
     u3_noun          hed;               //  headers
     u3_hbod*         bod_u;             //  exit of body queue
     u3_hbod*         dob_u;             //  entry of body queue
+    c3_d             len_d;             //  total body bytes
   } u3_cres;
 
 /* u3_creq: outgoing http request.
@@ -119,9 +120,9 @@ _cttp_bod_from_hed(u3_hhed* hed_u)
   return bod_u;
 }
 
-/* _cttp_bods_to_octs: translate body buffer into octet-stream noun.
+/* _cttp_bods_to_octs(): translate body buffer into octet-stream noun.
 */
-static u3_noun
+static u3_weak
 _cttp_bods_to_octs(u3_hbod* bod_u)
 {
   c3_w    len_w;
@@ -131,8 +132,7 @@ _cttp_bods_to_octs(u3_hbod* bod_u)
   {
     u3_hbod* bid_u = bod_u;
 
-    //  sum in 64 bits and reject totals past the 2 GB cat limit; a 32-bit
-    //  len_w would wrap and undersize the malloc below
+    //  sum in 64 bits and reject totals past the 2 GiB octs limit
     //
     c3_d tot_d = 0;
     while ( bid_u ) {
@@ -140,7 +140,7 @@ _cttp_bods_to_octs(u3_hbod* bod_u)
       bid_u = bid_u->nex_u;
     }
     if ( tot_d > 0x7fffffffULL ) {
-      return u3m_bail(c3__fail);
+      return u3_none;
     }
     len_w = (c3_w)tot_d;
   }
@@ -166,18 +166,24 @@ _cttp_bods_to_octs(u3_hbod* bod_u)
 static u3_hbod*
 _cttp_bod_from_octs(u3_noun oct)
 {
-  c3_w len_w;
+  u3_noun len, dat;
+  c3_w    len_w;
 
-  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max
-    u3m_bail(c3__fail); return 0;
+  if (  (c3n == u3r_cell(oct, &len, &dat))
+     || (c3n == u3a_is_cat(len))
+     || (c3n == u3a_is_atom(dat))
+     || (len > 0x7fffffffULL) )
+  {
+    u3z(oct);
+    return 0;
   }
-  len_w = u3h(oct);
+  len_w = len;
 
   {
     u3_hbod* bod_u = c3_malloc(1 + len_w + sizeof(*bod_u));
     bod_u->hun_y[len_w] = 0;
     bod_u->len_w = len_w;
-    u3r_bytes(0, len_w, bod_u->hun_y, u3t(oct));
+    u3r_bytes(0, len_w, bod_u->hun_y, dat);
 
     bod_u->nex_u = 0;
 
@@ -312,6 +318,7 @@ _cttp_heds_to_noun(h2o_header_t* hed_u, c3_d hed_d)
 static void
 _cttp_cres_free(u3_cres* res_u)
 {
+  u3z(res_u->hed);
   _cttp_bods_free(res_u->bod_u);
   c3_free(res_u);
 }
@@ -572,6 +579,22 @@ _cttp_creq_new(u3_cttp* ctp_u, c3_w num_l, u3_noun hes)
     return 0;
   }
 
+  u3_hbod* bod_u = 0;
+
+  if ( u3_nul != body ) {
+    u3_noun oct;
+
+    if (  (c3n == u3r_cell(body, 0, &oct))
+       || (0 == (bod_u = _cttp_bod_from_octs(u3k(oct)))) )
+    {
+      u3l_log("cttp: request body too large");
+      u3z(unit_pul);
+      u3z(hes);
+      c3_free(ceq_u);
+      return 0;
+    }
+  }
+
   u3_noun pul = u3t(unit_pul);
 
   u3_noun hat = u3h(pul);      // +hart
@@ -603,9 +626,7 @@ _cttp_creq_new(u3_cttp* ctp_u, c3_w num_l, u3_noun hes)
 
   ceq_u->hed_u = _cttp_heds_from_noun(u3k(headers));
 
-  if ( u3_nul != body ) {
-    ceq_u->bod_u = _cttp_bod_from_octs(u3k(u3t(body)));
-  }
+  ceq_u->bod_u = bod_u;
 
   _cttp_creq_link(ctp_u, ceq_u);
 
@@ -756,10 +777,21 @@ static void
 _cttp_creq_respond(u3_creq* ceq_u)
 {
   u3_cres* res_u = ceq_u->res_u;
+  u3_noun  uct   = u3_nul;
 
-  _cttp_http_client_receive(ceq_u, res_u->sas_w, res_u->hed,
-             ( !res_u->bod_u ) ? u3_nul :
-             u3nc(u3_nul, _cttp_bods_to_octs(res_u->bod_u)));
+  if ( res_u->bod_u ) {
+    u3_weak oct = _cttp_bods_to_octs(res_u->bod_u);
+
+    if ( u3_none == oct ) {
+      _cttp_creq_fail(ceq_u, "response body too large");
+      return;
+    }
+    uct = u3nc(u3_nul, oct);
+  }
+
+  u3_noun hed = res_u->hed;
+  res_u->hed = u3_nul;
+  _cttp_http_client_receive(ceq_u, res_u->sas_w, hed, uct);
 
   _cttp_creq_free(ceq_u);
 }
@@ -780,13 +812,15 @@ _cttp_creq_on_body(h2o_http1client_t* cli_u, const c3_c* err_c)
   h2o_buffer_t* buf_u = cli_u->sock->input;
 
   if ( buf_u->size ) {
-    //  buf_u->size is a size_t; _cttp_bod_new takes a c3_w, so reject a
-    //  >2 GB chunk rather than silently truncating
+    //  reject once cumulative response bytes exceed the 2 GiB octs limit
     //
-    if ( buf_u->size > 0x7fffffffULL ) {
-      _cttp_creq_fail(ceq_u, "response body chunk too large");
+    if (  (buf_u->size > 0x7fffffffULL)
+       || (buf_u->size > (0x7fffffffULL - ceq_u->res_u->len_d)) )
+    {
+      _cttp_creq_fail(ceq_u, "response body too large");
       return -1;
     }
+    ceq_u->res_u->len_d += buf_u->size;
     _cttp_cres_fire_body(ceq_u->res_u,
                          _cttp_bod_new(buf_u->size, buf_u->bytes));
     h2o_buffer_consume(&cli_u->sock->input, buf_u->size);
