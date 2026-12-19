@@ -1142,9 +1142,9 @@ _mesa_burn_misorder_queue(u3_pend_req* req_u, c3_y boq_y, c3_h ack_h)
 static void
 _init_lane_state(u3_lane_state* sat_u);
 
-/* _mesa_req_pact_done(): mark packet as done
+/* _mesa_req_pact_done(): mark packet as done, returning c3n if dropped or deleted
 */
-static void
+static c3_o
 _mesa_req_pact_done(u3_pend_req*  req_u,
                     u3_mesa_name* nam_u,
                     u3_mesa_data* dat_u,
@@ -1159,7 +1159,7 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
             dat_u->tob_d, nam_u->fra_d, req_u->hav_d);
     MESA_LOG(sam_u, STRANGE);
     //  XX: is this sufficient to drop whole request
-    return;
+    return c3n;
   }
 
   //  SECURITY (C2): req_u->dat_y was allocated once, sized by the *first*
@@ -1178,14 +1178,14 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
      || (dat_u->len_h > (req_u->tob_d - ((c3_d)1024 * nam_u->fra_d))) ) //  fits in buffer
   {
     MESA_LOG(sam_u, STRANGE);
-    return;
+    return c3n;
   }
 
   c3_w siz_w = (1 << (nam_u->boq_y - 3));
 
   // received duplicate
   if ( c3y == bitset_has(&req_u->was_u, nam_u->fra_d) ) {
-    return;
+    return c3n;
   }
 
   lss_pair* par_u = NULL;
@@ -1204,19 +1204,19 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
     bitset_put(&req_u->was_u, nam_u->fra_d);
 
     _mesa_handle_ack(req_u->gag_u, &req_u->wat_u[nam_u->fra_d]);
-    return;
+    return c3y;
   }
   else if ( c3y != lss_verifier_ingest(req_u->los_u, dat_u->fra_y, dat_u->len_h, par_u) ) {
     u3l_log("auth fail frag %"PRIu64, nam_u->fra_d);
     u3l_log("nit_o %u", nam_u->nit_o);
     _mesa_del_request(sam_u, nam_u);
     MESA_LOG(sam_u, AUTH);
-    return;
+    return c3n;
   }
   else if ( c3y != _mesa_burn_misorder_queue(req_u, nam_u->boq_y, req_u->los_u->counter) ) {
     MESA_LOG(sam_u, AUTH)
     _mesa_del_request(sam_u, nam_u);
-    return;
+    return c3n;
   }
   if ( nam_u->fra_d > req_u->ack_d ) {
     req_u->ack_d = nam_u->fra_d;
@@ -1246,6 +1246,7 @@ _mesa_req_pact_done(u3_pend_req*  req_u,
   //  XX FIXME?
   /* _try_resend(req_u, nam_u->fra_d); */
   _update_resend_timer(req_u);
+  return c3y;
 }
 
 static sockaddr_in
@@ -2495,12 +2496,14 @@ _mesa_hear_page(u3_mesa_pict* pic_u, sockaddr_in lan_u)
   else {
     lon_u = lan_u;
   }
-  _mesa_req_pact_done(req_u,
-                      nam_u,
-                      &pac_u->pag_u.dat_u,
-                      pac_u->hed_u.hop_y,
-                      lon_u);
-  //  TODO: check return value before continuing?
+  if ( c3n == _mesa_req_pact_done(req_u,
+                                  nam_u,
+                                  &pac_u->pag_u.dat_u,
+                                  pac_u->hed_u.hop_y,
+                                  lon_u) )
+  {
+    return;
+  }
 
   c3_y boq_y = 31;
   // c3_o done_with_jumbo_frame = __(0 == req_u->hav_d % boq_y);
