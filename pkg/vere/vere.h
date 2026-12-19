@@ -324,6 +324,7 @@
         u3_even* vex_u;                     //  --prop-*, boot enhancements
 
         c3_o    beb;                        //  --behn-allow-blocked
+        c3_o    bwi_o;                      //  --blob-wire
         c3_z    siz_i;                      //  --lmdb-map-size
         c3_y    jum_y;                      //  jumbo frame size, TODO parser
       } u3_opts;
@@ -644,9 +645,10 @@
       /* u3_pier: ship controller.
       */
         typedef struct _u3_pier {
-          c3_c*            pax_c;               //  pier directory
-          struct _u3_blob* lob_u;               //  king content-addressed blob store
-          c3_h             lif_h;               //  lifecycle barrier
+          c3_c*             pax_c;              //  pier directory
+          struct _u3_blob*  lob_u;              //  king content-addressed blob store
+          struct _u3_bwire* bwi_u;              //  async blob wire endpoint
+          c3_h              lif_h;              //  lifecycle barrier
           c3_d             who_d[2];            //  identity
           c3_o             fak_o;               //  yes iff fake security
           c3_o             liv_o;               //  fully live
@@ -1343,6 +1345,16 @@
       */
         void
         u3_pier_bail(u3_pier* pir_u);
+
+      /* u3_bwire_pier_start(): start opt-in async blob wire endpoint.
+      */
+        void
+        u3_bwire_pier_start(u3_pier* pir_u);
+
+      /* u3_bwire_pier_stop(): drain pending resolves and stop blob wire.
+      */
+        void
+        u3_bwire_pier_stop(u3_pier* pir_u);
 
       /* u3_pier_save(): request checkpoint.
       */

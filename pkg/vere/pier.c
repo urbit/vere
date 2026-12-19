@@ -524,6 +524,7 @@ _pier_work_init(u3_pier* pir_u)
     //
     wok_u->car_u = u3_auto_init(pir_u);
     u3_auto_talk(wok_u->car_u);
+    u3_bwire_pier_start(pir_u);
     _pier_work(wok_u);
   }
 }
@@ -1236,6 +1237,8 @@ _pier_bail_impl(u3_pier* pir_u)
 
   //  close drivers
   //
+  u3_bwire_pier_stop(pir_u);
+
   if ( pir_u->wok_u ) {
     _pier_work_close(pir_u->wok_u);
     pir_u->wok_u = 0;
@@ -1275,6 +1278,7 @@ u3_pier_exit(u3_pier* pir_u)
   }
 
   pir_u->sat_e = u3_psat_done;
+  u3_bwire_pier_stop(pir_u);
 
   if ( pir_u->god_u ) {
     u3_lord_exit(pir_u->god_u);

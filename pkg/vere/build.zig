@@ -248,6 +248,7 @@ const c_source_files = [_][]const u8{
     "io/ames.c",
     "io/ames/stun.c",
     "io/behn.c",
+    "io/bwire.c",
     "io/conn.c",
     "io/cttp.c",
     "io/fore.c",

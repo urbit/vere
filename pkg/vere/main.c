@@ -202,6 +202,7 @@ _main_init(void)
   u3_Host.ops_u.eph = c3n;
   u3_Host.ops_u.tos = c3n;
   u3_Host.ops_u.beb = c3n;
+  u3_Host.ops_u.bwi_o = c3n;
   u3_Host.ops_u.tem = c3n;
   u3_Host.ops_u.tex = c3n;
   u3_Host.ops_u.tra = c3n;
@@ -349,6 +350,7 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "gc-abort",            no_argument,       NULL, 13 },
     { "no-migrate",          no_argument,       NULL, 14 },
     { "sand-zone",           required_argument, NULL, 15 },
+    { "blob-wire",           no_argument,       NULL, 16 },
     //
     { NULL, 0, NULL, 0 },
   };
@@ -417,6 +419,10 @@ _main_getopt(c3_i argc, c3_c** argv)
           return c3n;
         }
         u3C.san_w = u3_Host.ops_u.san_w;
+        break;
+      }
+      case 16: {  //  blob-wire
+        u3_Host.ops_u.bwi_o = c3y;
         break;
       }
       //  special args
@@ -923,6 +929,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-a, --abort                   Abort aggressively\n",
     "-B, --bootstrap PILL          Bootstrap from this pill\n",
     "-b, --http-ip IP              Bind HTTP server to this IP address\n",
+    "    --blob-wire               Enable async peer-to-peer blob wire transport\n",
     "-C, --memo-cache-limit LIMIT  Set memo cache max size; 0 means uncapped\n",
     "-c, --pier PIER               Create a new urbit in <pier>/\n",
     "-D, --replay                  Recompute from events\n",
