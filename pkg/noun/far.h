@@ -14,8 +14,14 @@
   ***
   ***  A file holds bytes and nothing else, is never changed once it has
   ***  its name, and is named by the blake3 hash of its bytes (its root).
-  ***  A span is some bytes of one file; an atom is the bytes of one or
-  ***  more spans, end to end, and never ends in a zero byte.
+  ***  An atom is all the bytes of one file, and never ends in a zero
+  ***  byte: so two atoms of the same bytes are the same file, and no
+  ***  file need be read to tell if two are equal.
+  ***
+  ***  No atom is some of a file, or the bytes of several: to cut one, or
+  ***  to join two, is to write a file. (An atom of pieces of files, for
+  ***  which neither is, would be a longer u3f_ref, told from this one by
+  ***  its length wherever one is written down.)
   ***
   ***  A file is written by a pour (bytes in order, nothing held), or by
   ***  a slab (a mapping the size of the result, written in any order).
@@ -40,25 +46,20 @@
     */
 #     define u3f_root_len  32
 
-    /* u3f_span_max: spans in one atom, at most.
-    */
-#     define u3f_span_max  32
-
     /* u3f_min_default: bytes at which an atom is far, unless configured.
     */
 #     define u3f_min_default  (1ULL << 20)
 
   /** Data structures.
   **/
-    /* u3f_span: [len_d] bytes at [off_d] of the file [rut_y].
+    /* u3f_ref: the file [rut_y], which is [len_d] bytes: all of them.
     **   packed: it's read where it lies in a loom of 32-bit words.
-    **   a span whose name is all zeros is [len_d] zero bytes, of no file.
+    **   no file is of no bytes: [len_d] is then 0, and [rut_y] zeros.
     */
-      typedef struct __attribute__((packed)) _u3f_span {
+      typedef struct __attribute__((packed)) _u3f_ref {
         c3_y rut_y[u3f_root_len];
-        c3_d off_d;
         c3_d len_d;
-      } u3f_span;
+      } u3f_ref;
 
     /* u3f_pour: a file being written in order.
     */
@@ -112,7 +113,7 @@
 
       /* u3f_tidy(): release every map, and delete the temporaries made
       **   since the last call that weren't kept. only where nothing
-      **   holds a pointer from u3f_map() or u3f_flat().
+      **   holds a pointer from u3f_map().
       */
         void
         u3f_tidy(void);
@@ -140,17 +141,12 @@
         c3_o
         u3f_pour_add(u3f_pour* por_u, const c3_y* byt_y, c3_d len_d);
 
-      /* u3f_pour_span(): the bytes of [spa_u] are next.
-      */
-        c3_o
-        u3f_pour_span(u3f_pour* por_u, const u3f_span* spa_u);
-
       /* u3f_pour_mint(): end the file: trailing zeros off, a temporary
-      **   under its name, [spa_u] all of it and [mug_m] its mug. a
-      **   file of no bytes isn't made: [spa_u] has length 0.
+      **   under its name, [ref_u] it and [mug_m] its mug. a file of no
+      **   bytes isn't made: [ref_u] has length 0.
       */
         c3_o
-        u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m);
+        u3f_pour_mint(u3f_pour* por_u, u3f_ref* ref_u, c3_m* mug_m);
 
       /* u3f_pour_drop(): give the file up.
       */
@@ -171,7 +167,7 @@
       /* u3f_slab_mint(): as u3f_pour_mint().
       */
         c3_o
-        u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m);
+        u3f_slab_mint(u3f_slab* sab_u, u3f_ref* ref_u, c3_m* mug_m);
 
       /* u3f_slab_drop(): give the file up.
       */
@@ -182,7 +178,7 @@
       **   cloned if the filesystem can, else copied.
       */
         c3_o
-        u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m);
+        u3f_file(const c3_c* pax_c, u3f_ref* ref_u, c3_m* mug_m);
 
       /* u3f_take(): the host's file [pax_c], which must be on the
       **   store's filesystem, becomes a file of the store: moved, not
@@ -190,7 +186,7 @@
       **   this first, it's at [pax_c] still, less any zeros it ended in.
       */
         c3_o
-        u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m);
+        u3f_take(const c3_c* pax_c, u3f_ref* ref_u, c3_m* mug_m);
 
       /* u3f_keep(): the file [rut_y] is to outlast u3f_tidy(): move it
       **   home, if it isn't there. it isn't on disk until u3f_sync(),
@@ -222,16 +218,15 @@
 
     /** Reading.
     **/
-      /* u3f_read(): [len_d] bytes at [off_d] of the [num_w] spans at
-      **   [spa_u], into [buf_y]. past their end, zeros. c3n if a file
-      **   can't be read, or hasn't the bytes a span says.
+      /* u3f_read(): [len_d] bytes at [off_d] of [ref_u], into [buf_y].
+      **   past its end, zeros. c3n if the file can't be read, or hasn't
+      **   the bytes [ref_u] says.
       */
         c3_o
-        u3f_read(const u3f_span* spa_u,
-                 c3_w            num_w,
-                 c3_d            off_d,
-                 c3_d            len_d,
-                 c3_y*           buf_y);
+        u3f_read(const u3f_ref* ref_u,
+                 c3_d           off_d,
+                 c3_d           len_d,
+                 c3_y*          buf_y);
 
       /* u3f_open(): the file named [rut_y], open to read: the caller's
       **   to close. -1 if it can't be. for one who reads it elsewhere
@@ -259,22 +254,20 @@
       **   kept open in [han_u].
       */
         c3_o
-        u3f_read_with(u3f_hand*       han_u,
-                      const u3f_span* spa_u,
-                      c3_w            num_w,
-                      c3_d            off_d,
-                      c3_d            len_d,
-                      c3_y*           buf_y);
+        u3f_read_with(u3f_hand*      han_u,
+                      const u3f_ref* ref_u,
+                      c3_d           off_d,
+                      c3_d           len_d,
+                      c3_y*          buf_y);
 
-      /* u3f_scan(): the bytes of [num_w] spans, in order, to [fun_f],
-      **   a piece at a time; c3n from it, or from a read, ends the scan
-      **   and is produced.
+      /* u3f_scan(): the bytes of [ref_u], in order, to [fun_f], a piece
+      **   at a time; c3n from it, or from a read, ends the scan and is
+      **   produced.
       */
         c3_o
-        u3f_scan(const u3f_span* spa_u,
-                 c3_w            num_w,
-                 c3_o          (*fun_f)(void*, const c3_y*, c3_d),
-                 void*           ptr_v);
+        u3f_scan(const u3f_ref* ref_u,
+                 c3_o         (*fun_f)(void*, const c3_y*, c3_d),
+                 void*          ptr_v);
 
       /* u3f_shed(): let the maps' pages go: they come back from their
       **   files when next read. after reading much of one.
@@ -282,38 +275,33 @@
         void
         u3f_shed(void);
 
-      /* u3f_have(): c3y if the bytes of [spa_u] are there to read.
+      /* u3f_have(): c3y if the file [ref_u] is there to read, and
+      **   whole.
       */
         c3_o
-        u3f_have(const u3f_span* spa_u);
+        u3f_have(const u3f_ref* ref_u);
 
-      /* u3f_map(): the bytes of [spa_u], mapped read-only until
-      **   u3f_tidy(). 0 if they can't be.
+      /* u3f_map(): the bytes of [ref_u], mapped read-only until
+      **   u3f_tidy(): on a page's boundary, and with zeros after them to
+      **   the next 8 bytes, so they can be read as words. 0 if they
+      **   can't be, or the file isn't whole.
       */
         const c3_y*
-        u3f_map(const u3f_span* spa_u);
+        u3f_map(const u3f_ref* ref_u);
 
-      /* u3f_flat(): the bytes of an atom's spans, contiguous, until
-      **   u3f_tidy(): on an 8-byte boundary, and with zeros after them
-      **   to the next, so they can be read as words. in place if they
-      **   can be; else in a temporary made of them.
-      */
-        const c3_y*
-        u3f_flat(const u3f_span* spa_u, c3_w num_w);
-
-      /* u3f_save(): write the spans' bytes, then zeros to [len_d], as
-      **   the host's file [pax_c]: cloned if the filesystem can.
+      /* u3f_save(): the first [len_d] bytes of [ref_u], zeros past its
+      **   end, as the host's file [pax_c]: cloned if the filesystem can.
       */
         c3_o
-        u3f_save(const u3f_span* spa_u,
-                 c3_w            num_w,
-                 c3_d            len_d,
-                 const c3_c*     pax_c);
+        u3f_save(const u3f_ref* ref_u,
+                 c3_d           len_d,
+                 const c3_c*    pax_c);
 
-      /* u3f_mug(): the mug of the spans' bytes; 0 if they can't be read.
+      /* u3f_mug(): the mug of the bytes of [ref_u]; 0 if they can't be
+      **   read.
       */
         c3_m
-        u3f_mug(const u3f_span* spa_u, c3_w num_w);
+        u3f_mug(const u3f_ref* ref_u);
 
       /* u3f_mug_path(): the mug of the atom that the host's file
       **   [pax_c] is; 0 if it can't be read.
@@ -328,40 +316,6 @@
         c3_m
         u3f_mug_fd(const c3_y* pre_y, c3_d pre_d,
                    c3_i fid_i, c3_d off_d, c3_d len_d);
-
-      /* u3f_sing(): c3y if the two are the same bytes.
-      */
-        c3_o
-        u3f_sing(const u3f_span* spa_u, c3_w num_w,
-                 const u3f_span* spb_u, c3_w nub_w);
-
-    /** Spans.
-    **/
-      /* u3f_size(): bytes in [num_w] spans.
-      */
-        c3_d
-        u3f_size(const u3f_span* spa_u, c3_w num_w);
-
-      /* u3f_cut(): [len_d] bytes at [off_d] of the spans at [spa_u],
-      **   as at most [num_w] spans at [out_u], trailing zeros off:
-      **   [*cut_w] of them, which is 0 if they're all zeros. c3n if
-      **   their end couldn't be read to find where the zeros start.
-      */
-        c3_o
-        u3f_cut(const u3f_span* spa_u,
-                c3_w            num_w,
-                c3_d            off_d,
-                c3_d            len_d,
-                u3f_span*       out_u,
-                c3_w*           cut_w);
-
-      /* u3f_cat(): the [num_w] spans at [spa_u], which is theirs to
-      **   change, as at most u3f_span_max: neighbors of one file are
-      **   joined, and the smallest are poured together if there are
-      **   still too many. produces their count, or 0 if a pour failed.
-      */
-        c3_w
-        u3f_cat(u3f_span* spa_u, c3_w num_w);
 
     /** Epochs.
     **/

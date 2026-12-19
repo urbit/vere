@@ -78,15 +78,6 @@ typedef struct _far_maps {
   c3_d              len_d;
 } _far_maps;
 
-/* _far_flat: spans, and the file made of their bytes.
-*/
-typedef struct _far_flat {
-  struct _far_flat* nex_u;
-  u3f_span          one_u;
-  c3_w              num_w;
-  u3f_span          spa_u[0];
-} _far_flat;
-
 c3_d u3f_Min_d = 0;
 
 static c3_c*             _far_tmp_c;  //  temporaries
@@ -99,7 +90,6 @@ static u3f_debt*         _far_bad_u;  //  debts that weren't paid
 static _far_maps*        _far_map_u;  //  maps
 static c3_d              _far_map_d;  //  bytes mapped
 static c3_d              _far_she_d;  //  of them, mapped at the last shed
-static _far_flat*        _far_fla_u;  //  spans made contiguous
 static c3_d              _far_num_d;  //  unnamed temporaries made
 
 /* u3f_name(): [rut_y] in hex: 65 bytes at [nam_c].
@@ -129,16 +119,6 @@ _far_path(const c3_c* dir_c, const c3_y* rut_y)
   u3f_name(rut_y, nam_c);
   snprintf(pax_c, len_i, "%s/%s", dir_c, nam_c);
   return pax_c;
-}
-
-/* _far_zero(): c3y if [spa_u] is zeros, of no file.
-*/
-static inline c3_o
-_far_zero(const u3f_span* spa_u)
-{
-  static const c3_y zer_y[u3f_root_len];
-
-  return __( 0 == memcmp(spa_u->rut_y, zer_y, u3f_root_len) );
 }
 
 /* _far_tail(): how many of the [len_d] bytes at [byt_y] are zeros at
@@ -822,13 +802,6 @@ u3f_tidy(void)
   _far_map_d = 0;
   _far_she_d = 0;
 
-  while ( _far_fla_u ) {
-    _far_flat* fla_u = _far_fla_u;
-
-    _far_fla_u = fla_u->nex_u;
-    c3_free(fla_u);
-  }
-
   while ( _far_tem_u ) {
     _far_temp* tem_u = _far_tem_u;
     c3_c*      pax_c = _far_path(_far_tmp_c, tem_u->rut_y);
@@ -939,93 +912,49 @@ u3f_pour_add(u3f_pour* por_u, const c3_y* byt_y, c3_d len_d)
   return _(por_u->bad_o) ? c3n : c3y;
 }
 
-/* _far_span_scan(): the bytes of [num_w] spans, in order, to [fun_f];
-**   c3n ends it.
-*/
-static c3_o
-_far_span_scan(const u3f_span* spa_u,
-               c3_w            num_w,
-               c3_o          (*fun_f)(void*, const c3_y*, c3_d),
-               void*           ptr_v)
-{
-  c3_y buf_y[_far_wind];
-  c3_w i_w;
-
-  for ( i_w = 0; i_w < num_w; i_w++ ) {
-    c3_d off_d = spa_u[i_w].off_d;
-    c3_d len_d = spa_u[i_w].len_d;
-
-    if ( c3y == _far_zero(&spa_u[i_w]) ) {
-      memset(buf_y, 0, c3_min(len_d, sizeof(buf_y)));
-
-      while ( len_d ) {
-        c3_d now_d = c3_min(len_d, sizeof(buf_y));
-
-        if ( c3n == fun_f(ptr_v, buf_y, now_d) ) return c3n;
-        len_d -= now_d;
-      }
-    }
-    else {
-      struct _u3f_work* wok_u = _far_work_new();
-      c3_o              ret_o = c3y;
-
-      u3m_hold();
-      wok_u->fid_i = _far_seek(spa_u[i_w].rut_y);
-      u3m_hold_done();
-
-      if ( -1 == wok_u->fid_i ) {
-        fprintf(stderr, "far: scan: %s\r\n", strerror(errno));
-        ret_o = c3n;
-      }
-
-      while ( len_d && (c3y == ret_o) ) {
-        c3_d now_d = c3_min(len_d, sizeof(buf_y));
-
-        if (  (c3n == _far_pread(wok_u->fid_i, buf_y, now_d, off_d))
-           || (c3n == fun_f(ptr_v, buf_y, now_d)) )
-        {
-          ret_o = c3n;
-        }
-        off_d += now_d;
-        len_d -= now_d;
-      }
-
-      _far_work_end(wok_u, c3n);
-
-      if ( c3n == ret_o ) return c3n;
-    }
-  }
-  return c3y;
-}
-
-/* u3f_scan(): the bytes of [num_w] spans, in order, to [fun_f]; c3n
-**   from it, or from a read, ends the scan and is produced.
+/* u3f_scan(): the bytes of [ref_u], in order, to [fun_f]; c3n from
+**   it, or from a read, ends the scan and is produced.
 */
 c3_o
-u3f_scan(const u3f_span* spa_u,
-         c3_w            num_w,
-         c3_o          (*fun_f)(void*, const c3_y*, c3_d),
-         void*           ptr_v)
+u3f_scan(const u3f_ref* ref_u,
+         c3_o         (*fun_f)(void*, const c3_y*, c3_d),
+         void*          ptr_v)
 {
-  return _far_span_scan(spa_u, num_w, fun_f, ptr_v);
-}
+  c3_y              buf_y[_far_wind];
+  struct _u3f_work* wok_u;
+  c3_d              off_d = 0;
+  c3_d              len_d = ref_u->len_d;
+  c3_o              ret_o = c3y;
 
-static c3_o
-_far_pour_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
-{
-  return u3f_pour_add(ptr_v, byt_y, len_d);
-}
-
-/* u3f_pour_span(): the bytes of [spa_u] are next.
-*/
-c3_o
-u3f_pour_span(u3f_pour* por_u, const u3f_span* spa_u)
-{
-  if ( c3y == _far_zero(spa_u) ) {
-    por_u->zer_d += spa_u->len_d;
-    return _(por_u->bad_o) ? c3n : c3y;
+  if ( !len_d ) {
+    return c3y;
   }
-  return _far_span_scan(spa_u, 1, _far_pour_scan, por_u);
+
+  wok_u = _far_work_new();
+
+  u3m_hold();
+  wok_u->fid_i = _far_seek(ref_u->rut_y);
+  u3m_hold_done();
+
+  if ( -1 == wok_u->fid_i ) {
+    fprintf(stderr, "far: scan: %s\r\n", strerror(errno));
+    ret_o = c3n;
+  }
+
+  while ( len_d && (c3y == ret_o) ) {
+    c3_d now_d = c3_min(len_d, sizeof(buf_y));
+
+    if (  (c3n == _far_pread(wok_u->fid_i, buf_y, now_d, off_d))
+       || (c3n == fun_f(ptr_v, buf_y, now_d)) )
+    {
+      ret_o = c3n;
+    }
+    off_d += now_d;
+    len_d -= now_d;
+  }
+
+  _far_work_end(wok_u, c3n);
+  return ret_o;
 }
 
 /* _far_mug_file(): the mug of the first [len_d] bytes of [fid_i], from
@@ -1064,15 +993,15 @@ _far_mug_file(c3_i fid_i, c3_d len_d, c3_h syd_h)
 /* u3f_pour_mint(): end the file.
 */
 c3_o
-u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m)
+u3f_pour_mint(u3f_pour* por_u, u3f_ref* ref_u, c3_m* mug_m)
 {
   if ( c3y == por_u->bad_o ) {
     _far_work_end(por_u, c3y);
     return c3n;
   }
 
-  memset(spa_u, 0, sizeof(*spa_u));
-  spa_u->len_d = por_u->len_d;
+  memset(ref_u, 0, sizeof(*ref_u));
+  ref_u->len_d = por_u->len_d;
 
   if ( !por_u->len_d ) {
     *mug_m = 0;
@@ -1082,7 +1011,7 @@ u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m)
     return c3y;
   }
 
-  blake3_hasher_finalize(&por_u->has_u, spa_u->rut_y, u3f_root_len);
+  blake3_hasher_finalize(&por_u->has_u, ref_u->rut_y, u3f_root_len);
 
   if ( !(*mug_m = _far_murk_done(&por_u->mur_u)) ) {
     *mug_m = _far_mug_file(por_u->fid_i, por_u->len_d, 0xcafebabe + 1);
@@ -1105,7 +1034,7 @@ u3f_pour_mint(u3f_pour* por_u, u3f_span* spa_u, c3_m* mug_m)
     }
   }
 
-  return _far_name_it(por_u, spa_u->rut_y);
+  return _far_name_it(por_u, ref_u->rut_y);
 }
 
 /* u3f_pour_drop(): give the file up.
@@ -1207,7 +1136,7 @@ u3f_slab_grow(u3f_slab* sab_u, c3_d len_d)
 /* u3f_slab_mint(): as u3f_pour_mint().
 */
 c3_o
-u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m)
+u3f_slab_mint(u3f_slab* sab_u, u3f_ref* ref_u, c3_m* mug_m)
 {
   struct _u3f_work* wok_u = sab_u->wok_u;
   c3_d              len_d = sab_u->len_d;
@@ -1215,8 +1144,8 @@ u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m)
 
   len_d -= _far_tail(sab_u->buf_y, len_d);
 
-  memset(spa_u, 0, sizeof(*spa_u));
-  spa_u->len_d = len_d;
+  memset(ref_u, 0, sizeof(*ref_u));
+  ref_u->len_d = len_d;
   *mug_m = 0;
 
   if ( !len_d ) {
@@ -1248,7 +1177,7 @@ u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m)
       off_d += now_d;
     }
 
-    blake3_hasher_finalize(&has_u, spa_u->rut_y, u3f_root_len);
+    blake3_hasher_finalize(&has_u, ref_u->rut_y, u3f_root_len);
 
     if ( !(*mug_m = _far_murk_done(&mur_u)) ) {
       *mug_m = u3r_mug_bytes(sab_u->buf_y, len_d);
@@ -1266,7 +1195,7 @@ u3f_slab_mint(u3f_slab* sab_u, u3f_span* spa_u, c3_m* mug_m)
     ret_o = c3n;
   }
   else {
-    ret_o = _far_name_it(wok_u, spa_u->rut_y);
+    ret_o = _far_name_it(wok_u, ref_u->rut_y);
   }
   u3m_hold_done();
 
@@ -1327,7 +1256,7 @@ _far_clone(const c3_c* old_c, const c3_c* new_c)
 **   bytes, less its trailing zeros, which aren't an atom's.
 */
 static c3_o
-_far_work_hash(struct _u3f_work* wok_u, u3f_span* spa_u, c3_m* mug_m)
+_far_work_hash(struct _u3f_work* wok_u, u3f_ref* ref_u, c3_m* mug_m)
 {
   c3_y buf_y[_far_wind];
   c3_i fid_i = wok_u->fid_i;
@@ -1377,13 +1306,13 @@ _far_work_hash(struct _u3f_work* wok_u, u3f_span* spa_u, c3_m* mug_m)
     }
   }
 
-  return u3f_pour_mint(wok_u, spa_u, mug_m);
+  return u3f_pour_mint(wok_u, ref_u, mug_m);
 }
 
 /* u3f_file(): a file of the host's, as a file of the store.
 */
 c3_o
-u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
+u3f_file(const c3_c* pax_c, u3f_ref* ref_u, c3_m* mug_m)
 {
   c3_y              buf_y[_far_wind];
   struct _u3f_work* wok_u;
@@ -1450,7 +1379,7 @@ u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
       u3f_pour_drop(por_u);
       return c3n;
     }
-    return u3f_pour_mint(por_u, spa_u, mug_m);
+    return u3f_pour_mint(por_u, ref_u, mug_m);
   }
 
   if ( -1 == wok_u->fid_i ) {
@@ -1458,14 +1387,14 @@ u3f_file(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
     return c3n;
   }
 
-  return _far_work_hash(wok_u, spa_u, mug_m);
+  return _far_work_hash(wok_u, ref_u, mug_m);
 }
 
 /* u3f_take(): the host's file [pax_c], which must be on the store's
 **   filesystem, becomes a file of the store: moved, not copied.
 */
 c3_o
-u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
+u3f_take(const c3_c* pax_c, u3f_ref* ref_u, c3_m* mug_m)
 {
   struct _u3f_work* wok_u;
 
@@ -1494,7 +1423,7 @@ u3f_take(const c3_c* pax_c, u3f_span* spa_u, c3_m* mug_m)
     _far_work_end(wok_u, wok_u->bak_c ? c3y : c3n);
     return c3n;
   }
-  return _far_work_hash(wok_u, spa_u, mug_m);
+  return _far_work_hash(wok_u, ref_u, mug_m);
 }
 
 /* u3f_keep(): the file [rut_y] is to outlast u3f_tidy().
@@ -1585,25 +1514,25 @@ _far_sync_dir(const c3_c* dir_c)
 #endif
 }
 
-/* u3f_have(): c3y if the bytes of [spa_u] are there to read.
+/* u3f_have(): c3y if the file [ref_u] is there to read, and whole.
 */
 c3_o
-u3f_have(const u3f_span* spa_u)
+u3f_have(const u3f_ref* ref_u)
 {
   struct stat buf_u;
   c3_o        hav_o = c3n;
   c3_i        fid_i;
 
-  if ( c3y == _far_zero(spa_u) ) {
+  if ( !ref_u->len_d ) {
     return c3y;
   }
 
   u3m_hold();
-  fid_i = _far_seek(spa_u->rut_y);
+  fid_i = _far_seek(ref_u->rut_y);
 
   if ( -1 != fid_i ) {
     hav_o = __(  (0 == fstat(fid_i, &buf_u))
-              && ((spa_u->off_d + spa_u->len_d) <= (c3_d)buf_u.st_size) );
+              && (ref_u->len_d == (c3_d)buf_u.st_size) );
     close(fid_i);
   }
   u3m_hold_done();
@@ -1748,20 +1677,6 @@ u3f_sync(void)
 /** Reading.
 **/
 
-/* u3f_size(): bytes in [num_w] spans.
-*/
-c3_d
-u3f_size(const u3f_span* spa_u, c3_w num_w)
-{
-  c3_d len_d = 0;
-  c3_w i_w;
-
-  for ( i_w = 0; i_w < num_w; i_w++ ) {
-    len_d += spa_u[i_w].len_d;
-  }
-  return len_d;
-}
-
 /* u3f_open(): the file named [rut_y], open to read: the caller's to
 **   close. -1 if it can't be.
 */
@@ -1810,85 +1725,66 @@ _far_hand_seek(u3f_hand* han_u, const c3_y* rut_y)
   return han_u->fid_i;
 }
 
-/* u3f_read(): [len_d] bytes at [off_d] of the spans, into [buf_y].
+/* u3f_read(): [len_d] bytes at [off_d] of [ref_u], into [buf_y].
 */
 c3_o
-u3f_read(const u3f_span* spa_u,
-         c3_w            num_w,
-         c3_d            off_d,
-         c3_d            len_d,
-         c3_y*           buf_y)
+u3f_read(const u3f_ref* ref_u,
+         c3_d           off_d,
+         c3_d           len_d,
+         c3_y*          buf_y)
 {
-  return u3f_read_with(0, spa_u, num_w, off_d, len_d, buf_y);
+  return u3f_read_with(0, ref_u, off_d, len_d, buf_y);
 }
 
-/* u3f_read_with(): as u3f_read(), with the file last read from kept
-**   open in [han_u], if it's given.
+/* u3f_read_with(): as u3f_read(), with the file kept open in [han_u],
+**   if it's given.
 */
 c3_o
-u3f_read_with(u3f_hand*       han_u,
-              const u3f_span* spa_u,
-              c3_w            num_w,
-              c3_d            off_d,
-              c3_d            len_d,
-              c3_y*           buf_y)
+u3f_read_with(u3f_hand*      han_u,
+              const u3f_ref* ref_u,
+              c3_d           off_d,
+              c3_d           len_d,
+              c3_y*          buf_y)
 {
-  c3_w i_w;
+  c3_d now_d = ( off_d < ref_u->len_d )
+             ? c3_min(len_d, ref_u->len_d - off_d)
+             : 0;
 
-  for ( i_w = 0; (i_w < num_w) && len_d; i_w++ ) {
-    c3_d spa_d = spa_u[i_w].len_d;
+  if ( now_d ) {
+    c3_i fid_i;
+    c3_o ret_o;
 
-    if ( off_d >= spa_d ) {
-      off_d -= spa_d;
-      continue;
+    //  XX a read this long holds signals this long
+    //
+    u3m_hold();
+    fid_i = han_u ? _far_hand_seek(han_u, ref_u->rut_y)
+                  : _far_seek(ref_u->rut_y);
+    ret_o = ( -1 == fid_i )
+            ? c3n
+            : _far_pread(fid_i, buf_y, now_d, off_d);
+    if ( -1 == fid_i ) {
+      c3_c nam_c[(2 * u3f_root_len) + 1];
+
+      u3f_name(ref_u->rut_y, nam_c);
+      fprintf(stderr, "far: read %s: %s\r\n", nam_c, strerror(errno));
     }
+    if ( !han_u && (-1 != fid_i) ) {
+      close(fid_i);
+    }
+    u3m_hold_done();
 
-    {
-      c3_d now_d = c3_min(len_d, spa_d - off_d);
-
-      if ( c3y == _far_zero(&spa_u[i_w]) ) {
-        memset(buf_y, 0, now_d);
+    if ( c3n == ret_o ) {
+      if ( -1 != fid_i ) {
+        fprintf(stderr, "far: read: %s\r\n", strerror(errno));
       }
-      else {
-        c3_i fid_i;
-        c3_o ret_o;
-
-        //  XX a read this long holds signals this long
-        //
-        u3m_hold();
-        fid_i = han_u ? _far_hand_seek(han_u, spa_u[i_w].rut_y)
-                      : _far_seek(spa_u[i_w].rut_y);
-        ret_o = ( -1 == fid_i )
-                ? c3n
-                : _far_pread(fid_i, buf_y, now_d, spa_u[i_w].off_d + off_d);
-        if ( -1 == fid_i ) {
-          c3_c* pax_c = _far_path(_far_tmp_c ? _far_tmp_c : "", spa_u[i_w].rut_y);
-
-          fprintf(stderr, "far: read %s: %s\r\n",
-                          strrchr(pax_c, '/') + 1, strerror(errno));
-          c3_free(pax_c);
-        }
-        if ( !han_u && (-1 != fid_i) ) {
-          close(fid_i);
-        }
-        u3m_hold_done();
-
-        if ( c3n == ret_o ) {
-          if ( -1 != fid_i ) {
-            fprintf(stderr, "far: read: %s\r\n", strerror(errno));
-          }
-          return c3n;
-        }
-      }
-
-      buf_y += now_d;
-      len_d -= now_d;
-      off_d  = 0;
+      return c3n;
     }
   }
 
-  if ( len_d ) {
-    memset(buf_y, 0, len_d);
+  //  past the atom's end
+  //
+  if ( len_d > now_d ) {
+    memset(buf_y + now_d, 0, len_d - now_d);
   }
   return c3y;
 }
@@ -1967,81 +1863,25 @@ _far_map_file(const c3_y* rut_y)
   return map_u;
 }
 
-/* u3f_map(): the bytes of [spa_u], mapped read-only until u3f_tidy().
+/* u3f_map(): the bytes of [ref_u], mapped read-only until u3f_tidy().
+**   a mapping starts on a page, and is zeros from the file's end to
+**   the page's.
 */
 const c3_y*
-u3f_map(const u3f_span* spa_u)
+u3f_map(const u3f_ref* ref_u)
 {
-  _far_maps* map_u = _far_map_file(spa_u->rut_y);
+  _far_maps* map_u;
 
-  if ( !map_u || ((spa_u->off_d + spa_u->len_d) > map_u->len_d) ) {
-    return 0;
-  }
-  return map_u->map_y + spa_u->off_d;
-}
-
-/* u3f_flat(): the bytes of [num_w] spans, contiguous, until u3f_tidy().
-*/
-const c3_y*
-u3f_flat(const u3f_span* spa_u, c3_w num_w)
-{
-  _far_flat* fla_u;
-  u3f_pour*  por_u;
-  u3f_span   one_u;
-  c3_m       mug_m;
-  c3_w       i_w;
-
-  //  in place, if the words there are the atom's: they start on one,
-  //  and end on one or with the file, past which a mapping is zeros
-  //
-  if (  (1 == num_w)
-     && (c3n == _far_zero(spa_u))
-     && !(spa_u->off_d & 7) )
-  {
-    _far_maps* map_u = _far_map_file(spa_u->rut_y);
-    c3_d       end_d = spa_u->off_d + spa_u->len_d;
-
-    if ( !map_u || (end_d > map_u->len_d) ) {
-      return 0;
-    }
-    if ( (end_d == map_u->len_d) || !(end_d & 7) ) {
-      return map_u->map_y + spa_u->off_d;
-    }
-  }
-
-  for ( fla_u = _far_fla_u; fla_u; fla_u = fla_u->nex_u ) {
-    if (  (fla_u->num_w == num_w)
-       && (0 == memcmp(fla_u->spa_u, spa_u, num_w * sizeof(*spa_u))) )
-    {
-      return u3f_map(&fla_u->one_u);
-    }
-  }
-
-  if ( !(por_u = u3f_pour_open()) ) {
+  if ( !ref_u->len_d ) {
     return 0;
   }
 
-  for ( i_w = 0; i_w < num_w; i_w++ ) {
-    if ( c3n == u3f_pour_span(por_u, &spa_u[i_w]) ) {
-      u3f_pour_drop(por_u);
-      return 0;
-    }
-  }
+  map_u = _far_map_file(ref_u->rut_y);
 
-  if ( c3n == u3f_pour_mint(por_u, &one_u, &mug_m) ) {
+  if ( !map_u || (ref_u->len_d != map_u->len_d) ) {
     return 0;
   }
-
-  u3m_hold();
-  fla_u = c3_malloc(sizeof(*fla_u) + (num_w * sizeof(*spa_u)));
-  fla_u->one_u = one_u;
-  fla_u->num_w = num_w;
-  memcpy(fla_u->spa_u, spa_u, num_w * sizeof(*spa_u));
-  fla_u->nex_u = _far_fla_u;
-  _far_fla_u   = fla_u;
-  u3m_hold_done();
-
-  return u3f_map(&one_u);
+  return map_u->map_y;
 }
 
 static c3_o
@@ -2060,14 +1900,13 @@ _far_save_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
   return c3y;
 }
 
-/* u3f_save(): write the spans' bytes, then zeros to [len_d], as the
-**   host's file [pax_c].
+/* u3f_save(): the first [len_d] bytes of [ref_u], zeros past its end,
+**   as the host's file [pax_c].
 */
 c3_o
-u3f_save(const u3f_span* spa_u,
-         c3_w            num_w,
-         c3_d            len_d,
-         const c3_c*     pax_c)
+u3f_save(const u3f_ref* ref_u,
+         c3_d           len_d,
+         const c3_c*    pax_c)
 {
   struct _u3f_work* wok_u = _far_work_new();
   size_t            len_i = strlen(pax_c) + 32;
@@ -2079,27 +1918,19 @@ u3f_save(const u3f_span* spa_u,
   snprintf(wok_u->pax_c, len_i, "%s.%d.far", pax_c, (c3_i)getpid());
   c3_unlink(wok_u->pax_c);
 
-  //  a whole file can be cloned
+  //  cloned, if it's whole where it is
   //
-  if (  (1 == num_w)
-     && (c3n == _far_zero(spa_u))
-     && (0 == spa_u->off_d) )
-  {
-    c3_c* src_c = _far_dir_c ? _far_path(_far_dir_c, spa_u->rut_y) : 0;
+  if ( ref_u->len_d ) {
+    c3_c* src_c = _far_dir_c ? _far_path(_far_dir_c, ref_u->rut_y) : 0;
+    c3_d  src_d;
 
-    if ( !src_c || (c3n == _far_have(_far_dir_c, spa_u->rut_y)) ) {
+    if ( !src_c || (c3n == _far_have(_far_dir_c, ref_u->rut_y)) ) {
       c3_free(src_c);
-      src_c = _far_path(_far_tmp_c, spa_u->rut_y);
+      src_c = _far_path(_far_tmp_c, ref_u->rut_y);
     }
 
-    {
-      struct stat buf_u;
-
-      if (  (0 == stat(src_c, &buf_u))
-         && ((c3_d)buf_u.st_size == spa_u->len_d) )
-      {
-        clo_o = _far_clone(src_c, wok_u->pax_c);
-      }
+    if ( (c3y == _far_size(src_c, &src_d)) && (src_d == ref_u->len_d) ) {
+      clo_o = _far_clone(src_c, wok_u->pax_c);
     }
     c3_free(src_c);
   }
@@ -2118,7 +1949,7 @@ u3f_save(const u3f_span* spa_u,
     ret_o = c3y;
 
     if ( c3n == clo_o ) {
-      ret_o = _far_span_scan(spa_u, num_w, _far_save_scan, wok_u);
+      ret_o = u3f_scan(ref_u, _far_save_scan, wok_u);
     }
 
     if ( c3y == ret_o ) {
@@ -2162,10 +1993,10 @@ _far_mug_scan(void* ptr_v, const c3_y* byt_y, c3_d len_d)
   return c3y;
 }
 
-/* u3f_mug(): the mug of the spans' bytes; 0 if they can't be read.
+/* u3f_mug(): the mug of the bytes of [ref_u]; 0 if they can't be read.
 */
 c3_m
-u3f_mug(const u3f_span* spa_u, c3_w num_w)
+u3f_mug(const u3f_ref* ref_u)
 {
   c3_h syd_h = 0xcafebabe;
   c3_w i_w;
@@ -2176,7 +2007,7 @@ u3f_mug(const u3f_span* spa_u, c3_w num_w)
 
     _far_murk_init(&mur_u, syd_h);
 
-    if ( c3n == _far_span_scan(spa_u, num_w, _far_mug_scan, &mur_u) ) {
+    if ( c3n == u3f_scan(ref_u, _far_mug_scan, &mur_u) ) {
       return 0;
     }
     if ( (mug_m = _far_murk_done(&mur_u)) ) {
@@ -2285,208 +2116,6 @@ u3f_mug_fd(const c3_y* pre_y, c3_d pre_d, c3_i fid_i, c3_d off_d, c3_d len_d)
     }
   }
   return 0x7fff;
-}
-
-/* u3f_sing(): c3y if the two are the same bytes.
-*/
-c3_o
-u3f_sing(const u3f_span* spa_u, c3_w num_w,
-         const u3f_span* spb_u, c3_w nub_w)
-{
-  c3_d len_d = u3f_size(spa_u, num_w);
-
-  if ( len_d != u3f_size(spb_u, nub_w) ) {
-    return c3n;
-  }
-  if (  (num_w == nub_w)
-     && (0 == memcmp(spa_u, spb_u, num_w * sizeof(*spa_u))) )
-  {
-    return c3y;
-  }
-
-  {
-    c3_y buf_y[_far_wind / 2];
-    c3_y bub_y[_far_wind / 2];
-    c3_d off_d = 0;
-
-    while ( off_d < len_d ) {
-      c3_d now_d = c3_min(len_d - off_d, sizeof(buf_y));
-
-      if (  (c3n == u3f_read(spa_u, num_w, off_d, now_d, buf_y))
-         || (c3n == u3f_read(spb_u, nub_w, off_d, now_d, bub_y))
-         || (0 != memcmp(buf_y, bub_y, now_d)) )
-      {
-        return c3n;
-      }
-      off_d += now_d;
-    }
-  }
-  return c3y;
-}
-
-/** Spans.
-**/
-
-/* u3f_cut(): [len_d] bytes at [off_d] of the spans, trailing zeros
-**   off: [*cut_w] spans at [out_u]. c3n if their end couldn't be read.
-*/
-c3_o
-u3f_cut(const u3f_span* spa_u,
-        c3_w            num_w,
-        c3_d            off_d,
-        c3_d            len_d,
-        u3f_span*       out_u,
-        c3_w*           cut_w)
-{
-  c3_w out_w = 0;
-  c3_w i_w;
-
-  *cut_w = 0;
-
-  for ( i_w = 0; (i_w < num_w) && len_d; i_w++ ) {
-    c3_d spa_d = spa_u[i_w].len_d;
-
-    if ( off_d >= spa_d ) {
-      off_d -= spa_d;
-      continue;
-    }
-
-    out_u[out_w] = spa_u[i_w];
-    out_u[out_w].len_d = c3_min(len_d, spa_d - off_d);
-
-    if ( c3n == _far_zero(&spa_u[i_w]) ) {
-      out_u[out_w].off_d += off_d;
-    }
-
-    len_d -= out_u[out_w].len_d;
-    off_d  = 0;
-    out_w++;
-  }
-
-  //  an atom doesn't end in zeros
-  //
-  while ( out_w ) {
-    u3f_span* las_u = &out_u[out_w - 1];
-
-    if ( c3y == _far_zero(las_u) ) {
-      out_w--;
-      continue;
-    }
-
-    {
-      c3_y buf_y[4096];
-      c3_d now_d = c3_min(las_u->len_d, sizeof(buf_y));
-      c3_d zer_d;
-
-      if ( c3n == u3f_read(las_u, 1, las_u->len_d - now_d, now_d, buf_y) ) {
-        return c3n;
-      }
-
-      zer_d = _far_tail(buf_y, now_d);
-      las_u->len_d -= zer_d;
-
-      if ( !las_u->len_d ) {
-        out_w--;
-      }
-      else if ( zer_d < now_d ) {
-        break;
-      }
-    }
-  }
-
-  *cut_w = out_w;
-  return c3y;
-}
-
-/* u3f_cat(): the spans at [spa_u] as at most u3f_span_max.
-*/
-c3_w
-u3f_cat(u3f_span* spa_u, c3_w num_w)
-{
-  c3_w out_w = 0;
-  c3_w i_w;
-
-  //  join neighbors
-  //
-  for ( i_w = 0; i_w < num_w; i_w++ ) {
-    if ( !spa_u[i_w].len_d ) {
-      continue;
-    }
-
-    if ( out_w ) {
-      u3f_span* las_u = &spa_u[out_w - 1];
-
-      if (  (0 == memcmp(las_u->rut_y, spa_u[i_w].rut_y, u3f_root_len))
-         && (  (c3y == _far_zero(las_u))
-            || ((las_u->off_d + las_u->len_d) == spa_u[i_w].off_d) ) )
-      {
-        las_u->len_d += spa_u[i_w].len_d;
-        continue;
-      }
-    }
-    spa_u[out_w++] = spa_u[i_w];
-  }
-
-  //  pour the smallest run together
-  //
-  if ( out_w > u3f_span_max ) {
-    //  a run long enough that what replaces it, a file and the zeros
-    //  it ended in, leaves no more than the most
-    //
-    c3_w      run_w = 2 + (out_w - u3f_span_max);
-    c3_w      bes_w = 0;
-    c3_d      bes_d = ~0ULL;
-    u3f_pour* por_u;
-    u3f_span  one_u;
-    c3_m      mug_m;
-
-    for ( i_w = 0; (i_w + run_w) <= out_w; i_w++ ) {
-      c3_d len_d = u3f_size(&spa_u[i_w], run_w);
-
-      if ( len_d < bes_d ) {
-        bes_d = len_d;
-        bes_w = i_w;
-      }
-    }
-
-    if ( !(por_u = u3f_pour_open()) ) {
-      return 0;
-    }
-
-    for ( i_w = 0; i_w < run_w; i_w++ ) {
-      if ( c3n == u3f_pour_span(por_u, &spa_u[bes_w + i_w]) ) {
-        u3f_pour_drop(por_u);
-        return 0;
-      }
-    }
-
-    //  the run's own trailing zeros are bytes of the whole: they're
-    //  kept, as a span of zeros after the file
-    //
-    {
-      c3_d zer_d = por_u->zer_d;
-      c3_w new_w = 0;
-
-      if ( c3n == u3f_pour_mint(por_u, &one_u, &mug_m) ) {
-        return 0;
-      }
-
-      if ( one_u.len_d ) {
-        spa_u[bes_w + new_w++] = one_u;
-      }
-      if ( zer_d ) {
-        memset(&spa_u[bes_w + new_w], 0, sizeof(*spa_u));
-        spa_u[bes_w + new_w++].len_d = zer_d;
-      }
-
-      memmove(&spa_u[bes_w + new_w],
-              &spa_u[bes_w + run_w],
-              (out_w - (bes_w + run_w)) * sizeof(*spa_u));
-      out_w -= (run_w - new_w);
-    }
-  }
-
-  return out_w;
 }
 
 /** Epochs.
