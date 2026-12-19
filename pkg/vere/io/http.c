@@ -151,16 +151,16 @@ _http_close_cb(uv_handle_t* han_u)
 static u3_weak
 _http_vec_to_meth(h2o_iovec_t vec_u)
 {
-  return ( 0 == strncmp(vec_u.base, "GET",     vec_u.len) ) ? u3i_string("GET") :
-         ( 0 == strncmp(vec_u.base, "PUT",     vec_u.len) ) ? u3i_string("PUT")  :
-         ( 0 == strncmp(vec_u.base, "POST",    vec_u.len) ) ? u3i_string("POST") :
-         ( 0 == strncmp(vec_u.base, "HEAD",    vec_u.len) ) ? u3i_string("HEAD") :
-         ( 0 == strncmp(vec_u.base, "CONNECT", vec_u.len) ) ? u3i_string("CONNECT") :
-         ( 0 == strncmp(vec_u.base, "DELETE",  vec_u.len) ) ? u3i_string("DELETE") :
-         ( 0 == strncmp(vec_u.base, "OPTIONS", vec_u.len) ) ? u3i_string("OPTIONS") :
-         ( 0 == strncmp(vec_u.base, "TRACE",   vec_u.len) ) ? u3i_string("TRACE") :
+  return h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("GET"))     ? u3i_string("GET") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("PUT"))     ? u3i_string("PUT") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("POST"))    ? u3i_string("POST") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("HEAD"))    ? u3i_string("HEAD") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("CONNECT")) ? u3i_string("CONNECT") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("DELETE"))  ? u3i_string("DELETE") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("OPTIONS")) ? u3i_string("OPTIONS") :
+         h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("TRACE"))   ? u3i_string("TRACE") :
          // TODO ??
-         // ( 0 == strncmp(vec_u.base, "PATCH",   vec_u.len) ) ? c3__patc :
+         // h2o_memis(vec_u.base, vec_u.len, H2O_STRLIT("PATCH")) ? c3__patc :
          u3_none;
 }
 
@@ -1267,7 +1267,7 @@ _http_req_cache(u3_hreq* req_u)
   u3_assert(u3_rsat_init == req_u->sat_e);
 
   h2o_iovec_t method = req_u->rec_u->method;
-  if (0 != strncmp("GET", method.base, method.len)) {
+  if ( !h2o_memis(method.base, method.len, H2O_STRLIT("GET")) ) {
     return c3n;
   }
 
@@ -1424,7 +1424,7 @@ _http_start_respond(u3_hreq* req_u,
             || ( 204 == status )
             || ( 205 == status )
             || ( 304 == status )
-            || ( 0 == strncmp("HEAD", meth_u.base, meth_u.len) );
+            || h2o_memis(meth_u.base, meth_u.len, H2O_STRLIT("HEAD"));
 
   u3_hhed* hed_u = _http_heds_from_noun(u3k(headers));
   u3_hhed* deh_u = hed_u;
@@ -1435,12 +1435,12 @@ _http_start_respond(u3_hreq* req_u,
     if ( 0x200 <= rec_u->version ) {
       h2o_strtolower(hed_u->nam_c, hed_u->nam_w);
 
-      if ( 0 == strncmp(hed_u->nam_c, "connection", 10) ) {
+      if ( h2o_memis(hed_u->nam_c, hed_u->nam_w, H2O_STRLIT("connection")) ) {
         hed_u = hed_u->nex_u;
         continue;
       }
     }
-    if ( 0 == strncmp(hed_u->nam_c, "content-length", 14) ) {
+    if ( h2o_lcstris(hed_u->nam_c, hed_u->nam_w, H2O_STRLIT("content-length")) ) {
       has_len_i = 1;
     }
     else {
