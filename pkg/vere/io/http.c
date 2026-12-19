@@ -207,10 +207,14 @@ _cttp_bod_from_octs(u3_noun oct)
 {
   c3_w len_w;
 
-  //  reject indirect lengths (> 2 GiB on 32-bit) instead of asserting in king
+  //  reject what is not [p=@ q=@] (a blot puts a cell in q), and indirect
+  //  lengths (> 2 GiB on 32-bit), instead of asserting in king
   //
-  if ( !_(u3a_is_cat(u3h(oct))) ) {
-    u3l_log("http: oversized octs body rejected");
+  if (  (c3n == u3a_is_cell(oct))
+     || (c3n == u3a_is_atom(u3t(oct)))
+     || (c3n == u3a_is_cat(u3h(oct))) )
+  {
+    u3l_log("http: malformed or oversized octs body rejected");
     u3z(oct);
     return 0;
   }
@@ -292,6 +296,27 @@ _http_heds_free(u3_hhed* hed_u)
     c3_free(hed_u->val_c);
     c3_free(hed_u);
     hed_u = nex_u;
+  }
+}
+
+/* _http_heds_dispose(): pool dispose callback for a header list.
+*/
+static void
+_http_heds_dispose(void* ptr_v)
+{
+  _http_heds_free(*(u3_hhed**)ptr_v);
+}
+
+/* _http_heds_keep(): free [hed_u] when [rec_u] is disposed. h2o keeps
+**   pointers into header values until it has written the response.
+*/
+static void
+_http_heds_keep(h2o_req_t* rec_u, u3_hhed* hed_u)
+{
+  if ( hed_u ) {
+    u3_hhed** hed_p = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*hed_p),
+                                           _http_heds_dispose);
+    *hed_p = hed_u;
   }
 }
 
@@ -1607,7 +1632,7 @@ _http_blob_stream_start(h2o_req_t*  rec_u,
       if ( h2o_memis(iv.base, iv.len, etag_c, etag_len) ||
            h2o_memis(iv.base, iv.len, H2O_STRLIT("*")) )
       {
-        if ( hed_u ) _http_heds_free(hed_u);
+        _http_heds_keep(rec_u, hed_u);
         rec_u->res.status = 304;
         rec_u->res.reason = "Not Modified";
         rec_u->res.content_length = 0;
@@ -1637,7 +1662,7 @@ _http_blob_stream_start(h2o_req_t*  rec_u,
   }
 
   if ( rng_i < 0 ) {
-    if ( hed_u ) _http_heds_free(hed_u);
+    _http_heds_keep(rec_u, hed_u);
     c3_c cr_c[64];
     int cr_n = snprintf(cr_c, sizeof(cr_c), "bytes */%" PRIu64, tot_d);
     rec_u->res.status = 416;
@@ -1696,7 +1721,7 @@ _http_blob_stream_start(h2o_req_t*  rec_u,
   }
 
   if ( (c3y == is_head) || (0 == len_d) ) {
-    if ( hed_u ) _http_heds_free(hed_u);
+    _http_heds_keep(rec_u, hed_u);
     h2o_send_inline(rec_u, NULL, 0);
     return;
   }
@@ -1787,8 +1812,8 @@ _http_start_respond(u3_hreq* req_u,
   //  stream tagged [%blob type len root] responses directly from king store
   //
   {
-    c3_o can_blot = (status >= 200) && (204 != status) &&
-                    (205 != status) && (304 != status);
+    c3_o can_blot = __( (status >= 200) && (204 != status) &&
+                        (205 != status) && (304 != status) );
     if ( (u3_nul != data) && (c3y == can_blot) ) {
       u3_blob* lob_u  = req_u->hon_u->htp_u->htd_u->car_u.pir_u->lob_u;
       c3_d     blen_d = 0;
@@ -1808,15 +1833,23 @@ _http_start_respond(u3_hreq* req_u,
     }
   }
 
+  u3_hbod* bod_u = 0;
+
+  if ( (u3_nul != data) && !emp_t ) {
+    if ( !(bod_u = _cttp_bod_from_octs(u3k(u3t(data)))) ) {
+      _http_heds_free(deh_u);  //  error_generic drops the arvo headers
+      h2o_send_error_500(rec_u, "Internal Server Error", "bad body", 0);
+      u3z(status); u3z(headers); u3z(data); u3z(complete);
+      return;
+    }
+  }
+
   u3_hgen* gen_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*gen_u),
                                         _http_hgen_dispose);
   gen_u->neg_u = (h2o_generator_t){ _http_hgen_proceed, _http_hgen_stop };
   gen_u->red   = c3y;
   gen_u->sat_e = ( c3y == complete || emp_t ) ? u3_hgen_done : u3_hgen_wait;
-
-  gen_u->bod_u = ( u3_nul == data ) ? 0
-               : ( emp_t )          ? 0
-               : _cttp_bod_from_octs(u3k(u3t(data)));
+  gen_u->bod_u = bod_u;
 
   gen_u->nud_u = 0;
   gen_u->hed_u = deh_u;
@@ -1854,11 +1887,13 @@ _http_continue_respond(u3_hreq* req_u,
   
   u3_hgen* gen_u = req_u->gen_u;
 
-  if ( !gen_u || (u3_hgen_done == gen_u->sat_e) ) {
+  //  only a response still waiting for more can take more (not done, not failed)
+  //
+  if ( !gen_u || (u3_hgen_wait != gen_u->sat_e) ) {
     u3z(data); u3z(complete);
     return;
   }
-  
+
   uv_timer_stop(req_u->tim_u);
 
   gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
@@ -1866,7 +1901,15 @@ _http_continue_respond(u3_hreq* req_u,
   if ( u3_nul != data ) {
     u3_hbod* bod_u = _cttp_bod_from_octs(u3k(u3t(data)));
 
-    if ( 0 == gen_u->bod_u ) {
+    //  a body king can't send fails the response, as a timeout does
+    //
+    if ( !bod_u ) {
+      if ( u3_hgen_wait == gen_u->sat_e ) {
+        _http_req_kill(req_u);
+      }
+      gen_u->sat_e = u3_hgen_fail;
+    }
+    else if ( 0 == gen_u->bod_u ) {
       gen_u->bod_u = bod_u;
     }
     else {
