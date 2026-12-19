@@ -1,5 +1,6 @@
 /// @file
 
+#include "blob.h"
 #include "db/lmdb.h"
 #include "ent/ent.h"
 #include "noun.h"
@@ -1122,6 +1123,18 @@ _pier_init(c3_h wag_h, c3_c* pax_c, u3_weak ryf)
     }
   }
 
+  //  open king blob store (<pier>/.urb/blob)
+  //
+  {
+    c3_c* lob_c = c3_malloc(strlen(pax_c) + 16);
+    sprintf(lob_c, "%s/.urb/blob", pax_c);
+    pir_u->lob_u = u3_blob_open(lob_c, "king", 0);
+    if ( !pir_u->lob_u ) {
+      u3l_log("pier: blob store open failed: %s", lob_c);
+    }
+    c3_free(lob_c);
+  }
+
   return pir_u;
 }
 
@@ -1226,6 +1239,11 @@ _pier_bail_impl(u3_pier* pir_u)
   if ( pir_u->wok_u ) {
     _pier_work_close(pir_u->wok_u);
     pir_u->wok_u = 0;
+  }
+
+  if ( pir_u->lob_u ) {
+    u3_blob_close(pir_u->lob_u);
+    pir_u->lob_u = 0;
   }
 
   //  XX unlink properly
