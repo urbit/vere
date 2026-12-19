@@ -1206,7 +1206,6 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   //  initialize db of new epoch
   if ( 0 == (log_u->mdb_u = u3_lmdb_init(epo_c, u3_Host.ops_u.siz_i)) ) {
     fprintf(stderr, "disk: failed to initialize database\r\n");
-    c3_free(log_u);
     goto fail3;
   }
 
