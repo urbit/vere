@@ -853,6 +853,12 @@ fn buildBinary(
             },
             // pkg_vere
             .{
+                .name = "blob-test",
+                .file = "pkg/vere/blob_tests.c",
+                .deps = vere_test_deps,
+                .nix = true,
+            },
+            .{
                 .name = "ames-test",
                 .file = "pkg/vere/ames_tests.c",
                 .deps = vere_test_deps,

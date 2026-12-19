@@ -536,13 +536,16 @@
 
       /* u3_disk: manage event persistence.
       */
+        struct _u3_blob;
         typedef struct _u3_disk {
           u3_dire*         dir_u;               //  main pier directory
           u3_dire*         urb_u;               //  urbit system data
           u3_dire*         com_u;               //  log directory
+          struct _u3_blob* lob_u;               //  content-addressed blob store
           c3_i             lok_i;               //  lockfile
           c3_o             liv_o;               //  live
           c3_h             ver_h;               //  version (see version.h)
+          c3_h             epv_h;               //  current epoch version (U3E_VER*)
           void*            mdb_u;               //  lmdb env of current epoch
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed
@@ -642,6 +645,7 @@
       */
         typedef struct _u3_pier {
           c3_c*            pax_c;               //  pier directory
+          struct _u3_blob* lob_u;               //  king hybrid blob store
           c3_h             lif_h;               //  lifecycle barrier
           c3_d             who_d[2];            //  identity
           c3_o             fak_o;               //  yes iff fake security
@@ -953,6 +957,20 @@
        */
         void
         u3_disk_roll(u3_disk* log_u, c3_d epo_d);
+
+      /* u3_disk_blob_gc(): scan surviving epochs and live loom blots, then sweep.
+      */
+        c3_o
+        u3_disk_blob_gc(u3_disk* log_u, c3_o dry_o, c3_d grace_sec_d);
+
+      /* u3_http_parse_range(): parse single HTTP Range header into [sta_d, end_d].
+      */
+        c3_i
+        u3_http_parse_range(const c3_c* val_c,
+                            size_t      len_i,
+                            c3_d        tot_d,
+                            c3_d*       sta_d,
+                            c3_d*       end_d);
 
       /* u3_disk_read_list(): synchronously read a cons list of events.
       */
