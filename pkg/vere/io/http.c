@@ -204,18 +204,24 @@ _cttp_bods_free(u3_hbod* bod_u)
 static u3_hbod*
 _cttp_bod_from_octs(u3_noun oct)
 {
-  c3_w len_w;
+  u3_noun len, dat;
+  c3_w    len_w;
 
-  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max
-    u3m_bail(c3__fail); return 0;
+  if (  (c3n == u3r_cell(oct, &len, &dat))
+     || (c3n == u3a_is_cat(len))
+     || (c3n == u3a_is_atom(dat))
+     || (len > 0x7fffffffULL) )
+  {
+    u3z(oct);
+    return 0;
   }
-  len_w = u3h(oct);
+  len_w = len;
 
   {
     u3_hbod* bod_u = c3_malloc(1 + len_w + sizeof(*bod_u));
     bod_u->hun_y[len_w] = 0;
     bod_u->len_w = len_w;
-    u3r_bytes(0, len_w, bod_u->hun_y, u3t(oct));
+    u3r_bytes(0, len_w, bod_u->hun_y, dat);
 
     bod_u->nex_u = 0;
 
@@ -1426,6 +1432,21 @@ _http_start_respond(u3_hreq* req_u,
             || ( 304 == status )
             || ( 0 == strncmp("HEAD", meth_u.base, meth_u.len) );
 
+  u3_hbod* bod_u = 0;
+
+  if ( (u3_nul != data) && !emp_t ) {
+    u3_noun oct;
+
+    if (  (c3n == u3r_cell(data, 0, &oct))
+       || (0 == (bod_u = _cttp_bod_from_octs(u3k(oct)))) )
+    {
+      u3l_log("http: response body too large");
+      h2o_send_error_generic(rec_u, 500, "hosed", "hosed", 0);
+      u3z(status); u3z(headers); u3z(data); u3z(complete);
+      return;
+    }
+  }
+
   u3_hhed* hed_u = _http_heds_from_noun(u3k(headers));
   u3_hhed* deh_u = hed_u;
 
@@ -1458,9 +1479,7 @@ _http_start_respond(u3_hreq* req_u,
   gen_u->red   = c3y;
   gen_u->sat_e = ( c3y == complete || emp_t ) ? u3_hgen_done : u3_hgen_wait;
 
-  gen_u->bod_u = ( u3_nul == data ) ? 0
-               : ( emp_t )          ? 0
-               : _cttp_bod_from_octs(u3k(u3t(data)));
+  gen_u->bod_u = bod_u;
 
   gen_u->nud_u = 0;
   gen_u->hed_u = deh_u;
@@ -1497,18 +1516,31 @@ _http_continue_respond(u3_hreq* req_u,
   }
   
   u3_hgen* gen_u = req_u->gen_u;
-  
-  if ( u3_hgen_done == gen_u->sat_e ) {
+
+  if ( !gen_u || (u3_hgen_wait != gen_u->sat_e) ) {
     u3z(data); u3z(complete);
     return;
   }
-  
+
   uv_timer_stop(req_u->tim_u);
 
-  gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
-
   if ( u3_nul != data ) {
-    u3_hbod* bod_u = _cttp_bod_from_octs(u3k(u3t(data)));
+    u3_noun  oct;
+    u3_hbod* bod_u = 0;
+
+    if (  (c3n == u3r_cell(data, 0, &oct))
+       || (0 == (bod_u = _cttp_bod_from_octs(u3k(oct)))) )
+    {
+      u3l_log("http: response body too large");
+      gen_u->sat_e = u3_hgen_fail;
+
+      if ( c3y == gen_u->red ) {
+        _http_hgen_send(gen_u);
+      }
+
+      u3z(data); u3z(complete);
+      return;
+    }
 
     if ( 0 == gen_u->bod_u ) {
       gen_u->bod_u = bod_u;
@@ -1523,6 +1555,8 @@ _http_continue_respond(u3_hreq* req_u,
       pre_u->nex_u = bod_u;
     }
   }
+
+  gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
 
   if ( c3y == gen_u->red ) {
     _http_hgen_send(gen_u);
@@ -1549,6 +1583,10 @@ _http_cancel_respond(u3_hreq* req_u)
 
     case u3_rsat_ripe: {
       u3_hgen* gen_u = req_u->gen_u;
+
+      if ( !gen_u || (u3_hgen_wait != gen_u->sat_e) ) {
+        break;
+      }
 
       uv_timer_stop(req_u->tim_u);
       gen_u->sat_e = u3_hgen_fail;
