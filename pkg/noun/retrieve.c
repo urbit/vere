@@ -1082,15 +1082,12 @@ u3r_mp(mpz_t   a_mp,
   }
   else {
     u3a_atom* b_u = u3a_to_ptr(b);
-    c3_w    len_w = b_u->len_w;
-    c3_d    bit_d = (c3_d)len_w << u3a_word_bits_log;
 
-    //  avoid reallocation on import, if possible
+    //  mpz_init() is lazy and allocates zero limbs, so mpz_import() performs
+    //  a single exact allocation without 32-bit mp_bitcnt_t overflow
     //
-    //mpz_init2(a_mp, (c3_w)c3_min(bit_d, UINT32_MAX));
-    assert(bit_d <= c3_w_max);
-    mpz_init2(a_mp, bit_d);
-    mpz_import(a_mp, len_w, -1, sizeof(c3_w), 0, 0, b_u->buf_w);
+    mpz_init(a_mp);
+    mpz_import(a_mp, b_u->len_w, -1, sizeof(c3_w), 0, 0, b_u->buf_w);
   }
 }
 

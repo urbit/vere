@@ -2132,6 +2132,55 @@ _test_sing_c(void)
   return ret_i;
 }
 
+/* _test_mp_large(): verify u3r_mp() on a 512 MiB atom (>= 2^32 bits).
+*/
+static c3_i
+_test_mp_large(void)
+{
+  c3_i ret_i = 1;
+
+  u3m_stop();
+  u3m_init((size_t)1 << 31);
+  u3m_pave(c3y);
+
+  {
+    const size_t byt_z = (size_t)1 << 29;
+    u3i_slab     sab_u;
+    u3_atom      big;
+    mpz_t        a_mp;
+
+    u3i_slab_bare(&sab_u, 3, byt_z);
+    sab_u.buf_y[0]         = 0x5a;
+    sab_u.buf_y[byt_z - 1] = 0x80;
+    big = u3i_slab_mint(&sab_u);
+
+    u3r_mp(a_mp, big);
+
+    size_t    lim_z = mpz_size(a_mp);
+    mp_limb_t low_u = mpz_getlimbn(a_mp, 0);
+    mp_limb_t top_u = lim_z ? mpz_getlimbn(a_mp, lim_z - 1) : 0;
+
+    if (  (byt_z != (lim_z * sizeof(mp_limb_t)))
+       || (0x5a != (low_u & 0xff))
+       || (0x80 != (top_u >> (GMP_NUMB_BITS - 8))) )
+    {
+      fprintf(stderr, "_test_mp_large(): mismatch (lim=%zu low=0x%llx top=0x%llx)\r\n",
+                      lim_z,
+                      (unsigned long long)low_u,
+                      (unsigned long long)top_u);
+      ret_i = 0;
+    }
+
+    mpz_clear(a_mp);
+    u3z(big);
+  }
+
+  u3C.wag_h |= u3o_leak_crash;
+  u3m_grab();
+
+  return ret_i;
+}
+
 /* main(): run all test cases.
 */
 int
@@ -2175,6 +2224,11 @@ main(int argc, char* argv[])
   //
   u3C.wag_h |= u3o_leak_crash;
   u3m_grab();
+
+  if ( !_test_mp_large() ) {
+    fprintf(stderr, "test_mp_large: failed\r\n");
+    exit(1);
+  }
 
   fprintf(stderr, "retrieve_tests: ok\n");
 
