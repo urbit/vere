@@ -1,6 +1,7 @@
 /// @file
 
 #include "vere.h"
+#include "blob/wire.h"
 #include "ivory.h"
 
 #include "noun.h"
@@ -2702,6 +2703,18 @@ _mesa_hear(u3_mesa* sam_u,
            c3_h     len_h,
            c3_y*    hun_y)
 {
+  if (  sam_u->pir_u
+     && sam_u->pir_u->bwi_u
+     && (c3y == u3_bwire_is_pkt(hun_y, len_h)) )
+  {
+    if ( adr_u && (AF_INET == adr_u->sa_family) ) {
+      u3_bwire_on_udp(sam_u->pir_u->bwi_u,
+                      (const struct sockaddr_in*)adr_u,
+                      hun_y, len_h);
+    }
+    return;
+  }
+
   if ( c3n == mesa_is_new_pact(hun_y, len_h) ) {
     c3_y* han_y = c3_malloc(len_h);
     memcpy(han_y, hun_y, len_h);
