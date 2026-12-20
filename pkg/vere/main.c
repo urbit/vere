@@ -8,6 +8,7 @@
 #include "rsignal.h"
 #include "ship.h"
 #include "vere.h"
+#include "blob.h"
 
 #ifndef U3_OS_windows
 #include "sigsegv.h"
@@ -201,6 +202,7 @@ _main_init(void)
   u3_Host.ops_u.eph = c3n;
   u3_Host.ops_u.tos = c3n;
   u3_Host.ops_u.beb = c3n;
+  u3_Host.ops_u.bwi_o = c3n;
   u3_Host.ops_u.tem = c3n;
   u3_Host.ops_u.tex = c3n;
   u3_Host.ops_u.tra = c3n;
@@ -348,6 +350,7 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "gc-abort",            no_argument,       NULL, 13 },
     { "no-migrate",          no_argument,       NULL, 14 },
     { "sand-zone",           required_argument, NULL, 15 },
+    { "blob-wire",           no_argument,       NULL, 16 },
     //
     { NULL, 0, NULL, 0 },
   };
@@ -416,6 +419,10 @@ _main_getopt(c3_i argc, c3_c** argv)
           return c3n;
         }
         u3C.san_w = u3_Host.ops_u.san_w;
+        break;
+      }
+      case 16: {  //  blob-wire
+        u3_Host.ops_u.bwi_o = c3y;
         break;
       }
       //  special args
@@ -883,6 +890,7 @@ _cw_usage(c3_c* bin_c)
     "  %s queu %.*s<at-event>    cue state:\n",
     "  %s chop %.*s              truncate event log:\n",
     "  %s roll %.*s              rollover to new epoch:\n",
+    "  %s blob %.*s              garbage-collect blob store:\n",
     "  %s vere ARGS <output dir>    download binary:\n",
     "\nmars, ipc:\n",
     "  boot a pier:\n",
@@ -921,6 +929,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "-a, --abort                   Abort aggressively\n",
     "-B, --bootstrap PILL          Bootstrap from this pill\n",
     "-b, --http-ip IP              Bind HTTP server to this IP address\n",
+    "    --blob-wire               Enable async peer-to-peer blob wire transport\n",
     "-C, --memo-cache-limit LIMIT  Set memo cache max size; 0 means uncapped\n",
     "-c, --pier PIER               Create a new urbit in <pier>/\n",
     "-D, --replay                  Recompute from events\n",
@@ -3034,6 +3043,115 @@ _cw_roll(c3_i argc, c3_c* argv[])
   u3m_stop();
 }
 
+/* _cw_blob(): garbage-collect unreferenced blobs across epochs and loom.
+*/
+static void
+_cw_blob(c3_i argc, c3_c* argv[])
+{
+  c3_i ch_i, lid_i;
+  c3_o dry_o   = c3n;
+  c3_d grace_d = U3_BLOB_GC_GRACE;
+
+  static struct option lop_u[] = {
+    { "dry-run",       no_argument,       NULL, 1 },
+    { "grace",         required_argument, NULL, 2 },
+    { "loom",          required_argument, NULL, c3__loom },
+    { "no-demand",     no_argument,       NULL, 6 },
+    { "swap",          no_argument,       NULL, 7 },
+    { "swap-to",       required_argument, NULL, 8 },
+    { "lmdb-map-size", required_argument, NULL, 9 },
+    { NULL, 0, NULL, 0 }
+  };
+
+  u3_Host.dir_c = _main_pier_run(argv[0]);
+
+  while ( -1 != (ch_i=getopt_long(argc, argv, "", lop_u, &lid_i)) ) {
+    switch ( ch_i ) {
+      case 1: {
+        dry_o = c3y;
+        u3C.wag_h |= u3o_yolo | u3o_no_migrate;
+      } break;
+
+      case 2: {
+        c3_c* end_c = 0;
+        errno = 0;
+        grace_d = (c3_d)strtoull(optarg, &end_c, 10);
+        if ( (optarg[0] < '0') || (optarg[0] > '9') ||
+             *end_c || (ERANGE == errno) )
+        {
+          fprintf(stderr, "blob: invalid --grace seconds: %s\r\n", optarg);
+          exit(1);
+        }
+      } break;
+
+      case c3__loom: {
+        if (_main_read_loom("loom", optarg, &u3_Host.ops_u.lom_y)) {
+          exit(1);
+        }
+      } break;
+
+      case 6: {  //  no-demand
+        u3_Host.ops_u.map = c3n;
+        u3C.wag_h |= u3o_no_demand;
+      } break;
+
+      case 7: {  //  swap
+        u3_Host.ops_u.eph = c3y;
+        u3C.wag_h |= u3o_swap;
+      } break;
+
+      case 8: {  //  swap-to
+        u3_Host.ops_u.eph = c3y;
+        u3C.wag_h |= u3o_swap;
+        u3C.eph_c = strdup(optarg);
+      } break;
+
+      case 9: {  //  lmdb-map-size
+        uintmax_t siz_d = 0;
+        if ( (1 != sscanf(optarg, "%" SCNuMAX, &siz_d)) ||
+             (siz_d > (uintmax_t)SIZE_MAX) )
+        {
+          exit(1);
+        }
+        u3_Host.ops_u.siz_i = (c3_z)siz_d;
+      } break;
+
+      case '?': {
+        fprintf(stderr, "invalid argument\r\n");
+        exit(1);
+      } break;
+    }
+  }
+
+  //  argv[optind] is always "blob"
+  //
+  if ( !u3_Host.dir_c ) {
+    if ( optind + 1 < argc ) {
+      u3_Host.dir_c = argv[optind + 1];
+    }
+    else {
+      fprintf(stderr, "invalid command, pier required\r\n");
+      exit(1);
+    }
+    optind++;
+  }
+
+  if ( optind + 1 != argc ) {
+    fprintf(stderr, "invalid command\r\n");
+    exit(1);
+  }
+
+  u3_disk_stake((size_t)1 << u3_Host.ops_u.lom_y);
+  u3_disk* log_u = _cw_load_pier(u3_Host.dir_c);
+  c3_i     gc_i  = u3_disk_blob_gc(log_u, dry_o, grace_d);
+
+  u3_disk_exit(log_u);
+  u3m_stop();
+  if ( gc_i <= 0 ) {
+    exit(1);
+  }
+}
+
 /* _cw_vere(): download vere
 */
 static void
@@ -3599,6 +3717,7 @@ _cw_utils(c3_i argc, c3_c* argv[])
   }
 
   switch ( mot_m ) {
+    case c3__blob: _cw_blob(argc, argv); return 1;
     case c3__cram: _cw_cram(argc, argv); return 1;
     case c3__dock: _cw_dock(argc, argv); return 1;
     case c3__eval: _cw_eval(argc, argv); return 1;

@@ -168,6 +168,7 @@ pub fn build(b: *std.Build) !void {
     pkg_vere.linkLibrary(libuv.artifact("libuv"));
     pkg_vere.linkLibrary(lmdb.artifact("lmdb"));
     pkg_vere.linkLibrary(openssl.artifact("ssl"));
+    pkg_vere.linkLibrary(openssl.artifact("crypto"));
     pkg_vere.linkLibrary(urcrypt.artifact("urcrypt"));
     pkg_vere.linkLibrary(zlib.artifact("z"));
     pkg_vere.linkLibrary(pkg_c3.artifact("c3"));
@@ -236,6 +237,9 @@ pub fn build(b: *std.Build) !void {
 
 const c_source_files = [_][]const u8{
     "auto.c",
+    "blob/bao.c",
+    "blob/store.c",
+    "blob/wire.c",
     "ca_bundle/ca_bundle.c",
     "dawn.c",
     "db/lmdb.c",
@@ -244,6 +248,7 @@ const c_source_files = [_][]const u8{
     "io/ames.c",
     "io/ames/stun.c",
     "io/behn.c",
+    "io/bwire.c",
     "io/conn.c",
     "io/cttp.c",
     "io/fore.c",
@@ -276,6 +281,9 @@ const install_headers = [_][]const u8{
     "io/mesa/mesa.h",
     "io/serial.h",
     "arena.h",
+    "blob.h",
+    "blob/bao.h",
+    "blob/wire.h",
     "mars.h",
     "mdns.h",
     "vere.h",

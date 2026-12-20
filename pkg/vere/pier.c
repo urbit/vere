@@ -1,5 +1,6 @@
 /// @file
 
+#include "blob.h"
 #include "db/lmdb.h"
 #include "ent/ent.h"
 #include "noun.h"
@@ -507,10 +508,23 @@ _pier_work_init(u3_pier* pir_u)
     u3z(pex);
   }
   else {
+    //  open king blob store after mars holds .vere.lock
+    //
+    {
+      c3_c* lob_c = c3_malloc(strlen(pir_u->pax_c) + 16);
+      sprintf(lob_c, "%s/.urb/blob", pir_u->pax_c);
+      pir_u->lob_u = u3_blob_open(lob_c, "king");
+      if ( !pir_u->lob_u ) {
+        u3l_log("pier: blob store open failed: %s", lob_c);
+      }
+      c3_free(lob_c);
+    }
+
     //  initialize i/o drivers
     //
     wok_u->car_u = u3_auto_init(pir_u);
     u3_auto_talk(wok_u->car_u);
+    u3_bwire_pier_start(pir_u);
     _pier_work(wok_u);
   }
 }
@@ -1223,9 +1237,16 @@ _pier_bail_impl(u3_pier* pir_u)
 
   //  close drivers
   //
+  u3_bwire_pier_stop(pir_u);
+
   if ( pir_u->wok_u ) {
     _pier_work_close(pir_u->wok_u);
     pir_u->wok_u = 0;
+  }
+
+  if ( pir_u->lob_u ) {
+    u3_blob_close(pir_u->lob_u);
+    pir_u->lob_u = 0;
   }
 
   //  XX unlink properly
@@ -1257,6 +1278,7 @@ u3_pier_exit(u3_pier* pir_u)
   }
 
   pir_u->sat_e = u3_psat_done;
+  u3_bwire_pier_stop(pir_u);
 
   if ( pir_u->god_u ) {
     u3_lord_exit(pir_u->god_u);

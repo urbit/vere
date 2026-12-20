@@ -72,6 +72,8 @@ pub fn build(b: *std.Build) void {
     });
 
     lib.installHeader(dep_c.path("urcrypt/urcrypt.h"), "urcrypt.h");
+    lib.installHeader(dep_c.path("blake3/blake3.h"), "blake3.h");
+    lib.installHeader(dep_c.path("blake3/blake3_impl.h"), "blake3_impl.h");
 
     b.installArtifact(lib);
 }

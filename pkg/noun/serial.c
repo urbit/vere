@@ -153,11 +153,18 @@ typedef struct {
 } _cs_jam_slot;
 
 typedef struct {
-  _cs_jam_slot* tab_u;  //  table
-  c3_w          cap_w;  //  slots, a power of two
-  c3_w          len_w;  //  slots filled
-  c3_t          val_t;  //  keyed by value
-  ur_bsw_t      rit_u;  //  output
+  _cs_jam_slot*  tab_u;  //  table
+  c3_w           cap_w;  //  slots, a power of two
+  c3_w           len_w;  //  slots filled
+  c3_t           val_t;  //  keyed by value
+  ur_bsw_t       rit_u;  //  output
+  c3_d           thr_d;  //  thin-log externalization threshold (0 = off)
+  u3s_blob_put_f put_f;  //  thin-log blob sink
+  void*          ctx_v;  //  thin-log context
+  u3s_blob_ref*  ref_u;  //  collected blob refs
+  c3_w           ref_w;  //  number of collected blob refs
+  c3_w           rcp_w;  //  capacity of ref_u
+  c3_t           err_t;  //  non-zero on blob sink failure
 } _cs_jam_back;
 
 #define _CS_JAM_SLOTS  (1 << 10)
@@ -273,15 +280,70 @@ _cs_jam_look(_cs_jam_back* jam_u, u3_noun a)
   return 0;
 }
 
+/* _cs_jam_thin_atom(): externalize indirect atom >= [thr_d] into blob ref table.
+*/
+static void
+_cs_jam_thin_atom(_cs_jam_back* jam_u, u3_atom a, c3_d byt_d)
+{
+  u3a_atom* vat_u = u3a_to_ptr(a);
+  c3_y      rot_y[32];
+
+  if (  (jam_u->ref_w >= 0xFFFFFFu)
+     || (c3n == jam_u->put_f(jam_u->ctx_v, (const c3_y*)vat_u->buf_w,
+                             byt_d, rot_y)) )
+  {
+    jam_u->err_t = 1;
+    return;
+  }
+
+  if ( jam_u->ref_w == jam_u->rcp_w ) {
+    c3_w ncp_w = jam_u->rcp_w ? (jam_u->rcp_w << 1) : 8;
+    jam_u->ref_u = c3_realloc(jam_u->ref_u,
+                              (size_t)ncp_w * sizeof(u3s_blob_ref));
+    jam_u->rcp_w = ncp_w;
+  }
+
+  c3_w idx_w = jam_u->ref_w++;
+  memcpy(jam_u->ref_u[idx_w].rot_y, rot_y, 32);
+  jam_u->ref_u[idx_w].len_d = byt_d;
+
+  //  self-backref (bak_d == current bit pos) followed by slot index atom
+  //
+  {
+    ur_bsw_t* rit_u = &(jam_u->rit_u);
+    c3_d      cur_d = rit_u->bits;
+    ur_bsw_back64(rit_u, (c3_y)c3_bits_chub(cur_d), cur_d);
+    ur_bsw_atom64(rit_u, (c3_y)c3_bits_chub((c3_d)idx_w), (c3_d)idx_w);
+  }
+}
+
 /* _cs_jam_back_atom(): encode atom or backref.
 */
 static inline void
 _cs_jam_back_atom(_cs_jam_back* jam_u, u3_atom a)
 {
   ur_bsw_t* rit_u = &(jam_u->rit_u);
-  c3_w      met_w = u3r_met(0, a);
   c3_d      bak_d = _cs_jam_look(jam_u, a);
   c3_w      bak_w;
+
+  if ( jam_u->thr_d && (c3n == u3a_is_cat(a)) ) {
+    c3_d byt_d = (c3_d)u3r_met(3, a);
+
+    if ( byt_d >= jam_u->thr_d ) {
+      if ( bak_d ) {
+        bak_d--;
+        bak_w = c3_bits_chub(bak_d);
+        if ( (byt_d >= 9) || ((c3_d)u3r_met(0, a) > bak_w) ) {
+          ur_bsw_back64(rit_u, (c3_y)bak_w, bak_d);
+          return;
+        }
+      }
+      _cs_jam_thin_atom(jam_u, a, byt_d);
+      return;
+    }
+  }
+
+  c3_w met_w = u3r_met(0, a);
 
   if ( bak_d ) {
     bak_d--;
@@ -338,6 +400,10 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
   while ( 1 ) {
     if ( c3y == u3a_is_atom(a) ) {
       _cs_jam_back_atom(jam_u, a);
+      if ( jam_u->err_t ) {
+        u3a_yard_back(yar_u, end_i);
+        return;
+      }
     }
     else if ( c3y == _cs_jam_back_cell(jam_u, a) ) {
       top = u3a_yard_take(yar_u, sizeof(u3_noun), alignof(u3_noun));
@@ -368,25 +434,7 @@ _cs_jam_walk(_cs_jam_back* jam_u, u3_noun a)
 c3_d
 u3s_jam_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
 {
-  _cs_jam_back jam_u = {0};
-
-  //  a road of its own, for what its comparisons unify (see above), and
-  //  nothing else: the jam takes no memory from it. no trap: a bail
-  //  goes on to the road that called it (u3m_bail())
-  //
-  u3m_hate(0);
-
-  jam_u.val_t = 1;
-  jam_u.cap_w = _CS_JAM_SLOTS;
-  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
-  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
-
-  _cs_jam_walk(&jam_u, a);
-
-  c3_free(jam_u.tab_u);
-  u3m_love(u3_nul);
-
-  return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+  return u3s_jam_xeno_thin(a, 0, 0, 0, len_d, byt_y);
 }
 
 /* u3s_ram_xeno(): jam by pointer, with off-loom buffer (re-)allocation.
@@ -405,6 +453,139 @@ u3s_ram_xeno(u3_noun a, c3_d* len_d, c3_y** byt_y)
   c3_free(jam_u.tab_u);
 
   return ur_bsw_done(&jam_u.rit_u, len_d, byt_y);
+}
+
+#define _CS_THIN_MAGIC 0xFFu
+#define _CS_THIN_VER   1u
+#define _CS_THIN_HDR   6u
+#define _CS_THIN_REF   40u
+
+/* u3s_jam_xeno_thin(): jam with optional externalization for atoms >= [thr_d].
+*/
+c3_d
+u3s_jam_xeno_thin(u3_noun        a,
+                  c3_d           thr_d,
+                  u3s_blob_put_f put_f,
+                  void*          ctx_v,
+                  c3_d*          len_d,
+                  c3_y**         byt_y)
+{
+  _cs_jam_back jam_u = {0};
+
+  //  a road of its own, for what its comparisons unify (see above), and
+  //  nothing else: the jam takes no memory from it. no trap: a bail
+  //  goes on to the road that called it (u3m_bail())
+  //
+  u3m_hate(0);
+
+  jam_u.val_t = 1;
+  jam_u.cap_w = _CS_JAM_SLOTS;
+  jam_u.tab_u = c3_calloc((size_t)jam_u.cap_w * sizeof(_cs_jam_slot));
+  if ( thr_d && put_f ) {
+    jam_u.thr_d = thr_d;
+    jam_u.put_f = put_f;
+    jam_u.ctx_v = ctx_v;
+  }
+  ur_bsw_init(&jam_u.rit_u, ur_fib11, ur_fib12);
+
+  _cs_jam_walk(&jam_u, a);
+
+  c3_free(jam_u.tab_u);
+  u3m_love(u3_nul);
+
+  c3_d  raw_len_d = 0;
+  c3_y* raw_byt_y = 0;
+  c3_d  bit_d     = ur_bsw_done(&jam_u.rit_u, &raw_len_d, &raw_byt_y);
+
+  if ( jam_u.err_t ) {
+    c3_free(raw_byt_y);
+    c3_free(jam_u.ref_u);
+    *len_d = 0;
+    *byt_y = 0;
+    return 0;
+  }
+
+  if ( 0 == jam_u.ref_w ) {
+    c3_free(jam_u.ref_u);
+    *len_d = raw_len_d;
+    *byt_y = raw_byt_y;
+    return bit_d;
+  }
+
+  //  wrap with thin header: [0xFF][ver][ref_w][refs...][jam]
+  //
+  {
+    c3_d  hdr_d = (c3_d)_CS_THIN_HDR + (c3_d)jam_u.ref_w * _CS_THIN_REF;
+    c3_d  tot_d = hdr_d + raw_len_d;
+    c3_y* out_y = c3_malloc((size_t)tot_d);
+
+    out_y[0] = _CS_THIN_MAGIC;
+    out_y[1] = _CS_THIN_VER;
+    c3_etch_half(out_y + 2, (c3_h)jam_u.ref_w);
+
+    for ( c3_w i_w = 0; i_w < jam_u.ref_w; i_w++ ) {
+      c3_y* dst_y = out_y + _CS_THIN_HDR + (size_t)i_w * _CS_THIN_REF;
+      memcpy(dst_y, jam_u.ref_u[i_w].rot_y, 32);
+      c3_etch_chub(dst_y + 32, jam_u.ref_u[i_w].len_d);
+    }
+
+    memcpy(out_y + hdr_d, raw_byt_y, (size_t)raw_len_d);
+    c3_free(raw_byt_y);
+    c3_free(jam_u.ref_u);
+
+    *len_d = tot_d;
+    *byt_y = out_y;
+    return tot_d << 3;
+  }
+}
+
+/* u3s_thin_extract_refs(): parse thin-record blob manifest without cueing.
+*/
+c3_w
+u3s_thin_extract_refs(c3_d           len_d,
+                      const c3_y*    byt_y,
+                      u3s_blob_ref** out_u)
+{
+  if ( out_u ) {
+    *out_u = 0;
+  }
+
+  if (  (c3n == u3s_is_thin(len_d, byt_y))
+     || (len_d <= _CS_THIN_HDR)
+     || (_CS_THIN_VER != byt_y[1]) )
+  {
+    return 0;
+  }
+
+  c3_w cnt_w = (c3_w)c3_sift_half((c3_y*)(byt_y + 2));
+  c3_d max_d = (len_d - _CS_THIN_HDR - 1ULL) / _CS_THIN_REF;
+
+  if ( (0 == cnt_w) || ((c3_d)cnt_w > max_d) ) {
+    return 0;
+  }
+
+  u3s_blob_ref* arr_u = out_u
+                      ? c3_malloc((size_t)cnt_w * sizeof(u3s_blob_ref))
+                      : 0;
+
+  for ( c3_w i_w = 0; i_w < cnt_w; i_w++ ) {
+    const c3_y* src_y = byt_y + _CS_THIN_HDR + (size_t)i_w * _CS_THIN_REF;
+    c3_d        rlen_d = c3_sift_chub((c3_y*)(src_y + 32));
+    if ( 0 == rlen_d ) {
+      c3_free(arr_u);
+      return 0;
+    }
+    if ( arr_u ) {
+      memcpy(arr_u[i_w].rot_y, src_y, 32);
+      arr_u[i_w].len_d = rlen_d;
+    }
+  }
+
+  if ( out_u ) {
+    *out_u = arr_u;
+  }
+
+  return cnt_w;
 }
 
 /* _cs_jam_slab_pour(): make room in the slab under a sink.
@@ -650,13 +831,95 @@ typedef struct _cue_frame_s {
   c3_d  bit_d;
 } _cue_frame_t;
 
+typedef struct {
+  const u3s_blob_ref* ref_u;
+  u3_weak*            cac_u;
+  c3_w                ref_w;
+  c3_d                cap_d;
+  c3_d                tot_d;
+  u3s_blob_get_f      get_f;
+  void*               ctx_v;
+} _cs_thin_cue_ctx;
+
+/* _cs_cue_thin_blob(): inflate an externalized atom slot onto the loom.
+*/
+static ur_cue_res_e
+_cs_cue_thin_blob(ur_bsr_t*         red_u,
+                  ur_dictn_t*       dic_u,
+                  _cs_thin_cue_ctx* ctx_u,
+                  c3_d              bit_d,
+                  u3_noun*          out)
+{
+  ur_root_t*   rot_u = 0;
+  ur_cue_tok_t idx_u;
+  ur_cue_res_e res_e;
+
+  if (  (ur_cue_good != (res_e = ur_bsr_next(red_u, &idx_u)))
+     || (ur_jam_atom != idx_u.tag)
+     || (62 < idx_u.len)
+     || (idx_u.val >= (c3_d)ctx_u->ref_w) )
+  {
+    return ur_cue_back;
+  }
+
+  c3_w idx_w = (c3_w)idx_u.val;
+  if ( u3_none != ctx_u->cac_u[idx_w] ) {
+    *out = u3k(ctx_u->cac_u[idx_w]);
+    ur_dictn_put(rot_u, dic_u, bit_d, *out);
+    return ur_cue_good;
+  }
+
+  //  ponytail: inflates externalized atoms onto the loom up to [cap_d] per atom
+  //  and 2*[cap_d] per event. larger payloads use blot handles instead.
+  //
+  const u3s_blob_ref* ref_u = &ctx_u->ref_u[idx_w];
+  c3_d max_d = c3_min(c3_d_max >> 3, (c3_d)c3_w_max);
+  c3_d lim_d = (ctx_u->cap_d && (ctx_u->cap_d <= (c3_d_max >> 1)))
+             ? (ctx_u->cap_d << 1)
+             : c3_d_max;
+  if (  (0 == ref_u->len_d)
+     || (ref_u->len_d > max_d)
+     || (ctx_u->cap_d && (ref_u->len_d > ctx_u->cap_d))
+     || (ctx_u->cap_d && (ref_u->len_d > lim_d - ctx_u->tot_d)) )
+  {
+    return ur_cue_meme;
+  }
+
+  if ( c3n == ctx_u->get_f(ctx_u->ctx_v, ref_u->rot_y, ref_u->len_d, 0) ) {
+    return ur_cue_back;
+  }
+
+  u3i_slab sab_u;
+  u3i_slab_bare(&sab_u, 3, ref_u->len_d);
+
+  if ( c3n == ctx_u->get_f(ctx_u->ctx_v, ref_u->rot_y,
+                           ref_u->len_d, sab_u.buf_y) )
+  {
+    u3i_slab_free(&sab_u);
+    return ur_cue_back;
+  }
+
+  u3_noun atm = u3i_slab_mint_bytes(&sab_u);
+  if ( (c3_d)u3r_met(3, atm) != ref_u->len_d ) {
+    u3z(atm);
+    return ur_cue_back;
+  }
+
+  ctx_u->tot_d += ref_u->len_d;
+  ctx_u->cac_u[idx_w] = u3k(atm);
+  *out = atm;
+  ur_dictn_put(rot_u, dic_u, bit_d, *out);
+  return ur_cue_good;
+}
+
 /* _cs_cue_xeno_next(): read next value from bitstream, dictionary off-loom.
 */
 static inline ur_cue_res_e
-_cs_cue_xeno_next(u3a_pile*    pil_u,
-                  ur_bsr_t*    red_u,
-                  ur_dictn_t* dic_u,
-                  u3_noun*       out)
+_cs_cue_xeno_next(u3a_pile*         pil_u,
+                  ur_bsr_t*         red_u,
+                  ur_dictn_t*       dic_u,
+                  _cs_thin_cue_ctx* ctx_u,
+                  u3_noun*          out)
 {
   ur_root_t* rot_u = 0;
 
@@ -684,6 +947,11 @@ _cs_cue_xeno_next(u3a_pile*    pil_u,
         //  XX: not 63?
         if ( 62 < tok_u.len ) {
           return ur_cue_meme;
+        }
+        //  in thin-log mode, a self-backref (val == bit_d) names a blob slot
+        //
+        if ( ctx_u && (tok_u.val == bit_d) ) {
+          return _cs_cue_thin_blob(red_u, dic_u, ctx_u, bit_d, out);
         }
         else {
           c3_w bak_w;
@@ -745,7 +1013,7 @@ struct _u3_cue_xeno {
 **                 with off-loom dictionary in handle.
 */
 static u3_weak
-_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
+_cs_cue_xeno_with(u3_cue_xeno* sil_u, ur_bsr_t* red_u, _cs_thin_cue_ctx* ctx_u)
 {
   ur_dictn_t*  dic_u = &sil_u->dic_u;
   u3a_pile      pil_u;
@@ -759,7 +1027,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
 
   //  advance into stream
   //
-  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+  res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, ctx_u, &ref);
 
   //  process cell results
   //
@@ -773,7 +1041,7 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
       //
       if ( u3_none == fam_u->ref ) {
         fam_u->ref = ref;
-        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, &ref);
+        res_e = _cs_cue_xeno_next(&pil_u, red_u, dic_u, ctx_u, &ref);
         fam_u = u3a_peek(&pil_u);
       }
       //  f is a tail-frame; pop the stack and continue
@@ -809,6 +1077,12 @@ _cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
   }
 
   return u3_none;
+}
+
+static u3_weak
+_cs_cue_xeno(u3_cue_xeno* sil_u, ur_bsr_t* red_u)
+{
+  return _cs_cue_xeno_with(sil_u, red_u, 0);
 }
 
 /* _cs_cue_xeno_bytes(): cue on-loom from bytes,
@@ -930,6 +1204,73 @@ u3s_cue_xeno(c3_d        len_d,
   sil_u = u3s_cue_xeno_init();
   som   = _cs_cue_xeno_bytes(sil_u, len_d, byt_y);
   u3s_cue_xeno_done(sil_u);
+  return som;
+}
+
+/* u3s_cue_xeno_thin(): cue standard or thin-jam bytes onto the loom.
+*/
+u3_weak
+u3s_cue_xeno_thin(c3_d           len_d,
+                  const c3_y*    byt_y,
+                  c3_d           cap_d,
+                  u3s_blob_get_f get_f,
+                  void*          ctx_v)
+{
+  if ( c3n == u3s_is_thin(len_d, byt_y) ) {
+    return u3s_cue_xeno(len_d, byt_y);
+  }
+
+  if ( !get_f || (len_d <= _CS_THIN_HDR) || (_CS_THIN_VER != byt_y[1]) ) {
+    return u3_none;
+  }
+
+  u3_assert( &(u3H->rod_u) == u3R );
+
+  u3s_blob_ref* ref_u = 0;
+  c3_w          ref_w = u3s_thin_extract_refs(len_d, byt_y, &ref_u);
+
+  if ( 0 == ref_w ) {
+    return u3_none;
+  }
+
+  c3_d        hdr_d = (c3_d)_CS_THIN_HDR + (c3_d)ref_w * _CS_THIN_REF;
+  c3_d        jam_d = len_d - hdr_d;
+  const c3_y* jam_y = byt_y + hdr_d;
+  ur_bsr_t    red_u;
+
+  if (  (ur_cue_good != ur_bsr_init(&red_u, jam_d, jam_y))
+     || (0x7ffffffffffffffULL < jam_d) )
+  {
+    c3_free(ref_u);
+    return u3_none;
+  }
+
+  u3_weak* cac_u = c3_malloc((size_t)ref_w * sizeof(u3_weak));
+  for ( c3_w i_w = 0; i_w < ref_w; i_w++ ) {
+    cac_u[i_w] = u3_none;
+  }
+
+  _cs_thin_cue_ctx ctx_u = {
+    .ref_u = ref_u,
+    .cac_u = cac_u,
+    .ref_w = ref_w,
+    .cap_d = cap_d,
+    .tot_d = 0,
+    .get_f = get_f,
+    .ctx_v = ctx_v
+  };
+
+  u3_cue_xeno* sil_u = u3s_cue_xeno_init();
+  u3_weak      som   = _cs_cue_xeno_with(sil_u, &red_u, &ctx_u);
+
+  u3s_cue_xeno_done(sil_u);
+  for ( c3_w i_w = 0; i_w < ref_w; i_w++ ) {
+    if ( u3_none != cac_u[i_w] ) {
+      u3z(cac_u[i_w]);
+    }
+  }
+  c3_free(cac_u);
+  c3_free(ref_u);
   return som;
 }
 
