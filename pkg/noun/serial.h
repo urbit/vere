@@ -170,4 +170,60 @@
         u3_weak
         u3s_sift_ud(u3_atom a);
 
+    /*  Thin event-log serialization.
+    */
+      typedef struct {
+        c3_y rot_y[32];
+        c3_d len_d;
+      } u3s_blob_ref;
+
+      typedef c3_o (*u3s_blob_put_f)(void*       ctx_v,
+                                     const c3_y* byt_y,
+                                     c3_d        len_d,
+                                     c3_y        rot_y[32]);
+
+      /* u3s_blob_get_f: fetch [len_d] bytes for [rot_y] into [out_y].
+      **   when [out_y] is NULL, probe existence and exact length without
+      **   copying bytes.
+      */
+      typedef c3_o (*u3s_blob_get_f)(void*       ctx_v,
+                                     const c3_y  rot_y[32],
+                                     c3_d        len_d,
+                                     c3_y*       out_y);
+
+      /* u3s_is_thin(): c3y if [byt_y] starts with thin-record magic (0xFF).
+      */
+        static inline c3_o
+        u3s_is_thin(c3_d len_d, const c3_y* byt_y)
+        {
+          return (len_d && byt_y && (0xFFu == byt_y[0])) ? c3y : c3n;
+        }
+
+      /* u3s_jam_xeno_thin(): jam with externalization for atoms >= [thr_d].
+      **   returns 0 and sets [*byt_y = 0] if [put_f] fails.
+      */
+        c3_d
+        u3s_jam_xeno_thin(u3_noun        a,
+                          c3_d           thr_d,
+                          u3s_blob_put_f put_f,
+                          void*          ctx_v,
+                          c3_d*          len_d,
+                          c3_y**         byt_y);
+
+      /* u3s_cue_xeno_thin(): cue standard or thin-jam bytes onto the loom.
+      */
+        u3_weak
+        u3s_cue_xeno_thin(c3_d           len_d,
+                          const c3_y*    byt_y,
+                          c3_d           cap_d,
+                          u3s_blob_get_f get_f,
+                          void*          ctx_v);
+
+      /* u3s_thin_extract_refs(): parse thin-record blob manifest without cueing.
+      */
+        c3_w
+        u3s_thin_extract_refs(c3_d           len_d,
+                              const c3_y*    byt_y,
+                              u3s_blob_ref** out_u);
+
 #endif /* ifndef U3_SERIAL_H */

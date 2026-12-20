@@ -4,8 +4,8 @@
     .version = "0.0.1",
     .dependencies = .{
         .h2o = .{
-            .url = "https://github.com/pkova/h2o/archive/3bbfe369a5c31d38cc1717e5281ca6af89ecf787.tar.gz",
-            .hash = "N-V-__8AAJ2XqALM9jST2Gu4TIdjPNY2QB8rnmKeepeqr076",
+            .url = "https://github.com/nisfeb/h2o/archive/9efb6db58bd9beb12a7cc95531deb98702f0a9f8.tar.gz",
+            .hash = "N-V-__8AAM3FqAKVOvGiRpH6dQn6ta89wmsqbhTCjJXu6m_c",
         },
         .libuv = .{
             .path = "../libuv",
