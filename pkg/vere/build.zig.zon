@@ -47,6 +47,9 @@
         .openssl = .{
             .path = "../../ext/openssl",
         },
+        .pdjson = .{
+            .path = "../../ext/pdjson",
+        },
         .urcrypt = .{
             .path = "../../ext/urcrypt",
         },

@@ -103,6 +103,12 @@ pub fn build(b: *std.Build) !void {
         .no_lto = no_lto,
     });
 
+    const pdjson = b.dependency("pdjson", .{
+        .target = target,
+        .optimize = optimize,
+        .no_lto = no_lto,
+    });
+
     const openssl = b.dependency("openssl", .{
         .target = target,
         .optimize = optimize,
@@ -169,6 +175,7 @@ pub fn build(b: *std.Build) !void {
     pkg_vere.linkLibrary(lmdb.artifact("lmdb"));
     pkg_vere.linkLibrary(openssl.artifact("ssl"));
     pkg_vere.linkLibrary(openssl.artifact("crypto"));
+    pkg_vere.linkLibrary(pdjson.artifact("pdjson"));
     pkg_vere.linkLibrary(urcrypt.artifact("urcrypt"));
     pkg_vere.linkLibrary(zlib.artifact("z"));
     pkg_vere.linkLibrary(pkg_c3.artifact("c3"));
@@ -249,6 +256,7 @@ const c_source_files = [_][]const u8{
     "io/ames/stun.c",
     "io/behn.c",
     "io/bwire.c",
+    "io/bwire_http.c",
     "io/conn.c",
     "io/cttp.c",
     "io/fore.c",

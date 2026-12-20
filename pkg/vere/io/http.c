@@ -2,6 +2,7 @@
 
 #include "vere.h"
 #include "blob.h"
+#include "io/bwire_http.h"
 
 #include "h2o.h"
 #include "noun.h"
@@ -2203,8 +2204,22 @@ _http_blob_body_start(h2o_req_t* rec_u, h2o_body_sink_t* sink_u)
     return -403;
   }
 
-  //  PUT only: a cross-site form can POST with the owner's cookie and no
-  //  preflight. reject non-PUT body-carrying requests before buffering.
+  //  allow authenticated POST on /~_~/blob/{grant,pull} with a tight
+  //  pre-buffering body limit enforced by h2o. reject any other POST
+  //  under /~_~/blob before buffering.
+  //
+  if ( h2o_memis(rec_u->input.method.base, rec_u->input.method.len,
+                 H2O_STRLIT("POST")) )
+  {
+    if ( c3y == u3_bwire_http_is_post_path(nor_u) ) {
+      sink_u->max_entity_size = U3_BWIRE_HTTP_MAX_BODY;
+      return 0;
+    }
+    return -405;
+  }
+
+  //  reject body-carrying GET/HEAD/DELETE and other non-PUT methods
+  //  before buffering.
   //
   if ( h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("GET")) ||
        h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("HEAD")) ||
@@ -2304,7 +2319,8 @@ _http_blob_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
   (void)han_u;
   u3_hcon* hon_u = _http_rec_sock(rec_u);
   u3_httd* htd_u = hon_u->htp_u->htd_u;
-  u3_blob* lob_u = htd_u->car_u.pir_u ? htd_u->car_u.pir_u->lob_u : NULL;
+  u3_pier* pir_u = htd_u->car_u.pir_u;
+  u3_blob* lob_u = pir_u ? pir_u->lob_u : NULL;
 
   if ( c3n == _http_req_is_auth(&htd_u->fig_u, rec_u) ) {
     h2o_send_error_403(rec_u, "Forbidden", "unauthorized", 0);
@@ -2312,6 +2328,10 @@ _http_blob_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
   }
   if ( !lob_u ) {
     h2o_send_error_500(rec_u, "Internal Server Error", "blob store unavailable", 0);
+    return 0;
+  }
+
+  if ( c3y == u3_bwire_http_accept(pir_u, rec_u) ) {
     return 0;
   }
 
