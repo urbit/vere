@@ -1539,6 +1539,170 @@ _test_gc_traversal_and_orphan_bao(const char* root)
   printf("  [PASS] GC .. traversal guard and orphan bao/ sidecar sweep\n");
 }
 
+/* _test_bao_batch_proofs_and_verified_commit(): 8-VU batch proofs and commit.
+*/
+static void
+_test_bao_batch_proofs_and_verified_commit(const char* root)
+{
+  char dir_src[512], dir_dst[512];
+  snprintf(dir_src, sizeof(dir_src), "%s/batch-src", root);
+  snprintf(dir_dst, sizeof(dir_dst), "%s/batch-dst", root);
+
+  u3_blob* src_u = u3_blob_open(dir_src, "king");
+  u3_blob* dst_u = u3_blob_open(dir_dst, "king");
+  CHECK(src_u && dst_u);
+
+  const size_t sizes[] = {
+    0, 1, 1024, 65536, 65537, 524288, 524289,
+    13 * 65536, 25 * 65536 + 1, 2 * 1024 * 1024, 41 * 65536 + 73
+  };
+  const size_t nsizes = sizeof(sizes) / sizeof(sizes[0]);
+
+  uint8_t* batch_buf = c3_malloc(U3_BAO_BATCH_VUS * U3_BAO_VU_SIZE);
+
+  for ( size_t si = 0; si < nsizes; si++ ) {
+    size_t   len = sizes[si];
+    uint8_t* dat = len ? c3_malloc(len) : NULL;
+    for ( size_t i = 0; i < len; i++ ) {
+      dat[i] = (uint8_t)((i * 131u + si * 17u + 3u) & 0xffu);
+    }
+
+    uint8_t rot[32];
+    CHECK(c3y == u3_blob_put_bytes(src_u, dat, len, rot));
+
+    size_t   nu        = len ? ((len + U3_BAO_VU_SIZE - 1) / U3_BAO_VU_SIZE) : 1;
+    size_t   n_batches = (nu + U3_BAO_BATCH_VUS - 1) / U3_BAO_BATCH_VUS;
+    uint8_t* all_cvs   = c3_calloc(nu * 32);
+
+    char part_c[768];
+    CHECK(c3n == u3_blob_part_path(dst_u, 100 + si, part_c, 4));
+    CHECK(c3y == u3_blob_part_path(dst_u, 100 + si, part_c, sizeof(part_c)));
+    int pfd = open(part_c, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    CHECK(pfd >= 0);
+
+    //  pull batches in reverse order to exercise out-of-order pwrite staging
+    //
+    for ( size_t bi = n_batches; bi-- > 0; ) {
+      size_t  b    = bi;
+      size_t  dlen = 0;
+      uint8_t leaves[U3_BAO_BATCH_VUS * 32];
+      uint8_t sibs[U3_BAO_MAX_SIBS * 32];
+      uint8_t lcnt = 0, scnt = 0;
+
+      CHECK(c3y == u3_blob_read_vu_batch(src_u, rot, len, (c3_h)b,
+                                         batch_buf, &dlen,
+                                         leaves, &lcnt, sibs, &scnt));
+      CHECK(u3_bao_verify_batch_proof(nu, rot, b, leaves, lcnt, sibs, scnt));
+
+      //  corrupt leaf, sibling, root, or counts must fail verification
+      //
+      leaves[0] ^= 0x01;
+      CHECK(!u3_bao_verify_batch_proof(nu, rot, b, leaves, lcnt, sibs, scnt));
+      leaves[0] ^= 0x01;
+      if ( scnt > 0 ) {
+        sibs[(size_t)(scnt - 1) * 32] ^= 0x80;
+        CHECK(!u3_bao_verify_batch_proof(nu, rot, b, leaves, lcnt, sibs, scnt));
+        sibs[(size_t)(scnt - 1) * 32] ^= 0x80;
+        CHECK(!u3_bao_verify_batch_proof(nu, rot, b, leaves, lcnt, sibs, scnt - 1));
+      }
+      CHECK(!u3_bao_verify_batch_proof(nu, rot, b, leaves, lcnt + 1, sibs, scnt));
+      CHECK(!u3_bao_verify_batch_proof(nu, NULL, b, leaves, lcnt, sibs, scnt));
+
+      size_t vu0 = b * U3_BAO_BATCH_VUS;
+      for ( size_t j = 0; j < lcnt; j++ ) {
+        size_t  v    = vu0 + j;
+        size_t  voff = j * U3_BAO_VU_SIZE;
+        size_t  vlen = (dlen > voff)
+                       ? c3_min(dlen - voff, (size_t)U3_BAO_VU_SIZE)
+                       : 0;
+        uint8_t cv[32];
+        u3_bao_vu_cv(vlen ? (batch_buf + voff) : NULL, vlen, v, (1 == nu), cv);
+        CHECK(0 == memcmp(cv, leaves + j * 32, 32));
+        memcpy(all_cvs + v * 32, cv, 32);
+
+        if ( vlen > 0 ) {
+          CHECK(0 == u3_bao_pwrite_all(pfd, batch_buf + voff, vlen,
+                                       (c3_d)v * U3_BAO_VU_SIZE));
+        }
+      }
+    }
+    close(pfd);
+
+    //  tampered leaf CV must fail commit without deleting the staging file
+    //
+    all_cvs[0] ^= 0x40;
+    CHECK(c3n == u3_blob_commit_verified(dst_u, part_c, rot, len, all_cvs, nu));
+    CHECK(0 == access(part_c, F_OK));
+    all_cvs[0] ^= 0x40;
+
+    //  overflow and invalid-arg commit checks must fail cleanly
+    //
+    CHECK(c3n == u3_blob_commit_verified(dst_u, part_c, NULL, len, all_cvs, nu));
+    CHECK(c3n == u3_blob_commit_verified(dst_u, part_c, rot, UINT64_MAX, all_cvs, 0));
+    CHECK(c3n == u3_blob_commit_verified(dst_u, part_c, rot, UINT64_MAX, all_cvs, 1));
+    CHECK(c3n == u3_blob_commit_verified(dst_u, "/nonexistent/blob.part",
+                                         rot, len, all_cvs, nu));
+
+    CHECK(c3n == u3_blob_has(dst_u, rot, NULL));
+    CHECK(c3y == u3_blob_commit_verified(dst_u, part_c, rot, len, all_cvs, nu));
+
+    //  delete bao/ sidecar on multi-VU blob and verify read_vu_batch heals it
+    //
+    if ( len > U3_BAO_VU_SIZE ) {
+      char hex[65], bao_c[768];
+      u3_blob_hex(rot, hex);
+      snprintf(bao_c, sizeof(bao_c), "%s/bao/%.2s/%.2s/%s",
+               dir_dst, hex, hex + 2, hex);
+      unlink(bao_c);
+      size_t  dlen = 0;
+      uint8_t leaves[U3_BAO_BATCH_VUS * 32];
+      uint8_t sibs[U3_BAO_MAX_SIBS * 32];
+      uint8_t lcnt = 0, scnt = 0;
+      CHECK(c3y == u3_blob_read_vu_batch(dst_u, rot, len, 0,
+                                         batch_buf, &dlen,
+                                         leaves, &lcnt, sibs, &scnt));
+      CHECK(u3_bao_verify_batch_proof(nu, rot, 0, leaves, lcnt, sibs, scnt));
+    }
+
+    c3_d got_len = 999999;
+    CHECK(c3y == u3_blob_has(dst_u, rot, &got_len));
+    CHECK(got_len == len);
+
+    if ( len > 0 ) {
+      uint8_t* rbuf = c3_malloc(len);
+      CHECK(c3y == u3_blob_read_range(dst_u, rot, 0, rbuf, len));
+      CHECK(0 == memcmp(rbuf, dat, len));
+      c3_free(rbuf);
+    }
+
+    c3_free(all_cvs);
+    c3_free(dat);
+  }
+
+  //  variable-length hex roundtrip and malformed rejection
+  //
+  {
+    const c3_y bin16[16] = {
+      0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+      0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff
+    };
+    c3_c hex16[33];
+    c3_y out16[16];
+    u3_blob_hex_bytes(bin16, 16, hex16);
+    CHECK(0 == strcmp(hex16, "00112233445566778899aabbccddeeff"));
+    CHECK(c3y == u3_blob_unhex_bytes(hex16, out16, 16));
+    CHECK(0 == memcmp(out16, bin16, 16));
+    CHECK(c3n == u3_blob_unhex_bytes("0011", out16, 16));
+    CHECK(c3n == u3_blob_unhex_bytes("00112233445566778899aabbccddeefg", out16, 16));
+  }
+
+  c3_free(batch_buf);
+  u3_blob_close(src_u);
+  u3_blob_close(dst_u);
+  printf("  [PASS] Aligned 8-VU Bao batch proofs and direct verified commit (%zu sizes)\n",
+         nsizes);
+}
+
 int
 main(void)
 {
@@ -1573,6 +1737,7 @@ main(void)
   _test_seeded_noun_dag_differential_fuzz(root);
   _test_thin_log_mutation_fuzz_and_leak(root);
   _test_concurrent_rw(root);
+  _test_bao_batch_proofs_and_verified_commit(root);
 
   _rm_rf(root);
   u3m_stop();

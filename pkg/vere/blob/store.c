@@ -48,6 +48,14 @@ struct _u3_blob {
   uv_mutex_t vu_mu;
   c3_y*      vu_pool[_BLOB_VU_POOL];
   c3_h       vu_n;
+
+  uv_mutex_t heal_mu;
+  uv_cond_t  heal_cv;
+  c3_y       heal_roots[16][32];
+  c3_h       heal_gen[16];
+  c3_y       heal_res[16];
+  c3_h       heal_used;
+
   c3_h       refs;
   c3_d       seq;
 };
@@ -227,13 +235,19 @@ _in_grace(time_t mtime, time_t now_t, uint64_t grace_sec)
          ((mtime > now_t) || ((uint64_t)(now_t - mtime) < grace_sec));
 }
 
+static inline c3_d
+_bao_vu_count(c3_d len_d)
+{
+  return len_d ? (((len_d - 1ULL) / U3_BAO_VU_SIZE) + 1ULL) : 1ULL;
+}
+
 /* _bao_hash_mem(): compute BLAKE3 root and optional preorder pair array.
 */
 static uint8_t*
 _bao_hash_mem(const uint8_t* data, uint64_t len,
               uint8_t out_rot[32], size_t* out_pair_bytes)
 {
-  size_t   nu       = len ? (size_t)((len + U3_BAO_VU_SIZE - 1) / U3_BAO_VU_SIZE) : 1;
+  size_t   nu       = (size_t)_bao_vu_count(len);
   uint8_t* leaf_cvs = c3_malloc(nu * 32);
 
   if ( 0 == len ) {
@@ -283,12 +297,13 @@ _write_bao_cache(u3_blob* lob_u, const uint8_t rot[32],
 
 static bool
 _publish_cas_file(u3_blob* lob_u, const char* tmp_p, const uint8_t rot[32],
-                  uint64_t total_len, const uint8_t* pairs, size_t pair_bytes)
+                  uint64_t total_len, const uint8_t* pairs, size_t pair_bytes,
+                  bool unlink_on_fail)
 {
   char cas_p[768], par_p[768];
   _sub_paths(lob_u->cas_c, rot, par_p, sizeof(par_p), cas_p, sizeof(cas_p));
   if ( 0 != _mkdir_p(par_p) ) {
-    unlink(tmp_p);
+    if ( unlink_on_fail ) unlink(tmp_p);
     return false;
   }
 
@@ -302,7 +317,7 @@ _publish_cas_file(u3_blob* lob_u, const char* tmp_p, const uint8_t rot[32],
       unlink(tmp_p);
     }
     else {
-      unlink(tmp_p);
+      if ( unlink_on_fail ) unlink(tmp_p);
       return false;
     }
   }
@@ -313,54 +328,145 @@ _publish_cas_file(u3_blob* lob_u, const char* tmp_p, const uint8_t rot[32],
   return true;
 }
 
+static c3_i
+_heal_find_slot(const u3_blob* lob_u, const uint8_t rot[32])
+{
+  for ( c3_i i = 0; i < 16; i++ ) {
+    if ( (lob_u->heal_used & (1u << i)) &&
+         (0 == memcmp(lob_u->heal_roots[i], rot, 32)) )
+    {
+      return i;
+    }
+  }
+  return -1;
+}
+
 static bool
 _heal_bao_from_cas(u3_blob* lob_u, int cas_fd, uint64_t total,
                    const uint8_t rot[32], size_t vu0, size_t vu1,
-                   uint8_t* out_cvs)
+                   uint8_t* out_cvs,
+                   c3_h bat_h,
+                   c3_y* out_lef_y, c3_y* out_lcn_y,
+                   c3_y* out_sib_y, c3_y* out_scn_y)
 {
   //  ponytail: heals missing or corrupt bao/ sidecars synchronously up to
   //  16 GiB. larger blobs need a streaming rebuild.
   //
   if ( total > _BLOB_CAS_MAX_HEAL ) return false;
 
-  size_t   nu       = total ? (size_t)((total + U3_BAO_VU_SIZE - 1) / U3_BAO_VU_SIZE) : 1;
+  size_t   nu        = (size_t)_bao_vu_count(total);
+  bool     hold_slot = false;
+  uint32_t slot      = 0;
+
+  //  single-flight guard per root so concurrent workers do not duplicate
+  //  multi-gigabyte CAS scans on the shared libuv pool.
+  //
+  uv_mutex_lock(&lob_u->heal_mu);
+  for ( ;; ) {
+    c3_i found = _heal_find_slot(lob_u, rot);
+    if ( found >= 0 ) {
+      c3_h gen = lob_u->heal_gen[found];
+      while ( (0 != (lob_u->heal_used & (1u << found))) &&
+              (lob_u->heal_gen[found] == gen) )
+      {
+        uv_cond_wait(&lob_u->heal_cv, &lob_u->heal_mu);
+      }
+      c3_y res = (lob_u->heal_gen[found] == gen) ? lob_u->heal_res[found] : 0;
+      uv_mutex_unlock(&lob_u->heal_mu);
+
+      if ( 3 == res ) return false;
+
+      if ( 2 != res ) {
+        char bao_c[768];
+        _sub_paths(lob_u->bao_c, rot, NULL, 0, bao_c, sizeof(bao_c));
+        int  bfd = open(bao_c, O_RDONLY | O_CLOEXEC | O_BINARY);
+        bool got = false;
+        if ( bfd >= 0 ) {
+          struct stat bsb;
+          if ( (0 == fstat(bfd, &bsb)) &&
+               ((uint64_t)bsb.st_size == (uint64_t)(nu - 1) * 64ULL) )
+          {
+            if ( out_cvs ) {
+              got = u3_bao_verify_cvs(bfd, NULL, 0, nu, rot, vu0, vu1, out_cvs);
+            }
+            else if ( out_lef_y ) {
+              got = u3_bao_extract_batch_proof(bfd, NULL, 0, nu, rot, bat_h,
+                                               out_lef_y, out_lcn_y,
+                                               out_sib_y, out_scn_y);
+            }
+          }
+          close(bfd);
+        }
+        if ( got ) return true;
+        if ( 1 == res ) return false;
+      }
+      break;
+    }
+    if ( 0xffffu != lob_u->heal_used ) {
+      while ( (slot < 16u) && (0 != (lob_u->heal_used & (1u << slot))) ) {
+        slot++;
+      }
+      lob_u->heal_used |= (1u << slot);
+      lob_u->heal_gen[slot]++;
+      lob_u->heal_res[slot] = 0;
+      memcpy(lob_u->heal_roots[slot], rot, 32);
+      hold_slot = true;
+      uv_mutex_unlock(&lob_u->heal_mu);
+      break;
+    }
+    uv_cond_wait(&lob_u->heal_cv, &lob_u->heal_mu);
+  }
+
   uint8_t* leaf_cvs = c3_malloc(nu * 32);
-  uint8_t* vu_buf   = c3_malloc(U3_BAO_VU_SIZE);
+  uint8_t* vu_buf   = _vu_buf_take(lob_u);
   bool     ok       = true;
+  bool     pub_ok   = true;
 
   for ( size_t v = 0; v < nu; v++ ) {
     uint64_t voff = (uint64_t)v * U3_BAO_VU_SIZE;
-    size_t   vlen = (total - voff > U3_BAO_VU_SIZE)
-                    ? U3_BAO_VU_SIZE : (size_t)(total - voff);
+    size_t   vlen = (size_t)c3_min(total - voff, (uint64_t)U3_BAO_VU_SIZE);
     if ( 0 != u3_bao_pread_all(cas_fd, vu_buf, vlen, voff) ) {
       ok = false;
       break;
     }
     u3_bao_vu_cv(vu_buf, vlen, v, (1 == nu), leaf_cvs + v * 32);
   }
-  c3_free(vu_buf);
-  if ( !ok ) {
-    c3_free(leaf_cvs);
-    return false;
-  }
+  _vu_buf_drop(lob_u, vu_buf);
 
-  size_t   pair_bytes = (nu > 1) ? ((nu - 1) * 64) : 0;
-  uint8_t* pairs      = pair_bytes ? c3_malloc(pair_bytes) : NULL;
-  uint8_t  got_root[32];
-  u3_bao_build_tree(leaf_cvs, nu, pairs, got_root);
+  if ( ok ) {
+    size_t   pair_bytes = (nu > 1) ? ((nu - 1) * 64) : 0;
+    uint8_t* pairs      = pair_bytes ? c3_malloc(pair_bytes) : NULL;
+    uint8_t  got_root[32];
+    u3_bao_build_tree(leaf_cvs, nu, pairs, got_root);
 
-  if ( 0 != memcmp(got_root, rot, 32) ) {
+    if ( 0 != memcmp(got_root, rot, 32) ) {
+      ok = false;
+    }
+    else {
+      if ( pairs ) {
+        pub_ok = _write_bao_cache(lob_u, rot, pairs, pair_bytes);
+      }
+      if ( out_cvs ) {
+        memcpy(out_cvs, leaf_cvs + vu0 * 32, (vu1 - vu0 + 1) * 32);
+      }
+      else if ( out_lef_y ) {
+        ok = u3_bao_extract_batch_proof(-1, pairs, pair_bytes, nu, rot, bat_h,
+                                        out_lef_y, out_lcn_y,
+                                        out_sib_y, out_scn_y);
+      }
+    }
     c3_free(pairs);
-    c3_free(leaf_cvs);
-    return false;
   }
-  if ( pairs ) {
-    _write_bao_cache(lob_u, rot, pairs, pair_bytes);
-    c3_free(pairs);
-  }
-  memcpy(out_cvs, leaf_cvs + vu0 * 32, (vu1 - vu0 + 1) * 32);
   c3_free(leaf_cvs);
-  return true;
+
+  if ( hold_slot ) {
+    uv_mutex_lock(&lob_u->heal_mu);
+    lob_u->heal_res[slot] = !ok ? 3 : (pub_ok ? 1 : 2);
+    lob_u->heal_used &= ~(1u << slot);
+    uv_cond_broadcast(&lob_u->heal_cv);
+    uv_mutex_unlock(&lob_u->heal_mu);
+  }
+  return ok;
 }
 
 /* u3_blob_open(): open content-addressed blob store for [role_c].
@@ -390,6 +496,8 @@ u3_blob_open(const c3_c* dir_c, const c3_c* role_c)
   }
 
   uv_mutex_init(&lob_u->vu_mu);
+  uv_mutex_init(&lob_u->heal_mu);
+  uv_cond_init(&lob_u->heal_cv);
 
   //  sweep orphan staging files left by this role before crash
   //
@@ -429,6 +537,8 @@ u3_blob_close(u3_blob* lob_u)
   for ( c3_h i_h = 0; i_h < lob_u->vu_n; i_h++ ) {
     c3_free(lob_u->vu_pool[i_h]);
   }
+  uv_cond_destroy(&lob_u->heal_cv);
+  uv_mutex_destroy(&lob_u->heal_mu);
   uv_mutex_destroy(&lob_u->vu_mu);
   c3_free(lob_u);
 }
@@ -472,7 +582,7 @@ u3_blob_put_bytes(u3_blob* lob_u, const c3_y* byt_y, c3_d len_d,
     return c3n;
   }
 
-  bool ok = _publish_cas_file(lob_u, tmp_p, rot, len_d, pairs, pair_bytes);
+  bool ok = _publish_cas_file(lob_u, tmp_p, rot, len_d, pairs, pair_bytes, true);
   c3_free(pairs);
   return ok ? c3y : c3n;
 }
@@ -624,7 +734,7 @@ u3_blob_wtr_done(u3_blob_wtr* w, c3_y out_rot_y[32], c3_d* out_len_d)
   u3_bao_build_tree(w->cvs_buf, nu, pairs, rot);
   c3_free(w->cvs_buf);
 
-  bool ok = _publish_cas_file(lob_u, w->tmp_c, rot, total_len, pairs, pair_bytes);
+  bool ok = _publish_cas_file(lob_u, w->tmp_c, rot, total_len, pairs, pair_bytes, true);
   c3_free(pairs);
   c3_free(w);
   u3_blob_close(lob_u);
@@ -687,7 +797,7 @@ u3_blob_read_range(u3_blob* lob_u, const c3_y rot_y[32],
   if ( (off_d > total) || (len_d > total - off_d) ) goto out;
   if ( 0 == len_d ) { ok = c3y; goto out; }
 
-  size_t nu       = total ? (size_t)((total + U3_BAO_VU_SIZE - 1) / U3_BAO_VU_SIZE) : 1;
+  size_t nu       = (size_t)_bao_vu_count(total);
   size_t vu0      = (size_t)(off_d / U3_BAO_VU_SIZE);
   size_t vu1      = (size_t)((off_d + len_d - 1) / U3_BAO_VU_SIZE);
   bool   have_cvs = false;
@@ -711,7 +821,8 @@ u3_blob_read_range(u3_blob* lob_u, const c3_y rot_y[32],
       close(bfd);
     }
     if ( !have_cvs ) {
-      have_cvs = _heal_bao_from_cas(lob_u, fd, total, rot_y, vu0, vu1, cvs);
+      have_cvs = _heal_bao_from_cas(lob_u, fd, total, rot_y, vu0, vu1, cvs,
+                                    0, NULL, NULL, NULL, NULL);
     }
   }
 
@@ -746,6 +857,152 @@ out:
   c3_free(cvs);
   if ( fd >= 0 ) close(fd);
   return ok;
+}
+
+/* u3_blob_read_vu_batch(): read and verify aligned 8-VU batch and Bao proof.
+*/
+c3_o
+u3_blob_read_vu_batch(u3_blob*   lob_u,
+                      const c3_y rot_y[32],
+                      c3_d       tot_d,
+                      c3_h       bat_h,
+                      c3_y*      dat_y,
+                      size_t*    len_i,
+                      c3_y       lef_y[U3_BAO_BATCH_VUS * 32],
+                      c3_y*      lcn_y,
+                      c3_y       sib_y[U3_BAO_MAX_SIBS * 32],
+                      c3_y*      scn_y)
+{
+  int  fd = -1;
+  c3_o ok = c3n;
+
+  char cas_p[768];
+  _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
+  fd = open(cas_p, O_RDONLY | O_CLOEXEC | O_BINARY);
+  if ( fd < 0 ) goto out;
+
+  struct stat sb;
+  if ( (0 != fstat(fd, &sb)) || ((uint64_t)sb.st_size != tot_d) ) goto out;
+
+  size_t nu = (size_t)_bao_vu_count(tot_d);
+  if ( (size_t)bat_h > ((nu - 1) / U3_BAO_BATCH_VUS) ) goto out;
+
+  size_t vu0        = (size_t)bat_h * U3_BAO_BATCH_VUS;
+  size_t cnt_v      = c3_min(nu - vu0, (size_t)U3_BAO_BATCH_VUS);
+  bool   have_proof = false;
+
+  if ( 1 == nu ) {
+    memcpy(lef_y, rot_y, 32);
+    *lcn_y     = 1;
+    *scn_y     = 0;
+    have_proof = true;
+  }
+  else {
+    char bao_c[768];
+    _sub_paths(lob_u->bao_c, rot_y, NULL, 0, bao_c, sizeof(bao_c));
+    int bfd = open(bao_c, O_RDONLY | O_CLOEXEC | O_BINARY);
+    if ( bfd >= 0 ) {
+      struct stat bsb;
+      if ( (0 == fstat(bfd, &bsb)) &&
+           ((uint64_t)bsb.st_size == (uint64_t)(nu - 1) * 64ULL) )
+      {
+        have_proof = u3_bao_extract_batch_proof(bfd, NULL, 0, nu, rot_y,
+                                                bat_h, lef_y, lcn_y,
+                                                sib_y, scn_y);
+      }
+      close(bfd);
+    }
+    if ( !have_proof ) {
+      have_proof = _heal_bao_from_cas(lob_u, fd, tot_d, rot_y,
+                                      vu0, vu0 + cnt_v - 1, NULL,
+                                      bat_h, lef_y, lcn_y, sib_y, scn_y);
+    }
+  }
+
+  if ( !have_proof || (*lcn_y != (c3_y)cnt_v) ) goto out;
+
+  uint64_t boff = (uint64_t)vu0 * U3_BAO_VU_SIZE;
+  size_t   blen = (tot_d > boff)
+                  ? (size_t)c3_min(tot_d - boff,
+                                   (uint64_t)cnt_v * U3_BAO_VU_SIZE)
+                  : 0;
+
+  if ( (blen > 0) && (0 != u3_bao_pread_all(fd, dat_y, blen, boff)) ) {
+    goto out;
+  }
+
+  //  verify each VU in the batch before putting bytes on the wire
+  //
+  for ( size_t i = 0; i < cnt_v; i++ ) {
+    size_t voff = i * U3_BAO_VU_SIZE;
+    size_t vlen = (blen > voff) ? c3_min(blen - voff, (size_t)U3_BAO_VU_SIZE) : 0;
+    uint8_t got[32];
+    u3_bao_vu_cv(vlen ? (dat_y + voff) : NULL, vlen, vu0 + i, (1 == nu), got);
+    if ( 0 != memcmp(got, lef_y + i * 32, 32) ) goto out;
+  }
+
+  *len_i = blen;
+  ok     = c3y;
+
+out:
+  if ( fd >= 0 ) close(fd);
+  return ok;
+}
+
+/* u3_blob_part_path(): format temp staging path inside blob tmp directory.
+*/
+c3_o
+u3_blob_part_path(u3_blob* lob_u, c3_d id_d, c3_c* out_c, size_t cap_i)
+{
+  if ( !lob_u || !out_c || (0 == cap_i) ) return c3n;
+  c3_i n_i = snprintf(out_c, cap_i, "%s/%s_p_%" PRIu64 ".part",
+                      lob_u->tmp_c, lob_u->role_c, id_d);
+  return ((n_i > 0) && ((size_t)n_i < cap_i)) ? c3y : c3n;
+}
+
+/* u3_blob_commit_verified(): commit a VU-verified staging file durably.
+*/
+c3_o
+u3_blob_commit_verified(u3_blob*    lob_u,
+                        const c3_c* par_c,
+                        const c3_y  rot_y[32],
+                        c3_d        len_d,
+                        const c3_y* lef_y,
+                        size_t      num_i)
+{
+  if ( !lob_u || !par_c || !rot_y || !lef_y ) return c3n;
+
+  c3_d exp_d = _bao_vu_count(len_d);
+  if ( (exp_d != (c3_d)num_i) || (num_i > ((SIZE_MAX / 64u) + 1u)) ) {
+    return c3n;
+  }
+
+  //  open and verify file size before allocating the Bao pair tree
+  //
+  c3_i fd_i = open(par_c, O_RDWR | O_CLOEXEC | O_BINARY);
+  if ( fd_i < 0 ) return c3n;
+
+  struct stat sb;
+  if ( (0 != fstat(fd_i, &sb)) || ((c3_d)sb.st_size != len_d) ) {
+    close(fd_i);
+    return c3n;
+  }
+
+  size_t pb_i  = (num_i > 1) ? ((num_i - 1) * 64) : 0;
+  c3_y*  prs_y = pb_i ? c3_malloc(pb_i) : NULL;
+  c3_y   chk_y[32];
+  u3_bao_build_tree(lef_y, num_i, prs_y, chk_y);
+
+  if ( (0 != memcmp(chk_y, rot_y, 32)) || (0 != c3_sync(fd_i)) ) {
+    close(fd_i);
+    c3_free(prs_y);
+    return c3n;
+  }
+  close(fd_i);
+
+  bool pub = _publish_cas_file(lob_u, par_c, rot_y, len_d, prs_y, pb_i, false);
+  c3_free(prs_y);
+  return pub ? c3y : c3n;
 }
 
 static int
@@ -895,17 +1152,41 @@ u3_blob_gc_sweep(u3_blob*           lob_u,
   return c3y;
 }
 
+/* u3_blob_hex_bytes(): format [len_i] bytes as [2 * len_i] lowercase hex chars.
+*/
+void
+u3_blob_hex_bytes(const c3_y* bin_y, size_t len_i, c3_c* out_c)
+{
+  static const char hx[] = "0123456789abcdef";
+  for ( size_t i = 0; i < len_i; i++ ) {
+    out_c[i * 2]     = hx[bin_y[i] >> 4];
+    out_c[i * 2 + 1] = hx[bin_y[i] & 15];
+  }
+  out_c[len_i * 2] = '\0';
+}
+
 /* u3_blob_hex(): format 32-byte root as 64 lowercase hex chars.
 */
 void
 u3_blob_hex(const c3_y rot_y[32], c3_c out_c[65])
 {
-  static const char hx[] = "0123456789abcdef";
-  for ( int i = 0; i < 32; i++ ) {
-    out_c[i * 2]     = hx[rot_y[i] >> 4];
-    out_c[i * 2 + 1] = hx[rot_y[i] & 15];
+  u3_blob_hex_bytes(rot_y, 32, out_c);
+}
+
+/* u3_blob_unhex_bytes(): parse [2 * len_i] hex chars into [len_i] bytes.
+*/
+c3_o
+u3_blob_unhex_bytes(const c3_c* hex_c, c3_y* out_y, size_t len_i)
+{
+  if ( !hex_c || !out_y ) return c3n;
+  for ( size_t i = 0; i < len_i; i++ ) {
+    int hi = _hex_val((unsigned char)hex_c[i * 2]);
+    if ( hi < 0 ) return c3n;
+    int lo = _hex_val((unsigned char)hex_c[i * 2 + 1]);
+    if ( lo < 0 ) return c3n;
+    out_y[i] = (c3_y)((hi << 4) | lo);
   }
-  out_c[64] = '\0';
+  return ('\0' == hex_c[len_i * 2]) ? c3y : c3n;
 }
 
 /* u3_blob_unhex(): parse 64 hex chars into 32-byte root.
@@ -913,14 +1194,7 @@ u3_blob_hex(const c3_y rot_y[32], c3_c out_c[65])
 c3_o
 u3_blob_unhex(const c3_c* hex_c, c3_y out_rot_y[32])
 {
-  if ( !hex_c || (64 != strlen(hex_c)) ) return c3n;
-  for ( int i = 0; i < 32; i++ ) {
-    int hi = _hex_val((unsigned char)hex_c[i * 2]);
-    int lo = _hex_val((unsigned char)hex_c[i * 2 + 1]);
-    if ( (hi < 0) || (lo < 0) ) return c3n;
-    out_rot_y[i] = (c3_y)((hi << 4) | lo);
-  }
-  return c3y;
+  return u3_blob_unhex_bytes(hex_c, out_rot_y, 32);
 }
 
 /* u3_blob_parse_blot(): parse [%blob type len root] handle cell.

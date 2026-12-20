@@ -4,31 +4,14 @@
 #define _GNU_SOURCE
 #endif
 #include "bao.h"
+#include "blake3_impl.h"
 #include "error.h"
 
 #include <errno.h>
 #include <string.h>
 #include <unistd.h>
 
-extern void blake3_hash_many(const uint8_t* const* inputs,
-                             size_t                num_inputs,
-                             size_t                blocks,
-                             const uint32_t        key[8],
-                             uint64_t              counter,
-                             bool                  increment_counter,
-                             uint8_t               flags,
-                             uint8_t               flags_start,
-                             uint8_t               flags_end,
-                             uint8_t*              out);
-
-extern void blake3_compress_xof(const uint32_t cv[8],
-                                const uint8_t  block[64],
-                                uint8_t        block_len,
-                                uint64_t       counter,
-                                uint8_t        flags,
-                                uint8_t        out[64]);
-
-static const uint32_t _B3_IV[8] = {
+const uint32_t u3_bao_b3_iv[8] = {
   0x6A09E667u, 0xBB67AE85u, 0x3C6EF372u, 0xA54FF53Au,
   0x510E527Fu, 0x9B05688Cu, 0x1F83D9ABu, 0x5BE0CD19u
 };
@@ -125,7 +108,7 @@ _chunk_cv(const uint8_t* chunk, size_t len, uint64_t ctr,
   uint8_t  xof[64];
   size_t   off = 0;
 
-  memcpy(cv, _B3_IV, sizeof(cv));
+  memcpy(cv, u3_bao_b3_iv, sizeof(cv));
 
   do {
     size_t  take = (len - off > 64u) ? 64u : (len - off);
@@ -166,7 +149,7 @@ _parent_cv(const uint8_t l[32], const uint8_t r[32],
   uint8_t blk[64], xof[64];
   memcpy(blk,      l, 32);
   memcpy(blk + 32, r, 32);
-  blake3_compress_xof(_B3_IV, blk, 64, 0,
+  blake3_compress_xof(u3_bao_b3_iv, blk, 64, 0,
                       (uint8_t)(_B3_PARENT | (is_root ? _B3_ROOT : 0)), xof);
   memcpy(out, xof, 32);
 }
@@ -200,7 +183,7 @@ u3_bao_vu_cv(const c3_y* data, size_t len, c3_d vu_idx,
     for ( size_t i = 0; i < full_c; i++ ) {
       ptrs[i] = data + i * 1024u;
     }
-    blake3_hash_many(ptrs, full_c, 16, _B3_IV, base_c, true, 0,
+    blake3_hash_many(ptrs, full_c, 16, u3_bao_b3_iv, base_c, true, 0,
                      _B3_CHUNK_START, _B3_CHUNK_END, cvs);
   }
   if ( tail > 0 ) {
@@ -324,4 +307,146 @@ u3_bao_verify_cvs(int bao_fd, const uint8_t* bao_mem, size_t bao_mem_len,
   }
   return _verify_rec(bao_fd, bao_mem, bao_mem_len, 0, 0, n_units, true,
                      root, vu0, vu1, out_cvs);
+}
+
+/* u3_bao_extract_batch_proof(): extract leaf CVs and ancestor siblings for an
+**   aligned 8-VU batch starting at [batch_idx * U3_BAO_BATCH_VUS].
+*/
+bool
+u3_bao_extract_batch_proof(int bao_fd, const uint8_t* bao_mem,
+                           size_t bao_mem_len, size_t n_units,
+                           const uint8_t root[32], size_t batch_idx,
+                           uint8_t out_leaves[U3_BAO_BATCH_VUS * 32],
+                           uint8_t* out_leaf_cnt,
+                           uint8_t out_sibs[U3_BAO_MAX_SIBS * 32],
+                           uint8_t* out_sib_cnt)
+{
+  if ( (0 == n_units) || !root || !out_leaves || !out_leaf_cnt ||
+       !out_sibs || !out_sib_cnt )
+  {
+    return false;
+  }
+  if ( batch_idx > ((n_units - 1) / U3_BAO_BATCH_VUS) ) return false;
+
+  size_t vu0   = batch_idx * U3_BAO_BATCH_VUS;
+  size_t exp_k = n_units - vu0;
+  if ( exp_k > U3_BAO_BATCH_VUS ) exp_k = U3_BAO_BATCH_VUS;
+  size_t vu1   = vu0 + exp_k - 1;
+
+  size_t  pair_idx = 0;
+  size_t  lo       = 0;
+  size_t  count    = n_units;
+  bool    is_root  = true;
+  uint8_t exp_cv[32];
+  uint8_t sib_cnt  = 0;
+  memcpy(exp_cv, root, 32);
+
+  while ( count > exp_k ) {
+    if ( sib_cnt >= U3_BAO_MAX_SIBS ) return false;
+
+    uint8_t pair[64];
+    if ( bao_mem ) {
+      if ( pair_idx >= bao_mem_len / 64 ) return false;
+      memcpy(pair, bao_mem + pair_idx * 64, 64);
+    }
+    else if ( 0 != u3_bao_pread_all(bao_fd, pair, 64,
+                                    (uint64_t)pair_idx * 64ULL) )
+    {
+      return false;
+    }
+
+    uint8_t chk[32];
+    _parent_cv(pair, pair + 32, is_root, chk);
+    if ( 0 != memcmp(chk, exp_cv, 32) ) return false;
+
+    size_t lc  = _left_pow2(count);
+    size_t mid = lo + lc;
+
+    if ( vu0 < mid ) {
+      memcpy(out_sibs + sib_cnt * 32, pair + 32, 32);
+      pair_idx += 1;
+      count     = lc;
+      memcpy(exp_cv, pair, 32);
+    }
+    else {
+      memcpy(out_sibs + sib_cnt * 32, pair, 32);
+      pair_idx += lc;
+      lo        = mid;
+      count    -= lc;
+      memcpy(exp_cv, pair + 32, 32);
+    }
+    sib_cnt++;
+    is_root = false;
+  }
+
+  if ( (lo != vu0) || (count != exp_k) ) return false;
+
+  if ( 1 == count ) {
+    memcpy(out_leaves, exp_cv, 32);
+  }
+  else if ( !_verify_rec(bao_fd, bao_mem, bao_mem_len, pair_idx, lo, count,
+                         is_root, exp_cv, vu0, vu1, out_leaves) )
+  {
+    return false;
+  }
+
+  *out_leaf_cnt = (uint8_t)exp_k;
+  *out_sib_cnt  = sib_cnt;
+  return true;
+}
+
+/* u3_bao_verify_batch_proof(): verify leaf CVs and ancestor siblings for an
+**   aligned 8-VU batch against [root].
+*/
+bool
+u3_bao_verify_batch_proof(size_t n_units, const uint8_t root[32],
+                          size_t batch_idx,
+                          const uint8_t* leaves, uint8_t leaf_cnt,
+                          const uint8_t* sibs, uint8_t sib_cnt)
+{
+  if ( (0 == n_units) || !root || !leaves || (sib_cnt && !sibs) ) return false;
+  if ( batch_idx > ((n_units - 1) / U3_BAO_BATCH_VUS) ) return false;
+
+  size_t vu0   = batch_idx * U3_BAO_BATCH_VUS;
+  size_t exp_k = n_units - vu0;
+  if ( exp_k > U3_BAO_BATCH_VUS ) exp_k = U3_BAO_BATCH_VUS;
+  if ( leaf_cnt != exp_k ) return false;
+
+  bool    went_right[U3_BAO_MAX_SIBS];
+  size_t  lo    = 0;
+  size_t  count = n_units;
+  uint8_t depth = 0;
+
+  while ( count > exp_k ) {
+    if ( depth >= U3_BAO_MAX_SIBS ) return false;
+    size_t lc  = _left_pow2(count);
+    size_t mid = lo + lc;
+    if ( vu0 < mid ) {
+      went_right[depth++] = false;
+      count = lc;
+    }
+    else {
+      went_right[depth++] = true;
+      lo    = mid;
+      count -= lc;
+    }
+  }
+
+  if ( (lo != vu0) || (count != exp_k) || (sib_cnt != depth) ) return false;
+
+  uint8_t cur[32];
+  size_t  cursor = 0;
+  _build_rec(leaves, leaf_cnt, (0 == depth), NULL, &cursor, cur);
+
+  for ( int d = (int)depth - 1; d >= 0; d-- ) {
+    bool is_root = (0 == d);
+    if ( went_right[d] ) {
+      _parent_cv(sibs + (size_t)d * 32, cur, is_root, cur);
+    }
+    else {
+      _parent_cv(cur, sibs + (size_t)d * 32, is_root, cur);
+    }
+  }
+
+  return 0 == memcmp(cur, root, 32);
 }

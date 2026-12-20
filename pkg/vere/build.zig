@@ -279,6 +279,7 @@ const install_headers = [_][]const u8{
     "io/serial.h",
     "arena.h",
     "blob.h",
+    "blob/bao.h",
     "mars.h",
     "mdns.h",
     "vere.h",

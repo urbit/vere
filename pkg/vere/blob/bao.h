@@ -9,7 +9,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define U3_BAO_VU_SIZE 65536u
+#define U3_BAO_VU_SIZE   65536u
+#define U3_BAO_BATCH_VUS 8u
+#define U3_BAO_MAX_SIBS  32u
+
+extern const c3_h u3_bao_b3_iv[8];
 
 /* u3_bao_pread_all(): read exact [len_i] bytes at [off_d].
 **   returns 0 on success, or negative -errno / -EIO on short read or error.
@@ -49,5 +53,26 @@ u3_bao_verify_cvs(c3_i bfd_i, const c3_y* mem_y,
                   size_t mem_i, size_t num_i,
                   const c3_y rot_y[32], size_t vu0_i, size_t vu1_i,
                   c3_y* out_y);
+
+/* u3_bao_extract_batch_proof(): extract aligned 8-VU leaf CVs and ancestor
+**   siblings for batch [bat_i]. returns true on valid proof, false on error.
+*/
+bool
+u3_bao_extract_batch_proof(c3_i bfd_i, const c3_y* mem_y,
+                           size_t mem_i, size_t num_i,
+                           const c3_y rot_y[32], size_t bat_i,
+                           c3_y lef_y[U3_BAO_BATCH_VUS * 32],
+                           c3_y* lcn_y,
+                           c3_y sib_y[U3_BAO_MAX_SIBS * 32],
+                           c3_y* scn_y);
+
+/* u3_bao_verify_batch_proof(): verify aligned 8-VU leaf CVs and ancestor
+**   siblings against [rot_y]. returns true if valid, false otherwise.
+*/
+bool
+u3_bao_verify_batch_proof(size_t num_i, const c3_y rot_y[32],
+                          size_t bat_i,
+                          const c3_y* lef_y, c3_y lcn_y,
+                          const c3_y* sib_y, c3_y scn_y);
 
 #endif

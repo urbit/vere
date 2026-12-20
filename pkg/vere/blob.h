@@ -3,6 +3,7 @@
 #ifndef U3_VERE_BLOB_H
 #define U3_VERE_BLOB_H
 
+#include "blob/bao.h"
 #include "c3/c3.h"
 #include "noun.h"
 
@@ -94,6 +95,42 @@ u3_blob_read_range(u3_blob*   lob_u,
                    c3_y*      dst_y,
                    c3_d       len_d);
 
+/* u3_blob_read_vu_batch(): read and verify aligned 8-VU batch and Bao proof.
+*/
+c3_o
+u3_blob_read_vu_batch(u3_blob*   lob_u,
+                      const c3_y rot_y[32],
+                      c3_d       tot_d,
+                      c3_h       bat_h,
+                      c3_y*      dat_y,
+                      size_t*    len_i,
+                      c3_y       lef_y[U3_BAO_BATCH_VUS * 32],
+                      c3_y*      lcn_y,
+                      c3_y       sib_y[U3_BAO_MAX_SIBS * 32],
+                      c3_y*      scn_y);
+
+/* u3_blob_part_path(): format temp staging path inside blob tmp directory.
+**   returns c3n if [cap_i] is too small.
+*/
+c3_o
+u3_blob_part_path(u3_blob* lob_u, c3_d id_d, c3_c* out_c, size_t cap_i);
+
+/* u3_blob_commit_verified(): commit a VU-verified staging file durably.
+**
+**   trust boundary: callers must have already verified every VU written into
+**   [par_c] against [lef_y]. verifies the tree root of [lef_y] == [rot_y]
+**   and fstat(par_c) == [len_d], then publishes [par_c] into cas/ without
+**   re-hashing payload bytes. leaves [par_c] intact on validation or
+**   pre-rename failure.
+*/
+c3_o
+u3_blob_commit_verified(u3_blob*    lob_u,
+                        const c3_c* par_c,
+                        const c3_y  rot_y[32],
+                        c3_d        len_d,
+                        const c3_y* lef_y,
+                        size_t      num_i);
+
 /* U3_BLOB_GC_GRACE: blobs newer than this survive gc unreferenced, so an
 **   upload outlives the gap before the poke that stores its handle.
 */
@@ -113,6 +150,16 @@ u3_blob_gc_sweep(u3_blob*           lob_u,
                  c3_o               dry_o,
                  c3_d               grace_sec_d,
                  u3_blob_gc_report* out_rep_u);
+
+/* u3_blob_hex_bytes(): format [len_i] bytes as [2 * len_i] lowercase hex chars.
+*/
+void
+u3_blob_hex_bytes(const c3_y* bin_y, size_t len_i, c3_c* out_c);
+
+/* u3_blob_unhex_bytes(): parse [2 * len_i] hex chars into [len_i] bytes.
+*/
+c3_o
+u3_blob_unhex_bytes(const c3_c* hex_c, c3_y* out_y, size_t len_i);
 
 /* u3_blob_hex(): format 32-byte root as 64 lowercase hex chars.
 */
