@@ -253,6 +253,11 @@ u3_noun
 u3uc_rep(u3_noun* arg)
 {
   u3_atom bloq, step;
+
+  if ( u3_nul == arg[1] ) {
+    return 0;
+  }
+
   u3x_bite(arg[0], &bloq, &step);
 
   return u3qc_rep(bloq, step, arg[1]);

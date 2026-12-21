@@ -101,6 +101,10 @@
 u3_noun
 u3uc_rap(u3_noun* arg)
 {
+  if ( u3_nul == arg[1] ) {
+    return 0;
+  }
+
   if ( (c3n == u3ud(arg[0])) ) {
     return u3m_bail(c3__exit);
   }

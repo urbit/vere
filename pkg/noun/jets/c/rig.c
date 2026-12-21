@@ -102,6 +102,11 @@ u3uc_rig(u3_noun* arg)
   if ( c3y == u3a_is_atom(arg[0]) ) {
     return 0;
   }
+
+  if ( c3y == u3r_sing(u3h(arg[0]), arg[1]) ) {
+    return u3k(u3t(arg[0]));
+  }
+
   return u3qc_rig(u3x_atom(u3h(arg[0])),
                   u3x_atom(u3t(arg[0])),
                   u3x_atom(arg[1]));

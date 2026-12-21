@@ -44,6 +44,10 @@
 u3_noun
 u3uc_dis(u3_noun* arg)
 {
+  if ( (0 == arg[0]) || (0 == arg[1]) ) {
+    return 0;
+  }
+
   if (  (c3n == u3ud(arg[0]))
      || (c3n == u3ud(arg[1])) )
   {

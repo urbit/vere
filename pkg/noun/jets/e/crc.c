@@ -83,6 +83,10 @@ u3ue_crc32(u3_noun* arg)
 {
   u3_noun a = arg[0];
 
+  if ( (c3y == u3du(a)) && (0 == u3h(a)) ) {
+    return 0;
+  }
+
   if (  (c3y == u3du(a))
      && (c3y == u3ud(u3h(a)))
      && (c3y == u3ud(u3t(a))) )

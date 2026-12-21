@@ -147,6 +147,11 @@ u3_noun
 u3uc_rip(u3_noun* arg)
 {
   u3_atom bloq, step;
+
+  if ( 0 == arg[1] ) {
+    return u3_nul;
+  }
+
   u3x_bite(arg[0], &bloq, &step);
   return u3qc_rip(bloq, step, u3x_atom(arg[1]));
 }
