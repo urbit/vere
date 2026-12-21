@@ -147,6 +147,26 @@
 //
 static rsignal_jmpbuf u3_Signal;
 
+/* who set u3_Signal, and whether it may be jumped to: only while the
+** frame that set it is live. outside them nothing has set it, or the
+** frame that did is gone, and a jump to it restores whatever it holds.
+**
+**   the process-wide counterpart of u3a_flag_bare: that flag says
+**   whether a road's bails have somewhere to go (its esc.buf, see
+**   u3m_bail()), this whether signals do. it is not kept on the road:
+**   a signal's trap is one for every road, and its state is read by
+**   the fault handler when the loom may be half-written.
+*/
+void u3m_stacktrace(void);
+
+typedef enum {
+  _cm_trap_none = 0,  //  not set
+  _cm_trap_top  = 1,  //  u3m_soft_top(): an event, or the like
+  _cm_trap_home = 2   //  u3m_home_trap(): home-road work outside an event
+} _cm_trap_kind;
+
+static _cm_trap_kind _cm_trap_e;
+
 #ifdef VERE64
 #include <stdatomic.h>
 static _Atomic c3_w u3_Sighow;
@@ -614,6 +634,24 @@ _cm_signal_done(void)
 void
 u3m_signal(c3_m sig_m)
 {
+  //  with no trap set there is nowhere to go: a fault on the guard page
+  //  (the home road out of memory outside an event) comes here
+  //
+  if ( _cm_trap_none == _cm_trap_e ) {
+    c3_c str_c[5];
+
+    str_c[0] = ((sig_m >>  0) & 0xff);
+    str_c[1] = ((sig_m >>  8) & 0xff);
+    str_c[2] = ((sig_m >> 16) & 0xff);
+    str_c[3] = ((sig_m >> 24) & 0xff);
+    str_c[4] = 0;
+
+    fprintf(stderr, "\r\nloom: %s outside an event, with no trap set\r\n",
+                    str_c);
+    u3m_stacktrace();
+    abort();
+  }
+
   rsignal_longjmp(u3_Signal, sig_m);
 }
 
@@ -1204,6 +1242,13 @@ u3m_bail(u3_noun how)
   }
 
   if ( &(u3H->rod_u) == u3R ) {
+    //  under u3m_home_trap(), the trap's caller gives up the loom:
+    //  there is nothing for the bail to keep intact
+    //
+    if ( (_cm_trap_home == _cm_trap_e) && _(u3a_is_cat(how)) ) {
+      u3m_signal(how);
+    }
+
     //  XX set exit code
     //
     fprintf(stderr, "home: bailing out\r\n\r\n");
@@ -1522,6 +1567,26 @@ u3m_fall(void)
 
   u3to(u3_road, u3R->par_p)->pro.nox_d += u3R->pro.nox_d;
   u3to(u3_road, u3R->par_p)->pro.cel_d += u3R->pro.cel_d;
+
+  //  measurement: the sand zone's use as its road ends
+  //
+  if ( u3R->how.fag_w & u3a_flag_zone ) {
+    c3_t nor_t = ( c3y == u3a_is_north(u3R) );
+    c3_w zon_w = nor_t ? (u3R->rut_p - u3R->bas_p) : (u3R->bas_p - u3R->rut_p);
+    c3_w use_w = nor_t ? (u3R->san_p - u3R->bas_p) : (u3R->bas_p - u3R->san_p);
+    c3_w buc_w = ( u3R->how.fag_w & u3a_flag_froz ) ? 3
+               : ( use_w < (zon_w >> 3) )           ? 0
+               : ( use_w < (zon_w >> 1) )           ? 1
+               :                                      2;
+
+    u3e_Meter.sxe_d[buc_w]++;
+    u3e_Meter.sxz_d += zon_w;
+    u3e_Meter.sxu_d += use_w;
+
+    if ( 3 != buc_w ) {
+      u3e_Meter.sxm_d = c3_max(u3e_Meter.sxm_d, (c3_d)use_w);
+    }
+  }
 
   /* The new cap is the old hat - it's as simple as that.
   */
@@ -2068,8 +2133,15 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
 
     //  recover memory state from the top down
     //
-    return _cm_signal_recover(sig_m);
+    //    NB: a signal during the recovery comes back here, as it
+    //    always has: the trap is held until this frame returns
+    //
+    pro = _cm_signal_recover(sig_m);
+    _cm_trap_e = _cm_trap_none;
+    return pro;
   }
+
+  _cm_trap_e = _cm_trap_top;
 
   //  the jump buffer is set: signals may unwind to it, until
   //  _cm_signal_done()
@@ -2122,9 +2194,42 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
     pro = u3m_love(why);
   }
 
+  _cm_trap_e = _cm_trap_none;
+
   /* Return the product.
   */
   return pro;
+}
+
+/* u3m_home_trap(): run [fun_f] on the home road, outside an event, with
+**                  u3m_signal()'s jump buffer set. produce 0, or the mote
+**                  of the signal that cut it short: a fault on the guard
+**                  page, or a bail (on the home road, a bail under this
+**                  trap signals instead of aborting).
+**
+**   unlike u3m_soft_top(), no handlers are installed: interrupts, the
+**   timer and stack overflow are handled as outside an event. after a
+**   signal the loom is in no defined state, half-written: the caller
+**   gives it up (and exits).
+*/
+c3_m
+u3m_home_trap(void (*fun_f)(void*), void* ptr_v)
+{
+  c3_m sig_m;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+  u3_assert( _cm_trap_none == _cm_trap_e );
+
+  if ( 0 != (sig_m = rsignal_setjmp(u3_Signal)) ) {
+    _cm_trap_e = _cm_trap_none;
+    return sig_m;
+  }
+
+  _cm_trap_e = _cm_trap_home;
+  fun_f(ptr_v);
+  _cm_trap_e = _cm_trap_none;
+
+  return 0;
 }
 
 /* u3m_soft_sure(): top-level call assumed correct.
@@ -3341,6 +3446,7 @@ u3m_boot(c3_c* dir_c, size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();
@@ -3401,6 +3507,7 @@ u3m_boot_lite(size_t len_i)
   /* Activate tracing.
   */
   u3C.slog_f = 0;
+  u3C.slog_text_f = 0;
   u3C.sign_hold_f = 0;
   u3C.sign_move_f = 0;
   u3t_init();
@@ -3464,6 +3571,17 @@ _cm_pack_rewrite(void)
   u3a_rewrite_compact();
 }
 
+/* _cm_pack_step(): add the time since [now_d] to a pack step's.
+*/
+static void
+_cm_pack_step(c3_w i_w, c3_d* now_d)
+{
+  c3_d nex_d = u3e_measure_us();
+
+  u3e_Toil.pak_d[i_w] += nex_d - *now_d;
+  *now_d = nex_d;
+}
+
 /* u3m_pack: compact (defragment) memory, returns u3a_open delta.
 */
 c3_w
@@ -3471,28 +3589,38 @@ u3m_pack(void)
 {
   c3_w pre_w = u3a_open(u3R);
   c3_y pha_y = u3e_Phase;
+  c3_d now_d = u3e_measure_us();
 
   u3e_Phase = u3e_pha_pack;
+
+  if ( !u3e_Toil.pre_w ) {
+    u3e_Toil.pre_w = u3R->hep.len_w;
+  }
 
   //  reclaim first, to free space, and discard anything we can't/don't rewrite
   //
   u3m_reclaim();
+  _cm_pack_step(0, &now_d);
 
   //  sweep the heap, finding and saving new locations
   //
   u3a_pack_seek(u3R);
+  _cm_pack_step(1, &now_d);
 
   //  trace roots, rewriting inner pointers
   //
   _cm_pack_rewrite();
+  _cm_pack_step(2, &now_d);
 
   //  sweep the heap, relocating objects to their new locations
   //
   u3a_pack_move(u3R);
+  _cm_pack_step(3, &now_d);
 
   //  the home-road hashcons set refers to old locations
   //
   u3m_sole_ream();
+  _cm_pack_step(4, &now_d);
 
   u3e_Phase = pha_y;
   return (u3a_open(u3R) - pre_w);

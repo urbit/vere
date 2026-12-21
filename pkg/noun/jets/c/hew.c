@@ -39,7 +39,7 @@ _hew_in(c3_g     a_g,
       return u3m_bail(c3__fail);
     }
 
-    u3i_slab_init(&sab_u, a_g, wid_w);
+    u3i_slab_bare(&sab_u, a_g, wid_w);
     u3r_chop(a_g, pos_w, wid_w, 0, sab_u.buf_w, vat);
 
     *out = u3i_slab_mint(&sab_u);

@@ -6,6 +6,7 @@
 #include "jets/w.h"
 
 #include "noun.h"
+#include "jets/a/divide.h"
 
 u3_noun
 u3qa_div(u3_atom a,
@@ -15,20 +16,10 @@ u3qa_div(u3_atom a,
     return u3m_error("divide-by-zero");
   }
   else {
-    if ( _(u3a_is_cat(a)) && _(u3a_is_cat(b)) ) {
-      return a / b;
-    }
-    else {
-      mpz_t a_mp, b_mp;
+    u3_atom q;
 
-      u3r_mp(a_mp, a);
-      u3r_mp(b_mp, b);
-
-      mpz_tdiv_q(a_mp, a_mp, b_mp);
-      mpz_clear(b_mp);
-
-      return u3i_mp(a_mp);
-    }
+    _cqa_divide(a, b, &q, 0);
+    return q;
   }
 }
 

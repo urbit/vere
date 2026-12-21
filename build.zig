@@ -917,6 +917,11 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "mars-test",
+                .file = "pkg/vere/mars_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
                 .name = "vere-noun-test",
                 .file = "pkg/vere/noun_tests.c",
                 .deps = vere_test_deps,
@@ -934,6 +939,11 @@ fn buildBinary(
             .{
                 .name = "soft-test",
                 .file = "pkg/vere/soft_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
+                .name = "jet-diff-test",
+                .file = "pkg/vere/jet_diff_tests.c",
                 .deps = vere_test_deps,
             },
             .{

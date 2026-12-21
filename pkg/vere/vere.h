@@ -94,7 +94,6 @@
       typedef struct _u3_moat {
         uv_pipe_t        pyp_u;             //  input stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
@@ -108,7 +107,6 @@
       typedef struct _u3_mojo {
         uv_pipe_t        pyp_u;             //  output stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
       } u3_mojo;
 
@@ -116,7 +114,6 @@
       typedef struct _u3_moor {
         uv_pipe_t        pyp_u;             //  duplex stream
         u3_moor_bail     bal_f;             //  error response function
-        c3_w             fag_w;
         void*            ptr_v;             //  callback pointer
         u3_moor_poke     pok_f;             //  action function
         u3_mess          mes_u;             //  message in progress
@@ -302,7 +299,9 @@
         c3_s    per_s;                      //      http port
         c3_s    pes_s;                      //      https port
         c3_s    por_s;                      //  -p, ames port
-        c3_h    sap_h;                      //      Snapshot timer legth (seconds)
+        c3_h    sap_h;                      //      snapshot after this many seconds of events
+        c3_h    sad_h;                      //      or with this many MB dirty (0: never),
+        c3_h    sat_h;                      //      checked every this many tasks
         c3_o    qui;                        //  -q, quiet
         c3_o    rep;                        //  -R, report build info
         c3_o    has;                        //  -S, Skip battery hashes
@@ -1251,6 +1250,11 @@
         c3_d
         u3_newt_max(void);
 
+      /* u3_newt_cut_set(): lower the size of a written piece (tests); 0 resets.
+      */
+        void
+        u3_newt_cut_set(c3_d cut_d);
+
       /* u3_newt_max_set(): lower the cap (tests); 0 reads it again.
       */
         void
@@ -1381,6 +1385,11 @@
         void
         u3_pier_tank(c3_h tab_h, c3_h pri_h, u3_noun tac);
 
+      /* u3_pier_tank_text(): dump C text after a caption tank (or none).
+      */
+        void
+        u3_pier_tank_text(c3_h tab_h, c3_h pri_h, u3_weak cap, const c3_c* str_c);
+
       /* u3_pier_punt(): dump tank list.
       */
         void
@@ -1465,6 +1474,13 @@
       */
         void
         u3_king_grab(void* ptr_v);
+
+      /* u3_king_ivory(): cue an ivory pill: the file at [pax_c], or the
+      **                  one in the binary if [pax_c] is null. exits on
+      **                  failure.
+      */
+        u3_noun
+        u3_king_ivory(c3_c* pax_c);
 
       /* u3_king_next(): get next vere version string, if it exists.
       **         return: 0 is success, -1 is no-op (same version), -2 is error

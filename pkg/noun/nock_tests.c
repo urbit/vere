@@ -3,6 +3,13 @@
 #include "noun.h"
 #include "events.h"
 
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#ifndef U3_OS_windows
+#include <sys/wait.h>
+#endif
+
 /* _setup(): prepare for tests.
 */
 static void
@@ -419,6 +426,200 @@ _test_road_lazy(void)
     fprintf(stderr, "road lazy: memo not promoted\r\n");
     ret_i = 0;
   }
+
+  return ret_i;
+}
+
+/* _trap_soft_fail(): u3m_soft() test fn, fails.
+*/
+static u3_noun
+_trap_soft_fail(u3_noun arg)
+{
+  return u3m_bail(c3__exit);
+}
+
+/* _trap_done(): u3m_home_trap() test fn: returns.
+*/
+static void
+_trap_done(void* ptr_v)
+{
+  *(c3_o*)ptr_v = c3y;
+}
+
+/* _trap_bail(): u3m_home_trap() test fn: bails with [*ptr_v], on the
+**               home road.
+*/
+static void
+_trap_bail(void* ptr_v)
+{
+  u3m_bail(*(c3_m*)ptr_v);
+}
+
+/* _trap_signal(): u3m_home_trap() test fn: signals [*ptr_v].
+*/
+static void
+_trap_signal(void* ptr_v)
+{
+  u3m_signal(*(c3_m*)ptr_v);
+}
+
+/* _trap_fill(): u3m_home_trap() test fn: conses on the home road until
+**               the loom runs out, as a migration into a small loom does.
+*/
+static void
+_trap_fill(void* ptr_v)
+{
+  u3_noun lis = u3_nul;
+
+  (void)ptr_v;
+
+  while ( 1 ) {
+    lis = u3nc(u3_nul, lis);
+  }
+}
+
+/* _trap_huge(): u3m_home_trap() test fn: one allocation larger than the
+**               loom, which the heap refuses before touching the guard.
+*/
+static void
+_trap_huge(void* ptr_v)
+{
+  (void)ptr_v;
+  u3a_walloc(u3C.wor_i);
+}
+
+#ifndef U3_OS_windows
+/* _trap_child(): run [fun_f] under u3m_home_trap() in a child; produce
+**                its wait status. [exp_m] is the mote expected: the
+**                child exits 0 if it got it, 1 if not.
+*/
+static c3_i
+_trap_child(void (*fun_f)(void*), c3_m exp_m)
+{
+  pid_t pid_i = fork();
+  c3_i  sat_i;
+
+  if ( pid_i < 0 ) {
+    fprintf(stderr, "home trap: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    c3_m sig_m = u3m_home_trap(fun_f, 0);
+    _exit( (exp_m == sig_m) ? 0 : 1 );
+  }
+
+  if ( pid_i != waitpid(pid_i, &sat_i, 0) ) {
+    fprintf(stderr, "home trap: waitpid: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  return sat_i;
+}
+
+/* _trap_none_child(): u3m_signal() with no trap set, in a child.
+*/
+static c3_i
+_trap_none_child(void)
+{
+  pid_t pid_i = fork();
+  c3_i  sat_i;
+
+  if ( pid_i < 0 ) {
+    fprintf(stderr, "home trap: fork: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  if ( 0 == pid_i ) {
+    fprintf(stderr, "home trap: expected below: an abort, with no trap set\r\n");
+    u3m_signal(c3__meme);
+    _exit(1);
+  }
+
+  if ( pid_i != waitpid(pid_i, &sat_i, 0) ) {
+    fprintf(stderr, "home trap: waitpid: %s\r\n", strerror(errno));
+    exit(1);
+  }
+
+  return sat_i;
+}
+#endif
+
+/* _test_home_trap(): u3m_home_trap() catches what ends home-road work
+**                    outside an event, and u3m_signal() with no trap
+**                    set aborts instead of jumping.
+*/
+static c3_i
+_test_home_trap(void)
+{
+  c3_i ret_i = 1;
+  c3_m sig_m, how_m;
+  c3_o don_o = c3n;
+
+  //  a return produces 0
+  //
+  if ( (0 != (sig_m = u3m_home_trap(_trap_done, &don_o))) || (c3y != don_o) ) {
+    fprintf(stderr, "home trap: return: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  //  a bail on the home road comes back as its mote, instead of
+  //  aborting; and a signal as its own
+  //
+  how_m = c3__exit;
+
+  if ( c3__exit != (sig_m = u3m_home_trap(_trap_bail, &how_m)) ) {
+    fprintf(stderr, "home trap: bail: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  how_m = c3__intr;
+
+  if ( c3__intr != (sig_m = u3m_home_trap(_trap_signal, &how_m)) ) {
+    fprintf(stderr, "home trap: signal: %"PRIc3_w"\r\n", (c3_w)sig_m);
+    ret_i = 0;
+  }
+
+  //  the trap is let go: an event's trap still works after it
+  //
+  {
+    u3_noun gon = u3m_soft(0, _trap_soft_fail, u3_nul);
+
+    if ( c3n == u3r_p(gon, c3__exit, 0) ) {
+      fprintf(stderr, "home trap: soft after\r\n");
+      ret_i = 0;
+    }
+
+    u3z(gon);
+  }
+
+#ifndef U3_OS_windows
+  //  running out of loom, by the guard page or by the heap's own
+  //  check, leaves the loom unusable: in a child
+  //
+  {
+    c3_i sat_i = _trap_child(_trap_fill, c3__meme);
+
+    if ( !WIFEXITED(sat_i) || WEXITSTATUS(sat_i) ) {
+      fprintf(stderr, "home trap: fill: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+
+    sat_i = _trap_child(_trap_huge, c3__meme);
+
+    if ( !WIFEXITED(sat_i) || WEXITSTATUS(sat_i) ) {
+      fprintf(stderr, "home trap: huge: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+
+    sat_i = _trap_none_child();
+
+    if ( !WIFSIGNALED(sat_i) || (SIGABRT != WTERMSIG(sat_i)) ) {
+      fprintf(stderr, "home trap: no trap: %d\r\n", sat_i);
+      ret_i = 0;
+    }
+  }
+#endif
 
   return ret_i;
 }
@@ -1089,6 +1290,100 @@ _test_wide_bail(void)
   return ret_i;
 }
 
+/* _dir_bail(): u3m_soft_top() test fn: on a road with a heap and a few
+**   pages of room, ask for an allocation whose page directory alone
+**   doesn't fit. _wide_love() reads the road's hat as its exit starts.
+*/
+static u3_noun
+_dir_bail(u3_noun arg)
+{
+  u3_noun cel = u3nc(1, 2);
+  c3_w    roo_w;
+
+  //  all but a hundred pages, in one allocation the directory has room
+  //  for (the loom is too small to need a bigger one)
+  //
+  roo_w = u3a_open(u3R) >> u3a_page;
+  u3_assert( roo_w > 200 );
+  (void)u3a_walloc((roo_w - 100) << u3a_page);
+
+  _wide_rod_u = u3R;
+  _wide_was_p = u3R->hat_p;
+
+  //  a directory for this many pages is a hundred and two pages
+  //
+  (void)u3a_walloc(((c3_w)102 << u3a_page) << u3a_page);
+  return cel;
+}
+
+/* _test_dir_bail(): an allocation whose directory doesn't fit leaves the
+**   hat where it was.
+*/
+static c3_i
+_test_dir_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  _wide_was_p = _wide_now_p = 0;
+
+  u3C.san_w  = 0;
+  u3m_Love_f = _wide_love;
+  gon = u3m_soft_top(0, (1 << 18), _dir_bail, 0, 0);
+  u3m_Love_f = 0;
+  u3C.san_w  = san_w;
+
+  if (  (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon)))
+     || !_wide_was_p || (_wide_was_p != _wide_now_p) )
+  {
+    fprintf(stderr, "dir bail: hat %" PRIxc3_w " then %" PRIxc3_w "\r\n",
+                    _wide_was_p, _wide_now_p);
+    ret_i = 0;
+  }
+  u3z(gon);
+  return ret_i;
+}
+
+/* _huge_bail(): u3m_soft_top() test fn: ask for the most words there
+**   are, and for the most less a page.
+*/
+static u3_noun
+_huge_bail(u3_noun arg)
+{
+  c3_w len_w = ( arg ) ? ((c3_w)0 - ((c3_w)1 << u3a_page) + 2) : ((c3_w)0 - 1);
+  c3_w* ptr_w = u3a_walloc(len_w);
+
+  return u3nc(u3a_outa(ptr_w), 0);
+}
+
+/* _test_huge_bail(): a request for more words than there are pages to
+**   number bails %meme; it isn't rounded to a few pages.
+*/
+static c3_i
+_test_huge_bail(void)
+{
+  c3_w    san_w = u3C.san_w;
+  c3_i    ret_i = 1;
+  u3_noun gon;
+
+  u3C.san_w = 0;
+
+  for ( c3_w i_w = 0; i_w < 2; i_w++ ) {
+    gon = u3m_soft_top(0, (1 << 18), _huge_bail, i_w, 0);
+
+    if ( (3 != u3h(gon)) || (c3__meme != u3h(u3t(gon))) ) {
+      fprintf(stderr, "huge bail %" PRIc3_w ": no %%meme (%" PRIc3_w ")\r\n",
+                      i_w, (c3_w)u3h(gon));
+      ret_i = 0;
+    }
+    u3z(gon);
+  }
+
+  u3C.san_w = san_w;
+  return ret_i;
+}
+
 /* _test_take_fail(): an exit home that fails in its cache takes.
 **
 **   the takes canonicalize under u3a_Take_home_t, which the signal's
@@ -1331,6 +1626,12 @@ main(int argc, char* argv[])
     exit(1);
   }
 
+  if ( !_test_home_trap() ) {
+    fprintf(stderr, "test home trap: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test home trap: ok\r\n");
+
   if ( !_test_road_lazy() ) {
     fprintf(stderr, "test road lazy: failed\r\n");
     exit(1);
@@ -1421,6 +1722,18 @@ main(int argc, char* argv[])
     exit(1);
   }
   fprintf(stderr, "test wide bail: ok\r\n");
+
+  if ( !_test_dir_bail() ) {
+    fprintf(stderr, "test dir bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test dir bail: ok\r\n");
+
+  if ( !_test_huge_bail() ) {
+    fprintf(stderr, "test huge bail: failed\r\n");
+    exit(1);
+  }
+  fprintf(stderr, "test huge bail: ok\r\n");
 
   //  GC, failing on a leak
   //

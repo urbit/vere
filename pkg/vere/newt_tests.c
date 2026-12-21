@@ -725,6 +725,78 @@ _test_newt_cap(void)
   }
 }
 
+/* _test_newt_pieces(): a message longer than one write goes out in
+**                       pieces, and arrives as one frame.
+*/
+static void
+_test_newt_pieces(void)
+{
+  c3_w siz_w[] = { 0, 1, 6, 7, 8, 100, 1000 };
+
+  u3_newt_max_set(0);
+  u3_newt_cut_set(7);
+
+  for ( c3_w i_w = 0; i_w < (sizeof(siz_w) / sizeof(*siz_w)); i_w++ ) {
+    c3_w       len_w = siz_w[i_w];
+    uv_loop_t  lup_u;
+    uv_file    fid_i[2];
+    u3_mojo    moj_u;
+    _cap_test  tes_u = {0};
+    c3_y*      red_y = c3_malloc(len_w + 5);
+    c3_y*      byt_y = c3_malloc((len_w ? len_w : 1));
+
+    for ( c3_w j_w = 0; j_w < len_w; j_w++ ) {
+      byt_y[j_w] = (c3_y)(j_w * 31 + 1);
+    }
+
+    uv_loop_init(&lup_u);
+
+    if ( uv_pipe(fid_i, 0, 0) ) {
+      fprintf(stderr, "newt pieces: pipe failed\n");
+      exit(1);
+    }
+
+    memset(&moj_u, 0, sizeof(moj_u));
+    uv_pipe_init(&lup_u, &moj_u.pyp_u, 0);
+    uv_pipe_open(&moj_u.pyp_u, fid_i[1]);
+    moj_u.ptr_v = &tes_u;
+    moj_u.bal_f = _cap_test_bail;
+
+    if ( c3y != u3_newt_send(&moj_u, len_w, byt_y) ) {
+      fprintf(stderr, "newt pieces: send failed (%u)\n", (unsigned)len_w);
+      exit(1);
+    }
+
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    _cap_read(fid_i[0], red_y, len_w + 5);
+
+    if (  (0 != red_y[0])
+       || (( len_w        & 0xff) != red_y[1])
+       || (((len_w >>  8) & 0xff) != red_y[2])
+       || (0 != red_y[3]) || (0 != red_y[4])
+       || (0 != tes_u.bal_w) )
+    {
+      fprintf(stderr, "newt pieces: header wrong (%u)\n", (unsigned)len_w);
+      exit(1);
+    }
+
+    for ( c3_w j_w = 0; j_w < len_w; j_w++ ) {
+      if ( red_y[5 + j_w] != (c3_y)(j_w * 31 + 1) ) {
+        fprintf(stderr, "newt pieces: byte %u of %u wrong\n",
+                        (unsigned)j_w, (unsigned)len_w);
+        exit(1);
+      }
+    }
+
+    uv_close((uv_handle_t*)&moj_u.pyp_u, 0);
+    uv_run(&lup_u, UV_RUN_DEFAULT);
+    uv_loop_close(&lup_u);
+    c3_free(red_y);
+  }
+
+  u3_newt_cut_set(0);
+}
+
 /* main(): run all test cases.
 */
 int
@@ -740,6 +812,7 @@ main(int argc, char* argv[])
   _test_newt_vast_size();
   _test_newt_size_edge();
   _test_newt_cap();
+  _test_newt_pieces();
 
   //  GC, failing on a leak
   //

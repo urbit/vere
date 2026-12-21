@@ -673,6 +673,7 @@ static u3j_harm _137_two_cat_a[] = {{".2", u3wc_cat, c3y}, {}};
 static u3j_harm _137_two_con_a[] = {{".2", u3wc_con, c3y}, {}};
 static u3j_harm _137_two_cut_a[] = {{".2", u3wc_cut, c3y}, {}};
 static u3j_harm _137_two_dis_a[] = {{".2", u3wc_dis, c3y}, {}};
+static u3j_harm _137_two_aor_a[] = {{".2", u3wc_aor, c3y}, {}};
 static u3j_harm _137_two_dor_a[] = {{".2", u3wc_dor, c3y}, {}};
 static u3j_harm _137_two_end_a[] = {{".2", u3wc_end, c3y}, {}};
 static u3j_harm _137_two_gor_a[] = {{".2", u3wc_gor, c3y}, {}};
@@ -681,7 +682,7 @@ static u3j_harm _137_two_met_a[] = {{".2", u3wc_met, c3y}, {}};
 static u3j_harm _137_two_mix_a[] = {{".2", u3wc_mix, c3y}, {}};
 static u3j_harm _137_two_mor_a[] = {{".2", u3wc_mor, c3y}, {}};
 static u3j_harm _137_two_mug_a[] = {{".2", u3wc_mug, c3y}, {}};
-static u3j_harm _137_two_muk_a[] = {{".2", u3wc_muk, c3y}, {}};
+static u3j_harm _137_two_muk_a[] = {{".2", u3wc_muk_137, c3y}, {}};
 static u3j_harm _137_two_pow_a[] = {{".2", u3wc_pow, c3y}, {}};
 static u3j_harm _137_two_rap_a[] = {{".2", u3wc_rap, c3y}, {}};
 static u3j_harm _137_two_rep_a[] = {{".2", u3wc_rep, c3y}, {}};
@@ -1029,11 +1030,11 @@ static u3j_core _137_tri_d[] =
     {}
   };
 
-static u3j_harm _137_two_clz_a[] = {{".2", u3wc_clz, c3n}, {}};
-static u3j_harm _137_two_ctz_a[] = {{".2", u3wc_ctz, c3n}, {}};
-static u3j_harm _137_two_ham_a[] = {{".2", u3wc_ham, c3n}, {}};
+static u3j_harm _137_two_clz_a[] = {{".2", u3wc_clz}, {}};
+static u3j_harm _137_two_ctz_a[] = {{".2", u3wc_ctz}, {}};
+static u3j_harm _137_two_ham_a[] = {{".2", u3wc_ham}, {}};
 
-static u3j_harm _137_two__hew_fun_a[] = {{".2", u3wc_hew, c3n}, {}};
+static u3j_harm _137_two__hew_fun_a[] = {{".2", u3wc_hew}, {}};
 static u3j_core _137_two__hew_d[] =
   { { "fun", 15, _137_two__hew_fun_a, 0, no_hashes },
     {}
@@ -1084,7 +1085,7 @@ static u3j_core _137_two__in_d[] =
     {}
   };
 
-static u3j_harm _137_two_rig_a[] = {{".2", u3wc_rig, c3n}, {}};
+static u3j_harm _137_two_rig_a[] = {{".2", u3wc_rig}, {}};
 
 static u3j_harm _137_two_sew_a[]  = {{".2", u3wc_sew, c3y}, {}};
 
@@ -1113,6 +1114,7 @@ static u3j_core _137_two_d[] =
     { "welp", 7, _137_two_welp_a, 0, no_hashes },
     { "zing", 7, _137_two_zing_a, 0, no_hashes },
 
+    { "aor",  7, _137_two_aor_a, 0, no_hashes },
     { "bex",  7, _137_two_bex_a, 0, no_hashes },
     { "cat",  7, _137_two_cat_a, 0, no_hashes },
     { "can",  7, _137_two_can_a, 0, no_hashes },

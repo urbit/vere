@@ -7,6 +7,18 @@
 #include "noun.h"
 
 
+  static inline u3_noun
+  _cut_bytes(c3_w off_w, c3_w len_w, u3_atom lub)
+  {
+    u3_atom off = u3i_word(off_w);
+    u3_atom len = u3i_word(len_w);
+    u3_noun pro = u3qc_cut(3, off, len, lub);
+
+    u3z(off);
+    u3z(len);
+    return pro;
+  }
+
   u3_noun
   u3qe_lune(u3_atom lub)
   {
@@ -29,17 +41,17 @@
 
       while (--pos_w) {
         if (u3r_byte(pos_w, lub) == 10) {
-          lin = u3nc(u3qc_cut(3, (pos_w + 1), (end_w - pos_w - 1), lub), lin);
+          lin = u3nc(_cut_bytes(pos_w + 1, end_w - pos_w - 1, lub), lin);
           end_w = pos_w;
         }
       }
 
       if (u3r_byte(pos_w, lub) == 10) {
         return u3nc(u3_nul,
-                    u3nc(u3qc_cut(3, (pos_w + 1), (end_w - pos_w - 1), lub), lin));
+                    u3nc(_cut_bytes(pos_w + 1, end_w - pos_w - 1, lub), lin));
       }
 
-      return u3nc(u3qc_cut(3, pos_w, (end_w - pos_w), lub), lin);
+      return u3nc(_cut_bytes(pos_w, end_w - pos_w, lub), lin);
     }
   }
 

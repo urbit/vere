@@ -1692,6 +1692,27 @@ _cj_sink(u3_noun cor, u3_noun axe)
   return u3n_nock_on(cor, u3k(fol));
 }
 
+/* u3j_spot(): the location of [cor] in the jet registry, or u3_none;
+**             at *jax_l the index in u3D.ray_u of its driver core, 0
+**             for none. RETAIN.
+*/
+u3_weak
+u3j_spot(u3_noun cor, c3_l* jax_l)
+{
+  u3_weak loc = _cj_spot(cor, NULL);
+
+  *jax_l = 0;
+  if ( u3_none != loc ) {
+    u3_weak act = _cj_find_warm(loc);
+
+    if ( u3_none != act ) {
+      *jax_l = (c3_l)u3h(act);
+      u3z(act);
+    }
+  }
+  return loc;
+}
+
 /* u3j_kick(): new kick.
 **
 ** `axe` is RETAINED by the caller; `cor` is RETAINED iff there

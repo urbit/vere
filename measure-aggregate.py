@@ -52,7 +52,7 @@ def ints(p):
 
 
 #  fields in each hash-consing line (see measure-report.py's legend)
-WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18}
+WIDTH = {"W": 5, "X": 11, "I": 6, "Z": 18, "z": 12}
 
 #  a Z line from before the pass was metered
 Z_OLD = 7
@@ -157,7 +157,8 @@ def long_limit(hdr, ivs):
     Uses the header's snap_secs; for older logs without it, the log's
     median interval, if it looks live (a replay's intervals are short).
     """
-    if hdr.get("mode") in ("replay", "offline"):
+    #  snap_by=work: snapshots follow work done, so no interval is long
+    if hdr.get("mode") in ("replay", "offline") or hdr.get("snap_by") == "work":
         return None
     sap = int(hdr.get("snap_secs", 0) or 0)
     if not sap:
@@ -327,6 +328,13 @@ def sums(ivs):
                 s["Z_head"] = z[5] / z[6]
         for n in i.get("N", {}).values():
             s["N_ovf"] += n[8]
+        if "z" in i:
+            z = i["z"]
+            s["S_open"] += z[0]; s["S_none"] += z[1] + z[2]
+            s["S_fill"] += z[3] + z[4]; s["S_fbig"] += z[4]
+            s["S_exit"] += sum(z[5:9]); s["S_half"] += z[7] + z[8]
+            s["S_zon"] += z[9]; s["S_use"] += z[10]
+            s["S_tasks"] += i["tasks"]
     return s
 
 
@@ -536,6 +544,20 @@ METRICS = [
     ("N: result yard peak (bytes)", "hashcons: crib sizes",
      lambda s, v: crib_peak(v, "yard-result")),
     ("N: fills or drops at a ceiling", "hashcons: crib ceilings", lambda s, v: s["N_ovf"]),
+    ("z: zones filled / zones opened", "sand zone size",
+     lambda s, v: ratio(s["S_fill"], s["S_open"])),
+    ("z: filled by counted blocks / filled", "sand zone size",
+     lambda s, v: ratio(s["S_fbig"], s["S_fill"])),
+    ("z: zones filled / 1000 tasks", "sand zone size",
+     lambda s, v: ratio(1000 * s["S_fill"], s["S_tasks"]) if s["S_tasks"] else None),
+    ("z: exits half full or more / exits", "sand zone size",
+     lambda s, v: ratio(s["S_half"], s["S_exit"])),
+    ("z: sand in use / zone, at exits", "sand zone size",
+     lambda s, v: ratio(s["S_use"], s["S_zon"])),
+    ("z: most sand words in use, exit with room", "sand zone size",
+     lambda s, v: max(values(v, "z", 11), default=None)),
+    ("z: roads with no zone / roads", "sand zone size",
+     lambda s, v: ratio(s["S_none"], s["S_none"] + s["S_open"])),
 ]
 
 
@@ -544,7 +566,9 @@ PERCENT = {name for name, _, _ in METRICS
                                "D: on-loom", "G: cancelled", "G: spilled", "Y:",
                                "W: slot writes / give", "W: writes in home",
                                "W: writes on senior", "I: visited", "I: home-set",
-                               "Z: junior nouns found", "Z: most members added"))
+                               "Z: junior nouns found", "Z: most members added",
+                               "z: zones filled / zones", "z: filled by", "z: exits",
+                               "z: sand in use", "z: roads with no zone"))
            or "keys /" in name or "looked up /" in name}
 
 

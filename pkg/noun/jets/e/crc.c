@@ -30,6 +30,11 @@ u3qe_crc32(u3_noun input_octs)
     input = (c3_y*)vat_u->buf_w;
   }
 
+  //  the arm's first test: no length, no data
+  //
+  if ( !hed_w ) {
+    return 0;
+  }
   if ( tel_w > hed_w ) {
     return u3m_error("subtract-underflow");
   }
@@ -54,6 +59,12 @@ u3_noun
 u3we_crc32(u3_noun cor)
 {
   u3_noun a = u3r_at(u3x_sam, cor);
+
+  //  the arm's first test: no length, no data
+  //
+  if ( (u3_none != a) && (c3y == u3du(a)) && (0 == u3h(a)) ) {
+    return 0;
+  }
 
   if ( (u3_none != a)
   && (u3du(a) == c3y)

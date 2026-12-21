@@ -7,147 +7,75 @@
 
 #include "noun.h"
 
-/*
-  Get the lowest `n` bits of a word `w` using a bitmask.
-*/
-#define TAKEBITS(n,w) \
-  ((n)==u3a_word_bits) ? (w) :   \
-  ((n)==0)  ? 0   :   \
-  ((w) & (((c3_w)1 << (n)) - 1))
-
-/*
-  Divide, rounding up.
-*/
-#define DIVCEIL(x,y) \
-  (x==0) ? 0 :       \
-  1 + ((x - 1) / y);
-
-/*
-  `ripn` breaks `atom` into a list of blocks, of bit-width `bits`. The
-  resulting list will be least-significant block first.
-
-  XX TODO This only handles cases where the bit-width is <= u3a_word_bits.
-
-  For each block we produce, we need to grab the relevant words inside
-  `atom`, so we first compute their indicies.
-
-  `ins_idx` is the word-index of the least-significant word we
-  care about, and `sig_idx` is the word after that.
-
-  Next we grab those words (`ins_word` and `sig_word`) from the atom
-  using `u3r_word`. word that `sig_idx` might be out-of-bounds for the
-  underlying array of `atom`, but `u3r_word` returns 0 in that case,
-  which is exatly what we want.
-
-  Now, we need to grab the relevant bits out of both words, and combine
-  them. `bits_rem_in_ins_word` is the number of remaining (insignificant)
-  bits in `ins_word`, `nbits_ins` is the number of bits we want from the
-  less-significant word, and `nbits_sig` from the more-significant one.
-
-  Take the least significant `nbits_sig` bits from `sig_word`, and take
-  the slice we care about from `ins_word`. In order to take that slice,
-  we drop `bits_rem_in_ins_word` insignificant bits, and then take the
-  `nbits_sig` most-significant bits.
-
-  Last, we slice out those bits from the two words, combine them into
-  one word, and cons them onto the front of the result.
+/* _word_rip(): [c] in items of [wid_g] bits (1 to a word's), low first.
+**
+**   Each item is read from the atom's words: no slab, no chop. The
+**   item count is figured in 64 bits, so no atom is too long to measure.
 */
 static u3_noun
-_bit_rip(u3_atom bits, u3_atom atom)
+_word_rip(c3_g wid_g, u3_atom c)
 {
-  if ( bits==0 || bits>(u3a_word_bits-1)) {
-    return u3m_bail(c3__fail);
+  c3_w        dat_w = c;
+  const c3_w* buf_w;
+  c3_w        len_w;
+  c3_d        bit_d, num_d, i_d;
+  c3_w        mas_w = ~(c3_w)0 >> (u3a_word_bits - wid_g);
+  u3_noun     pro   = u3_nul;
+
+  if ( _(u3a_is_cat(c)) ) {
+    buf_w = &dat_w;
+    len_w = c ? 1 : 0;
+  }
+  else {
+    u3a_atom* c_u = u3a_to_ptr(c);
+    buf_w = c_u->buf_w;
+    len_w = c_u->len_w;
   }
 
-  c3_w bit_width  = u3r_met(0, atom);
-  c3_w num_blocks = DIVCEIL(bit_width, bits);
-
-  u3_noun res = u3_nul;
-
-  for ( c3_w blk = 0; blk < num_blocks; blk++ ) {
-    c3_w next_blk = blk + 1;
-    c3_w blks_rem = num_blocks - next_blk;
-    c3_w bits_rem = blks_rem * bits;
-    c3_w ins_idx  = bits_rem / u3a_word_bits;
-    c3_w sig_idx  = ins_idx + 1;
-
-    c3_w bit_rems_in_ins_word = bits_rem % u3a_word_bits;
-
-    c3_w ins_word  = u3r_word(ins_idx, atom);
-    c3_w sig_word  = u3r_word(sig_idx, atom);
-    c3_w nbits_ins = c3_min(bits, u3a_word_bits - bit_rems_in_ins_word);
-    c3_w nbits_sig = bits - nbits_ins;
-
-    c3_w ins_word_bits = TAKEBITS(nbits_ins, ins_word >> bit_rems_in_ins_word);
-    c3_w sig_word_bits = TAKEBITS(nbits_sig, sig_word);
-
-    c3_w item = ins_word_bits | (sig_word_bits << nbits_ins);
-
-    res = u3nc(item, res);
+  if ( !len_w ) {
+    return u3_nul;
   }
 
-  return res;
+  bit_d = ((c3_d)(len_w - 1) << u3a_word_bits_log)
+        + c3_bits_word(buf_w[len_w - 1]);
+  num_d = (bit_d + wid_g - 1) / wid_g;
+
+  //  cons from the last item down
+  //
+  for ( i_d = num_d; i_d > 0; i_d-- ) {
+    c3_d pos_d = (i_d - 1) * wid_g;
+    c3_d wor_d = pos_d >> u3a_word_bits_log;
+    c3_g off_g = pos_d & (u3a_word_bits - 1);
+    c3_w val_w = buf_w[wor_d] >> off_g;
+
+    if ( ((c3_w)off_g + wid_g > u3a_word_bits) && (wor_d + 1 < len_w) ) {
+      val_w |= buf_w[wor_d + 1] << (u3a_word_bits - off_g);
+    }
+
+    pro = u3nc(u3i_word(val_w & mas_w), pro);
+  }
+
+  return pro;
 }
 
+/* _slab_rip(): [c] in items of [b] bloqs of [a], wider than a word.
+*/
 static u3_noun
-_block_rip(u3_atom bloq, u3_atom b)
+_slab_rip(c3_g a_g, c3_w b_w, u3_atom c)
 {
+  c3_w    met_w = u3r_met(a_g, c);
+  c3_w    num_w = ( met_w ) ? (1 + ((met_w - 1) / b_w)) : 0;
+  u3_noun pro   = u3_nul;
 
-  c3_g bloq_g = bloq;
-
-  /*
-    This is a fast-path for the case where all the resulting blocks will
-    fit in (u3a_word_bits-1)-bit direct atoms.
-  */
-  if ( bloq_g < u3a_word_bits_log ) {                                   //  produce direct atoms
-    u3_noun acc     = u3_nul;
-
-    c3_w met_w   = u3r_met(bloq_g, b);                  //  num blocks in atom
-    c3_w nbits_w = (c3_w)1 << bloq_g;                   //  block size in bits
-    c3_w bmask_w = ((c3_w)1 << nbits_w) - 1;            //  result mask
-
-    for ( c3_w i_w = 0; i_w < met_w; i_w++ ) {          //  `i_w` is block index
-      c3_w nex_w = i_w + 1;                             //  next block
-      c3_w pat_w = met_w - nex_w;                       //  blks left after this
-      c3_w bit_w = pat_w << bloq_g;                     //  bits left after this
-      c3_w wor_w = bit_w >> u3a_word_bits_log;                          //  wrds left after this
-      c3_w sif_w = bit_w & (u3a_word_bits-1);                          //  bits left in word
-      c3_w src_w = u3r_word(wor_w, b);                  //  find word by index
-      c3_w rip_w = (src_w >> sif_w) & bmask_w;          //  get item from word
-
-      acc = u3nc(rip_w, acc);
-    }
-
-    return acc;
-  }
-
-  u3_noun acc   = u3_nul;
-  c3_w    met_w = u3r_met(bloq_g, b);
-  c3_w    len_w = u3r_met(u3a_word_bits_log, b);
-  c3_g    san_g = (bloq_g - u3a_word_bits_log);
-  c3_w    san_w = (c3_w)1 << san_g;
-  c3_w    dif_w = (met_w << san_g) - len_w;
-  c3_w    tub_w = ((dif_w == 0) ? san_w : (san_w - dif_w));
-
-  for ( c3_w i_w = 0; i_w < met_w; i_w++ ) {
-    c3_w     pat_w = (met_w - (i_w + 1));
-    c3_w     wut_w = (pat_w << san_g);
-    c3_w     sap_w = ((0 == i_w) ? tub_w : san_w);
-    c3_w       j_w;
-    u3_atom    rip;
+  for ( c3_w i_w = num_w; i_w > 0; i_w-- ) {
     u3i_slab sab_u;
-    u3i_slab_bare(&sab_u, u3a_word_bits_log, sap_w);
 
-    for ( j_w = 0; j_w < sap_w; j_w++ ) {
-      sab_u.buf_w[j_w] = u3r_word(wut_w + j_w, b);
-    }
-
-    rip = u3i_slab_mint(&sab_u);
-    acc = u3nc(rip, acc);
-    len_w -= san_w;
+    u3i_slab_bare(&sab_u, a_g, b_w);
+    u3r_chop(a_g, (i_w - 1) * b_w, b_w, 0, sab_u.buf_w, c);
+    pro = u3nc(u3i_slab_mint(&sab_u), pro);
   }
 
-  return acc;
+  return pro;
 }
 
 u3_noun
@@ -155,7 +83,6 @@ u3qc_rip(u3_atom a,
          u3_atom b,
          u3_atom c)
 {
-
   if ( c3n == u3a_is_cat(a) ) {
     return u3m_bail(c3__fail);
   }
@@ -168,33 +95,21 @@ u3qc_rip(u3_atom a,
     return u3m_bail(c3__fail);
   }
 
-  if ( 1 == b ) {
-    return _block_rip(a, c);
+  //  a step of 0 cuts nothing off a nonzero atom: the formula never
+  //  ends. below, the list's length would divide by it
+  //
+  if ( 0 == b ) {
+    return u3m_bail(c3__fail);
   }
 
-  if ( 0 == a ) {
-    return _bit_rip(b, c);
+  //  items of a word or less. the shift is a word's: at 64 bits, [a]
+  //  can be 32 or more, past the width of an int
+  //
+  if ( b <= ((c3_w)u3a_word_bits >> a) ) {
+    return _word_rip((c3_g)(b << a), c);
   }
 
-  u3i_slab sab_u;
-  u3_noun pro = u3_nul;
-  //u3_noun *lit = &pro;
-  //u3_noun *hed;
-  //u3_noun *tal;
-  c3_w len_w = DIVCEIL(u3r_met(a, c), b);
-
-  //for (c3_w i_w = 0; i_w < len_w; i_w++) {
-  for (c3_w i_w = len_w; 0 < i_w; i_w--) {
-    u3i_slab_init(&sab_u, a, b);
-    u3r_chop(a, (i_w - 1) * b, b, 0, sab_u.buf_w, c);
-    //*lit = u3i_defcons(&hed, &tal);
-    //*hed = u3i_slab_mint(&sab_u);
-    //lit = tal;
-    pro = u3nc(u3i_slab_mint(&sab_u), pro);
-  }
-  //*lit = u3_nul;
-
-  return pro;
+  return _slab_rip((c3_g)a, b, c);
 }
 
 u3_noun
@@ -204,6 +119,13 @@ u3wc_rip(u3_noun cor)
   u3_noun a, b;
   u3x_mean(cor, {u3x_sam_2, &a},
                 {u3x_sam_3, &b});
+
+  //  the formula reads the bite only to cut a nonzero atom
+  //
+  if ( 0 == b ) {
+    return u3_nul;
+  }
+
   u3x_bite(a, &bloq, &step);
 
   return u3qc_rip(bloq, step, u3x_atom(b));

@@ -327,7 +327,10 @@ u3a_sand_open(void)
     {
       dep_w++;
     }
-    if ( dep_w > 10 ) return;
+    if ( dep_w > 10 ) {
+      u3e_Meter.sno_d[0]++;
+      return;
+    }
   }
 
   u3_assert( rod_u->par_p && (rod_u->hat_p == rod_u->rut_p) );
@@ -340,9 +343,11 @@ u3a_sand_open(void)
     san_w &= ~(((c3_w)1 << u3a_page) - 1);
 
     if ( !san_w ) {
+      u3e_Meter.sno_d[1]++;
       return;
     }
 
+    u3e_Meter.sop_d++;
     rod_u->bas_p = rod_u->san_p = rod_u->rut_p;
 
     //  the zone is read by the heap's direction, which is set here: the
@@ -364,6 +369,16 @@ u3a_sand_open(void)
   }
 }
 
+/* _ca_sand_fill(): mark the sand zone of [rod_u] full, [why_w] (see
+**   u3e_meter's sfl_d) saying why.
+*/
+static void
+_ca_sand_fill(u3a_road* rod_u, c3_w why_w)
+{
+  rod_u->how.fag_w = (rod_u->how.fag_w & ~u3a_flag_sand) | u3a_flag_froz;
+  u3e_Meter.sfl_d[why_w]++;
+}
+
 /* _ca_bump(): [len_w] words of the sand zone of u3R; or 0, with the
 **             zone marked full, if it has no room for them.
 */
@@ -379,14 +394,14 @@ _ca_bump(c3_w len_w)
     pot_p = rod_u->san_p;
 
     if ( len_w > (rod_u->rut_p - pot_p) ) {
-      rod_u->how.fag_w = (rod_u->how.fag_w & ~u3a_flag_sand) | u3a_flag_froz;
+      _ca_sand_fill(rod_u, 0);
       return 0;
     }
     rod_u->san_p = pot_p + len_w;
   }
   else {
     if ( len_w > (rod_u->san_p - rod_u->rut_p) ) {
-      rod_u->how.fag_w = (rod_u->how.fag_w & ~u3a_flag_sand) | u3a_flag_froz;
+      _ca_sand_fill(rod_u, 0);
       return 0;
     }
     pot_p = rod_u->san_p - len_w;
@@ -422,8 +437,7 @@ u3a_walloc(c3_w len_w)
         rod_u->big_w += len_w;
 
         if ( rod_u->big_w > san_w ) {
-          rod_u->how.fag_w = (rod_u->how.fag_w & ~u3a_flag_sand)
-                           | u3a_flag_froz;
+          _ca_sand_fill(rod_u, 1);
         }
       }
     }

@@ -676,6 +676,22 @@ u3t_slog_cap(c3_h pri_h, u3_noun cap, u3_noun tan)
 }
 
 
+/* u3t_slog_text(): slog C text after an optional caption tank.
+*/
+void
+u3t_slog_text(c3_h pri_h, u3_weak cap, const c3_c* str_c)
+{
+  if ( 0 != u3C.slog_text_f ) {
+    u3C.slog_text_f(pri_h, cap, str_c);
+  }
+  else if ( u3_none != cap ) {
+    u3t_slog_cap(pri_h, cap, u3i_string(str_c));
+  }
+  else {
+    u3t_slog(u3nc(pri_h, u3i_string(str_c)));
+  }
+}
+
 /* u3t_mook(): render a trace as +mook does, a (list tank).
 **
 **   The frames are +mink's, [tag dat], and two of u3nc's: [%meaf bell
