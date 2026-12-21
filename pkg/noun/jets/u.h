@@ -83,6 +83,7 @@
 
   /** Tier 3.
   **/
+    u3_noun u3uc_aor(u3_noun*);
     u3_noun u3uc_bex(u3_noun*);
     u3_noun u3uc_can(u3_noun*);
     u3_noun u3uc_cap(u3_noun*);
