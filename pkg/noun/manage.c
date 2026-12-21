@@ -56,15 +56,16 @@
     **   since esc.why_w lives on the road and is clobbered by the next bail.
     **
     **   The road has a trap from here on, so it's no longer marked as
-    **   entered without one (u3a_flag_bare, see u3m_bail()).
+    **   entered without one, or as having lost one (u3a_flag_bare,
+    **   u3a_flag_dead, see u3m_bail()).
     */
 #ifndef VERE64
-#     define u3m_trap(why)                                    \
-        ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
+#     define u3m_trap(why)                                              \
+        ( u3R->how.fag_w &= ~(c3_w)(u3a_flag_bare | u3a_flag_dead),     \
           0 == ((why) = (u3_noun)_setjmp(u3R->esc.buf)) )
 #else
-#     define u3m_trap(why)                                    \
-        ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
+#     define u3m_trap(why)                                              \
+        ( u3R->how.fag_w &= ~(c3_w)(u3a_flag_bare | u3a_flag_dead),     \
           _setjmp(u3R->esc.buf) ? ((why) = u3R->esc.why_w, 0) : 1 )
 #endif
 
@@ -535,6 +536,21 @@ _cm_signal_recover(c3_m sig_m, u3_noun arg)
     //  whose takes can run out of room, is not a bail from within it
     //
     _cm_bail_bal_t = 0;
+
+    //  the signal's jump discarded the frames that set the traps of the
+    //  roads below home: their escape buffers point into dead frames.
+    //  a bail from the exits below (a take with no room) comes back
+    //  here instead, through u3_Signal, and the unwind goes on from the
+    //  road that bailed (see u3m_bail())
+    //
+    {
+      u3a_road* rod_u = u3R;
+
+      while ( rod_u != &(u3H->rod_u) ) {
+        rod_u->how.fag_w |= u3a_flag_dead;
+        rod_u = u3to(u3a_road, rod_u->par_p);
+      }
+    }
 
     tax = _cm_stack_unwind();
 #endif
@@ -1296,6 +1312,28 @@ u3m_bail(u3_noun how)
     if ( u3m_Held_m ) {
       u3m_hold_raise();
     }
+  }
+
+  //  a road whose trap was set by a frame that a signal's jump
+  //  discarded: its escape buffer points into a dead frame. a bail here
+  //  comes from the signal's unwind (its exits' takes), which goes on
+  //  from this road when the bail comes back to it (_cm_signal_recover()).
+  //  the bail's mote replaces the signal's
+  //
+  if ( u3R->how.fag_w & u3a_flag_dead ) {
+    c3_m mot_m;
+
+    if ( _(u3a_is_cat(how)) ) {
+      mot_m = how;
+    }
+    else if ( _(u3du(how)) && (3 == u3h(how)) && _(u3a_is_cat(u3h(u3t(how)))) ) {
+      mot_m = u3h(u3t(how));
+    }
+    else {
+      mot_m = c3__exit;
+    }
+
+    u3m_signal(mot_m);
   }
 
   //  the ball's two cells must not fail to be made: a bail from here
