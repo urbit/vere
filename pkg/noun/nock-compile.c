@@ -6016,12 +6016,15 @@ _nc_hilt_hind(u3_atom tag, u3_noun tok)
 {
   switch ( tag ) {
     case c3__bout: {
-      u3_atom delta = u3ka_sub(u3i_chub(u3t_trace_time()), tok);
-      c3_c    str_c[64];
+      //  as in nock.c: the clock stays off the loom
+      //
+      c3_d now_d = u3t_trace_time();
+      c3_d sta_d = u3r_chub(0, tok);
+      c3_c str_c[64];
 
-      u3a_print_time(str_c, "took", u3r_chub(0, delta));
-      u3t_slog(u3nc(0, u3i_string(str_c)));
-      u3z(delta);
+      u3a_print_time(str_c, "took", ( now_d > sta_d ) ? (now_d - sta_d) : 0);
+      u3t_slog_text(0, u3_none, str_c);
+      u3z(tok);
     } break;
 
     default: {
@@ -6116,23 +6119,25 @@ _nc_hint_hind(u3_atom tag, u3_noun tok)
 
     case c3__bout: {
       u3_noun clu, now, pri, tan;
-      u3_atom delta;
+      c3_d    now_d = u3t_trace_time();
+      c3_d    sta_d;
       c3_c    str_c[64];
 
+      //  as in nock.c: the clock stays off the loom
+      //
       u3x_cell(tok, &clu, &now);
-      delta = u3ka_sub(u3i_chub(u3t_trace_time()), u3k(now));
-      u3a_print_time(str_c, "took", u3r_chub(0, delta));
+      sta_d = u3r_chub(0, now);
+      u3a_print_time(str_c, "took", ( now_d > sta_d ) ? (now_d - sta_d) : 0);
 
       //  caption the report with the tank of the clue, if it has one
       //
       if ( c3y == u3r_cell(clu, &pri, &tan) ) {
         c3_h pri_h = ( c3y == u3a_is_cat(pri) ) ? pri : 0;
-        u3t_slog_cap(pri_h, u3k(tan), u3i_string(str_c));
+        u3t_slog_text(pri_h, u3k(tan), str_c);
       }
       else {
-        u3t_slog(u3nc(0, u3i_string(str_c)));
+        u3t_slog_text(0, u3_none, str_c);
       }
-      u3z(delta);
     } break;
 
     default: break;
