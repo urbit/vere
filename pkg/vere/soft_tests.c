@@ -27,13 +27,19 @@
 ///    roads: the run must end with %alrm or complete, and the state must
 ///    grab cleanly and compute the same result.
 ///
-/// 7. The workloads run under u3m_soft() with random millisecond
+/// 7. An alarm is raised as an inner road's exit has merged its bytecode
+///    into its parent's (u3m_Reap_f), at each of the first exits of a
+///    wish that registers a new core in a +mule and kicks it: then the
+///    jet and bytecode state must ream as at boot. A call site the merge
+///    brought up must find its core's registration in the parent.
+///
+/// 8. The workloads run under u3m_soft() with random millisecond
 ///    timeouts, so timer signals unwind them at arbitrary instructions,
 ///    and every live road is promoted from wherever it stopped. Each
 ///    result that completes must match its reference, and nothing on
 ///    the home road may leak (u3o_leak_crash).
 ///
-/// 8. The state must still pack, and compute the same results.
+/// 9. The state must still pack, and compute the same results.
 ///
 /// SOFT_TEST_N sets the number of interrupted runs (default 120), and
 /// SOFT_TEST_SEED the random seed (default: the time).
@@ -915,6 +921,104 @@ _test_pave(_work* wok_u, c3_w len_w, _work* w_u)
                   " interrupted\r\n", w_u->nam_c, tot_w, int_w);
 }
 
+/* the exit points: inner roads whose exits have merged their bytecode,
+**   counted while armed; the alarm is raised at the [_reap_at_w]th.
+*/
+static c3_t _reap_arm_t;
+static c3_w _reap_cnt_w;
+static c3_w _reap_at_w;
+
+static void
+_reap_hook(void)
+{
+  if ( !_reap_arm_t ) return;
+
+  if ( ++_reap_cnt_w == _reap_at_w ) {
+    _reap_arm_t = 0;
+    _soft_raise(SIGVTALRM);
+  }
+}
+
+/* _reap_wish(): hoon that registers a core new to the jet state (its
+**   battery and name made from [num_w]) in a +mule, and kicks an arm of
+**   it there.
+*/
+static u3_noun
+_reap_wish(c3_w num_w)
+{
+  c3_c nam_c[16];
+  c3_c txt_c[160];
+  c3_w i_w = 0;
+  c3_w add_w = num_w;
+
+  //  a term: "reap" and [num_w] in letters
+  //
+  do {
+    nam_c[i_w++] = (c3_c)('a' + (num_w % 26));
+    num_w /= 26;
+  } while ( num_w && (i_w < sizeof(nam_c) - 1) );
+  nam_c[i_w] = 0;
+
+  snprintf(txt_c, sizeof(txt_c),
+           "%%-  mule  |.  =<  (foo 3)  ~%%  %%reap%s  ..add  ~  "
+           "|%%  ++  foo  |=(a=@ (add a %" PRIc3_w "))  --", nam_c, add_w);
+  return u3i_string(txt_c);
+}
+
+/* _test_reap(): an alarm as each of the first few inner exits of a wish
+**   has merged its bytecode, then a ream as at boot.
+*/
+static void
+_test_reap(_work* wok_u, c3_w len_w)
+{
+  c3_w    num_w = 0, tot_w, int_w = 0;
+  u3_noun pro;
+
+  u3m_Reap_f = _reap_hook;
+
+  _reap_cnt_w = 0;
+  _reap_at_w  = 0;
+  _reap_arm_t = 1;
+  pro = u3m_soft(0, _w_wish, _reap_wish(num_w++));
+  _reap_arm_t = 0;
+  if ( 0 != u3h(pro) ) {
+    fprintf(stderr, "soft: reap: the wish failed\r\n");
+    _goof_print("reap", pro);
+    exit(1);
+  }
+  u3z(pro);
+  tot_w = c3_min(_reap_cnt_w, 16);
+
+  for ( c3_w at_w = 1; at_w <= tot_w; at_w++ ) {
+    _reap_cnt_w = 0;
+    _reap_at_w  = at_w;
+    _reap_arm_t = 1;
+    pro = u3m_soft(0, _w_wish, _reap_wish(num_w++));
+    _reap_arm_t = 0;
+
+    if ( 0 != u3h(pro) ) {
+      if ( c3__alrm != u3h(pro) ) {
+        fprintf(stderr, "soft: reap: at exit %" PRIc3_w ": failed with ", at_w);
+        u3m_p("error", u3h(pro));
+        exit(1);
+      }
+      int_w++;
+    }
+    u3z(pro);
+
+    //  as at boot: the warm state is made again from the cold, and each
+    //  program's call sites find their cores' activations in it
+    //
+    u3j_ream();
+    u3n_ream();
+    _grab(wok_u, len_w);
+  }
+
+  u3m_Reap_f = 0;
+  fprintf(stderr, "soft: reap: alarm after %" PRIc3_w " exits' bytecode "
+                  "merges, %" PRIc3_w " interrupted\r\n", tot_w, int_w);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -964,6 +1068,11 @@ main(int argc, char* argv[])
   //  workload with nested roads
   //
   _test_pave(wok_u, len_w, &wok_u[2]);
+
+  //  an alarm as an inner exit has merged its bytecode, with a core new
+  //  to the jet state registered below it
+  //
+  _test_reap(wok_u, len_w);
 
   //  interrupted runs, each with a timeout up to a bit past its duration
   //
