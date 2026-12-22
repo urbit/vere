@@ -2,6 +2,7 @@
 
 #include "io/bwire_http.h"
 #include "blob.h"
+#include "blob/bao.h"
 #include "blob/wire.h"
 #include "noun.h"
 #include "openssl/crypto.h"
@@ -10,8 +11,13 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #define _BWIRE_GRANT_TIMEOUT_MS 30000u
+#define _BWIRE_STREAM_CHUNK     (256u * 1024u)
+#define _BWIRE_MAX_STREAMS      32u
+
+static c3_w _bstream_active_g = 0;
 
 typedef enum {
   _BWIRE_JF_STR = 1,
@@ -673,6 +679,455 @@ _bwire_http_post_pull(u3_pier* pir_u, h2o_req_t* rec_u)
   _bwire_send_json(rec_u, cod_i, rsn_c, bod_c, (size_t)bod_i);
 }
 
+/* _bwire_mime_safe(): allow only non-scriptable media types on ship origin.
+*/
+static c3_o
+_bwire_mime_safe(const c3_c* typ_c)
+{
+  if ( (0 == strncmp(typ_c, "video/", 6u)) &&
+       ('\0' != typ_c[6]) && (NULL == strchr(typ_c + 6, '/')) )
+  {
+    return c3y;
+  }
+  if ( (0 == strncmp(typ_c, "audio/", 6u)) &&
+       ('\0' != typ_c[6]) && (NULL == strchr(typ_c + 6, '/')) )
+  {
+    return c3y;
+  }
+  if ( (0 == strcmp(typ_c, "image/png")) ||
+       (0 == strcmp(typ_c, "image/jpeg")) ||
+       (0 == strcmp(typ_c, "image/webp")) ||
+       (0 == strcmp(typ_c, "image/gif")) ||
+       (0 == strcmp(typ_c, "application/octet-stream")) )
+  {
+    return c3y;
+  }
+  return c3n;
+}
+
+/* _bwire_stream_query_mime(): parse optional ?type=<mime> safely.
+*/
+static void
+_bwire_stream_query_mime(h2o_req_t* rec_u, c3_c* out_c, size_t cap_i)
+{
+  snprintf(out_c, cap_i, "application/octet-stream");
+  if ( (SIZE_MAX == rec_u->query_at) ||
+       (rec_u->query_at >= rec_u->path.len) )
+  {
+    return;
+  }
+  const c3_c* q   = rec_u->path.base + rec_u->query_at + 1u;
+  const c3_c* end = rec_u->path.base + rec_u->path.len;
+  while ( q < end ) {
+    const c3_c* amp = memchr(q, '&', (size_t)(end - q));
+    const c3_c* seg = amp ? amp : end;
+    if ( ((size_t)(seg - q) > 5u) && (0 == memcmp(q, "type=", 5u)) ) {
+      const c3_c* val = q + 5u;
+      size_t      vln = (size_t)(seg - val);
+      size_t      oi  = 0;
+      size_t      i   = 0;
+      c3_o        ok  = c3y;
+      for ( ; (i < vln) && (oi + 1u < cap_i); i++ ) {
+        c3_c ch = val[i];
+        if ( ('%' == ch) && (i + 2u < vln) &&
+             ('2' == val[i + 1u]) && (('F' == val[i + 2u]) || ('f' == val[i + 2u])) )
+        {
+          ch = '/';
+          i += 2u;
+        }
+        if ( ((ch >= 'a') && (ch <= 'z')) ||
+             ((ch >= '0') && (ch <= '9')) ||
+             ('/' == ch) || ('-' == ch) || ('.' == ch) || ('+' == ch) )
+        {
+          out_c[oi++] = ch;
+        }
+        else if ( (ch >= 'A') && (ch <= 'Z') ) {
+          out_c[oi++] = (c3_c)(ch - 'A' + 'a');
+        }
+        else {
+          ok = c3n;
+          break;
+        }
+      }
+      if ( (c3y == ok) && (i == vln) && (oi >= 3u) ) {
+        out_c[oi] = '\0';
+        if ( c3y == _bwire_mime_safe(out_c) ) return;
+      }
+      snprintf(out_c, cap_i, "application/octet-stream");
+      return;
+    }
+    q = amp ? (amp + 1u) : end;
+  }
+}
+
+typedef struct _u3_bstream_state {
+  h2o_req_t* rec_u;
+  u3_pier*   pir_u;
+  u3_blob*   lob_u;
+  c3_d       xfer_id;
+  c3_y       rot_y[32];
+  c3_i       fd_i;
+  c3_d       cur_d;
+  c3_d       rem_d;
+  c3_y*      buf_y;
+  size_t     cap_i;
+  size_t     got_i;
+  c3_o       use_cas_o;
+  c3_o       done_o;
+  c3_o       ok_o;
+  c3_o       busy_o;
+  c3_o       waiting_o;
+  c3_o       dead_o;
+  uv_work_t  wrk_u;
+} u3_bstream_state;
+
+typedef struct _u3_bstream_gen {
+  h2o_generator_t   neg_u;
+  u3_bstream_state* sta_u;
+} u3_bstream_gen;
+
+/* _bstream_state_free(): release progressive stream fd, blob ref, and buffer.
+*/
+static void
+_bstream_state_free(u3_bstream_state* sta_u)
+{
+  if ( !sta_u ) return;
+  if ( _bstream_active_g > 0 ) _bstream_active_g--;
+  if ( sta_u->fd_i >= 0 ) {
+    close(sta_u->fd_i);
+    sta_u->fd_i = -1;
+  }
+  if ( sta_u->lob_u ) {
+    u3_blob_close(sta_u->lob_u);
+    sta_u->lob_u = NULL;
+  }
+  c3_free(sta_u->buf_y);
+  c3_free(sta_u);
+}
+
+static void _bstream_try_step(u3_bstream_state* sta_u);
+
+/* _bstream_wake_cb(): resume parked stream when RX progress or finish arrives.
+*/
+static void
+_bstream_wake_cb(void* ctx_v)
+{
+  u3_bstream_state* sta_u = (u3_bstream_state*)ctx_v;
+  sta_u->waiting_o = c3n;
+  if ( c3y == sta_u->dead_o ) return;
+  _bstream_try_step(sta_u);
+}
+
+/* _bstream_work_cb(): read verified bytes off the libuv event loop.
+*/
+static void
+_bstream_work_cb(uv_work_t* wrk_u)
+{
+  u3_bstream_state* sta_u = (u3_bstream_state*)wrk_u->data;
+  if ( c3y == sta_u->use_cas_o ) {
+    sta_u->ok_o = u3_blob_read_range(sta_u->lob_u, sta_u->rot_y,
+                                     sta_u->cur_d, sta_u->buf_y,
+                                     (c3_d)sta_u->got_i);
+  }
+  else {
+    sta_u->ok_o = (0 == u3_bao_pread_all(sta_u->fd_i, sta_u->buf_y,
+                                         sta_u->got_i, sta_u->cur_d))
+                  ? c3y : c3n;
+  }
+}
+
+/* _bstream_after_cb(): emit one read chunk to h2o or terminate on error.
+*/
+static void
+_bstream_after_cb(uv_work_t* wrk_u, int sas_i)
+{
+  u3_bstream_state* sta_u = (u3_bstream_state*)wrk_u->data;
+  sta_u->busy_o = c3n;
+
+  if ( c3y == sta_u->dead_o ) {
+    _bstream_state_free(sta_u);
+    return;
+  }
+  if ( (0 != sas_i) || (c3n == sta_u->ok_o) ) {
+    h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_ERROR);
+    return;
+  }
+
+  sta_u->cur_d += sta_u->got_i;
+  sta_u->rem_d -= sta_u->got_i;
+
+  h2o_iovec_t      vec_u = h2o_iovec_init(sta_u->buf_y, sta_u->got_i);
+  h2o_send_state_t end_e = (0 == sta_u->rem_d) ? H2O_SEND_STATE_FINAL
+                                               : H2O_SEND_STATE_IN_PROGRESS;
+  h2o_send(sta_u->rec_u, &vec_u, 1, end_e);
+}
+
+/* _bstream_try_step(): advance progressive stream or park on RX watcher.
+*/
+static void
+_bstream_try_step(u3_bstream_state* sta_u)
+{
+  if ( !sta_u || (c3y == sta_u->dead_o) || (c3y == sta_u->busy_o) ||
+       (c3y == sta_u->waiting_o) )
+  {
+    return;
+  }
+
+  u3_bwire*        bwi_u   = NULL;
+  c3_d             avail_d = 0;
+  c3_d             tot_d   = 0;
+  u3_bwire_state_e st_e    = U3_BWIRE_ST_DONE;
+
+  if ( c3n == sta_u->done_o ) {
+    bwi_u = _bwire_live(sta_u->pir_u);
+    st_e  = U3_BWIRE_ST_CANCELLED;
+    c3_o has_o = bwi_u
+                 ? u3_bwire_rx_avail(
+                       bwi_u, sta_u->xfer_id, &avail_d, &tot_d,
+                       NULL, &st_e,
+                       (sta_u->fd_i < 0) ? &sta_u->fd_i : NULL)
+                 : c3n;
+
+    if ( (c3n == has_o) || (U3_BWIRE_ST_FAILED == st_e) ||
+         (U3_BWIRE_ST_CANCELLED == st_e) )
+    {
+      h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_ERROR);
+      return;
+    }
+    if ( U3_BWIRE_ST_DONE == st_e ) {
+      sta_u->done_o = c3y;
+    }
+  }
+
+  if ( 0 == sta_u->rem_d ) {
+    if ( c3y == sta_u->done_o ) {
+      h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_FINAL);
+    }
+    else {
+      sta_u->waiting_o = c3y;
+      u3_bwire_watch_rx(bwi_u, sta_u->xfer_id, _bstream_wake_cb, sta_u);
+    }
+    return;
+  }
+
+  size_t want_i = 0;
+  if ( c3y == sta_u->done_o ) {
+    want_i = (sta_u->rem_d < sta_u->cap_i)
+             ? (size_t)sta_u->rem_d : sta_u->cap_i;
+    sta_u->use_cas_o = (sta_u->fd_i >= 0) ? c3n : c3y;
+  }
+  else if ( (sta_u->fd_i >= 0) && (sta_u->cur_d < avail_d) ) {
+    c3_d ready_d = avail_d - sta_u->cur_d;
+    c3_d lim_d   = (ready_d < sta_u->rem_d) ? ready_d : sta_u->rem_d;
+    want_i = (lim_d < sta_u->cap_i) ? (size_t)lim_d : sta_u->cap_i;
+    sta_u->use_cas_o = c3n;
+  }
+  else {
+    sta_u->waiting_o = c3y;
+    u3_bwire_watch_rx(bwi_u, sta_u->xfer_id, _bstream_wake_cb, sta_u);
+    return;
+  }
+
+  if ( !sta_u->buf_y ) {
+    sta_u->buf_y = c3_malloc(sta_u->cap_i);
+  }
+  sta_u->busy_o     = c3y;
+  sta_u->got_i      = want_i;
+  sta_u->ok_o       = c3n;
+  sta_u->wrk_u.data = sta_u;
+  if ( 0 != uv_queue_work(u3L, &sta_u->wrk_u, _bstream_work_cb,
+                          _bstream_after_cb) )
+  {
+    sta_u->busy_o = c3n;
+    h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_ERROR);
+  }
+}
+
+/* _bstream_proceed(): h2o generator proceed callback.
+*/
+static void
+_bstream_proceed(h2o_generator_t* neg_u, h2o_req_t* rec_u)
+{
+  u3_bstream_gen* gen_u = (u3_bstream_gen*)neg_u;
+  (void)rec_u;
+  _bstream_try_step(gen_u->sta_u);
+}
+
+/* _bstream_stop(): detach generator on client disconnect or response end.
+*/
+static void
+_bstream_stop(h2o_generator_t* neg_u, h2o_req_t* rec_u)
+{
+  u3_bstream_gen* gen_u = (u3_bstream_gen*)neg_u;
+  (void)rec_u;
+  if ( gen_u->sta_u ) {
+    u3_bstream_state* sta_u = gen_u->sta_u;
+    gen_u->sta_u = NULL;
+    if ( c3y == sta_u->waiting_o ) {
+      u3_bwire* bwi_u = _bwire_live(sta_u->pir_u);
+      if ( bwi_u ) {
+        u3_bwire_unwatch_rx(bwi_u, sta_u->xfer_id, sta_u);
+      }
+      sta_u->waiting_o = c3n;
+    }
+    sta_u->dead_o = c3y;
+    sta_u->rec_u  = NULL;
+    if ( c3n == sta_u->busy_o ) {
+      _bstream_state_free(sta_u);
+    }
+  }
+}
+
+/* _bstream_dispose(): h2o pool destructor for generator.
+*/
+static void
+_bstream_dispose(void* ptr_v)
+{
+  u3_bstream_gen* gen_u = (u3_bstream_gen*)ptr_v;
+  _bstream_stop(&gen_u->neg_u, NULL);
+}
+
+/* _bwire_http_get_stream(): serve GET/HEAD /~_~/blob/pull/<id>/stream.
+*/
+static void
+_bwire_http_get_stream(u3_pier* pir_u, u3_bwire* bwi_u,
+                       h2o_req_t* rec_u, c3_d id_d, c3_o head_o)
+{
+  if ( (c3n == head_o) && (_bstream_active_g >= _BWIRE_MAX_STREAMS) ) {
+    h2o_send_error_generic(rec_u, 429, "Too Many Requests",
+                           "too many active blob streams", 0);
+    return;
+  }
+
+  c3_d             avail_d = 0;
+  c3_d             tot_d   = 0;
+  c3_y             rot_y[32];
+  u3_bwire_state_e st_e    = U3_BWIRE_ST_PENDING;
+  c3_i             fd_i    = -1;
+
+  if ( c3n == u3_bwire_rx_avail(bwi_u, id_d, &avail_d, &tot_d,
+                                rot_y, &st_e, (c3y == head_o) ? NULL : &fd_i) )
+  {
+    h2o_send_error_404(rec_u, "Not Found", "transfer not found", 0);
+    return;
+  }
+  if ( (U3_BWIRE_ST_FAILED == st_e) || (U3_BWIRE_ST_CANCELLED == st_e) ) {
+    if ( fd_i >= 0 ) close(fd_i);
+    h2o_send_error_404(rec_u, "Not Found", "transfer not available", 0);
+    return;
+  }
+  if ( (U3_BWIRE_ST_DONE == st_e) && (fd_i < 0) &&
+       (c3n == u3_blob_has(pir_u->lob_u, rot_y, NULL)) )
+  {
+    h2o_send_error_404(rec_u, "Not Found", "blob no longer in store", 0);
+    return;
+  }
+
+  c3_d sta_d = 0;
+  c3_d end_d = tot_d ? (tot_d - 1ULL) : 0ULL;
+  c3_i rng_i = 0;
+  if ( c3n == head_o ) {
+    ssize_t hin_i = h2o_find_header(&rec_u->headers, H2O_TOKEN_RANGE, -1);
+    if ( hin_i != -1 ) {
+      h2o_iovec_t val = rec_u->headers.entries[hin_i].value;
+      rng_i = u3_http_parse_range(val.base, val.len, tot_d, &sta_d, &end_d);
+    }
+  }
+  if ( rng_i < 0 ) {
+    if ( fd_i >= 0 ) close(fd_i);
+    c3_c cr_c[64];
+    c3_i cr_i = snprintf(cr_c, sizeof(cr_c), "bytes */%" PRIu64, tot_d);
+    rec_u->res.status         = 416;
+    rec_u->res.reason         = "Range Not Satisfiable";
+    rec_u->res.content_length = 0;
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CONTENT_RANGE, NULL,
+                   h2o_strdup(&rec_u->pool, cr_c, (size_t)cr_i).base,
+                   (size_t)cr_i);
+    h2o_send_inline(rec_u, "", 0);
+    return;
+  }
+
+  c3_d len_d = tot_d ? (end_d - sta_d + 1ULL) : 0ULL;
+  c3_c ctyp_c[64];
+  _bwire_stream_query_mime(rec_u, ctyp_c, sizeof(ctyp_c));
+
+  c3_c hex_c[65];
+  c3_c etag_c[68];
+  u3_blob_hex(rot_y, hex_c);
+  snprintf(etag_c, sizeof(etag_c), "\"%s\"", hex_c);
+
+  rec_u->compress_hint = H2O_COMPRESS_HINT_DISABLE;
+  if ( 1 == rng_i ) {
+    rec_u->res.status = 206;
+    rec_u->res.reason = "Partial Content";
+  }
+  else {
+    rec_u->res.status = 200;
+    rec_u->res.reason = "OK";
+  }
+  rec_u->res.content_length = (len_d < (c3_d)SIZE_MAX)
+                              ? (size_t)len_d : SIZE_MAX;
+
+  size_t ct_len = strlen(ctyp_c);
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_CONTENT_TYPE,
+                 NULL, h2o_strdup(&rec_u->pool, ctyp_c, ct_len).base, ct_len);
+  h2o_add_header_by_str(&rec_u->pool, &rec_u->res.headers,
+                        H2O_STRLIT("x-content-type-options"), 0, NULL,
+                        H2O_STRLIT("nosniff"));
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_CACHE_CONTROL,
+                 NULL, H2O_STRLIT("private, no-store"));
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_ACCEPT_RANGES,
+                 NULL, H2O_STRLIT("bytes"));
+  size_t et_len = strlen(etag_c);
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_ETAG, NULL,
+                 h2o_strdup(&rec_u->pool, etag_c, et_len).base, et_len);
+  if ( 1 == rng_i ) {
+    c3_c cr_c[96];
+    c3_i cr_i = snprintf(cr_c, sizeof(cr_c),
+                         "bytes %" PRIu64 "-%" PRIu64 "/%" PRIu64,
+                         sta_d, end_d, tot_d);
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CONTENT_RANGE, NULL,
+                   h2o_strdup(&rec_u->pool, cr_c, (size_t)cr_i).base,
+                   (size_t)cr_i);
+  }
+
+  if ( (c3y == head_o) || ((0 == len_d) && (U3_BWIRE_ST_DONE == st_e)) ) {
+    if ( fd_i >= 0 ) close(fd_i);
+    h2o_send_inline(rec_u, "", 0);
+    return;
+  }
+
+  u3_bstream_gen* gen_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*gen_u),
+                                               _bstream_dispose);
+  gen_u->neg_u = (h2o_generator_t){ _bstream_proceed, _bstream_stop };
+
+  u3_bstream_state* sta_u = c3_calloc(sizeof(*sta_u));
+  u3_blob_ref(pir_u->lob_u);
+  _bstream_active_g++;
+  sta_u->rec_u     = rec_u;
+  sta_u->pir_u     = pir_u;
+  sta_u->lob_u     = pir_u->lob_u;
+  sta_u->xfer_id   = id_d;
+  memcpy(sta_u->rot_y, rot_y, 32);
+  sta_u->fd_i      = fd_i;
+  sta_u->cur_d     = sta_d;
+  sta_u->rem_d     = len_d;
+  sta_u->cap_i     = (len_d < _BWIRE_STREAM_CHUNK)
+                     ? (size_t)len_d : _BWIRE_STREAM_CHUNK;
+  sta_u->buf_y     = NULL;
+  sta_u->use_cas_o = c3n;
+  sta_u->done_o    = (U3_BWIRE_ST_DONE == st_e) ? c3y : c3n;
+  sta_u->busy_o    = c3n;
+  sta_u->waiting_o = c3n;
+  sta_u->dead_o    = c3n;
+  gen_u->sta_u     = sta_u;
+
+  h2o_start_response(rec_u, &gen_u->neg_u);
+  _bstream_try_step(sta_u);
+}
+
 /* u3_bwire_http_accept(): handle owner-auth blob-wire routes under /~_~/blob/.
 */
 c3_o
@@ -737,12 +1192,43 @@ u3_bwire_http_accept(u3_pier* pir_u, h2o_req_t* rec_u)
     }
   }
 
-  //  GET or DELETE /~_~/blob/pull/<id>
+  //  GET/HEAD /~_~/blob/pull/<id>/stream, or GET/DELETE /~_~/blob/pull/<id>
   //
   {
     static const c3_c plp_c[] = "/~_~/blob/pull/";
     const size_t      plp_i   = sizeof(plp_c) - 1u;
     if ( (pn_u.len >= plp_i) && (0 == memcmp(pn_u.base, plp_c, plp_i)) ) {
+      static const c3_c suf_c[] = "/stream";
+      const size_t      suf_i   = sizeof(suf_c) - 1u;
+      c3_o              str_o   = ( (pn_u.len > plp_i + suf_i) &&
+                                    (0 == memcmp(pn_u.base + pn_u.len - suf_i,
+                                                 suf_c, suf_i)) )
+                                  ? c3y : c3n;
+      if ( c3y == str_o ) {
+        c3_o get_o  = _bwire_method(rec_u, H2O_STRLIT("GET"));
+        c3_o head_o = _bwire_method(rec_u, H2O_STRLIT("HEAD"));
+        if ( (c3n == get_o) && (c3n == head_o) ) {
+          h2o_send_error_generic(rec_u, 405, "Method Not Allowed",
+                                 "expected GET or HEAD", 0);
+          return c3y;
+        }
+        if ( !bwi_u ) {
+          h2o_send_error_503(rec_u, "Service Unavailable",
+                             "blob wire unavailable", 0);
+          return c3y;
+        }
+        c3_d id_d = 0;
+        if ( (c3n == _bwire_parse_u64(pn_u.base + plp_i,
+                                      pn_u.len - plp_i - suf_i, &id_d)) ||
+             (0 == id_d) )
+        {
+          h2o_send_error_400(rec_u, "Bad Request", "invalid transfer id", 0);
+          return c3y;
+        }
+        _bwire_http_get_stream(pir_u, bwi_u, rec_u, id_d, head_o);
+        return c3y;
+      }
+
       c3_o get_o = _bwire_method(rec_u, H2O_STRLIT("GET"));
       c3_o del_o = _bwire_method(rec_u, H2O_STRLIT("DELETE"));
       if ( (c3n == get_o) && (c3n == del_o) ) {

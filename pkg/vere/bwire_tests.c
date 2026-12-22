@@ -2127,6 +2127,187 @@ _test_review_regressions(const char* root)
   printf("  [PASS] Review regressions (Mars->King grant, rift=0 pin, sid=0, bad Ed25519 point)\n");
 }
 
+typedef struct {
+  u3_bwire*        bw;
+  c3_d             xfer_id;
+  c3_i             fd;
+  c3_d             got;
+  c3_d             total;
+  uint8_t*         buf;
+  uint32_t         wakes;
+  u3_bwire_state_e last_st;
+  bool             done;
+} _stream_probe_t;
+
+static void
+_stream_probe_wake(void* ctx_v)
+{
+  _stream_probe_t* p = (_stream_probe_t*)ctx_v;
+  p->wakes++;
+
+  c3_d             avail = 0;
+  c3_d             tot   = 0;
+  u3_bwire_state_e st    = U3_BWIRE_ST_CANCELLED;
+  c3_o             ok    = u3_bwire_rx_avail(p->bw, p->xfer_id, &avail, &tot,
+                                             NULL, &st, (p->fd < 0) ? &p->fd : NULL);
+  p->last_st = st;
+  if ( c3n == ok ) {
+    p->done = true;
+    return;
+  }
+
+  if ( (p->fd >= 0) && (avail > p->got) ) {
+    size_t n = (size_t)(avail - p->got);
+    CHECK(0 == u3_bao_pread_all(p->fd, p->buf + p->got, n, p->got));
+    p->got += n;
+  }
+
+  if ( (U3_BWIRE_ST_DONE == st) ||
+       (U3_BWIRE_ST_FAILED == st) ||
+       (U3_BWIRE_ST_CANCELLED == st) )
+  {
+    p->done = true;
+    return;
+  }
+  u3_bwire_watch_rx(p->bw, p->xfer_id, _stream_probe_wake, p);
+}
+
+typedef struct {
+  u3_bwire* bw;
+  c3_d      id;
+  bool*     sibling_ctx;
+  bool      ran;
+} _reent_t;
+
+static void
+_reent_sib_cb(void* v)
+{
+  bool* flag = (bool*)v;
+  *flag = true;
+}
+
+static void
+_reent_killer_cb(void* v)
+{
+  _reent_t* r = (_reent_t*)v;
+  r->ran = true;
+  u3_bwire_unwatch_rx(r->bw, r->id, r->sibling_ctx);
+  c3_free(r->sibling_ctx);
+  r->sibling_ctx = NULL;
+  (void)u3_bwire_cancel(r->bw, r->id);
+}
+
+static void
+_test_rx_progressive_stream(const char* root)
+{
+  uv_loop_t loop;
+  CHECK(0 == uv_loop_init(&loop));
+
+  char d_tx[512], d_rx[512];
+  snprintf(d_tx, sizeof(d_tx), "%s/str-tx", root);
+  snprintf(d_rx, sizeof(d_rx), "%s/str-rx", root);
+
+  _udp_node_t tx, rx;
+  _node_init(&tx, &loop, d_tx, 0, 0x31, 10000);
+  _node_init(&rx, &loop, d_rx, 1, 0x32, 10000);
+  tx.peers[tx.npeers++] = &rx;
+  rx.peers[rx.npeers++] = &tx;
+
+  size_t   sz   = 2u * 1024u * 1024u;
+  uint8_t* orig = c3_malloc(sz);
+  for ( size_t k = 0; k < sz; k++ ) {
+    orig[k] = (uint8_t)((k * 131u + 17u) & 0xffu);
+  }
+  c3_y rot[32];
+  CHECK(c3y == u3_blob_put_bytes(tx.lob, orig, sz, rot));
+
+  u3_bwire_grant_out g;
+  CHECK(c3y == u3_bwire_grant(tx.bw, rot, NULL, 0, 3600, &g, NULL));
+
+  u3_bwire_pull_req req;
+  memset(&req, 0, sizeof(req));
+  req.peer_ship[0] = tx.ship[0];
+  req.peer_ship[1] = tx.ship[1];
+  req.auth_mode    = U3_BWIRE_AUTH_TICKET;
+  req.has_addr     = 1;
+  req.addr         = tx.addr;
+  memcpy(req.grant_id, g.grant_id, 16);
+  memcpy(req.ticket,   g.ticket,   32);
+  memcpy(req.rot_y,    rot,        32);
+  req.len_d        = sz;
+
+  c3_d id = u3_bwire_pull(rx.bw, &req, NULL);
+  CHECK(0 != id);
+
+  _stream_probe_t probe;
+  memset(&probe, 0, sizeof(probe));
+  probe.bw      = rx.bw;
+  probe.xfer_id = id;
+  probe.fd      = -1;
+  probe.total   = sz;
+  probe.buf     = c3_calloc(sz);
+  u3_bwire_watch_rx(rx.bw, id, _stream_probe_wake, &probe);
+
+  _run_until(&loop, &probe.done, 10000);
+  _run_until(&loop, &rx.done, 10000);
+  CHECK(U3_BWIRE_OK == rx.done_err);
+  CHECK(probe.wakes >= 2);
+  CHECK(probe.fd >= 0);
+  CHECK(probe.got == sz);
+  CHECK(0 == memcmp(probe.buf, orig, sz));
+  close(probe.fd);
+
+  //  post-DONE rx_avail reports DONE with full len and no dup_fd; TX id fails
+  //
+  c3_d             av = 0, to = 0;
+  c3_i             df = 99;
+  u3_bwire_state_e st = U3_BWIRE_ST_PENDING;
+  CHECK(c3y == u3_bwire_rx_avail(rx.bw, id, &av, &to, NULL, &st, &df));
+  CHECK((U3_BWIRE_ST_DONE == st) && (av == sz) && (to == sz) && (-1 == df));
+  CHECK(c3n == u3_bwire_rx_avail(tx.bw, 1, &av, &to, NULL, &st, &df));
+
+  //  cancel wakes pending watcher cleanly with CANCELLED
+  //
+  CHECK(U3_BLOB_DEL_OK == u3_blob_delete(rx.lob, rot));
+  c3_d id2 = u3_bwire_pull(rx.bw, &req, NULL);
+  CHECK(0 != id2);
+  _stream_probe_t p2;
+  memset(&p2, 0, sizeof(p2));
+  p2.bw      = rx.bw;
+  p2.xfer_id = id2;
+  p2.fd      = -1;
+  p2.buf     = probe.buf;
+  u3_bwire_watch_rx(rx.bw, id2, _stream_probe_wake, &p2);
+  CHECK(c3y == u3_bwire_cancel(rx.bw, id2));
+  CHECK(p2.done && (U3_BWIRE_ST_CANCELLED == p2.last_st));
+  if ( p2.fd >= 0 ) close(p2.fd);
+
+  //  multi-waiter sibling teardown + re-entrant cancel during wake:
+  //  watcher B unwatches and frees sibling A mid-wake; A must never be called
+  //
+  {
+    c3_d id3 = u3_bwire_pull(rx.bw, &req, NULL);
+    CHECK(0 != id3);
+    bool* sib_flag = c3_calloc(sizeof(bool));
+    _reent_t rk = { .bw = rx.bw, .id = id3, .sibling_ctx = sib_flag, .ran = false };
+    //  register sibling A first, then killer B (LIFO head so B fires first)
+    u3_bwire_watch_rx(rx.bw, id3, _reent_sib_cb, sib_flag);
+    u3_bwire_watch_rx(rx.bw, id3, _reent_killer_cb, &rk);
+    _run_until(&loop, &rk.ran, 5000);
+    CHECK(rk.ran);
+    CHECK(NULL == rk.sibling_ctx);
+  }
+
+  c3_free(probe.buf);
+  c3_free(orig);
+  _node_close(&tx);
+  _node_close(&rx);
+  uv_run(&loop, UV_RUN_DEFAULT);
+  uv_loop_close(&loop);
+  printf("  [PASS] Progressive RX stream (dup fd + Bao wakeups + cancel, %u wakes)\n",
+         probe.wakes);
+}
+
 int
 main(void)
 {
@@ -2141,6 +2322,7 @@ main(void)
   _test_udp_e2e_sizes(root);
   _test_security_and_grants(root);
   _test_review_regressions(root);
+  _test_rx_progressive_stream(root);
   _test_byzantine_and_ctrl(root);
   _test_sender_nat_rebind(root);
   _test_droptail_ames_coexistence(root);

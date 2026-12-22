@@ -231,6 +231,34 @@ u3_bwire_get_xfer(u3_bwire* bw_u, c3_d xfer_id, u3_bwire_xfer_info* out_u);
 size_t
 u3_bwire_list_xfers(u3_bwire* bw_u, u3_bwire_xfer_info* out_u, size_t max_i);
 
+typedef void (*u3_bwire_stream_wake_cb)(void* ctx_v);
+
+/* u3_bwire_rx_avail(): inspect Bao-verified contiguous bytes for RX [xfer_id].
+**   if [dup_fd] is non-NULL and an active staging fd is open, sets [*dup_fd]
+**   to a dup()'d descriptor owned by the caller (or -1 otherwise).
+*/
+c3_o
+u3_bwire_rx_avail(u3_bwire*         bw_u,
+                  c3_d              xfer_id,
+                  c3_d*             avail_d,
+                  c3_d*             total_d,
+                  c3_y              rot_y[32],
+                  u3_bwire_state_e* st_e,
+                  c3_i*             dup_fd);
+
+/* u3_bwire_watch_rx(): register one-shot wake callback on RX progress/finish.
+*/
+void
+u3_bwire_watch_rx(u3_bwire*               bw_u,
+                  c3_d                    xfer_id,
+                  u3_bwire_stream_wake_cb cb_f,
+                  void*                   ctx_v);
+
+/* u3_bwire_unwatch_rx(): remove any pending wake callback for [ctx_v].
+*/
+void
+u3_bwire_unwatch_rx(u3_bwire* bw_u, c3_d xfer_id, void* ctx_v);
+
 /* u3_bwire_on_udp(): feed one received UDP datagram into [bw_u].
 */
 void

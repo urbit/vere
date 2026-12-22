@@ -17,6 +17,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef U3_OS_windows
+#include <io.h>
+#include <windows.h>
+#endif
 
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 0
@@ -77,6 +81,7 @@
 #define _BWIRE_ACK_DELAY_US      (20ULL * 1000ULL)
 #define _BWIRE_COMMIT_KEEP_US    (500ULL * 1000ULL)
 #define _BWIRE_KEEP_DONE_MAX     32u
+#define _BWIRE_MAX_WAITERS       32u
 #define _BWIRE_MAX_BLOB_BYTES    ((uint64_t)UINT32_MAX * (uint64_t)U3_BAO_VU_SIZE)
 
 static inline bool
@@ -870,6 +875,12 @@ _part_fd_unref(_part_fd_t* pf)
   }
 }
 
+typedef struct _rx_waiter_t {
+  u3_bwire_stream_wake_cb cb_f;
+  void*                   ctx_v;
+  struct _rx_waiter_t*    next;
+} _rx_waiter_t;
+
 typedef struct _rx_sess_t {
   uint64_t           id;
   uint64_t           session_id;
@@ -921,6 +932,8 @@ typedef struct _rx_sess_t {
 
   char               part_path[768];
   _part_fd_t*        part_fd;
+  _rx_waiter_t*      waiters;
+  uint32_t           waiter_cnt;
   struct _rx_sess_t* next;
 } _rx_sess_t;
 
@@ -950,6 +963,8 @@ struct _u3_bwire {
   uint32_t           tx_cnt;
   _rx_sess_t*        rx_list;
   uint32_t           rx_cnt;
+  _rx_waiter_t*      waking_waiters;
+  uint32_t           waking_depth;
 
   _pki_ent_t         pki_cache[_BWIRE_PKI_CACHE_MAX];
   uint32_t           pki_head;
@@ -1303,11 +1318,49 @@ _tx_finish(u3_bwire* bw, _tx_sess_t* tx, u3_bwire_state_e st, u3_bwire_err_e err
   _maybe_stop_timer(bw);
 }
 
+/* _bw_drain_waking(): pop and fire queued waiters one at a time so any
+**   re-entrant u3_bwire_unwatch_rx() safely cancels sibling waiters before
+**   they are invoked.
+*/
+static void
+_bw_drain_waking(u3_bwire* bw)
+{
+  if ( bw->waking_depth > 0 ) return;
+  bw->waking_depth++;
+  while ( bw->waking_waiters ) {
+    _rx_waiter_t*           cur  = bw->waking_waiters;
+    bw->waking_waiters           = cur->next;
+    u3_bwire_stream_wake_cb cb_f = cur->cb_f;
+    void*                   ctx  = cur->ctx_v;
+    c3_free(cur);
+    if ( cb_f ) cb_f(ctx);
+  }
+  bw->waking_depth--;
+}
+
+static void
+_rx_wake_waiters(u3_bwire* bw, _rx_sess_t* rx)
+{
+  if ( !rx || !rx->waiters ) return;
+  _rx_waiter_t* tail = rx->waiters;
+  while ( tail->next ) tail = tail->next;
+  tail->next         = bw->waking_waiters;
+  bw->waking_waiters = rx->waiters;
+  rx->waiters        = NULL;
+  rx->waiter_cnt     = 0;
+  _bw_drain_waking(bw);
+}
+
 /* _free_rx_sess(): release receiver session memory, staging file, and keys.
 */
 static void
 _free_rx_sess(_rx_sess_t* rx)
 {
+  while ( rx->waiters ) {
+    _rx_waiter_t* nxt = rx->waiters->next;
+    c3_free(rx->waiters);
+    rx->waiters = nxt;
+  }
   if ( rx->part_fd ) {
     rx->part_fd->unlink_on_close = true;
     _part_fd_unref(rx->part_fd);
@@ -1348,6 +1401,15 @@ _rx_finish(u3_bwire* bw, _rx_sess_t* rx, u3_bwire_state_e st, u3_bwire_err_e err
   c3_d    len_d  = rx->len_d;
   bool    notify = !bw->closing;
 
+  if ( rx->waiters ) {
+    _rx_waiter_t* tail = rx->waiters;
+    while ( tail->next ) tail = tail->next;
+    tail->next         = bw->waking_waiters;
+    bw->waking_waiters = rx->waiters;
+    rx->waiters        = NULL;
+    rx->waiter_cnt     = 0;
+  }
+
   _rx_sess_t** pp = &bw->rx_list;
   while ( *pp ) {
     if ( *pp == rx ) {
@@ -1359,6 +1421,8 @@ _rx_finish(u3_bwire* bw, _rx_sess_t* rx, u3_bwire_state_e st, u3_bwire_err_e err
   }
   _free_rx_sess(rx);
   _maybe_stop_timer(bw);
+
+  _bw_drain_waking(bw);
 
   if ( notify && bw->ops_u.on_pull_done ) {
     bw->ops_u.on_pull_done(bw->ops_u.ctx_v, id, err, rot, len_d);
@@ -2049,6 +2113,7 @@ _rx_ver_after_cb(uv_work_t* req, int status)
     rx->vus_done++;
   }
 
+  uint64_t rx_id    = rx->id;
   uint32_t old_base = rx->base_vu;
   while ( (rx->base_vu < rx->n_units) && _rx_bm_has(rx, rx->base_vu) ) {
     rx->base_vu++;
@@ -2059,6 +2124,11 @@ _rx_ver_after_cb(uv_work_t* req, int status)
   }
   else if ( rx->base_vu > old_base ) {
     _rx_send_credit(bw, rx, _now_us(), false);
+  }
+
+  if ( rx->base_vu > old_base ) {
+    _rx_sess_t* cur = _find_rx_by_id(bw, rx_id);
+    if ( cur ) _rx_wake_waiters(bw, cur);
   }
   _bw_pump_workers(bw);
 }
@@ -3338,8 +3408,22 @@ _rx_prep_work_cb(uv_work_t* req)
     w->raw_fd = -1;
     return;
   }
+#ifdef U3_OS_windows
+  HANDLE h = CreateFileA(w->part_path,
+                         GENERIC_READ | GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+  if ( INVALID_HANDLE_VALUE == h ) {
+    w->raw_fd = -1;
+  }
+  else {
+    w->raw_fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY);
+    if ( w->raw_fd < 0 ) CloseHandle(h);
+  }
+#else
   w->raw_fd = open(w->part_path,
                    O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC | O_BINARY, 0600);
+#endif
 }
 
 static void
@@ -3388,9 +3472,12 @@ _rx_prep_after_cb(uv_work_t* req, int status)
 
   //  slot/bitmap/leaf-CV buffers stay unallocated until OPEN_ACK succeeds
   //
+  uint64_t rx_id = rx->id;
   snprintf(rx->part_path, sizeof(rx->part_path), "%s", part_path);
   rx->part_fd = _part_fd_new(raw_fd, rx->part_path);
   _rx_proceed_resolve(bw, rx);
+  rx = _find_rx_by_id(bw, rx_id);
+  if ( rx ) _rx_wake_waiters(bw, rx);
   _bw_pump_workers(bw);
 }
 
@@ -3402,6 +3489,11 @@ _maybe_free_bw(u3_bwire* bw)
   if ( !bw->closing ) return;
   if ( bw->tim_open || (bw->pending_workers > 0) || (bw->pending_resolves > 0) ) {
     return;
+  }
+  while ( bw->waking_waiters ) {
+    _rx_waiter_t* nxt = bw->waking_waiters->next;
+    c3_free(bw->waking_waiters);
+    bw->waking_waiters = nxt;
   }
   _grant_ht_cleanup(&bw->grants);
   if ( bw->enc_ctx ) EVP_CIPHER_CTX_free(bw->enc_ctx);
@@ -3781,7 +3873,7 @@ u3_bwire_pull(u3_bwire*                bw,
 c3_o
 u3_bwire_cancel(u3_bwire* bw, c3_d xfer_id)
 {
-  if ( !bw || (0 == xfer_id) ) return c3n;
+  if ( !bw || bw->closing || (0 == xfer_id) ) return c3n;
 
   _rx_sess_t* rx = _find_rx_by_id(bw, xfer_id);
   if ( rx ) {
@@ -3851,6 +3943,130 @@ u3_bwire_list_xfers(u3_bwire* bw, u3_bwire_xfer_info* out_u, size_t max_i)
     out_u[n++] = bw->done_ring[idx];
   }
   return n;
+}
+
+/* u3_bwire_rx_avail(): inspect verified byte frontier for RX [xfer_id] and
+**   optionally return a non-inheritable dup'd staging fd for progressive reads.
+*/
+c3_o
+u3_bwire_rx_avail(u3_bwire*         bw,
+                  c3_d              xfer_id,
+                  c3_d*             avail_d,
+                  c3_d*             total_d,
+                  c3_y              rot_y[32],
+                  u3_bwire_state_e* st_e,
+                  c3_i*             dup_fd)
+{
+  if ( dup_fd ) *dup_fd = -1;
+  if ( !bw || bw->closing || (0 == xfer_id) ) return c3n;
+
+  _rx_sess_t* rx = _find_rx_by_id(bw, xfer_id);
+  if ( rx ) {
+    c3_d v_d = (c3_d)rx->base_vu * (c3_d)U3_BAO_VU_SIZE;
+    if ( (v_d > rx->len_d) ||
+         (U3_BWIRE_ST_COMMITTING == rx->state) ||
+         (U3_BWIRE_ST_DONE == rx->state) )
+    {
+      v_d = rx->len_d;
+    }
+    if ( avail_d ) *avail_d = v_d;
+    if ( total_d ) *total_d = rx->len_d;
+    if ( rot_y )   memcpy(rot_y, rx->rot_y, 32);
+    if ( st_e )    *st_e = rx->state;
+    if ( dup_fd && rx->part_fd && (rx->part_fd->fd >= 0) ) {
+#ifdef U3_OS_windows
+      HANDLE src_h = (HANDLE)_get_osfhandle(rx->part_fd->fd);
+      HANDLE dst_h = INVALID_HANDLE_VALUE;
+      if ( (INVALID_HANDLE_VALUE != src_h) &&
+           DuplicateHandle(GetCurrentProcess(), src_h,
+                           GetCurrentProcess(), &dst_h,
+                           0, FALSE, DUPLICATE_SAME_ACCESS) )
+      {
+        int nfd = _open_osfhandle((intptr_t)dst_h, _O_RDONLY | _O_BINARY);
+        if ( nfd < 0 ) CloseHandle(dst_h);
+        *dup_fd = nfd;
+      }
+#elif defined(F_DUPFD_CLOEXEC)
+      *dup_fd = fcntl(rx->part_fd->fd, F_DUPFD_CLOEXEC, 0);
+#else
+      int nfd = dup(rx->part_fd->fd);
+      if ( nfd >= 0 ) {
+        (void)fcntl(nfd, F_SETFD, FD_CLOEXEC);
+      }
+      *dup_fd = nfd;
+#endif
+    }
+    return c3y;
+  }
+
+  u3_bwire_xfer_info inf;
+  if ( (c3y == u3_bwire_get_xfer(bw, xfer_id, &inf)) && inf.is_rx ) {
+    if ( avail_d ) *avail_d = (U3_BWIRE_ST_DONE == inf.state) ? inf.len_d : 0;
+    if ( total_d ) *total_d = inf.len_d;
+    if ( rot_y )   memcpy(rot_y, inf.rot_y, 32);
+    if ( st_e )    *st_e = inf.state;
+    return c3y;
+  }
+
+  return c3n;
+}
+
+/* u3_bwire_watch_rx(): register a bounded one-shot wake callback on [xfer_id].
+*/
+void
+u3_bwire_watch_rx(u3_bwire*               bw,
+                  c3_d                    xfer_id,
+                  u3_bwire_stream_wake_cb cb_f,
+                  void*                   ctx_v)
+{
+  if ( !bw || bw->closing || !cb_f || (0 == xfer_id) ) return;
+  _rx_sess_t* rx = _find_rx_by_id(bw, xfer_id);
+  if ( !rx ) return;
+  for ( _rx_waiter_t* w = rx->waiters; w; w = w->next ) {
+    if ( w->ctx_v == ctx_v ) {
+      w->cb_f = cb_f;
+      return;
+    }
+  }
+  if ( rx->waiter_cnt >= _BWIRE_MAX_WAITERS ) return;
+  _rx_waiter_t* w = c3_calloc(sizeof(*w));
+  w->cb_f     = cb_f;
+  w->ctx_v    = ctx_v;
+  w->next     = rx->waiters;
+  rx->waiters = w;
+  rx->waiter_cnt++;
+}
+
+/* u3_bwire_unwatch_rx(): cancel any pending or mid-wake callback for [ctx_v].
+*/
+void
+u3_bwire_unwatch_rx(u3_bwire* bw, c3_d xfer_id, void* ctx_v)
+{
+  if ( !bw || (0 == xfer_id) ) return;
+  _rx_sess_t* rx = _find_rx_by_id(bw, xfer_id);
+  if ( rx ) {
+    _rx_waiter_t** pp = &rx->waiters;
+    while ( *pp ) {
+      if ( (*pp)->ctx_v == ctx_v ) {
+        _rx_waiter_t* dead = *pp;
+        *pp = dead->next;
+        if ( rx->waiter_cnt > 0 ) rx->waiter_cnt--;
+        c3_free(dead);
+        break;
+      }
+      pp = &(*pp)->next;
+    }
+  }
+  _rx_waiter_t** wp = &bw->waking_waiters;
+  while ( *wp ) {
+    if ( (*wp)->ctx_v == ctx_v ) {
+      _rx_waiter_t* dead = *wp;
+      *wp = dead->next;
+      c3_free(dead);
+      break;
+    }
+    wp = &(*wp)->next;
+  }
 }
 
 /* u3_bwire_on_udp(): feed one received UDP datagram into [bw].
