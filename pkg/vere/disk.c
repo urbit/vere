@@ -3,6 +3,7 @@
 #include "noun.h"
 #include "events.h"
 #include "vere.h"
+#include "blob.h"
 #include "version.h"
 #include "db/lmdb.h"
 #include <types.h>
@@ -134,6 +135,90 @@ _disk_commit_start(u3_disk* log_u)
                                           _disk_commit_after_cb);
 }
 
+/* _disk_epoc_thin(): declare the current epoch U3E_VER3, durably.
+**
+**   new epochs are U3E_VER2, so a runtime that predates thin records
+**   can still load them. this runs before the first thin record is
+**   planned, so no thin record is ever committed to a v2 epoch. a
+**   crash after the rename leaves a v3 epoch of inline records, which
+**   any runtime that can read v3 replays.
+*/
+static c3_o
+_disk_epoc_thin(u3_disk* log_u)
+{
+  c3_c  epo_c[8193];
+  c3_c  epi_c[8193];
+  c3_c  epv_c[8193];
+  FILE* epv_f;
+  c3_i  err_i = 0;
+
+  if ( !log_u->com_u || !log_u->com_u->pax_c ) {
+    return c3n;
+  }
+
+  snprintf(epo_c, sizeof(epo_c), "%s/0i%" PRIc3_d,
+                  log_u->com_u->pax_c, log_u->epo_d);
+  snprintf(epi_c, sizeof(epi_c), "%s/epoc.tmp", epo_c);
+  snprintf(epv_c, sizeof(epv_c), "%s/epoc.txt", epo_c);
+
+  if ( !(epv_f = fopen(epi_c, "w")) ) {
+    fprintf(stderr, "disk: open %s failed: %s\r\n", epi_c, strerror(errno));
+    return c3n;
+  }
+
+  if (  (0 > fprintf(epv_f, "%d", U3E_VER3))
+     || fflush(epv_f)
+     || (-1 == c3_sync(fileno(epv_f))) )
+  {
+    err_i = errno;
+  }
+  if ( fclose(epv_f) && !err_i ) {
+    err_i = errno;
+  }
+  if ( err_i ) {
+    fprintf(stderr, "disk: write epoc.txt failed: %s\r\n", strerror(err_i));
+    c3_unlink(epi_c);
+    return c3n;
+  }
+
+#ifdef U3_OS_windows
+  if ( !MoveFileExA(epi_c, epv_c,
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) )
+  {
+    fprintf(stderr, "disk: rename epoc.txt failed: error %lu\r\n",
+                    (unsigned long)GetLastError());
+    c3_unlink(epi_c);
+    return c3n;
+  }
+#else
+  if ( -1 == rename(epi_c, epv_c) ) {
+    err_i = errno;
+  }
+  else {
+    //  the rename is durable once the directory is synced
+    //
+    c3_i epo_i = c3_open(epo_c, O_RDONLY);
+    if ( (-1 == epo_i) || (-1 == c3_sync(epo_i)) ) {
+      err_i = errno;
+    }
+    if ( -1 != epo_i ) {
+      close(epo_i);
+    }
+  }
+
+  if ( err_i ) {
+    fprintf(stderr, "disk: write epoc.txt failed: %s\r\n", strerror(err_i));
+    c3_unlink(epi_c);
+    return c3n;
+  }
+#endif
+
+  fprintf(stderr, "disk: epoch 0i%" PRIc3_d " upgraded to v%d\r\n",
+                  log_u->epo_d, U3E_VER3);
+  log_u->epv_h = U3E_VER3;
+  return c3y;
+}
+
 /* u3_disk_etch(): serialize an event for persistence. RETAIN [eve]
 */
 size_t
@@ -154,10 +239,43 @@ u3_disk_etch(u3_disk* log_u,
   //    the deterministic jam: the same event, the same bytes
   //
   {
-    c3_d  len_d;
-    c3_y* mat_y;
+    c3_d  len_d = 0;
+    c3_y* mat_y = 0;
 
-    u3s_jam_xeno(eve, &len_d, &mat_y);
+    //  thin records only in epochs that declare them, so a runtime
+    //  that predates them refuses the epoch instead of failing to cue
+    //
+    if (  log_u->lob_u
+       && (  (U3E_VER3 <= log_u->epv_h)
+          || (  (U3E_VER2 == log_u->epv_h)
+             && !(u3C.wag_h & u3o_no_migrate) ) ) )
+    {
+      u3s_jam_xeno_thin(eve, U3_BLOB_THIN_INLINE,
+                        u3_blob_thin_put_cb, log_u->lob_u,
+                        &len_d, &mat_y);
+
+      //  a blob put failed (full disk, EIO): the event still persists,
+      //  inline. blobs already put for it are orphans for blob gc.
+      //
+      if ( !mat_y ) {
+        fprintf(stderr, "disk: blob store put failed, writing event inline\r\n");
+      }
+      //  the first thin record in a v2 epoch: declare it v3 first.
+      //  if that fails, the event goes inline and the epoch stays v2.
+      //
+      else if (  (U3E_VER3 > log_u->epv_h)
+              && (c3y == u3s_is_thin(len_d, mat_y))
+              && (c3n == _disk_epoc_thin(log_u)) )
+      {
+        fprintf(stderr, "disk: epoch upgrade failed, writing event inline\r\n");
+        c3_free(mat_y);
+        mat_y = 0;
+      }
+    }
+
+    if ( !mat_y ) {
+      u3s_jam_xeno(eve, &len_d, &mat_y);
+    }
 
     len_i = 4 + len_d;
     dat_y = c3_malloc(len_i);
@@ -336,6 +454,53 @@ u3_disk_async(u3_disk*     log_u,
   log_u->sav_u.don_f = don_f;
 }
 
+typedef struct {
+  u3_blob* lob_u;
+  c3_y     rot_y[32];
+  c3_d     exp_d;
+  c3_d     got_d;
+  c3_y     why_y;  //  0=none, 1=missing, 2=size, 3=read, 4=no-store
+} _disk_thin_ctx;
+
+/* _disk_thin_get_cb(): thin-log inflate callback that records failure details.
+*/
+static c3_o
+_disk_thin_get_cb(void* ctx_v, const c3_y rot_y[32], c3_d len_d, c3_y* out_y)
+{
+  _disk_thin_ctx* ctx_u = ctx_v;
+  c3_d            sto_d = 0;
+
+  if ( !ctx_u->lob_u ) {
+    memcpy(ctx_u->rot_y, rot_y, 32);
+    ctx_u->exp_d = len_d;
+    ctx_u->why_y = 4;
+    return c3n;
+  }
+  if ( c3n == u3_blob_has(ctx_u->lob_u, rot_y, &sto_d) ) {
+    memcpy(ctx_u->rot_y, rot_y, 32);
+    ctx_u->exp_d = len_d;
+    ctx_u->why_y = 1;
+    return c3n;
+  }
+  if ( sto_d != len_d ) {
+    memcpy(ctx_u->rot_y, rot_y, 32);
+    ctx_u->exp_d = len_d;
+    ctx_u->got_d = sto_d;
+    ctx_u->why_y = 2;
+    return c3n;
+  }
+  if ( !out_y ) {
+    return c3y;
+  }
+  if ( c3n == u3_blob_read_range(ctx_u->lob_u, rot_y, 0, out_y, len_d) ) {
+    memcpy(ctx_u->rot_y, rot_y, 32);
+    ctx_u->exp_d = len_d;
+    ctx_u->why_y = 3;
+    return c3n;
+  }
+  return c3y;
+}
+
 /* u3_disk_sift(): parse a persisted event buffer.
 */
 c3_o
@@ -360,9 +525,59 @@ u3_disk_sift(u3_disk* log_u,
          ^ (dat_y[2] << 16)
          ^ (dat_y[3] << 24);
 
-  //  XX u3m_soft?
+  //  no inflation cap: etch takes atoms of any size, and the log is
+  //  trusted. every noun in it already fit on this loom once. a cap
+  //  here makes an event that committed impossible to replay.
   //
-  *job = u3ke_cue(u3i_bytes(len_i - 4, dat_y + 4));
+  if ( (len_i > 4) && (c3y == u3s_is_thin(len_i - 4, dat_y + 4)) ) {
+    _disk_thin_ctx ctx_u = { .lob_u = log_u->lob_u };
+    u3_weak som = u3s_cue_xeno_thin(len_i - 4, dat_y + 4, 0,
+                                    _disk_thin_get_cb,
+                                    &ctx_u);
+    if ( u3_none == som ) {
+      if ( ctx_u.why_y ) {
+        c3_c hex_c[65];
+        u3_blob_hex(ctx_u.rot_y, hex_c);
+        switch ( ctx_u.why_y ) {
+          case 1:
+            fprintf(stderr,
+                    "disk: missing thin-log blob %s (%" PRIu64 " B) "
+                    "in .urb/blob/cas/%.2s/%.2s/%s\r\n",
+                    hex_c, ctx_u.exp_d, hex_c, hex_c + 2, hex_c);
+            break;
+          case 2:
+            fprintf(stderr,
+                    "disk: thin-log blob %s size mismatch "
+                    "in .urb/blob/cas/%.2s/%.2s/%s "
+                    "(expected %" PRIu64 " B, found %" PRIu64 " B)\r\n",
+                    hex_c, hex_c, hex_c + 2, hex_c, ctx_u.exp_d, ctx_u.got_d);
+            break;
+          case 3:
+            fprintf(stderr,
+                    "disk: failed to read or verify thin-log blob %s "
+                    "(%" PRIu64 " B) in .urb/blob/cas/%.2s/%.2s/%s\r\n",
+                    hex_c, ctx_u.exp_d, hex_c, hex_c + 2, hex_c);
+            break;
+          default:
+            fprintf(stderr,
+                    "disk: thin-log blob %s (%" PRIu64 " B) unavailable "
+                    "(.urb/blob store not open)\r\n",
+                    hex_c, ctx_u.exp_d);
+            break;
+        }
+      }
+      else {
+        fprintf(stderr, "disk: failed to inflate thin-log blob record\r\n");
+      }
+      return c3n;
+    }
+    *job = som;
+  }
+  else {
+    //  XX u3m_soft?
+    //
+    *job = u3ke_cue(u3i_bytes(len_i - 4, dat_y + 4));
+  }
 
 #ifdef DISK_TRACE_CUE
   u3t_event_trace("disk sift", 'E');
@@ -876,9 +1091,13 @@ u3_disk_exit(u3_disk* log_u)
     return;
   }
 
-  //  close database
+  //  close database and blob store
   //
   u3_lmdb_exit(log_u->mdb_u);
+  if ( log_u->lob_u ) {
+    u3_blob_close(log_u->lob_u);
+    log_u->lob_u = 0;
+  }
 
   //  dispose planned writes
   //
@@ -1047,6 +1266,8 @@ _disk_epoc_zero(c3_c* pax_c)
 #endif
 
   //  create epoch version file, overwriting any existing file
+  //  v2 until a thin record needs v3 (_disk_epoc_thin())
+  //
   c3_c epi_c[8193];
   c3_c epv_c[8193];
   snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
@@ -1054,7 +1275,7 @@ _disk_epoc_zero(c3_c* pax_c)
   FILE* epv_f = fopen(epi_c, "w");  // XX errors
 
   if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", U3E_VERLAT))
+     || (0 > fprintf(epv_f, "%d", U3E_VER2))
      || fflush(epv_f)
      || (-1 == c3_sync(fileno(epv_f)))
      || fclose(epv_f)
@@ -1153,6 +1374,8 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
 #endif
 
   //  create epoch version file, overwriting any existing file
+  //  v2 until a thin record needs v3 (_disk_epoc_thin())
+  //
   c3_c epi_c[8193];
   c3_c epv_c[8193];
   snprintf(epi_c, sizeof(epv_c), "%s/epoc.tmp", epo_c);
@@ -1160,7 +1383,7 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   FILE* epv_f = fopen(epi_c, "w");
 
   if (  !epv_f
-     || (0 > fprintf(epv_f, "%d", U3E_VERLAT))
+     || (0 > fprintf(epv_f, "%d", U3E_VER2))
      || fflush(epv_f)
      || (-1 == c3_sync(fileno(epv_f)))
      || fclose(epv_f)
@@ -1232,6 +1455,7 @@ _disk_epoc_roll(u3_disk* log_u, c3_d epo_d)
   //  load new epoch directory and set it in log_u
   log_u->epo_d = epo_d;
   log_u->ver_h = U3D_VERLAT;
+  log_u->epv_h = U3E_VER2;
 
   //  success
   return c3y;
@@ -1564,8 +1788,309 @@ u3_disk_chop(u3_disk* log_u, c3_d eve_d)
   // cleanup
   c3_free(sot_d);
 
+  //  reclaim blobs orphaned by chopped epochs
+  //
+  if ( log_u->lob_u ) {
+    c3_i gc_i = u3_disk_blob_gc(log_u, c3n, U3_BLOB_GC_GRACE);
+    if ( 0 == gc_i ) {
+      fprintf(stderr, "chop: skipped automatic blob gc (run 'urbit blob' after replay)\r\n");
+    }
+    else if ( gc_i < 0 ) {
+      fprintf(stderr, "chop: automatic blob gc failed\r\n");
+      exit(1);
+    }
+  }
+
   // success
   fprintf(stderr, "chop: event log truncation complete\r\n");
+}
+
+typedef struct {
+  c3_y*  buf_y;
+  size_t len_i;
+  size_t cap_i;
+} _disk_root_vec;
+
+static void
+_disk_root_push(_disk_root_vec* v, const c3_y rot_y[32])
+{
+  if ( v->len_i == v->cap_i ) {
+    v->cap_i = v->cap_i ? (v->cap_i << 1) : 256;
+    v->buf_y = c3_realloc(v->buf_y, v->cap_i * 32);
+  }
+  memcpy(v->buf_y + v->len_i * 32, rot_y, 32);
+  v->len_i++;
+}
+
+/* _disk_scan_loom_blots(): walk [root] to collect live [%blob ...] handles.
+*/
+static size_t
+_disk_scan_loom_blots(u3_noun root, _disk_root_vec* out_u)
+{
+  //  ponytail: collects live blot handles via a full walk of u3A->roc.
+  //  conservative if a non-blot 4-tuple starts with %blob. replace with a
+  //  registry if offline GC scans grow slow on large looms.
+  //
+  //    visited cells are tracked in the allocator's off-loom mark bitmap,
+  //    as u3a_mark_noun() does: about a bit per allocation, where a hash
+  //    set would cost tens of bytes per cell.
+  //
+  if ( !root || (c3y == u3a_is_atom(root)) ) return 0;
+
+  u3a_mark_init();
+  size_t   stk_cap = 4096, stk_len = 0;
+  u3_noun* stk     = c3_malloc(stk_cap * sizeof(u3_noun));
+  size_t   found   = 0;
+
+  stk[stk_len++] = root;
+
+  while ( stk_len > 0 ) {
+    u3_noun n = stk[--stk_len];
+    if ( c3y == u3a_is_atom(n) ) continue;
+
+    //  0: already marked, so already walked
+    //
+    if ( 0 == u3a_mark_rptr(u3a_to_ptr(n)) ) continue;
+
+    c3_y rot_y[32];
+    if ( (c3__blob == u3h(n)) && (c3y == u3_blob_parse_blot(n, NULL, rot_y)) ) {
+      _disk_root_push(out_u, rot_y);
+      found++;
+    }
+
+    if ( stk_len + 2 > stk_cap ) {
+      stk_cap <<= 1;
+      stk = c3_realloc(stk, stk_cap * sizeof(u3_noun));
+    }
+    stk[stk_len++] = u3t(n);
+    stk[stk_len++] = u3h(n);
+  }
+
+  c3_free(stk);
+  u3a_mark_done();
+  return found;
+}
+
+/* _disk_seed_blob_pins(): backfill pin/ markers for pre-existing v3 epochs
+**   once on boot, then write pin/.seeded so online DELETE is replay-safe.
+*/
+static void
+_disk_seed_blob_pins(u3_disk* log_u)
+{
+  if ( !log_u || !log_u->lob_u || (U3D_VERLAT != log_u->ver_h) ) return;
+  if ( c3y == u3_blob_pins_seeded(log_u->lob_u) ) return;
+
+  c3_z epo_z = u3_disk_epoc_list(log_u, 0);
+  if ( 0 == epo_z ) {
+    (void)u3_blob_mark_pins_seeded(log_u->lob_u);
+    return;
+  }
+  c3_d* sot_d = c3_malloc(epo_z * sizeof(c3_d));
+  u3_disk_epoc_list(log_u, sot_d);
+
+  c3_o ok_o = c3y;
+  for ( c3_z i_z = 0; i_z < epo_z; i_z++ ) {
+    c3_t     is_cur = (sot_d[i_z] == log_u->epo_d) ? 1 : 0;
+    c3_c     ep_c[8193];
+    snprintf(ep_c, sizeof(ep_c), "%s/0i%" PRIu64,
+             log_u->com_u->pax_c, sot_d[i_z]);
+
+    //  v2 epochs never contain thin records; skip LMDB scan
+    //
+    c3_c  ver_c[8220];
+    c3_h  epv_h = U3E_VER2;
+    snprintf(ver_c, sizeof(ver_c), "%s/epoc.ver", ep_c);
+    FILE* vf = fopen(ver_c, "r");
+    if ( vf ) {
+      int v = 0;
+      if ( 1 == fscanf(vf, "%d", &v) ) epv_h = (c3_h)v;
+      fclose(vf);
+    }
+    if ( epv_h < U3E_VER3 ) continue;
+
+    MDB_env* env_u = is_cur ? log_u->mdb_u
+                            : u3_lmdb_init(ep_c, u3_Host.ops_u.siz_i);
+    if ( !env_u ) {
+      ok_o = c3n;
+      break;
+    }
+
+    c3_d fir_d = 0, las_d = 0;
+    if ( (c3y == u3_lmdb_gulf(env_u, &fir_d, &las_d)) &&
+         (fir_d > 0) && (las_d >= fir_d) )
+    {
+      u3_lmdb_walk itr_u;
+      if ( c3n == u3_lmdb_walk_init(env_u, &itr_u, fir_d, las_d) ) {
+        ok_o = c3n;
+      }
+      else {
+        while ( itr_u.nex_d <= itr_u.las_d ) {
+          size_t len_i = 0;
+          void*  buf_v = 0;
+          if ( c3n == u3_lmdb_walk_next(&itr_u, &len_i, &buf_v) ) {
+            ok_o = c3n;
+            break;
+          }
+          const c3_y* dat_y = (const c3_y*)buf_v;
+          if ( (len_i > 4) && (c3y == u3s_is_thin(len_i - 4, dat_y + 4)) ) {
+            u3s_blob_ref* refs = 0;
+            c3_w cnt = u3s_thin_extract_refs(len_i - 4, dat_y + 4, &refs);
+            if ( 0 == cnt ) {
+              ok_o = c3n;
+              break;
+            }
+            for ( c3_w k = 0; k < cnt; k++ ) {
+              if ( c3n == u3_blob_pin_log(log_u->lob_u, refs[k].rot_y) ) {
+                ok_o = c3n;
+                break;
+              }
+            }
+            c3_free(refs);
+            if ( c3n == ok_o ) break;
+          }
+        }
+        u3_lmdb_walk_done(&itr_u);
+      }
+    }
+    if ( !is_cur ) u3_lmdb_exit(env_u);
+    if ( c3n == ok_o ) break;
+  }
+  c3_free(sot_d);
+
+  if ( c3y == ok_o ) {
+    (void)u3_blob_mark_pins_seeded(log_u->lob_u);
+  }
+}
+
+/* u3_disk_blob_gc(): scan surviving epochs and live loom blots, then sweep.
+**   returns 1 on success, 0 if skipped (snapshot lags), -1 on error.
+*/
+c3_i
+u3_disk_blob_gc(u3_disk* log_u, c3_o dry_o, c3_d grace_sec_d)
+{
+  if ( !log_u || !log_u->lob_u ) {
+    fprintf(stderr, "blob: store not open\r\n");
+    return -1;
+  }
+  if ( U3D_VERLAT != log_u->ver_h ) {
+    fprintf(stderr, "blob: unmigrated log version %u (aborting gc)\r\n",
+            (unsigned)log_u->ver_h);
+    return -1;
+  }
+
+  //  snapshot must match latest event log before destructive sweep so no
+  //  unreplayed event hides a blot handle not yet in u3A->roc
+  //
+  if ( u3A->eve_d != log_u->dun_d ) {
+    fprintf(stderr, "blob: snapshot (%" PRIu64 ") lags event log (%" PRIu64 ")%s\r\n",
+            u3A->eve_d, log_u->dun_d,
+            (c3y == dry_o) ? " (dry-run estimate only)" : "; replay pier before gc");
+    if ( c3n == dry_o ) {
+      return 0;
+    }
+  }
+
+  _disk_root_vec roots = {0};
+  c3_z     epo_z     = u3_disk_epoc_list(log_u, 0);
+  if ( 0 == epo_z ) {
+    fprintf(stderr, "blob: no epochs found (aborting gc)\r\n");
+    return -1;
+  }
+  c3_d*    sot_d     = c3_malloc(epo_z * sizeof(c3_d));
+  MDB_env* cur_env_u = 0;
+  c3_t     cur_own_t = 0;
+  size_t   thin_refs = 0;
+
+  u3_disk_epoc_list(log_u, sot_d);
+
+  for ( c3_z i_z = 0; i_z < epo_z; i_z++ ) {
+    c3_t     is_cur = (sot_d[i_z] == log_u->epo_d) ? 1 : 0;
+    MDB_env* env_u  = is_cur ? log_u->mdb_u : 0;
+
+    if ( !env_u ) {
+      c3_c ep_c[8193];
+      snprintf(ep_c, sizeof(ep_c), "%s/0i%" PRIu64, log_u->com_u->pax_c, sot_d[i_z]);
+      env_u = u3_lmdb_init(ep_c, u3_Host.ops_u.siz_i);
+      if ( !env_u ) {
+        fprintf(stderr, "blob: failed to open epoch %s (aborting gc)\r\n", ep_c);
+        goto fail;
+      }
+    }
+    cur_env_u = env_u;
+    cur_own_t = !is_cur;
+
+    c3_d fir_d = 0, las_d = 0;
+    if ( c3n == u3_lmdb_gulf(env_u, &fir_d, &las_d) ) {
+      fprintf(stderr, "blob: failed to read gulf for epoch 0i%" PRIu64 " (aborting gc)\r\n",
+              sot_d[i_z]);
+      goto fail;
+    }
+
+    if ( (fir_d > 0) && (las_d >= fir_d) ) {
+      u3_lmdb_walk itr_u;
+      if ( c3n == u3_lmdb_walk_init(env_u, &itr_u, fir_d, las_d) ) {
+        fprintf(stderr, "blob: failed to walk epoch 0i%" PRIu64 " (aborting gc)\r\n",
+                sot_d[i_z]);
+        goto fail;
+      }
+
+      c3_o walk_ok = c3y;
+      while ( itr_u.nex_d <= itr_u.las_d ) {
+        size_t len_i = 0;
+        void*  buf_v = 0;
+        if ( c3n == u3_lmdb_walk_next(&itr_u, &len_i, &buf_v) ) {
+          walk_ok = c3n;
+          break;
+        }
+        const c3_y* dat_y = (const c3_y*)buf_v;
+        if ( (len_i > 4) && (c3y == u3s_is_thin(len_i - 4, dat_y + 4)) ) {
+          u3s_blob_ref* refs = 0;
+          c3_w cnt = u3s_thin_extract_refs(len_i - 4, dat_y + 4, &refs);
+          if ( 0 == cnt ) {
+            fprintf(stderr, "blob: corrupt thin-log event in epoch 0i%" PRIu64 " (aborting gc)\r\n",
+                    sot_d[i_z]);
+            walk_ok = c3n;
+            break;
+          }
+          for ( c3_w k = 0; k < cnt; k++ ) {
+            _disk_root_push(&roots, refs[k].rot_y);
+            thin_refs++;
+          }
+          c3_free(refs);
+        }
+      }
+      u3_lmdb_walk_done(&itr_u);
+      if ( c3n == walk_ok ) goto fail;
+    }
+
+    if ( cur_own_t ) u3_lmdb_exit(cur_env_u);
+    cur_env_u = 0;
+    cur_own_t = 0;
+  }
+  c3_free(sot_d);
+  sot_d = 0;
+
+  size_t blot_refs = _disk_scan_loom_blots(u3A->roc, &roots);
+
+  u3_blob_gc_report rep = {0};
+  c3_o ok = u3_blob_gc_sweep(log_u->lob_u, roots.buf_y, roots.len_i,
+                             dry_o, grace_sec_d, &rep);
+  c3_free(roots.buf_y);
+
+  fprintf(stderr,
+          "blob: %sscanned %zu epoch(s), %zu thin-log ref(s), %zu live blot(s)\r\n"
+          "blob: cas: %" PRIu64 " live, %" PRIu64 " dead (%" PRIu64 " B freed)\r\n",
+          (c3y == dry_o) ? "[dry-run] " : "",
+          (size_t)epo_z, thin_refs, blot_refs,
+          rep.cas_live_d, rep.cas_dead_d, rep.cas_freed_d);
+
+  return (c3y == ok) ? 1 : -1;
+
+fail:
+  if ( cur_own_t && cur_env_u ) u3_lmdb_exit(cur_env_u);
+  c3_free(sot_d);
+  c3_free(roots.buf_y);
+  return -1;
 }
 
 /* u3_disk_roll(): rollover to a new epoc.
@@ -2249,6 +2774,7 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
   log_u->dun_d = ( 0 != las_d ) ? las_d : lat_d;
   log_u->sen_d = log_u->dun_d;
   log_u->epo_d = lat_d;
+  log_u->epv_h = ver_h;
 
   //  NB: by virtue of getting here, we know the *pier* version number is at least 3
   //  (ie, this is the epoch system)
@@ -2278,7 +2804,8 @@ _disk_epoc_load(u3_disk* log_u, c3_d lat_d, u3_disk_load_e lod_e)
       return _epoc_good;
     } break;
 
-    case U3E_VER2: {
+    case U3E_VER2:
+    case U3E_VER3: {
       if ( u3_dlod_epoc == lod_e ) {
         c3_c chk_c[8193];
         snprintf(chk_c, 8193, "%s/.urb/chk", log_u->dir_u->pax_c);
@@ -2507,6 +3034,18 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
     c3_free(urb_c);
   }
 
+  //  open $pier/.urb/blob store
+  //
+  {
+    c3_c lob_c[8193];
+    snprintf(lob_c, sizeof(lob_c), "%s/.urb/blob", pax_c);
+    if ( 0 == (log_u->lob_u = u3_blob_open(lob_c, "mars")) ) {
+      fprintf(stderr, "disk: failed to open blob store at %s\r\n", lob_c);
+      c3_free(log_u); // XX leaks dire(s)
+      return 0;
+    }
+  }
+
   //  load $pier/.urb/log
   //
   {
@@ -2515,6 +3054,7 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
 
     if ( 0 == (log_u->com_u = _disk_require_dir(log_c)) ) {
       fprintf(stderr, "disk: failed to load /.urb/log in %s\r\n", pax_c);
+      u3_blob_close(log_u->lob_u);
       c3_free(log_u); // XX leaks dire(s)
       return 0;
     }
@@ -2524,6 +3064,7 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
     if ( u3_dlod_boot == lod_e ) {
       if ( _epoc_good != _disk_epoc_load(log_u, 0, lod_e) ) {
         fprintf(stderr, "disk: failed to initialize lmdb\r\n");
+        u3_blob_close(log_u->lob_u);
         c3_free(log_u); // XX leaks dire(s)
         return 0;
       }
@@ -2540,6 +3081,7 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
          || (c3n == u3_disk_read_meta(log_u->mdb_u, &met_u)) )
       {
         fprintf(stderr, "disk: failed to read metadata\r\n");
+        u3_blob_close(log_u->lob_u);
         c3_free(log_u); // XX leaks dire(s)
         return 0;
       }
@@ -2548,6 +3090,7 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
 
     if ( U3D_VERLAT < log_u->ver_h ) {
       fprintf(stderr, "disk: unknown log version: %d\r\n", log_u->ver_h);
+      u3_blob_close(log_u->lob_u);
       c3_free(log_u); // XX leaks dire(s)
       return 0;
     }
@@ -2584,6 +3127,7 @@ u3_disk_load(c3_c* pax_c, u3_disk_load_e lod_e)
     c3_d lat_d;
     if ( c3n == u3_disk_epoc_last(log_u, &lat_d) ) {
       fprintf(stderr, "disk: failed to load epoch number\r\n");
+      u3_blob_close(log_u->lob_u);
       c3_free(log_u); // XX leaks dire(s)
       return 0;
     }
@@ -2600,6 +3144,7 @@ try_init:
           u3t_trace_open(pax_c);
 #endif
 
+          _disk_seed_blob_pins(log_u);
           log_u->liv_o = c3y;
           return log_u;
         } break;
@@ -2612,6 +3157,7 @@ try_init:
 
           if ( c3y == try_o ) {
             fprintf(stderr, "multiple bad epochs, bailing out\r\n");
+            u3_blob_close(log_u->lob_u);
             c3_free(log_u); // XX leaks dire(s)
             return 0;
           }
@@ -2622,6 +3168,8 @@ try_init:
 
           if ( len_z <= 1 ) {
             fprintf(stderr, "only epoch is bad, bailing out\r\n");
+            c3_free(sot_d);
+            u3_blob_close(log_u->lob_u);
             c3_free(log_u); // XX leaks dire(s)
             return 0;
           }
@@ -2640,12 +3188,14 @@ try_init:
 
         case _epoc_fail: {
           fprintf(stderr, "failed to load epoch\r\n");
+          u3_blob_close(log_u->lob_u);
           c3_free(log_u); // XX leaks dire(s)
           return 0;
         } break;
 
         case _epoc_late: {
           fprintf(stderr, "upgrade runtime version\r\n");
+          u3_blob_close(log_u->lob_u);
           c3_free(log_u); // XX leaks dire(s)
           return 0;
         }

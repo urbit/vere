@@ -324,6 +324,7 @@
         u3_even* vex_u;                     //  --prop-*, boot enhancements
 
         c3_o    beb;                        //  --behn-allow-blocked
+        c3_o    bwi_o;                      //  --blob-wire
         c3_z    siz_i;                      //  --lmdb-map-size
         c3_y    jum_y;                      //  jumbo frame size, TODO parser
       } u3_opts;
@@ -536,13 +537,16 @@
 
       /* u3_disk: manage event persistence.
       */
+        struct _u3_blob;
         typedef struct _u3_disk {
           u3_dire*         dir_u;               //  main pier directory
           u3_dire*         urb_u;               //  urbit system data
           u3_dire*         com_u;               //  log directory
+          struct _u3_blob* lob_u;               //  content-addressed blob store
           c3_i             lok_i;               //  lockfile
           c3_o             liv_o;               //  live
           c3_h             ver_h;               //  version (see version.h)
+          c3_h             epv_h;               //  current epoch version (U3E_VER*)
           void*            mdb_u;               //  lmdb env of current epoch
           c3_d             sen_d;               //  commit requested
           c3_d             dun_d;               //  committed
@@ -641,8 +645,10 @@
       /* u3_pier: ship controller.
       */
         typedef struct _u3_pier {
-          c3_c*            pax_c;               //  pier directory
-          c3_h             lif_h;               //  lifecycle barrier
+          c3_c*             pax_c;              //  pier directory
+          struct _u3_blob*  lob_u;              //  king content-addressed blob store
+          struct _u3_bwire* bwi_u;              //  async blob wire endpoint
+          c3_h              lif_h;              //  lifecycle barrier
           c3_d             who_d[2];            //  identity
           c3_o             fak_o;               //  yes iff fake security
           c3_o             liv_o;               //  fully live
@@ -953,6 +959,23 @@
        */
         void
         u3_disk_roll(u3_disk* log_u, c3_d epo_d);
+
+      /* u3_disk_blob_gc(): scan surviving epochs and live loom blots, then sweep.
+      **   returns 1 on success, 0 if skipped (snapshot lags), -1 on error.
+      */
+        c3_i
+        u3_disk_blob_gc(u3_disk* log_u, c3_o dry_o, c3_d grace_sec_d);
+
+      /* u3_http_parse_range(): parse single HTTP Range header into [sta_d, end_d].
+      **   returns 1 on valid range, 0 if ignored or multi-range (200),
+      **   -1 if unsatisfiable (416).
+      */
+        c3_i
+        u3_http_parse_range(const c3_c* val_c,
+                            size_t      len_i,
+                            c3_d        tot_d,
+                            c3_d*       sta_d,
+                            c3_d*       end_d);
 
       /* u3_disk_read_list(): synchronously read a cons list of events.
       */
@@ -1322,6 +1345,16 @@
       */
         void
         u3_pier_bail(u3_pier* pir_u);
+
+      /* u3_bwire_pier_start(): start opt-in async blob wire endpoint.
+      */
+        void
+        u3_bwire_pier_start(u3_pier* pir_u);
+
+      /* u3_bwire_pier_stop(): drain pending resolves and stop blob wire.
+      */
+        void
+        u3_bwire_pier_stop(u3_pier* pir_u);
 
       /* u3_pier_save(): request checkpoint.
       */

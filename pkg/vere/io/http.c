@@ -1,6 +1,8 @@
 /// @file
 
 #include "vere.h"
+#include "blob.h"
+#include "io/bwire_http.h"
 
 #include "h2o.h"
 #include "noun.h"
@@ -206,8 +208,16 @@ _cttp_bod_from_octs(u3_noun oct)
 {
   c3_w len_w;
 
-  if ( !_(u3a_is_cat(u3h(oct))) ) {     //  2GB max
-    u3m_bail(c3__fail); return 0;
+  //  reject what is not [p=@ q=@] (a blot puts a cell in q), and indirect
+  //  lengths (> 2 GiB on 32-bit), instead of asserting in king
+  //
+  if (  (c3n == u3a_is_cell(oct))
+     || (c3n == u3a_is_atom(u3t(oct)))
+     || (c3n == u3a_is_cat(u3h(oct))) )
+  {
+    u3l_log("http: malformed or oversized octs body rejected");
+    u3z(oct);
+    return 0;
   }
   len_w = u3h(oct);
 
@@ -290,6 +300,27 @@ _http_heds_free(u3_hhed* hed_u)
   }
 }
 
+/* _http_heds_dispose(): pool dispose callback for a header list.
+*/
+static void
+_http_heds_dispose(void* ptr_v)
+{
+  _http_heds_free(*(u3_hhed**)ptr_v);
+}
+
+/* _http_heds_keep(): free [hed_u] when [rec_u] is disposed. h2o keeps
+**   pointers into header values until it has written the response.
+*/
+static void
+_http_heds_keep(h2o_req_t* rec_u, u3_hhed* hed_u)
+{
+  if ( hed_u ) {
+    u3_hhed** hed_p = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*hed_p),
+                                           _http_heds_dispose);
+    *hed_p = hed_u;
+  }
+}
+
 /* _http_hed_new(): create u3_hhed from nam/val cords
 */
 static u3_hhed*
@@ -341,64 +372,59 @@ _http_heds_from_noun(u3_noun hed)
 static c3_o
 _http_req_is_auth(u3_hfig* fig_u, h2o_req_t* rec_u)
 {
-  //  try to find a cookie header
-  //
-  h2o_iovec_t coo_u = {0, 0};
-  {
-    //TODO  http2 allows the client to put multiple 'cookie' headers,
-    //      runtime should support that once eyre does too.
-    ssize_t hin_i = h2o_find_header_by_str(&rec_u->headers, "cookie", 6, -1);
-    if ( hin_i != -1 ) {
-      coo_u = rec_u->headers.entries[hin_i].value;
-    }
-  }
-
-  //  if there is no cookie header, it can't possibly be authenticated
-  //
-  if ( NULL == coo_u.base ) {
+  if ( !fig_u->key_c ) {
     return c3n;
   }
-  //  if there is a cookie, see if it contains a valid auth token
+
+  c3_c*   key_c = fig_u->key_c;
+  size_t  kln_i = strlen(key_c);
+  ssize_t hin_i = -1;
+
+  //  scan all cookie headers because HTTP/2 clients split cookies across
+  //  multiple header fields
   //
-  else {
-    c3_c* key_c = fig_u->key_c;
-    c3_c  val_c[128];
-    c3_y  val_y = 0;
-    size_t  i_i = 0;
-    size_t  j_i = 0;
+  while ( -1 != (hin_i = h2o_find_header(&rec_u->headers,
+                                         H2O_TOKEN_COOKIE, hin_i)) )
+  {
+    h2o_iovec_t coo_u = rec_u->headers.entries[hin_i].value;
+    size_t      pos_i = 0;
 
-    //  step through the cookie string
-    //
-    while (i_i < coo_u.len) {
-      //  if we found our key, read the value
-      //
-      if (key_c[j_i] == '\0' && coo_u.base[i_i] == '=') {
-        i_i++;
-        while ( i_i < coo_u.len
-             && coo_u.base[i_i] != ';'
-             && val_y < sizeof(val_c) ) {
-          val_c[val_y] = coo_u.base[i_i];
-          val_y++;
-          i_i++;
+    while ( pos_i < coo_u.len ) {
+      while ( (pos_i < coo_u.len) &&
+              ((' ' == coo_u.base[pos_i]) || ('\t' == coo_u.base[pos_i]) ||
+               (';' == coo_u.base[pos_i])) )
+      {
+        pos_i++;
+      }
+      size_t seg_i = pos_i;
+      while ( (pos_i < coo_u.len) && (';' != coo_u.base[pos_i]) ) {
+        pos_i++;
+      }
+      size_t sln_i = pos_i - seg_i;
+      if ( (sln_i > kln_i) &&
+           ('=' == coo_u.base[seg_i + kln_i]) &&
+           (0 == memcmp(coo_u.base + seg_i, key_c, kln_i)) )
+      {
+        const c3_c* val_c = coo_u.base + seg_i + kln_i + 1u;
+        size_t      vln_i = sln_i - (kln_i + 1u);
+        while ( (vln_i > 0) &&
+                ((' ' == val_c[vln_i - 1u]) || ('\t' == val_c[vln_i - 1u])) )
+        {
+          vln_i--;
         }
-        break;
+        if ( vln_i <= 128u ) {
+          u3_noun aut = u3kdi_has(u3k(fig_u->ses),
+                                  u3i_bytes((c3_w)vln_i, (const c3_y*)val_c));
+          u3_assert(c3y == aut || c3n == aut);
+          if ( c3y == aut ) {
+            return c3y;
+          }
+        }
       }
-      //  keep reading the key as long as it matches
-      //
-      else if (coo_u.base[i_i] == key_c[j_i]) {
-        j_i++;
-      }
-      else {
-        j_i = 0;
-      }
-      i_i++;
     }
-
-    u3_noun aut = u3kdi_has(u3k(fig_u->ses), u3i_bytes(val_y, (c3_y*)val_c));
-    u3_assert(c3y == aut || c3n == aut);
-
-    return aut;
   }
+
+  return c3n;
 }
 
 /* _http_req_find(): find http request in connection by sequence.
@@ -655,6 +681,8 @@ _http_req_timer_cb(uv_timer_t* tim_u)
 
     case u3_rsat_ripe: {
       u3_hgen* gen_u = req_u->gen_u;
+
+      if ( !gen_u ) break;
 
       //  inform %eyre if response was incomplete
       //
@@ -1391,6 +1419,362 @@ _http_hgen_proceed(h2o_generator_t* neg_u, h2o_req_t* rec_u)
   }
 }
 
+static const size_t BLOB_HTTP_CHUNK = 256u * 1024u;
+
+typedef struct _u3_bgen_state {
+  h2o_req_t*  rec_u;
+  u3_blob*    lob_u;
+  c3_y        rot_y[32];
+  c3_d        cur_d;
+  c3_d        rem_d;
+  c3_y*       buf_y;
+  size_t      cap_i;
+  size_t      got_i;
+  c3_o        ok_o;
+  c3_o        busy_o;
+  c3_o        dead_o;
+  uv_work_t   wrk_u;
+} u3_bgen_state;
+
+typedef struct _u3_bgen {
+  h2o_generator_t neg_u;
+  u3_bgen_state*  sta_u;
+  u3_hhed*        hed_u;
+} u3_bgen;
+
+static void
+_http_bgen_state_free(u3_bgen_state* sta_u)
+{
+  u3_blob_close(sta_u->lob_u);
+  c3_free(sta_u->buf_y);
+  c3_free(sta_u);
+}
+
+static void
+_http_bgen_work_cb(uv_work_t* wrk_u)
+{
+  u3_bgen_state* sta_u = (u3_bgen_state*)wrk_u->data;
+  sta_u->ok_o = u3_blob_read_range(sta_u->lob_u, sta_u->rot_y,
+                                   sta_u->cur_d, sta_u->buf_y,
+                                   sta_u->got_i);
+}
+
+static void
+_http_bgen_after_cb(uv_work_t* wrk_u, c3_i sas_i)
+{
+  u3_bgen_state* sta_u = (u3_bgen_state*)wrk_u->data;
+  sta_u->busy_o = c3n;
+
+  if ( c3y == sta_u->dead_o ) {
+    _http_bgen_state_free(sta_u);
+    return;
+  }
+  if ( (0 != sas_i) || (c3n == sta_u->ok_o) ) {
+    h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_ERROR);
+    return;
+  }
+
+  sta_u->cur_d += sta_u->got_i;
+  sta_u->rem_d -= sta_u->got_i;
+
+  h2o_iovec_t vec_u = h2o_iovec_init(sta_u->buf_y, sta_u->got_i);
+  h2o_send_state_t end_e = (0 == sta_u->rem_d) ? H2O_SEND_STATE_FINAL
+                                               : H2O_SEND_STATE_IN_PROGRESS;
+  h2o_send(sta_u->rec_u, &vec_u, 1, end_e);
+}
+
+static void
+_http_bgen_proceed(h2o_generator_t* neg_u, h2o_req_t* rec_u)
+{
+  u3_bgen*       gen_u = (u3_bgen*)neg_u;
+  u3_bgen_state* sta_u = gen_u->sta_u;
+  (void)rec_u;
+  if ( !sta_u || (c3y == sta_u->dead_o) || (c3y == sta_u->busy_o) ) {
+    return;
+  }
+  if ( 0 == sta_u->rem_d ) {
+    h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_FINAL);
+    return;
+  }
+  sta_u->busy_o = c3y;
+  sta_u->got_i  = (sta_u->rem_d < sta_u->cap_i) ? (size_t)sta_u->rem_d : sta_u->cap_i;
+  sta_u->ok_o   = c3n;
+  sta_u->wrk_u.data = sta_u;
+
+  //  ponytail: runs chunk reads on the default 4-thread libuv pool.
+  //  increase UV_THREADPOOL_SIZE or add a dedicated pool if blob downloads
+  //  starve other libuv work.
+  //
+  if ( 0 != uv_queue_work(u3L, &sta_u->wrk_u, _http_bgen_work_cb, _http_bgen_after_cb) ) {
+    sta_u->busy_o = c3n;
+    h2o_send(sta_u->rec_u, NULL, 0, H2O_SEND_STATE_ERROR);
+  }
+}
+
+static void
+_http_bgen_stop(h2o_generator_t* neg_u, h2o_req_t* rec_u)
+{
+  u3_bgen* gen_u = (u3_bgen*)neg_u;
+  (void)rec_u;
+  if ( gen_u->sta_u ) {
+    u3_bgen_state* sta_u = gen_u->sta_u;
+    gen_u->sta_u = NULL;
+    sta_u->dead_o = c3y;
+    sta_u->rec_u  = NULL;
+    if ( c3n == sta_u->busy_o ) {
+      _http_bgen_state_free(sta_u);
+    }
+  }
+}
+
+static void
+_http_bgen_dispose(void* ptr_v)
+{
+  u3_bgen* gen_u = (u3_bgen*)ptr_v;
+  _http_bgen_stop(&gen_u->neg_u, NULL);
+  if ( gen_u->hed_u ) {
+    _http_heds_free(gen_u->hed_u);
+    gen_u->hed_u = NULL;
+  }
+}
+
+static c3_i
+_http_parse_u64_dec(const c3_c* p, const c3_c* e, c3_d* out_d)
+{
+  if ( p >= e ) return 0;
+  c3_d v   = 0;
+  c3_t ovf = 0;
+
+  for ( ; p < e; p++ ) {
+    if ( (*p < '0') || (*p > '9') ) return 0;
+    c3_d dig = (c3_d)(*p - '0');
+    if ( v > (c3_d_max - dig) / 10ULL ) ovf = 1;
+    else v = v * 10ULL + dig;
+  }
+  if ( ovf ) return -1;
+  *out_d = v;
+  return 1;
+}
+
+/* u3_http_parse_range(): parse single HTTP Range header into [sta_d, end_d].
+*/
+c3_i
+u3_http_parse_range(const c3_c* val_c, size_t len_i, c3_d tot_d,
+                    c3_d* sta_d, c3_d* end_d)
+{
+  //  ponytail: single byte-range only. multi-range requests fall back to
+  //  a 200 full body per RFC 9110. add multipart/byteranges if needed.
+  //
+  if ( !val_c || (len_i < 7) || (0 != memcmp(val_c, "bytes=", 6)) ) return 0;
+  const c3_c* p    = val_c + 6;
+  const c3_c* e    = val_c + len_i;
+  const c3_c* dash = memchr(p, '-', (size_t)(e - p));
+  if ( !dash || memchr(p, ',', (size_t)(e - p)) ) return 0;
+
+  if ( dash == p ) {
+    c3_d suf = 0;
+    c3_i rc  = _http_parse_u64_dec(dash + 1, e, &suf);
+    if ( 0 == rc ) return 0;
+    if ( (rc < 0) || (0 == suf) || (0 == tot_d) ) return -1;
+    *sta_d = (suf >= tot_d) ? 0ULL : (tot_d - suf);
+    *end_d = tot_d - 1ULL;
+    return 1;
+  }
+
+  c3_d s   = 0;
+  c3_i rcs = _http_parse_u64_dec(p, dash, &s);
+  if ( 0 == rcs ) return 0;
+
+  c3_d en = tot_d ? (tot_d - 1ULL) : 0ULL;
+  if ( dash + 1 < e ) {
+    c3_i rce = _http_parse_u64_dec(dash + 1, e, &en);
+    if ( 0 == rce ) return 0;
+    if ( rce < 0 ) return -1;
+  }
+  if ( (rcs < 0) || (0 == tot_d) || (s >= tot_d) ) return -1;
+  if ( (dash + 1 < e) && (en < s) ) return -1;
+  if ( en >= tot_d ) en = tot_d - 1ULL;
+  *sta_d = s;
+  *end_d = en;
+  return 1;
+}
+
+/* _http_blob_stream_start(): start verified streaming response for a blob.
+*/
+static void
+_http_blob_stream_start(h2o_req_t*  rec_u,
+                        u3_blob*    lob_u,
+                        const c3_y  rot_y[32],
+                        c3_d        tot_d,
+                        const c3_c* ctyp_c,
+                        u3_hhed*    hed_u,
+                        c3_o        imm_o)
+{
+  c3_c hex_c[65];
+  u3_blob_hex(rot_y, hex_c);
+
+  c3_c etag_c[68];
+  snprintf(etag_c, sizeof(etag_c), "\"%s\"", hex_c);
+  size_t etag_len = strlen(etag_c);
+  c3_o   is_ok    = ((0 == rec_u->res.status) || (200 == rec_u->res.status))
+                    ? c3y : c3n;
+  c3_o   is_get   = h2o_memis(rec_u->method.base, rec_u->method.len,
+                              H2O_STRLIT("GET")) ? c3y : c3n;
+  c3_o   is_head  = h2o_memis(rec_u->method.base, rec_u->method.len,
+                              H2O_STRLIT("HEAD")) ? c3y : c3n;
+
+  //  ponytail: matches a single strong ETag or '*' on If-None-Match. add
+  //  comma-list and weak ETag parsing if proxies need them.
+  //
+  if ( (c3y == is_ok) && ((c3y == is_get) || (c3y == is_head)) ) {
+    ssize_t inm_i = h2o_find_header(&rec_u->headers, H2O_TOKEN_IF_NONE_MATCH, -1);
+    if ( inm_i != -1 ) {
+      h2o_iovec_t iv = rec_u->headers.entries[inm_i].value;
+      if ( h2o_memis(iv.base, iv.len, etag_c, etag_len) ||
+           h2o_memis(iv.base, iv.len, H2O_STRLIT("*")) )
+      {
+        _http_heds_keep(rec_u, hed_u);
+        rec_u->res.status         = 304;
+        rec_u->res.reason         = "Not Modified";
+        rec_u->res.content_length = SIZE_MAX;
+        if ( -1 == h2o_find_header(&rec_u->res.headers, H2O_TOKEN_ETAG, -1) ) {
+          h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_ETAG, NULL,
+                         h2o_strdup(&rec_u->pool, etag_c, etag_len).base, etag_len);
+        }
+        if ( -1 == h2o_find_header(&rec_u->res.headers, H2O_TOKEN_ACCEPT_RANGES, -1) ) {
+          h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                         H2O_TOKEN_ACCEPT_RANGES, NULL, H2O_STRLIT("bytes"));
+        }
+        h2o_send_inline(rec_u, "", 0);
+        return;
+      }
+    }
+  }
+
+  c3_d sta_d = 0;
+  c3_d end_d = tot_d ? (tot_d - 1ULL) : 0ULL;
+  c3_i rng_i = 0;
+  if ( (c3y == is_ok) && (c3y == is_get) ) {
+    ssize_t hin_i = h2o_find_header(&rec_u->headers, H2O_TOKEN_RANGE, -1);
+    if ( hin_i != -1 ) {
+      h2o_iovec_t val = rec_u->headers.entries[hin_i].value;
+      rng_i = u3_http_parse_range(val.base, val.len, tot_d, &sta_d, &end_d);
+    }
+  }
+
+  if ( rng_i < 0 ) {
+    rec_u->res.headers.size = 0;
+    _http_heds_free(hed_u);
+    c3_c cr_c[64];
+    c3_i cr_i = snprintf(cr_c, sizeof(cr_c), "bytes */%" PRIu64, tot_d);
+    rec_u->res.status = 416;
+    rec_u->res.reason = "Range Not Satisfiable";
+    rec_u->res.content_length = 0;
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CONTENT_RANGE, NULL,
+                   h2o_strdup(&rec_u->pool, cr_c, (size_t)cr_i).base,
+                   (size_t)cr_i);
+    h2o_send_inline(rec_u, "", 0);
+    return;
+  }
+
+  c3_d len_d = tot_d ? (end_d - sta_d + 1ULL) : 0ULL;
+
+  rec_u->compress_hint = H2O_COMPRESS_HINT_DISABLE;
+  if ( 1 == rng_i ) {
+    rec_u->res.status = 206;
+    rec_u->res.reason = "Partial Content";
+  }
+  else if ( 0 == rec_u->res.status ) {
+    rec_u->res.status = 200;
+    rec_u->res.reason = "OK";
+  }
+  rec_u->res.content_length = (len_d < (c3_d)SIZE_MAX)
+                              ? (size_t)len_d : SIZE_MAX;
+
+  if ( ctyp_c ) {
+    size_t ct_len = strlen(ctyp_c);
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CONTENT_TYPE, NULL,
+                   h2o_strdup(&rec_u->pool, ctyp_c, ct_len).base, ct_len);
+    //  the store serves anything the owner uploaded, from the ship's origin
+    //
+    h2o_add_header_by_str(&rec_u->pool, &rec_u->res.headers,
+                          H2O_STRLIT("x-content-type-options"), 0, NULL,
+                          H2O_STRLIT("nosniff"));
+  }
+  if ( -1 == h2o_find_header(&rec_u->res.headers, H2O_TOKEN_ACCEPT_RANGES, -1) ) {
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_ACCEPT_RANGES, NULL, H2O_STRLIT("bytes"));
+  }
+  if ( -1 == h2o_find_header(&rec_u->res.headers, H2O_TOKEN_ETAG, -1) ) {
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers, H2O_TOKEN_ETAG, NULL,
+                   h2o_strdup(&rec_u->pool, etag_c, etag_len).base, etag_len);
+  }
+  if ( (c3y == imm_o) &&
+       (-1 == h2o_find_header(&rec_u->res.headers, H2O_TOKEN_CACHE_CONTROL, -1)) )
+  {
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CACHE_CONTROL, NULL,
+                   H2O_STRLIT("private, max-age=31536000, immutable"));
+  }
+  if ( 1 == rng_i ) {
+    c3_c cr_c[96];
+    c3_i cr_i = snprintf(cr_c, sizeof(cr_c),
+                         "bytes %" PRIu64 "-%" PRIu64 "/%" PRIu64,
+                         sta_d, end_d, tot_d);
+    h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                   H2O_TOKEN_CONTENT_RANGE, NULL,
+                   h2o_strdup(&rec_u->pool, cr_c, (size_t)cr_i).base,
+                   (size_t)cr_i);
+  }
+
+  if ( (c3y == is_head) || (0 == len_d) ) {
+    _http_heds_keep(rec_u, hed_u);
+    h2o_send_inline(rec_u, "", 0);
+    return;
+  }
+
+  u3_bgen* gen_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*gen_u),
+                                        _http_bgen_dispose);
+  gen_u->neg_u = (h2o_generator_t){ _http_bgen_proceed, _http_bgen_stop };
+  gen_u->hed_u = hed_u;
+
+  u3_bgen_state* sta_u = c3_calloc(sizeof(*sta_u));
+  u3_blob_ref(lob_u);
+  sta_u->rec_u = rec_u;
+  sta_u->lob_u = lob_u;
+  memcpy(sta_u->rot_y, rot_y, 32);
+  sta_u->cur_d  = sta_d;
+  sta_u->rem_d  = len_d;
+  sta_u->cap_i  = (len_d < BLOB_HTTP_CHUNK) ? (size_t)len_d : BLOB_HTTP_CHUNK;
+  sta_u->buf_y  = c3_malloc(sta_u->cap_i);
+  sta_u->busy_o = c3n;
+  sta_u->dead_o = c3n;
+  gen_u->sta_u  = sta_u;
+
+  h2o_start_response(rec_u, &gen_u->neg_u);
+  _http_bgen_proceed(&gen_u->neg_u, rec_u);
+}
+
+/* _http_blob_lookup_start(): verify blob exists and start streaming response.
+*/
+static void
+_http_blob_lookup_start(h2o_req_t* rec_u, u3_blob* lob_u,
+                        const c3_y rot_y[32], c3_o chk_o, c3_d exp_d,
+                        const c3_c* typ_c, u3_hhed* hed_u, c3_o imm_o)
+{
+  c3_d tot_d = 0;
+  if ( (c3n == u3_blob_has(lob_u, rot_y, &tot_d)) ||
+       ((c3y == chk_o) && (tot_d != exp_d)) )
+  {
+    _http_heds_free(hed_u);
+    h2o_send_error_404(rec_u, "Not Found", "blob not found", 0);
+    return;
+  }
+  _http_blob_stream_start(rec_u, lob_u, rot_y, tot_d, typ_c, hed_u, imm_o);
+}
+
 /* _http_start_respond(): write a [%http-response %start ...] to h2o_req_t->res
 */
 static void
@@ -1432,24 +1816,61 @@ _http_start_respond(u3_hreq* req_u,
   c3_i has_len_i = 0;
 
   while ( 0 != hed_u ) {
-    if ( 0x200 <= rec_u->version ) {
-      h2o_strtolower(hed_u->nam_c, hed_u->nam_w);
-
-      if ( 0 == strncmp(hed_u->nam_c, "connection", 10) ) {
-        hed_u = hed_u->nex_u;
-        continue;
-      }
+    c3_c* ori_c = NULL;
+    if ( 0x200 > rec_u->version ) {
+      ori_c = h2o_strdup(&rec_u->pool, hed_u->nam_c, hed_u->nam_w).base;
     }
-    if ( 0 == strncmp(hed_u->nam_c, "content-length", 14) ) {
+    h2o_strtolower(hed_u->nam_c, hed_u->nam_w);
+
+    if ( (0x200 <= rec_u->version) &&
+         (10 == hed_u->nam_w) &&
+         (0 == memcmp(hed_u->nam_c, "connection", 10)) )
+    {
+      hed_u = hed_u->nex_u;
+      continue;
+    }
+    if ( (14 == hed_u->nam_w) &&
+         (0 == memcmp(hed_u->nam_c, "content-length", 14)) )
+    {
       has_len_i = 1;
     }
     else {
       h2o_add_header_by_str(&rec_u->pool, &rec_u->res.headers,
-                            hed_u->nam_c, hed_u->nam_w, 1, 0,
+                            hed_u->nam_c, hed_u->nam_w, 1, ori_c,
                             hed_u->val_c, hed_u->val_w);
     }
 
     hed_u = hed_u->nex_u;
+  }
+
+  //  stream tagged [%blob type len root] responses directly from king store
+  //
+  {
+    c3_o can_blot = __( (c3y == complete) && (status >= 200) &&
+                        (204 != status) && (205 != status) &&
+                        (304 != status) );
+    if ( (u3_nul != data) && (c3y == can_blot) ) {
+      u3_blob* lob_u  = req_u->hon_u->htp_u->htd_u->car_u.pir_u->lob_u;
+      c3_d     blen_d = 0;
+      c3_y     brot_y[32];
+      if ( lob_u && (c3y == u3_blob_parse_blot(u3t(data), &blen_d, brot_y)) ) {
+        _http_blob_lookup_start(rec_u, lob_u, brot_y, c3y, blen_d,
+                                NULL, deh_u, c3n);
+        u3z(status); u3z(headers); u3z(data); u3z(complete);
+        return;
+      }
+    }
+  }
+
+  u3_hbod* bod_u = 0;
+
+  if ( (u3_nul != data) && !emp_t ) {
+    if ( !(bod_u = _cttp_bod_from_octs(u3k(u3t(data)))) ) {
+      _http_heds_free(deh_u);  //  error_generic drops the arvo headers
+      h2o_send_error_500(rec_u, "Internal Server Error", "bad body", 0);
+      u3z(status); u3z(headers); u3z(data); u3z(complete);
+      return;
+    }
   }
 
   u3_hgen* gen_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*gen_u),
@@ -1457,10 +1878,7 @@ _http_start_respond(u3_hreq* req_u,
   gen_u->neg_u = (h2o_generator_t){ _http_hgen_proceed, _http_hgen_stop };
   gen_u->red   = c3y;
   gen_u->sat_e = ( c3y == complete || emp_t ) ? u3_hgen_done : u3_hgen_wait;
-
-  gen_u->bod_u = ( u3_nul == data ) ? 0
-               : ( emp_t )          ? 0
-               : _cttp_bod_from_octs(u3k(u3t(data)));
+  gen_u->bod_u = bod_u;
 
   gen_u->nud_u = 0;
   gen_u->hed_u = deh_u;
@@ -1497,12 +1915,14 @@ _http_continue_respond(u3_hreq* req_u,
   }
   
   u3_hgen* gen_u = req_u->gen_u;
-  
-  if ( u3_hgen_done == gen_u->sat_e ) {
+
+  //  only a response still waiting for more can take more (not done, not failed)
+  //
+  if ( !gen_u || (u3_hgen_wait != gen_u->sat_e) ) {
     u3z(data); u3z(complete);
     return;
   }
-  
+
   uv_timer_stop(req_u->tim_u);
 
   gen_u->sat_e = ( c3y == complete ) ? u3_hgen_done : u3_hgen_wait;
@@ -1510,7 +1930,15 @@ _http_continue_respond(u3_hreq* req_u,
   if ( u3_nul != data ) {
     u3_hbod* bod_u = _cttp_bod_from_octs(u3k(u3t(data)));
 
-    if ( 0 == gen_u->bod_u ) {
+    //  a body king can't send fails the response, as a timeout does
+    //
+    if ( !bod_u ) {
+      if ( u3_hgen_wait == gen_u->sat_e ) {
+        _http_req_kill(req_u);
+      }
+      gen_u->sat_e = u3_hgen_fail;
+    }
+    else if ( 0 == gen_u->bod_u ) {
       gen_u->bod_u = bod_u;
     }
     else {
@@ -1551,6 +1979,7 @@ _http_cancel_respond(u3_hreq* req_u)
       u3_hgen* gen_u = req_u->gen_u;
 
       uv_timer_stop(req_u->tim_u);
+      if ( !gen_u ) break;
       gen_u->sat_e = u3_hgen_fail;
 
       if ( c3y == gen_u->red ) {
@@ -1699,6 +2128,414 @@ _http_seq_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
     //      was used alongside it...
   }
 
+  return 0;
+}
+
+static void
+_http_blob_send_json(h2o_req_t* rec_u, const c3_y rot_y[32], c3_d len_d)
+{
+  c3_c hex_c[65], body_c[160];
+  u3_blob_hex(rot_y, hex_c);
+  c3_i bod_i = snprintf(body_c, sizeof(body_c),
+                        "{\"root\":\"%s\",\"len\":%" PRIu64 "}\n",
+                        hex_c, len_d);
+  if ( (bod_i < 0) || ((size_t)bod_i >= sizeof(body_c)) ) {
+    h2o_send_error_500(rec_u, "Internal Server Error",
+                       "response format error", 0);
+    return;
+  }
+  rec_u->res.status         = 200;
+  rec_u->res.reason         = "OK";
+  rec_u->res.content_length = (size_t)bod_i;
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                 H2O_TOKEN_CONTENT_TYPE, NULL,
+                 H2O_STRLIT("application/json"));
+  h2o_send_inline(rec_u, body_c, (size_t)bod_i);
+}
+
+static c3_i
+_http_blob_sink_data(void* ctx_v, const void* buf_v, size_t len_i)
+{
+  //  ponytail: hashes and writes upload chunks on the libuv loop thread.
+  //  move writes to a worker queue if large uploads stall other requests.
+  //
+  return (c3y == u3_blob_wtr_write((u3_blob_wtr*)ctx_v, (const c3_y*)buf_v, len_i))
+         ? 0 : -1;
+}
+
+static void
+_http_blob_sink_abort(void* ctx_v)
+{
+  u3_blob_wtr_abort((u3_blob_wtr*)ctx_v);
+}
+
+static c3_o
+_http_is_blob_upload_path(h2o_iovec_t p)
+{
+  if ( (p.len < 9) || (0 != memcmp(p.base, "/~_~/blob", 9)) ) return c3n;
+  if ( (p.len == 9) || (p.base[9] == '?') ) return c3y;
+  if ( (p.len == 10) && (p.base[9] == '/') ) return c3y;
+  return c3n;
+}
+
+/* _http_blob_body_start(): attach streaming body sink for auth PUT /~_~/blob.
+*/
+static c3_i
+_http_blob_body_start(h2o_req_t* rec_u, h2o_body_sink_t* sink_u)
+{
+  size_t      q_i   = 0;
+  size_t*     idx_p = NULL;
+  h2o_iovec_t nor_u = h2o_url_normalize_path(&rec_u->pool,
+                                             rec_u->input.path.base,
+                                             rec_u->input.path.len,
+                                             &q_i, &idx_p);
+
+  if ( (nor_u.len < 9) ||
+       (0 != memcmp(nor_u.base, "/~_~/blob", 9)) ||
+       ((nor_u.len > 9) && (nor_u.base[9] != '/')) )
+  {
+    return 0;
+  }
+
+  //  reject every unauthenticated body-carrying request before h2o buffers it
+  //
+  u3_httd* htd_u = (u3_httd*)rec_u->conn->ctx->globalconf->on_req_body_ctx;
+  if ( !htd_u || (c3n == _http_req_is_auth(&htd_u->fig_u, rec_u)) ) {
+    return -403;
+  }
+
+  //  allow authenticated POST on /~_~/blob/{grant,pull} with a tight
+  //  pre-buffering body limit enforced by h2o. reject any other POST
+  //  under /~_~/blob before buffering.
+  //
+  if ( h2o_memis(rec_u->input.method.base, rec_u->input.method.len,
+                 H2O_STRLIT("POST")) )
+  {
+    if ( c3y == u3_bwire_http_is_post_path(nor_u) ) {
+      sink_u->max_entity_size = U3_BWIRE_HTTP_MAX_BODY;
+      return 0;
+    }
+    return -405;
+  }
+
+  //  reject body-carrying GET/HEAD/DELETE and other non-PUT methods
+  //  before buffering.
+  //
+  if ( h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("GET")) ||
+       h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("HEAD")) ||
+       h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("DELETE")) )
+  {
+    return -400;
+  }
+  if ( !h2o_memis(rec_u->input.method.base, rec_u->input.method.len, H2O_STRLIT("PUT")) ) {
+    return -405;
+  }
+  if ( (c3n == _http_is_blob_upload_path(rec_u->input.path)) ||
+       (c3n == _http_is_blob_upload_path(nor_u)) )
+  {
+    return -400;
+  }
+  u3_blob* lob_u = htd_u->car_u.pir_u ? htd_u->car_u.pir_u->lob_u : NULL;
+  if ( !lob_u ) {
+    return -500;
+  }
+
+  u3_blob_wtr* wtr_u = u3_blob_wtr_open(lob_u);
+  if ( !wtr_u ) {
+    return -500;
+  }
+  sink_u->ctx      = wtr_u;
+  sink_u->on_data  = _http_blob_sink_data;
+  sink_u->on_abort = _http_blob_sink_abort;
+  return 1;
+}
+
+typedef struct _u3_bput_state u3_bput_state;
+typedef struct _u3_bput_guard {
+  u3_bput_state* sta_u;
+} u3_bput_guard;
+
+struct _u3_bput_state {
+  h2o_req_t*     rec_u;
+  u3_bput_guard* grd_u;
+  u3_blob_wtr*   wtr_u;
+  c3_y           rot_y[32];
+  c3_d           len_d;
+  c3_o           ok_o;
+  c3_o           dead_o;
+  uv_work_t      wrk_u;
+};
+
+static void
+_http_bput_guard_dispose(void* ptr_v)
+{
+  u3_bput_guard* grd_u = (u3_bput_guard*)ptr_v;
+  if ( grd_u->sta_u ) {
+    grd_u->sta_u->dead_o = c3y;
+    grd_u->sta_u->rec_u  = NULL;
+    grd_u->sta_u->grd_u  = NULL;
+    grd_u->sta_u         = NULL;
+  }
+}
+
+static void
+_http_bput_work_cb(uv_work_t* wrk_u)
+{
+  u3_bput_state* sta_u = (u3_bput_state*)wrk_u->data;
+  sta_u->ok_o  = u3_blob_wtr_done(sta_u->wtr_u, sta_u->rot_y, &sta_u->len_d);
+  sta_u->wtr_u = NULL;
+}
+
+static void
+_http_bput_after_cb(uv_work_t* wrk_u, c3_i sas_i)
+{
+  u3_bput_state* sta_u = (u3_bput_state*)wrk_u->data;
+  if ( c3y == sta_u->dead_o ) {
+    c3_free(sta_u);
+    return;
+  }
+  if ( sta_u->grd_u ) {
+    sta_u->grd_u->sta_u = NULL;
+  }
+  h2o_req_t* rec_u = sta_u->rec_u;
+  c3_y       rot_y[32];
+  c3_d       len_d = sta_u->len_d;
+  c3_o       ok_o  = ((0 == sas_i) && (c3y == sta_u->ok_o)) ? c3y : c3n;
+  memcpy(rot_y, sta_u->rot_y, 32);
+  c3_free(sta_u);
+
+  if ( c3n == ok_o ) {
+    h2o_send_error_500(rec_u, "Internal Server Error", "blob commit failed", 0);
+    return;
+  }
+  _http_blob_send_json(rec_u, rot_y, len_d);
+}
+
+typedef struct _u3_bdel_state u3_bdel_state;
+typedef struct _u3_bdel_guard {
+  u3_bdel_state* sta_u;
+} u3_bdel_guard;
+
+struct _u3_bdel_state {
+  h2o_req_t*     rec_u;
+  u3_bdel_guard* grd_u;
+  u3_blob*       lob_u;
+  c3_y           rot_y[32];
+  u3_blob_del_e  del_e;
+  c3_o           dead_o;
+  uv_work_t      wrk_u;
+};
+
+static void
+_http_bdel_guard_dispose(void* ptr_v)
+{
+  u3_bdel_guard* grd_u = (u3_bdel_guard*)ptr_v;
+  if ( grd_u->sta_u ) {
+    grd_u->sta_u->dead_o = c3y;
+    grd_u->sta_u->rec_u  = NULL;
+    grd_u->sta_u->grd_u  = NULL;
+    grd_u->sta_u         = NULL;
+  }
+}
+
+static void
+_http_bdel_work_cb(uv_work_t* wrk_u)
+{
+  u3_bdel_state* sta_u = (u3_bdel_state*)wrk_u->data;
+  sta_u->del_e = u3_blob_delete(sta_u->lob_u, sta_u->rot_y);
+}
+
+static void
+_http_bdel_after_cb(uv_work_t* wrk_u, int sas_i)
+{
+  u3_bdel_state* sta_u = (u3_bdel_state*)wrk_u->data;
+  if ( sta_u->grd_u ) {
+    sta_u->grd_u->sta_u = NULL;
+    sta_u->grd_u        = NULL;
+  }
+  u3_blob_close(sta_u->lob_u);
+
+  if ( (c3y == sta_u->dead_o) || !sta_u->rec_u ) {
+    c3_free(sta_u);
+    return;
+  }
+
+  h2o_req_t*    rec_u = sta_u->rec_u;
+  u3_blob_del_e del_e = (0 == sas_i) ? sta_u->del_e : U3_BLOB_DEL_IO;
+  c3_free(sta_u);
+
+  if ( U3_BLOB_DEL_PINNED == del_e ) {
+    h2o_send_error_generic(rec_u, 409, "Conflict",
+                           "blob pinned by event log", 0);
+    return;
+  }
+  if ( U3_BLOB_DEL_NOT_FOUND == del_e ) {
+    h2o_send_error_404(rec_u, "Not Found", "blob not found", 0);
+    return;
+  }
+  if ( U3_BLOB_DEL_OK != del_e ) {
+    h2o_send_error_500(rec_u, "Internal Server Error",
+                       "blob delete failed", 0);
+    return;
+  }
+  static const c3_c ok_c[] = "{\"deleted\":true}\n";
+  rec_u->res.status         = 200;
+  rec_u->res.reason         = "OK";
+  rec_u->res.content_length = sizeof(ok_c) - 1u;
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                 H2O_TOKEN_CONTENT_TYPE, NULL, H2O_STRLIT("application/json"));
+  h2o_send_inline(rec_u, ok_c, sizeof(ok_c) - 1u);
+}
+
+/* _http_blob_accept(): handle incoming streaming blob requests on /~_~/blob.
+*/
+static c3_i
+_http_blob_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
+{
+  (void)han_u;
+  u3_hcon* hon_u = _http_rec_sock(rec_u);
+  u3_httd* htd_u = hon_u->htp_u->htd_u;
+  u3_pier* pir_u = htd_u->car_u.pir_u;
+  u3_blob* lob_u = pir_u ? pir_u->lob_u : NULL;
+
+  if ( c3n == _http_req_is_auth(&htd_u->fig_u, rec_u) ) {
+    h2o_send_error_403(rec_u, "Forbidden", "unauthorized", 0);
+    return 0;
+  }
+  if ( !lob_u ) {
+    h2o_send_error_500(rec_u, "Internal Server Error", "blob store unavailable", 0);
+    return 0;
+  }
+
+  if ( c3y == u3_bwire_http_accept(pir_u, rec_u) ) {
+    return 0;
+  }
+
+  if ( h2o_memis(rec_u->method.base, rec_u->method.len, H2O_STRLIT("PUT")) ) {
+    if ( (c3n == _http_is_blob_upload_path(rec_u->input.path)) ||
+         (c3n == _http_is_blob_upload_path(rec_u->path_normalized)) )
+    {
+      if ( rec_u->body_sink.ctx != NULL ) {
+        u3_blob_wtr_abort((u3_blob_wtr*)rec_u->body_sink.ctx);
+        rec_u->body_sink.ctx      = NULL;
+        rec_u->body_sink.on_data  = NULL;
+        rec_u->body_sink.on_abort = NULL;
+      }
+      h2o_send_error_400(rec_u, "Bad Request", "expected PUT /~_~/blob", 0);
+      return 0;
+    }
+    if ( rec_u->body_sink.ctx != NULL ) {
+      u3_blob_wtr* wtr_u = (u3_blob_wtr*)rec_u->body_sink.ctx;
+      rec_u->body_sink.ctx      = NULL;
+      rec_u->body_sink.on_data  = NULL;
+      rec_u->body_sink.on_abort = NULL;
+
+      u3_bput_guard* grd_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*grd_u),
+                                                  _http_bput_guard_dispose);
+      u3_bput_state* sta_u = c3_calloc(sizeof(*sta_u));
+      grd_u->sta_u      = sta_u;
+      sta_u->rec_u      = rec_u;
+      sta_u->grd_u      = grd_u;
+      sta_u->wtr_u      = wtr_u;
+      sta_u->dead_o     = c3n;
+      sta_u->ok_o       = c3n;
+      sta_u->wrk_u.data = sta_u;
+
+      if ( 0 != uv_queue_work(u3L, &sta_u->wrk_u, _http_bput_work_cb, _http_bput_after_cb) ) {
+        grd_u->sta_u = NULL;
+        u3_blob_wtr_abort(wtr_u);
+        c3_free(sta_u);
+        h2o_send_error_500(rec_u, "Internal Server Error", "worker queue failed", 0);
+      }
+      return 0;
+    }
+
+    //  ponytail: empty or unstreamed PUT syncs inline on the loop thread.
+    //
+    c3_y rot_y[32];
+    if ( c3n == u3_blob_put_bytes(lob_u, (const c3_y*)rec_u->entity.base,
+                                  rec_u->entity.len, rot_y) )
+    {
+      h2o_send_error_500(rec_u, "Internal Server Error", "blob store failed", 0);
+      return 0;
+    }
+    _http_blob_send_json(rec_u, rot_y, (c3_d)rec_u->entity.len);
+    return 0;
+  }
+
+  if ( h2o_memis(rec_u->method.base, rec_u->method.len, H2O_STRLIT("GET")) ||
+       h2o_memis(rec_u->method.base, rec_u->method.len, H2O_STRLIT("HEAD")) )
+  {
+    h2o_iovec_t pn = rec_u->path_normalized;
+    if ( (pn.len != 10 + 64) || (0 != memcmp(pn.base, "/~_~/blob/", 10)) ) {
+      h2o_send_error_400(rec_u, "Bad Request", "expected /~_~/blob/<64-hex-blake3>", 0);
+      return 0;
+    }
+    c3_c hex_c[65];
+    memcpy(hex_c, pn.base + 10, 64);
+    hex_c[64] = '\0';
+    c3_y rot_y[32];
+    if ( c3n == u3_blob_unhex(hex_c, rot_y) ) {
+      h2o_send_error_400(rec_u, "Bad Request", "invalid blake3 hex root", 0);
+      return 0;
+    }
+    _http_blob_lookup_start(rec_u, lob_u, rot_y, c3n, 0,
+                            "application/octet-stream", NULL, c3y);
+    return 0;
+  }
+
+  if ( h2o_memis(rec_u->method.base, rec_u->method.len, H2O_STRLIT("DELETE")) ) {
+    ssize_t sfs_i = h2o_find_header_by_str(&rec_u->headers,
+                                           H2O_STRLIT("sec-fetch-site"), -1);
+    if ( (sfs_i != -1) &&
+         h2o_lcstris(rec_u->headers.entries[sfs_i].value.base,
+                     rec_u->headers.entries[sfs_i].value.len,
+                     H2O_STRLIT("cross-site")) )
+    {
+      h2o_send_error_403(rec_u, "Forbidden", "cross-site request blocked", 0);
+      return 0;
+    }
+    h2o_iovec_t pn = rec_u->path_normalized;
+    if ( (pn.len != 10 + 64) || (0 != memcmp(pn.base, "/~_~/blob/", 10)) ) {
+      h2o_send_error_400(rec_u, "Bad Request",
+                         "expected DELETE /~_~/blob/<64-hex-blake3>", 0);
+      return 0;
+    }
+    c3_c hex_c[65];
+    memcpy(hex_c, pn.base + 10, 64);
+    hex_c[64] = '\0';
+    c3_y rot_y[32];
+    if ( c3n == u3_blob_unhex(hex_c, rot_y) ) {
+      h2o_send_error_400(rec_u, "Bad Request", "invalid blake3 hex root", 0);
+      return 0;
+    }
+
+    u3_bdel_guard* grd_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*grd_u),
+                                                _http_bdel_guard_dispose);
+    u3_bdel_state* sta_u = c3_calloc(sizeof(*sta_u));
+    u3_blob_ref(lob_u);
+    grd_u->sta_u      = sta_u;
+    sta_u->rec_u      = rec_u;
+    sta_u->grd_u      = grd_u;
+    sta_u->lob_u      = lob_u;
+    memcpy(sta_u->rot_y, rot_y, 32);
+    sta_u->del_e      = U3_BLOB_DEL_IO;
+    sta_u->dead_o     = c3n;
+    sta_u->wrk_u.data = sta_u;
+
+    if ( 0 != uv_queue_work(u3L, &sta_u->wrk_u, _http_bdel_work_cb,
+                            _http_bdel_after_cb) )
+    {
+      grd_u->sta_u = NULL;
+      u3_blob_close(lob_u);
+      c3_free(sta_u);
+      h2o_send_error_500(rec_u, "Internal Server Error",
+                         "worker queue failed", 0);
+    }
+    return 0;
+  }
+
+  h2o_send_error_generic(rec_u, 405, "Method Not Allowed", "method not allowed", 0);
   return 0;
 }
 
@@ -2207,7 +3044,7 @@ _http_serv_listen_cb(uv_stream_t* str_u, c3_i sas_i)
 /* _http_serv_init_h2o(): initialize h2o ctx and handlers for server.
 */
 static u3_h2o_serv*
-_http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
+_http_serv_init_h2o(u3_httd* htd_u, SSL_CTX* tls_u, c3_o log, c3_o red)
 {
   u3_h2o_serv* h2o_u = c3_calloc(sizeof(*h2o_u));
 
@@ -2218,6 +3055,8 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
   //  set maximum request size to 512 MiB
   //
   h2o_u->fig_u.max_request_entity_size = 512 * 1024 * 1024;
+  h2o_u->fig_u.on_req_body_start = _http_blob_body_start;
+  h2o_u->fig_u.on_req_body_ctx   = htd_u;
 
   // XX default pending vhost/custom-domain design
   // XX revisit the effect of specifying the port
@@ -2272,6 +3111,12 @@ _http_serv_init_h2o(SSL_CTX* tls_u, c3_o log, c3_o red)
     pac_u = h2o_config_register_path(h2o_u->hos_u, "/~_~/healthz", 0);
     han_u = h2o_create_handler(pac_u, sizeof(*han_u));
     han_u->on_req = _http_sat_accept;
+
+    //  streaming content-addressed blob endpoint
+    //
+    pac_u = h2o_config_register_path(h2o_u->hos_u, "/~_~/blob", 0);
+    han_u = h2o_create_handler(pac_u, sizeof(*han_u));
+    han_u->on_req = _http_blob_accept;
   }
 
   if ( c3y == log ) {
@@ -2608,7 +3453,7 @@ _http_serv_start_all(u3_httd* htd_u)
         dis = c3y;
       }
       htp_u = _http_serv_new(htd_u, por_s, dis, c3y, c3n);
-      htp_u->h2o_u = _http_serv_init_h2o(htd_u->tls_u, for_u->log, for_u->red);
+      htp_u->h2o_u = _http_serv_init_h2o(htd_u, htd_u->tls_u, for_u->log, for_u->red);
 
       _http_serv_start(htp_u);
       sec = u3nc(u3_nul, htp_u->por_s);
@@ -2626,7 +3471,7 @@ _http_serv_start_all(u3_httd* htd_u)
       dis = c3y;
     }
     htp_u = _http_serv_new(htd_u, por_s, dis, c3n, c3n);
-    htp_u->h2o_u = _http_serv_init_h2o(0, for_u->log, for_u->red);
+    htp_u->h2o_u = _http_serv_init_h2o(htd_u, 0, for_u->log, for_u->red);
 
     _http_serv_start(htp_u);
     non = htp_u->por_s;
@@ -2636,7 +3481,7 @@ _http_serv_start_all(u3_httd* htd_u)
   {
     por_s = 12321;
     htp_u = _http_serv_new(htd_u, por_s, c3n, c3n, c3y);
-    htp_u->h2o_u = _http_serv_init_h2o(0, for_u->log, for_u->red);
+    htp_u->h2o_u = _http_serv_init_h2o(htd_u, 0, for_u->log, for_u->red);
 
     _http_serv_start(htp_u);
   }
