@@ -44,6 +44,8 @@ struct _u3_blob {
   c3_c       role_c[16];
   c3_c       cas_c[576];
   c3_c       bao_c[576];
+  c3_c       pin_c[576];
+  c3_c       plk_c[592];
   c3_c       tmp_c[576];
   uv_mutex_t vu_mu;
   c3_y*      vu_pool[_BLOB_VU_POOL];
@@ -486,13 +488,36 @@ u3_blob_open(const c3_c* dir_c, const c3_c* role_c)
 
   snprintf(lob_u->cas_c, sizeof(lob_u->cas_c), "%s/cas", dir_c);
   snprintf(lob_u->bao_c, sizeof(lob_u->bao_c), "%s/bao", dir_c);
+  snprintf(lob_u->pin_c, sizeof(lob_u->pin_c), "%s/pin", dir_c);
+  snprintf(lob_u->plk_c, sizeof(lob_u->plk_c), "%s/pin.lock", dir_c);
   snprintf(lob_u->tmp_c, sizeof(lob_u->tmp_c), "%s/tmp", dir_c);
 
   if ( _mkdir_p(lob_u->cas_c) || _mkdir_p(lob_u->bao_c) ||
-       _mkdir_p(lob_u->tmp_c) )
+       _mkdir_p(lob_u->pin_c) || _mkdir_p(lob_u->tmp_c) )
   {
     c3_free(lob_u);
     return 0;
+  }
+
+  //  a brand-new store with an empty cas/ directory has no unpinned legacy
+  //  v3 epochs, so seed its pin/ sentinel immediately
+  //
+  if ( c3n == u3_blob_pins_seeded(lob_u) ) {
+    bool cas_empty = true;
+    DIR* cd = opendir(lob_u->cas_c);
+    if ( cd ) {
+      struct dirent* de;
+      while ( NULL != (de = readdir(cd)) ) {
+        if ( _is_hex2(de->d_name) ) {
+          cas_empty = false;
+          break;
+        }
+      }
+      closedir(cd);
+    }
+    if ( cas_empty ) {
+      (void)u3_blob_mark_pins_seeded(lob_u);
+    }
   }
 
   uv_mutex_init(&lob_u->vu_mu);
@@ -772,6 +797,164 @@ u3_blob_has(u3_blob* lob_u, const c3_y rot_y[32], c3_d* out_len_d)
     return c3y;
   }
   return c3n;
+}
+
+/* _pin_lock(): acquire cross-process advisory lock serializing Mars thin-log
+**   pinning against King online DELETE. returns fd >= 0 on success, -1 on error.
+*/
+static int
+_pin_lock(u3_blob* lob_u)
+{
+  int fd = open(lob_u->plk_c, O_RDWR | O_CREAT | O_CLOEXEC | O_BINARY, 0600);
+  if ( fd < 0 ) return -1;
+#ifdef U3_OS_windows
+  HANDLE     h  = (HANDLE)_get_osfhandle(fd);
+  OVERLAPPED ov;
+  memset(&ov, 0, sizeof(ov));
+  if ( (INVALID_HANDLE_VALUE == h) ||
+       !LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov) )
+  {
+    close(fd);
+    return -1;
+  }
+#else
+  struct flock fl;
+  memset(&fl, 0, sizeof(fl));
+  fl.l_type   = F_WRLCK;
+  fl.l_whence = SEEK_SET;
+  fl.l_start  = 0;
+  fl.l_len    = 0;
+  while ( -1 == fcntl(fd, F_SETLKW, &fl) ) {
+    if ( EINTR != errno ) {
+      close(fd);
+      return -1;
+    }
+  }
+#endif
+  return fd;
+}
+
+static void
+_pin_unlock(int fd)
+{
+  if ( fd < 0 ) return;
+#ifdef U3_OS_windows
+  HANDLE     h  = (HANDLE)_get_osfhandle(fd);
+  OVERLAPPED ov;
+  memset(&ov, 0, sizeof(ov));
+  if ( INVALID_HANDLE_VALUE != h ) {
+    UnlockFileEx(h, 0, 1, 0, &ov);
+  }
+#endif
+  close(fd);
+}
+
+/* u3_blob_pins_seeded(): c3y if pin/.seeded exists.
+*/
+c3_o
+u3_blob_pins_seeded(u3_blob* lob_u)
+{
+  if ( !lob_u ) return c3n;
+  char        sed_p[640];
+  struct stat sb;
+  snprintf(sed_p, sizeof(sed_p), "%s/.seeded", lob_u->pin_c);
+  return (0 == stat(sed_p, &sb)) ? c3y : c3n;
+}
+
+/* u3_blob_mark_pins_seeded(): durably create pin/.seeded.
+*/
+c3_o
+u3_blob_mark_pins_seeded(u3_blob* lob_u)
+{
+  if ( !lob_u ) return c3n;
+  char sed_p[640];
+  snprintf(sed_p, sizeof(sed_p), "%s/.seeded", lob_u->pin_c);
+  int fd = open(sed_p, O_WRONLY | O_CREAT | O_CLOEXEC | O_BINARY, 0644);
+  if ( fd < 0 ) return c3n;
+  int sc = c3_sync(fd);
+  close(fd);
+  if ( 0 != sc ) return c3n;
+  return (0 == _fsync_parent(sed_p)) ? c3y : c3n;
+}
+
+/* _pin_log_root(): durably record that [rot_y] is referenced by a thin log.
+*/
+static c3_o
+_pin_log_root(u3_blob* lob_u, const c3_y rot_y[32])
+{
+  char dir_p[768], pin_p[768];
+  _sub_paths(lob_u->pin_c, rot_y, dir_p, sizeof(dir_p), pin_p, sizeof(pin_p));
+
+  struct stat sb;
+  if ( 0 == stat(pin_p, &sb) ) return c3y;
+
+  if ( 0 != _mkdir_p(dir_p) ) return c3n;
+  int fd = open(pin_p, O_WRONLY | O_CREAT | O_CLOEXEC | O_BINARY, 0644);
+  if ( fd < 0 ) return c3n;
+  int sc = c3_sync(fd);
+  close(fd);
+  if ( 0 != sc ) return c3n;
+  if ( 0 != _fsync_parent(pin_p) ) return c3n;
+  return c3y;
+}
+
+/* u3_blob_pin_log(): durably pin [rot_y] under cross-process pin lock.
+*/
+c3_o
+u3_blob_pin_log(u3_blob* lob_u, const c3_y rot_y[32])
+{
+  if ( !lob_u || !rot_y ) return c3n;
+  int lfd = _pin_lock(lob_u);
+  if ( lfd < 0 ) return c3n;
+  c3_o ok = _pin_log_root(lob_u, rot_y);
+  _pin_unlock(lfd);
+  return ok;
+}
+
+/* u3_blob_delete(): unlink [rot_y] from cas/ and bao/ unless log-pinned.
+**   serialized with Mars thin-log pinning via pin.lock.
+*/
+u3_blob_del_e
+u3_blob_delete(u3_blob* lob_u, const c3_y rot_y[32])
+{
+  if ( !lob_u || !rot_y ) return U3_BLOB_DEL_IO;
+
+  int lfd = _pin_lock(lob_u);
+  if ( lfd < 0 ) return U3_BLOB_DEL_IO;
+
+  if ( c3n == u3_blob_pins_seeded(lob_u) ) {
+    _pin_unlock(lfd);
+    return U3_BLOB_DEL_PINNED;
+  }
+
+  char pin_p[768], cas_p[768], bao_p[768];
+  _sub_paths(lob_u->pin_c, rot_y, NULL, 0, pin_p, sizeof(pin_p));
+  struct stat sb;
+  if ( 0 == stat(pin_p, &sb) ) {
+    _pin_unlock(lfd);
+    return U3_BLOB_DEL_PINNED;
+  }
+
+  _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
+  _sub_paths(lob_u->bao_c, rot_y, NULL, 0, bao_p, sizeof(bao_p));
+
+  int r1 = unlink(cas_p);
+  int e1 = (0 != r1) ? errno : 0;
+  if ( (0 != r1) && (ENOENT != e1) ) {
+    _pin_unlock(lfd);
+    return U3_BLOB_DEL_IO;
+  }
+  int r2 = unlink(bao_p);
+  int e2 = (0 != r2) ? errno : 0;
+  _pin_unlock(lfd);
+
+  if ( (0 == r1) || ((ENOENT == e1) && (0 == r2)) ) {
+    return U3_BLOB_DEL_OK;
+  }
+  if ( (ENOENT == e1) && (ENOENT == e2) ) {
+    return U3_BLOB_DEL_NOT_FOUND;
+  }
+  return U3_BLOB_DEL_IO;
 }
 
 /* u3_blob_read_range(): read and Merkle-verify [len_d] bytes at [off_d].
@@ -1097,7 +1280,22 @@ _gc_bao_cb(const char* bao_p, const uint8_t rot[32], void* ctx_v)
   }
 }
 
-/* u3_blob_gc_sweep(): offline mark-and-sweep across cas/ and orphan bao/.
+static void
+_gc_pin_cb(const char* pin_p, const uint8_t rot[32], void* ctx_v)
+{
+  _gc_ctx* g = ctx_v;
+  if ( g->sorted && bsearch(rot, g->sorted, g->cnt_i, 32, _cmp_root32) ) {
+    return;
+  }
+  struct stat sb;
+  if ( (0 == stat(pin_p, &sb)) &&
+       !_in_grace(sb.st_mtime, g->now_t, g->grace_sec) )
+  {
+    unlink(pin_p);
+  }
+}
+
+/* u3_blob_gc_sweep(): offline mark-and-sweep across cas/, bao/, and pin/.
 */
 c3_o
 u3_blob_gc_sweep(u3_blob*           lob_u,
@@ -1145,6 +1343,7 @@ u3_blob_gc_sweep(u3_blob*           lob_u,
   _walk_shards(lob_u->cas_c, _gc_cas_cb, &g);
   if ( !dry ) {
     _walk_shards(lob_u->bao_c, _gc_bao_cb, &g);
+    _walk_shards(lob_u->pin_c, _gc_pin_cb, &g);
   }
 
   c3_free(sorted);
@@ -1221,11 +1420,43 @@ u3_blob_parse_blot(u3_noun non, c3_d* len_d, c3_y rot_y[32])
 }
 
 /* u3_blob_thin_put_cb(): thin event-log put callback.
+**   durably pins [rot_y] under pin.lock and fsyncs cas/'s parent dir before
+**   returning so neither power loss nor concurrent King DELETE can break replay.
 */
 c3_o
 u3_blob_thin_put_cb(void* ctx_v, const c3_y* byt_y, c3_d len_d, c3_y rot_y[32])
 {
-  return ctx_v ? u3_blob_put_bytes((u3_blob*)ctx_v, byt_y, len_d, rot_y) : c3n;
+  u3_blob* lob_u = ctx_v;
+  if ( !lob_u || (c3n == u3_blob_put_bytes(lob_u, byt_y, len_d, rot_y)) ) {
+    return c3n;
+  }
+
+  int lfd = _pin_lock(lob_u);
+  if ( lfd < 0 ) return c3n;
+
+  if ( c3n == _pin_log_root(lob_u, rot_y) ) {
+    _pin_unlock(lfd);
+    return c3n;
+  }
+
+  //  if King deleted cas_p before pin.lock was taken, re-publish while pinned
+  //
+  c3_d chk_d = 0;
+  c3_o ok    = c3y;
+  if ( (c3n == u3_blob_has(lob_u, rot_y, &chk_d)) || (chk_d != len_d) ) {
+    ok = u3_blob_put_bytes(lob_u, byt_y, len_d, rot_y);
+  }
+  else {
+    //  ensure cas_p's parent directory is durable even on a dedup hit
+    //
+    char cas_p[768];
+    _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
+    if ( 0 != _fsync_parent(cas_p) ) {
+      ok = c3n;
+    }
+  }
+  _pin_unlock(lfd);
+  return ok;
 }
 
 /* u3_blob_thin_get_cb(): thin event-log get callback.

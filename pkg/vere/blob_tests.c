@@ -1703,6 +1703,82 @@ _test_bao_batch_proofs_and_verified_commit(const char* root)
          nsizes);
 }
 
+static void
+_test_delete_and_log_pin(const char* root)
+{
+  char dir[512];
+  snprintf(dir, sizeof(dir), "%s/del-pin", root);
+  u3_blob* lob_u = u3_blob_open(dir, "king");
+  CHECK(lob_u);
+
+  //  1. unpinned PUT blob deletes cleanly, second delete is NOT_FOUND
+  //
+  size_t   la  = 200u * 1024u;
+  uint8_t* ba  = c3_malloc(la);
+  _fill_pat(ba, la, 0x1234, 0);
+  c3_y rot_a[32];
+  CHECK(c3y == u3_blob_put_bytes(lob_u, ba, la, rot_a));
+  CHECK(c3y == u3_blob_has(lob_u, rot_a, NULL));
+  CHECK(U3_BLOB_DEL_OK == u3_blob_delete(lob_u, rot_a));
+  CHECK(c3n == u3_blob_has(lob_u, rot_a, NULL));
+  CHECK(U3_BLOB_DEL_NOT_FOUND == u3_blob_delete(lob_u, rot_a));
+  c3_free(ba);
+
+  //  2. thin event-log blob is pinned: DELETE returns PINNED and keeps bytes
+  //
+  size_t   lb  = 300u * 1024u;
+  uint8_t* bb  = c3_malloc(lb);
+  uint8_t* out = c3_malloc(lb);
+  _fill_pat(bb, lb, 0x5678, 7);
+  c3_y rot_b[32];
+  CHECK(c3y == u3_blob_thin_put_cb(lob_u, bb, lb, rot_b));
+  CHECK(U3_BLOB_DEL_PINNED == u3_blob_delete(lob_u, rot_b));
+  CHECK(c3y == u3_blob_has(lob_u, rot_b, NULL));
+  CHECK(c3y == u3_blob_read_range(lob_u, rot_b, 0, out, lb));
+  CHECK(0 == memcmp(bb, out, lb));
+
+  //  3. deduped blob upgraded to log-pinned on subsequent thin_put_cb
+  //
+  size_t   lc = 180u * 1024u;
+  uint8_t* bc = c3_malloc(lc);
+  _fill_pat(bc, lc, 0x9abc, 3);
+  c3_y rot_c[32], rot_c2[32];
+  CHECK(c3y == u3_blob_put_bytes(lob_u, bc, lc, rot_c));
+  CHECK(c3y == u3_blob_thin_put_cb(lob_u, bc, lc, rot_c2));
+  CHECK(0 == memcmp(rot_c, rot_c2, 32));
+  CHECK(U3_BLOB_DEL_PINNED == u3_blob_delete(lob_u, rot_c));
+
+  //  4. offline GC with empty live set reaps cas/, bao/, and pin/ markers
+  //
+  u3_blob_gc_report rep = {0};
+  CHECK(c3y == u3_blob_gc_sweep(lob_u, NULL, 0, c3n, 0, &rep));
+  CHECK(2 == rep.cas_dead_d);
+  CHECK(U3_BLOB_DEL_NOT_FOUND == u3_blob_delete(lob_u, rot_b));
+  CHECK(U3_BLOB_DEL_NOT_FOUND == u3_blob_delete(lob_u, rot_c));
+
+  //  5. re-putting rot_b via ordinary PUT is unpinned and deletable again
+  //
+  CHECK(c3y == u3_blob_put_bytes(lob_u, bb, lb, rot_b));
+  CHECK(U3_BLOB_DEL_OK == u3_blob_delete(lob_u, rot_b));
+
+  //  6. unseeded legacy store (missing pin/.seeded) refuses DELETE with PINNED
+  //
+  CHECK(c3y == u3_blob_put_bytes(lob_u, bb, lb, rot_b));
+  char sed_p[640];
+  snprintf(sed_p, sizeof(sed_p), "%s/pin/.seeded", dir);
+  CHECK(0 == unlink(sed_p));
+  CHECK(c3n == u3_blob_pins_seeded(lob_u));
+  CHECK(U3_BLOB_DEL_PINNED == u3_blob_delete(lob_u, rot_b));
+  CHECK(c3y == u3_blob_mark_pins_seeded(lob_u));
+  CHECK(U3_BLOB_DEL_OK == u3_blob_delete(lob_u, rot_b));
+
+  c3_free(bc);
+  c3_free(out);
+  c3_free(bb);
+  u3_blob_close(lob_u);
+  printf("  [PASS] Replay-safe u3_blob_delete with thin-log pin/ guard and GC reap\n");
+}
+
 int
 main(void)
 {
@@ -1738,6 +1814,7 @@ main(void)
   _test_thin_log_mutation_fuzz_and_leak(root);
   _test_concurrent_rw(root);
   _test_bao_batch_proofs_and_verified_commit(root);
+  _test_delete_and_log_pin(root);
 
   _rm_rf(root);
   u3m_stop();

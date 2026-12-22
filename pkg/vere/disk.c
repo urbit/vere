@@ -1871,6 +1871,97 @@ _disk_scan_loom_blots(u3_noun root, _disk_root_vec* out_u)
   return found;
 }
 
+/* _disk_seed_blob_pins(): backfill pin/ markers for pre-existing v3 epochs
+**   once on boot, then write pin/.seeded so online DELETE is replay-safe.
+*/
+static void
+_disk_seed_blob_pins(u3_disk* log_u)
+{
+  if ( !log_u || !log_u->lob_u || (U3D_VERLAT != log_u->ver_h) ) return;
+  if ( c3y == u3_blob_pins_seeded(log_u->lob_u) ) return;
+
+  c3_z epo_z = u3_disk_epoc_list(log_u, 0);
+  if ( 0 == epo_z ) {
+    (void)u3_blob_mark_pins_seeded(log_u->lob_u);
+    return;
+  }
+  c3_d* sot_d = c3_malloc(epo_z * sizeof(c3_d));
+  u3_disk_epoc_list(log_u, sot_d);
+
+  c3_o ok_o = c3y;
+  for ( c3_z i_z = 0; i_z < epo_z; i_z++ ) {
+    c3_t     is_cur = (sot_d[i_z] == log_u->epo_d) ? 1 : 0;
+    c3_c     ep_c[8193];
+    snprintf(ep_c, sizeof(ep_c), "%s/0i%" PRIu64,
+             log_u->com_u->pax_c, sot_d[i_z]);
+
+    //  v2 epochs never contain thin records; skip LMDB scan
+    //
+    c3_c  ver_c[8220];
+    c3_h  epv_h = U3E_VER2;
+    snprintf(ver_c, sizeof(ver_c), "%s/epoc.ver", ep_c);
+    FILE* vf = fopen(ver_c, "r");
+    if ( vf ) {
+      int v = 0;
+      if ( 1 == fscanf(vf, "%d", &v) ) epv_h = (c3_h)v;
+      fclose(vf);
+    }
+    if ( epv_h < U3E_VER3 ) continue;
+
+    MDB_env* env_u = is_cur ? log_u->mdb_u
+                            : u3_lmdb_init(ep_c, u3_Host.ops_u.siz_i);
+    if ( !env_u ) {
+      ok_o = c3n;
+      break;
+    }
+
+    c3_d fir_d = 0, las_d = 0;
+    if ( (c3y == u3_lmdb_gulf(env_u, &fir_d, &las_d)) &&
+         (fir_d > 0) && (las_d >= fir_d) )
+    {
+      u3_lmdb_walk itr_u;
+      if ( c3n == u3_lmdb_walk_init(env_u, &itr_u, fir_d, las_d) ) {
+        ok_o = c3n;
+      }
+      else {
+        while ( itr_u.nex_d <= itr_u.las_d ) {
+          size_t len_i = 0;
+          void*  buf_v = 0;
+          if ( c3n == u3_lmdb_walk_next(&itr_u, &len_i, &buf_v) ) {
+            ok_o = c3n;
+            break;
+          }
+          const c3_y* dat_y = (const c3_y*)buf_v;
+          if ( (len_i > 4) && (c3y == u3s_is_thin(len_i - 4, dat_y + 4)) ) {
+            u3s_blob_ref* refs = 0;
+            c3_w cnt = u3s_thin_extract_refs(len_i - 4, dat_y + 4, &refs);
+            if ( 0 == cnt ) {
+              ok_o = c3n;
+              break;
+            }
+            for ( c3_w k = 0; k < cnt; k++ ) {
+              if ( c3n == u3_blob_pin_log(log_u->lob_u, refs[k].rot_y) ) {
+                ok_o = c3n;
+                break;
+              }
+            }
+            c3_free(refs);
+            if ( c3n == ok_o ) break;
+          }
+        }
+        u3_lmdb_walk_done(&itr_u);
+      }
+    }
+    if ( !is_cur ) u3_lmdb_exit(env_u);
+    if ( c3n == ok_o ) break;
+  }
+  c3_free(sot_d);
+
+  if ( c3y == ok_o ) {
+    (void)u3_blob_mark_pins_seeded(log_u->lob_u);
+  }
+}
+
 /* u3_disk_blob_gc(): scan surviving epochs and live loom blots, then sweep.
 **   returns 1 on success, 0 if skipped (snapshot lags), -1 on error.
 */
@@ -3053,6 +3144,7 @@ try_init:
           u3t_trace_open(pax_c);
 #endif
 
+          _disk_seed_blob_pins(log_u);
           log_u->liv_o = c3y;
           return log_u;
         } break;

@@ -86,6 +86,35 @@ u3_blob_wtr_abort(u3_blob_wtr* wtr_u);
 c3_o
 u3_blob_has(u3_blob* lob_u, const c3_y rot_y[32], c3_d* out_len_d);
 
+typedef enum {
+  U3_BLOB_DEL_OK        = 0,
+  U3_BLOB_DEL_NOT_FOUND = 1,
+  U3_BLOB_DEL_PINNED    = 2,
+  U3_BLOB_DEL_IO        = 3,
+} u3_blob_del_e;
+
+/* u3_blob_delete(): unlink [rot_y] from cas/ and bao/ unless log-pinned.
+**   refuses deletion with U3_BLOB_DEL_PINNED if the store's pin/ index has
+**   not been seeded from existing v3 epochs.
+*/
+u3_blob_del_e
+u3_blob_delete(u3_blob* lob_u, const c3_y rot_y[32]);
+
+/* u3_blob_pin_log(): durably mark [rot_y] as pinned by a thin-log record.
+*/
+c3_o
+u3_blob_pin_log(u3_blob* lob_u, const c3_y rot_y[32]);
+
+/* u3_blob_pins_seeded(): c3y if pin/ covers all pre-existing v3 epochs.
+*/
+c3_o
+u3_blob_pins_seeded(u3_blob* lob_u);
+
+/* u3_blob_mark_pins_seeded(): durably write the pin/.seeded sentinel.
+*/
+c3_o
+u3_blob_mark_pins_seeded(u3_blob* lob_u);
+
 /* u3_blob_read_range(): read and Merkle-verify [len_d] bytes at [off_d].
 */
 c3_o
@@ -136,7 +165,7 @@ u3_blob_commit_verified(u3_blob*    lob_u,
 */
 #define U3_BLOB_GC_GRACE  (24ULL * 60ULL * 60ULL)
 
-/* u3_blob_gc_sweep(): offline mark-and-sweep across cas/ and orphan bao/.
+/* u3_blob_gc_sweep(): offline mark-and-sweep across cas/, bao/, and pin/.
 **
 **   a blob is live if a surviving event-log record references it, or if
 **   its handle [%blob type len root] appears as that exact noun in the

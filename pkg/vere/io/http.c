@@ -2311,6 +2311,82 @@ _http_bput_after_cb(uv_work_t* wrk_u, c3_i sas_i)
   _http_blob_send_json(rec_u, rot_y, len_d);
 }
 
+typedef struct _u3_bdel_state u3_bdel_state;
+typedef struct _u3_bdel_guard {
+  u3_bdel_state* sta_u;
+} u3_bdel_guard;
+
+struct _u3_bdel_state {
+  h2o_req_t*     rec_u;
+  u3_bdel_guard* grd_u;
+  u3_blob*       lob_u;
+  c3_y           rot_y[32];
+  u3_blob_del_e  del_e;
+  c3_o           dead_o;
+  uv_work_t      wrk_u;
+};
+
+static void
+_http_bdel_guard_dispose(void* ptr_v)
+{
+  u3_bdel_guard* grd_u = (u3_bdel_guard*)ptr_v;
+  if ( grd_u->sta_u ) {
+    grd_u->sta_u->dead_o = c3y;
+    grd_u->sta_u->rec_u  = NULL;
+    grd_u->sta_u->grd_u  = NULL;
+    grd_u->sta_u         = NULL;
+  }
+}
+
+static void
+_http_bdel_work_cb(uv_work_t* wrk_u)
+{
+  u3_bdel_state* sta_u = (u3_bdel_state*)wrk_u->data;
+  sta_u->del_e = u3_blob_delete(sta_u->lob_u, sta_u->rot_y);
+}
+
+static void
+_http_bdel_after_cb(uv_work_t* wrk_u, int sas_i)
+{
+  u3_bdel_state* sta_u = (u3_bdel_state*)wrk_u->data;
+  if ( sta_u->grd_u ) {
+    sta_u->grd_u->sta_u = NULL;
+    sta_u->grd_u        = NULL;
+  }
+  u3_blob_close(sta_u->lob_u);
+
+  if ( (c3y == sta_u->dead_o) || !sta_u->rec_u ) {
+    c3_free(sta_u);
+    return;
+  }
+
+  h2o_req_t*    rec_u = sta_u->rec_u;
+  u3_blob_del_e del_e = (0 == sas_i) ? sta_u->del_e : U3_BLOB_DEL_IO;
+  c3_free(sta_u);
+
+  if ( U3_BLOB_DEL_PINNED == del_e ) {
+    h2o_send_error_generic(rec_u, 409, "Conflict",
+                           "blob pinned by event log", 0);
+    return;
+  }
+  if ( U3_BLOB_DEL_NOT_FOUND == del_e ) {
+    h2o_send_error_404(rec_u, "Not Found", "blob not found", 0);
+    return;
+  }
+  if ( U3_BLOB_DEL_OK != del_e ) {
+    h2o_send_error_500(rec_u, "Internal Server Error",
+                       "blob delete failed", 0);
+    return;
+  }
+  static const c3_c ok_c[] = "{\"deleted\":true}\n";
+  rec_u->res.status         = 200;
+  rec_u->res.reason         = "OK";
+  rec_u->res.content_length = sizeof(ok_c) - 1u;
+  h2o_add_header(&rec_u->pool, &rec_u->res.headers,
+                 H2O_TOKEN_CONTENT_TYPE, NULL, H2O_STRLIT("application/json"));
+  h2o_send_inline(rec_u, ok_c, sizeof(ok_c) - 1u);
+}
+
 /* _http_blob_accept(): handle incoming streaming blob requests on /~_~/blob.
 */
 static c3_i
@@ -2405,6 +2481,57 @@ _http_blob_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
     }
     _http_blob_lookup_start(rec_u, lob_u, rot_y, c3n, 0,
                             "application/octet-stream", NULL, c3y);
+    return 0;
+  }
+
+  if ( h2o_memis(rec_u->method.base, rec_u->method.len, H2O_STRLIT("DELETE")) ) {
+    ssize_t sfs_i = h2o_find_header_by_str(&rec_u->headers,
+                                           H2O_STRLIT("sec-fetch-site"), -1);
+    if ( (sfs_i != -1) &&
+         h2o_lcstris(rec_u->headers.entries[sfs_i].value.base,
+                     rec_u->headers.entries[sfs_i].value.len,
+                     H2O_STRLIT("cross-site")) )
+    {
+      h2o_send_error_403(rec_u, "Forbidden", "cross-site request blocked", 0);
+      return 0;
+    }
+    h2o_iovec_t pn = rec_u->path_normalized;
+    if ( (pn.len != 10 + 64) || (0 != memcmp(pn.base, "/~_~/blob/", 10)) ) {
+      h2o_send_error_400(rec_u, "Bad Request",
+                         "expected DELETE /~_~/blob/<64-hex-blake3>", 0);
+      return 0;
+    }
+    c3_c hex_c[65];
+    memcpy(hex_c, pn.base + 10, 64);
+    hex_c[64] = '\0';
+    c3_y rot_y[32];
+    if ( c3n == u3_blob_unhex(hex_c, rot_y) ) {
+      h2o_send_error_400(rec_u, "Bad Request", "invalid blake3 hex root", 0);
+      return 0;
+    }
+
+    u3_bdel_guard* grd_u = h2o_mem_alloc_shared(&rec_u->pool, sizeof(*grd_u),
+                                                _http_bdel_guard_dispose);
+    u3_bdel_state* sta_u = c3_calloc(sizeof(*sta_u));
+    u3_blob_ref(lob_u);
+    grd_u->sta_u      = sta_u;
+    sta_u->rec_u      = rec_u;
+    sta_u->grd_u      = grd_u;
+    sta_u->lob_u      = lob_u;
+    memcpy(sta_u->rot_y, rot_y, 32);
+    sta_u->del_e      = U3_BLOB_DEL_IO;
+    sta_u->dead_o     = c3n;
+    sta_u->wrk_u.data = sta_u;
+
+    if ( 0 != uv_queue_work(u3L, &sta_u->wrk_u, _http_bdel_work_cb,
+                            _http_bdel_after_cb) )
+    {
+      grd_u->sta_u = NULL;
+      u3_blob_close(lob_u);
+      c3_free(sta_u);
+      h2o_send_error_500(rec_u, "Internal Server Error",
+                         "worker queue failed", 0);
+    }
     return 0;
   }
 
