@@ -1521,14 +1521,19 @@ _test_hot(const c3_c* nam_c, const c3_c* src_c, u3_noun sam)
   //
   u3d_hot();
 
+  //  the core is compared as a noun: the library's outer core puts the
+  //  inner one back at every poke, so a poke that changes nothing produces
+  //  an equal core in new cells
+  //
   {
-    u3_noun old   = u3R->ska.cor;
+    u3_noun old   = u3k(u3R->ska.cor);
     c3_w    wyt_w = u3h_wyt(u3R->ska.dir_p);
 
     u3d_hot();
-    ret_i = _check("hot: no change", (old == u3R->ska.cor)
+    ret_i = _check("hot: no change", (c3y == u3r_sing(old, u3R->ska.cor))
                                   && (wyt_w == u3h_wyt(u3R->ska.dir_p))
                                   && _has_entry(cor, fol)) && ret_i;
+    u3z(old);
   }
 
   u3z(cor); u3z(oth); u3z(fol);
