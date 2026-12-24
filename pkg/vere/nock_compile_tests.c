@@ -1776,7 +1776,11 @@ _test_boot(void)
   //
   u3d_hot();
 
-  old   = u3R->ska.cor;
+  //  the core is compared as a noun: the boot ends with a %jets poke, and
+  //  the library's outer core puts the inner one back at every poke, so a
+  //  poke that changes nothing produces an equal core in new cells
+  //
+  old   = u3k(u3R->ska.cor);
   wyt_w = u3h_wyt(u3R->ska.dir_p);
 
   {
@@ -1786,18 +1790,26 @@ _test_boot(void)
     fprintf(stderr, "boot, same version: %" PRIu64 " us\r\n", _time() - beg_d);
   }
 
-  ret_i = _check("boot, same version: core", old == u3R->ska.cor) && ret_i;
+  ret_i = _check("boot, same version: core",
+                 c3y == u3r_sing(old, u3R->ska.cor)) && ret_i;
   ret_i = _check("boot, same version: programs",
                  (wyt_w == u3h_wyt(u3R->ska.dir_p))
                  && _has_entry(cor, fol)) && ret_i;
+  u3z(old);
 
+  //  a run of a program that is installed pokes nothing: the very same core
+  //
+  old = u3R->ska.cor;
   u3z(_run("boot, again", _nock_nc, cor, fol));
   ret_i = _check("boot, same version: no poke", old == u3R->ska.cor) && ret_i;
 
-  //  an installed core whose +peek, at axis 22, gives another version; its
-  //  state [%0 long-ska jets-hot cache] is at axis 14, long-ska at 58
+  //  an installed core whose +peek, at axis 22, gives another version; the
+  //  outer core's payload is [helpers inner-core], so the state
+  //  [%0 long-ska jets-hot cache] is at axis 62, long-ska at 250
   //
-  lon = u3k(u3x_at(58, u3R->ska.cor));
+  ret_i = _check("boot: the state's tag", 0 == u3r_at(124, u3R->ska.cor))
+       && ret_i;
+  lon = u3k(u3x_at(250, u3R->ska.cor));
   pek = u3k(u3x_at(22, u3R->ska.cor));
   ver = u3nc(1, u3nt(u3nc(1, u3nt(u3_nul, c3__ud, 99)), 0, 0));
   u3R->ska.cor = u3i_edit(u3R->ska.cor, 22, ver);
@@ -1806,7 +1818,7 @@ _test_boot(void)
   ret_i = _check("boot, other version: arms",
                  c3y == u3r_sing(pek, u3x_at(22, u3R->ska.cor))) && ret_i;
   ret_i = _check("boot, other version: state",
-                 c3y == u3r_sing(lon, u3x_at(58, u3R->ska.cor))) && ret_i;
+                 c3y == u3r_sing(lon, u3x_at(250, u3R->ska.cor))) && ret_i;
   ret_i = _check("boot, other version: programs",
                  (0 == u3h_wyt(u3R->ska.dir_p))
                  && !_has_entry(cor, fol)) && ret_i;
