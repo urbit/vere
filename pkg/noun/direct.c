@@ -22,12 +22,6 @@
 #define _CVX_POKE 23
 #define _CVX_WISH 10
 
-//  the state of the core, [version long-ska jets-hot cache]: the sample of
-//  +load.  The payload of the outer core is [helpers inner-core], and the
-//  state is the head of the inner core's context
-//
-#define _CVX_STAT 62
-
 /*  The SKA core is an arvo-shaped core whose +poke is the arm at axis 23:
 **
 **    [%full sub=* fol=^]                 ->  [%ir bell straight new]
@@ -555,20 +549,39 @@ _d_version(u3_noun cor)
   return ver;
 }
 
+/* _d_state(): the state of a core, which its +peek gives at /state; u3_none
+**             if it gives none there.  RETAINS.
+*/
+static u3_weak
+_d_state(u3_noun cor)
+{
+  u3_noun gat = u3n_nock_on(u3k(cor), u3nt(9, _CVX_PEEK, u3nc(0, 1)));
+  u3_noun pro = u3n_slam_on(gat, u3nc(u3i_string("state"), u3_nul));
+  u3_weak sat = (u3_nul == pro) ? u3_none : u3k(u3t(u3t(pro)));
+
+  u3z(pro);
+  return sat;
+}
+
 /* _d_load(): the core of a jammed steel pill [%steel nok trap ~], if none is
 **            installed; if one is, ~ if it is of the pill's version, else the
-**            pill's +load of its state.  All on the junior road: the pill is cued
-**            here and hash-consed, so that the kernel of the core is the
+**            pill's +load of its state, or the pill's core as it is if the
+**            installed one gives no state (_d_Anew says so: the core then
+**            wants the registrations).  All on the junior road: the pill is
+**            cued here and hash-consed, so that the kernel of the core is the
 **            one the cold state has batteries of, for jet lookups not to
 **            compare them whole, and a pill that isn't kept costs the home
 **            road nothing.  RETAINS.
 */
+static c3_t _d_Anew = 0;
+
 static u3_noun
 _d_load(u3_atom pil)
 {
   u3_noun old   = u3R->ska.cor;
   u3_noun steel = u3m_sole_try(u3s_cue_atom(pil));
   u3_noun tag, nok, trap, nul, cor, ver, ole;
+  u3_weak sat;
 
   u3x_qual(steel, &tag, &nok, &trap, &nul);
 
@@ -594,8 +607,15 @@ _d_load(u3_atom pil)
   u3l_log("ska: loading the core of version %" PRIc3_w " into version %"
           PRIc3_w, ole, ver);
 
-  return u3n_slam_on(u3n_nock_on(cor, u3nt(9, _CVX_LOAD, u3nc(0, 1))),
-                     u3k(u3x_at(_CVX_STAT, old)));
+  sat = _d_state(old);
+
+  if ( u3_none == sat ) {
+    u3l_log("ska: the installed core gives no state: the pill's core as it is");
+    _d_Anew = 1;
+    return cor;
+  }
+
+  return u3n_slam_on(u3n_nock_on(cor, u3nt(9, _CVX_LOAD, u3nc(0, 1))), sat);
 }
 
 /* u3d_boot(): bring the SKA core up to a jammed steel pill: install it if
@@ -623,8 +643,9 @@ u3d_boot(u3_atom pil)
     return;
   }
 
-  nuu_o = __(u3_nul == u3R->ska.cor);
-  pro   = u3m_soft(0, _d_load, pil);
+  nuu_o   = __(u3_nul == u3R->ska.cor);
+  _d_Anew = 0;
+  pro     = u3m_soft(0, _d_load, pil);
 
   if ( 0 != u3h(pro) ) {
     u3l_log("ska: boot failed: %%%s", u3r_string(u3h(pro)));
@@ -645,7 +666,7 @@ u3d_boot(u3_atom pil)
 
   u3d_hot();
 
-  if ( c3y == nuu_o ) {
+  if ( (c3y == nuu_o) || _d_Anew ) {
     u3d_cold();
   }
 }
