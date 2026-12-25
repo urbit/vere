@@ -824,8 +824,8 @@ static const c3_c _float_gen_c[] =
 ** quotes, escapes, control bytes and bytes that aren't UTF-8.
 */
 static const c3_c* _text_cor_c[] = {
-  "qua/scot", "qua/scow", "qua/slaw", "qua/trip", "qua/po", "hex/leer",
-  "hex/lune", "hex/loss", "hex/mimes/base16", "hex/checksum/crc", "hex/json",
+  "qua/scot", "qua/scow", "qua/slaw", "qua/trip", "qua/po", "format/leer",
+  "unix/lune", "differ/loss", "html/mimes/base16", "zuse/checksum/crc", "html/json",
   0
 };
 
@@ -975,7 +975,9 @@ static const c3_c _text_gen_c[] =
 */
 static const c3_c* _hash_cor_c[] = {
   "tri/shax", "tri/shay", "tri/shas", "tri/shal", "tri/sha/sha1", "tri/og/raw",
-  "tri/ob", "hex/hmac", "hex/blake/blake2b", "hex/kecc", "hex/ripemd",
+  "tri/ob", "crypto/hmac/hmac-sha1l", "crypto/hmac/hmac-sha256l",
+  "crypto/hmac/hmac-sha512l", "crypto/blake/blake2b", "crypto/kecc",
+  "crypto/ripemd",
   0
 };
 
@@ -988,8 +990,8 @@ static const c3_c* _hash_ops_c[] = {
 
 static const c3_c* _hash_off_c[] = {
   "tri/shax", "tri/shay", "tri/shas", "tri/shal", "tri/sha/sha1", "tri/og/raw",
-  "tri/ob/fein", "tri/ob/fynd", "tri/ob", "hex/hmac", "hex/hmac", "hex/hmac",
-  "hex/blake/blake2b", "hex/kecc/k224", "hex/kecc/k256", "hex/kecc/k384", "hex/kecc/k512", "hex/ripemd",
+  "tri/ob/fein", "tri/ob/fynd", "tri/ob", "crypto/hmac", "crypto/hmac", "crypto/hmac",
+  "crypto/blake/blake2b", "crypto/kecc/k224", "crypto/kecc/k256", "crypto/kecc/k384", "crypto/kecc/k512", "crypto/ripemd",
   0
 };
 
@@ -1145,7 +1147,7 @@ static const c3_c _parse_gen_c[] =
 static const c3_c* _past_cor_c[] = {
   "two/by/all", "two/by/any", "two/rep", "two/sew", "two/lsh", "two/muk",
   "one/peg", "two/clz", "two/rig", "two/met", "two/cat", "two/slag",
-  "two/zing", "hex/json/de", "hex/checksum/crc", "qua/slaw",
+  "two/zing", "html/json/de", "zuse/checksum/crc", "qua/slaw",
   0
 };
 
@@ -1163,8 +1165,8 @@ static const c3_c* _past_off_c[] = {
   "two/by/all", "two/by/any", "two/rep", "two/rep", "two/rep", "two/rep",
   "two/sew", "two/sew", "two/lsh", "two/muk", "two/muk", "two/muk",
   "one/peg", "one/peg", "two/clz", "two/rig", "two/met", "two/cat",
-  "two/met", "two/met", "two/lsh", "two/slag", "two/zing", "hex/json",
-  "hex/json", "hex/json", "hex/json", "hex/checksum/crc", "qua/slaw", "qua/slaw",
+  "two/met", "two/met", "two/lsh", "two/slag", "two/zing", "html/json",
+  "html/json", "html/json", "html/json", "zuse/checksum/crc", "qua/slaw", "qua/slaw",
   "qua/slaw",
   0
 };
@@ -1562,7 +1564,10 @@ _w_wish(u3_noun txt)
 static u3_noun
 _soft(u3_funk fun_f, u3_noun arg)
 {
-  return u3m_soft_top(_mil_w, (1 << 20), fun_f, arg, 0);
+  u3_noun pro = u3m_soft_top(_mil_w, (1 << 20), fun_f, arg, 0);
+
+  u3z(arg);
+  return pro;
 }
 
 /* _tape_print(): print tape [tap].
@@ -2119,8 +2124,10 @@ _cen_kick(u3_noun cor, u3_noun fol, c3_w dep_w)
 {
   c3_t    don_t = 0;
   c3_o    any_o = __(dep_w < _cen_dep_w);
-  u3_noun sof   = u3m_soft_top(_cen_mil_w, (1 << 20), _cen_w_arm,
-                               u3nt(any_o, u3k(cor), u3k(fol)), 0);
+  u3_noun arg   = u3nt(any_o, u3k(cor), u3k(fol));
+  u3_noun sof   = u3m_soft_top(_cen_mil_w, (1 << 20), _cen_w_arm, arg, 0);
+
+  u3z(arg);
 
   _cen_arm_d++;
   if ( 0 != u3h(sof) ) {
@@ -2939,11 +2946,9 @@ _fuz_arm(const c3_c* pax_c, u3_noun cor, u3_noun axs, c3_w axe_w,
                      _fuz_noun((u3_none == tem) ? 0 : tem, 4));
     }
 
-    jet = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
-                       u3nc(u3k(mut), u3k(fol)), 0);
+    jet = _soft(_fuz_w_nock, u3nc(u3k(mut), u3k(fol)));
     ham_u->liv = c3n;
-    nol = u3m_soft_top(_mil_w, (1 << 20), _fuz_w_nock,
-                       u3nc(u3k(mut), u3k(fol)), 0);
+    nol = _soft(_fuz_w_nock, u3nc(u3k(mut), u3k(fol)));
     ham_u->liv = c3y;
 
     sum_u.cas_d++;

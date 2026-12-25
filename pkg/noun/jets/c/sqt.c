@@ -1,6 +1,7 @@
 /// @file
 
 #include "jets/q.h"
+#include "jets/u.h"
 #include "jets/w.h"
 
 #include "noun.h"
@@ -92,4 +93,15 @@
       return u3qc_sqt(a);
     }
   }
+
+/* u3uc_sqt(): array driver of u3wc_sqt.
+*/
+u3_noun
+u3uc_sqt(u3_noun* arg)
+{
+  if ( c3n == u3ud(arg[0]) ) {
+    return u3m_bail(c3__exit);
+  }
+  return u3qc_sqt(arg[0]);
+}
 

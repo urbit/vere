@@ -19,6 +19,11 @@
 
 set -uo pipefail
 
+#  nock-compile-test maps 16 GB by default; its quick suite, which this
+#  runs, fits a loom of 4 GB at both widths
+#
+export U3NC_LOOM=${U3NC_LOOM:-32}
+
 dir=${1:-zig-out/bin}
 
 shopt -s nullglob

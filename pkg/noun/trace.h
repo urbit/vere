@@ -182,6 +182,13 @@
       void
       u3t_slog_text(c3_h pri_h, u3_weak cap, const c3_c* str_c);
 
+    /* u3t_mook(): render a trace as +mook does, a (list tank); the
+    **             frames u3nc pushes for %mean, [%meaf bell arg] and
+    **             [%meac tank], as the traps they stand for.  TRANSFERS.
+    */
+      u3_noun
+      u3t_mook(u3_noun tax);
+
     /* u3t_slog_trace(): given a c3_h priority pri and a raw stack tax
     ** flop the order into start-to-end, render, and slog each item
     ** until done.
