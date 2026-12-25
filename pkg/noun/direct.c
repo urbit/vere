@@ -22,6 +22,12 @@
 #define _CVX_POKE 23
 #define _CVX_WISH 10
 
+//  the state of the core, [version long-ska jets-hot cache]: the sample of
+//  +load.  The payload of the outer core is [helpers inner-core], and the
+//  state is the head of the inner core's context
+//
+#define _CVX_STAT 62
+
 /*  The SKA core is an arvo-shaped core whose +poke is the arm at axis 23:
 **
 **    [%full sub=* fol=^]                 ->  [%ir bell straight new]
@@ -551,7 +557,7 @@ _d_version(u3_noun cor)
 
 /* _d_load(): the core of a jammed steel pill [%steel nok trap ~], if none is
 **            installed; if one is, ~ if it is of the pill's version, else the
-**            pill's +load of it.  All on the junior road: the pill is cued
+**            pill's +load of its state.  All on the junior road: the pill is cued
 **            here and hash-consed, so that the kernel of the core is the
 **            one the cold state has batteries of, for jet lookups not to
 **            compare them whole, and a pill that isn't kept costs the home
@@ -589,13 +595,13 @@ _d_load(u3_atom pil)
           PRIc3_w, ole, ver);
 
   return u3n_slam_on(u3n_nock_on(cor, u3nt(9, _CVX_LOAD, u3nc(0, 1))),
-                     u3k(old));
+                     u3k(u3x_at(_CVX_STAT, old)));
 }
 
 /* u3d_boot(): bring the SKA core up to a jammed steel pill: install it if
 **             there is no core; if the pill's version is not the installed
-**             core's, replace the core by the pill's +load of it and drop
-**             all programs; then u3d_hot().  The empty pill, (jam 0), is
+**             core's, replace the core by the pill's +load of its state and
+**             drop all programs; then u3d_hot().  The empty pill, (jam 0), is
 **             a binary without SKA: no core, and one a previous binary
 **             installed goes, with its programs.  TRANSFERS.
 */

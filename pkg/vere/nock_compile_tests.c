@@ -1756,8 +1756,8 @@ _test_rung(void)
 /* _test_boot(): u3d_boot() over an installed core.  With the pill's version
 **               the core and the programs stay, and a run of a function
 **               compiled before doesn't poke the core.  With another version
-**               the core is the pill's +load of the installed one: the pill's
-**               arms, the state of the installed one, no programs.
+**               the core is the pill's +load of the installed one's state:
+**               the pill's arms, the state of the installed one, no programs.
 */
 static c3_i
 _test_boot(void)
