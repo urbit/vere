@@ -1688,14 +1688,19 @@ _test_hot(const c3_c* nam_c, const c3_c* src_c, u3_noun sam)
   //
   u3d_hot();
 
+  //  the core is compared as a noun: the library's outer core puts the
+  //  inner one back at every poke, so a poke that changes nothing produces
+  //  an equal core in new cells
+  //
   {
-    u3_noun old   = u3R->ska.cor;
+    u3_noun old   = u3k(u3R->ska.cor);
     c3_w    wyt_w = u3h_wyt(u3R->ska.dir_p);
 
     u3d_hot();
-    ret_i = _check("hot: no change", (old == u3R->ska.cor)
+    ret_i = _check("hot: no change", (c3y == u3r_sing(old, u3R->ska.cor))
                                   && (wyt_w == u3h_wyt(u3R->ska.dir_p))
                                   && _has_entry(cor, fol)) && ret_i;
+    u3z(old);
   }
 
   u3z(cor); u3z(oth); u3z(fol);
@@ -2975,18 +2980,40 @@ _test_rung(void)
   return ret_i;
 }
 
+/* _peek_99(): the formula of a +peek arm that answers /ver with version 99,
+**             and any other path as the arm pek does, or with ~ if pek is
+**             u3_none.  It makes a gate over the core it is run on, whose
+**             battery tests the sample against /ver.  TRANSFERS pek.
+*/
+static u3_noun
+_peek_99(u3_weak pek)
+{
+  u3_noun res = (u3_none == pek)
+              ? u3nc(1, u3_nul)
+              : u3nt(9, 2, u3nt(10, u3nc(6, u3nc(0, 6)),
+                                    u3nt(7, u3nc(0, 7), pek)));
+  u3_noun bat = u3nq(6,
+                     u3nt(5, u3nc(1, u3nc(c3__ver, u3_nul)), u3nc(0, 6)),
+                     u3nc(1, u3nt(u3_nul, c3__ud, 99)),
+                     res);
+
+  return u3nt(u3nc(1, bat), u3nc(1, 0), u3nc(0, 1));
+}
+
 /* _test_boot(): u3d_boot() over an installed core.  With the pill's version
 **               the core and the programs stay, and a run of a function
 **               compiled before doesn't poke the core.  With another version
-**               the core is the pill's +load of the installed one: the pill's
-**               arms, the state of the installed one, no programs.
+**               the core is the pill's +load of the installed one's state,
+**               which its +peek gives at /state: the pill's arms, the state
+**               of the installed one, no programs.  If the installed one
+**               gives no state, the core is the pill's as it is.
 */
 static c3_i
 _test_boot(void)
 {
   u3_noun fol = u3nq(9, 2, 0, 1);
   u3_noun cor = _gate("|=  n=@\n^-  @\n+(n)\n", 5);
-  u3_noun old, lon, pek, ver;
+  u3_noun old, lon, pek;
   c3_w    wyt_w;
   c3_i    ret_i = 1;
 
@@ -2998,7 +3025,11 @@ _test_boot(void)
   //
   u3d_hot();
 
-  old   = u3R->ska.cor;
+  //  the core is compared as a noun: the boot ends with a %jets poke, and
+  //  the library's outer core puts the inner one back at every poke, so a
+  //  poke that changes nothing produces an equal core in new cells
+  //
+  old   = u3k(u3R->ska.cor);
   wyt_w = u3h_wyt(u3R->ska.dir_p);
 
   {
@@ -3008,34 +3039,57 @@ _test_boot(void)
     fprintf(stderr, "boot, same version: %" PRIu64 " us\r\n", _time() - beg_d);
   }
 
-  ret_i = _check("boot, same version: core", old == u3R->ska.cor) && ret_i;
+  ret_i = _check("boot, same version: core",
+                 c3y == u3r_sing(old, u3R->ska.cor)) && ret_i;
   ret_i = _check("boot, same version: programs",
                  (wyt_w == u3h_wyt(u3R->ska.dir_p))
                  && _has_entry(cor, fol)) && ret_i;
+  u3z(old);
 
+  //  a run of a program that is installed pokes nothing: the very same core
+  //
+  old = u3R->ska.cor;
   u3z(_run("boot, again", _nock_nc, cor, fol));
   ret_i = _check("boot, same version: no poke", old == u3R->ska.cor) && ret_i;
 
-  //  an installed core whose +peek, at axis 22, gives another version; its
-  //  state [%0 long-ska jets-hot cache] is at axis 14, long-ska at 58
+  //  an installed core whose +peek, at axis 22, gives another version and
+  //  is the core's own for any other path; the outer core's payload is
+  //  [helpers inner-core], so the state [%0 long-ska jets-hot cache] is at
+  //  axis 62, long-ska at 250
   //
-  lon = u3k(u3x_at(58, u3R->ska.cor));
+  ret_i = _check("boot: the state's tag", 0 == u3r_at(124, u3R->ska.cor))
+       && ret_i;
+  lon = u3k(u3x_at(250, u3R->ska.cor));
   pek = u3k(u3x_at(22, u3R->ska.cor));
-  ver = u3nc(1, u3nt(u3nc(1, u3nt(u3_nul, c3__ud, 99)), 0, 0));
-  u3R->ska.cor = u3i_edit(u3R->ska.cor, 22, ver);
+  u3R->ska.cor = u3i_edit(u3R->ska.cor, 22, _peek_99(u3k(pek)));
 
   _steel();
   ret_i = _check("boot, other version: arms",
                  c3y == u3r_sing(pek, u3x_at(22, u3R->ska.cor))) && ret_i;
   ret_i = _check("boot, other version: state",
-                 c3y == u3r_sing(lon, u3x_at(58, u3R->ska.cor))) && ret_i;
+                 c3y == u3r_sing(lon, u3x_at(250, u3R->ska.cor))) && ret_i;
   ret_i = _check("boot, other version: programs",
                  (0 == u3h_wyt(u3R->ska.dir_p))
                  && !_has_entry(cor, fol)) && ret_i;
 
-  u3z(lon); u3z(pek);
+  u3z(lon);
 
   ret_i = _test("boot, loaded", u3k(cor), u3k(fol), 1) && ret_i;
+
+  //  an installed core of another version that gives no state: the pill's
+  //  core as it is, told of the registrations anew
+  //
+  u3R->ska.cor = u3i_edit(u3R->ska.cor, 22, _peek_99(u3_none));
+
+  _steel();
+  ret_i = _check("boot, no state: arms",
+                 c3y == u3r_sing(pek, u3x_at(22, u3R->ska.cor))) && ret_i;
+  ret_i = _check("boot, no state: programs",
+                 (0 == u3h_wyt(u3R->ska.dir_p))
+                 && !_has_entry(cor, fol)) && ret_i;
+  u3z(pek);
+
+  ret_i = _test("boot, no state", u3k(cor), u3k(fol), 1) && ret_i;
 
   //  the empty pill, (jam 0): no core, the installed one dropped with its
   //  programs, and u3n runs; the binary's pill installs one again
