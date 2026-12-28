@@ -303,7 +303,10 @@ u3d_match(u3_noun sub, u3_noun lis)
     cape_i = u3h(u3h(i));
     data_i = u3t(u3h(i));
 
-    if ( c3n == _d_huge(cape_i, data_i, c3y, sub) ) {
+    //  not _d_huge(), which would walk a part that sub holds in many places
+    //  once for each path to it
+    //
+    if ( c3n == _d_huge_new(cape_i, data_i, sub, 0) ) {
       continue;
     }
 
