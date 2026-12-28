@@ -30,6 +30,8 @@ defined in its own package:
 
 See [INSTALL.md](INSTALL.md).
 
+For the Lean 4 jet equivalence proofs, see [proofs](proofs/README.md).
+
 ## Contributing
 
 Contributions of any form are more than welcome. Please take a look at our

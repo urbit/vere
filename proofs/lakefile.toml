@@ -1,0 +1,12 @@
+name = "vere"
+version = "0.1.0"
+defaultTargets = ["Jets", "Checks"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Jets"
+
+[[lean_lib]]
+name = "Checks"
