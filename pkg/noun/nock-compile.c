@@ -302,21 +302,6 @@ static const struct {
 #undef _nc_fam_row
 #undef _nc_nul_row
 
-/* _nj_kin(): the kind of operand i of a family, in the order of the
-**            encoding (the immediate, the sources, the destination, the
-**            target): 0, an index or an atom; 1, a slot; 2, a jump target.
-**            _nj_k0_OP.._nj_k2_OP: of the operands of each, for the holes
-**            of its stencil (nock-compile-burn.c).
-*/
-#define _nj_kin(imm, src, dst, i)                                               \
-  ( ((i) < (imm)) ? 0 : ((i) < ((imm) + (src) + (dst))) ? 1 : 2 )
-#define _nc_fam_kin(fam, OP, src, dst, imm, tar, sot, kon, swe)                 \
-  _nj_k0_##OP = _nj_kin(imm, src, dst, 0),                                      \
-  _nj_k1_##OP = _nj_kin(imm, src, dst, 1),                                      \
-  _nj_k2_##OP = _nj_kin(imm, src, dst, 2),
-enum { FAMILIES(_nc_fam_kin) };
-#undef _nc_fam_kin
-
 /* _nc_edgy(): whether a family is a branch on sources, whose variant
 **             bits consume them per edge: for source i, bit 2i on the
 **             fall-through (the yes block), bit 2i+1 on the jump.
@@ -735,15 +720,10 @@ static const c3_t _nc_swe_t = 0;
 
 /* _nc_ret: the parts of a product returned in parts, but the first: from
 **          the RTS ops before a DOX to the RTL ops after the call, with
-**          nothing run in between.  With native code in the build it has
-**          a name the stencils can share it by.
+**          nothing run in between.
 */
 #define _nc_ret_max  8
-#ifdef U3NC_JIT
-u3_noun _nc_ret[_nc_ret_max];
-#else
 static u3_noun _nc_ret[_nc_ret_max];
-#endif
 
 /* _nc_zer_t: whether the interpreter zeroes a slot it empties.  A slot
 **            holds a reference iff its register is live, and without
@@ -5310,8 +5290,7 @@ _nc_prog_lay(c3_h byc_h, c3_h lit_h, c3_h dir_h, c3_h sot_h)
 /* _nc_burn_north_cold(), _nc_burn_south_cold(): what runs a program that
 **   has no native code: the stubs for its bytecode, which count its starts
 **   and lower it when it has had enough (nock-compile-burn.c).
-** _nj_lower(): make the native code of a program for a road direction.
-** _nj_keep(), _nj_lose(): hand over, free the native code of a program.
+** _nj_lose(): free the native code of a program, and its record.
 ** _nj_sweep(): free the native code of the programs that are on no road.
 */
 static u3_noun _nc_burn_north_cold(c3_y*, u3_noun*, u3nc_prog*, u3a_road*,
@@ -5320,8 +5299,6 @@ static u3_noun _nc_burn_north_cold(c3_y*, u3_noun*, u3nc_prog*, u3a_road*,
 static u3_noun _nc_burn_south_cold(c3_y*, u3_noun*, u3nc_prog*, u3a_road*,
                                    c3_w, c3_w, c3_w)
   __attribute__((preserve_none));
-static void _nj_lower(u3nc_prog* pog_u, c3_y dir_y);
-static void _nj_keep(u3nc_prog* gop_u, const u3nc_prog* pog_u);
 static void _nj_lose(u3nc_prog* pog_u);
 static void _nj_sweep(void);
 
@@ -5379,9 +5356,9 @@ u3_noun     _ne_sap;
 typedef struct _nj_side {
   u3nc_prog* pog_u;       //  the program it is of, or 0: free
   void*      nat_f[2];    //  what runs it, by road direction (north,
-                          //  south): the stub for its bytecode (cold),
-                          //  its stencils, or the adapter of its machine
-                          //  function (emit)
+                          //  south): the stub for its bytecode (cold)
+                          //  or the adapter of its machine function
+                          //  (emit)
   void*      emi_f;       //  its machine function, made by the emitter;
                           //  0, or _ne_fail if it can't be made
   void*      thk_f;       //  what machine functions call it through
@@ -5406,12 +5383,11 @@ static_assert(  offsetof(u3nc_prog, byc_u.sid_h)
              "u3nc_prog keeps its layout");
 
 /* _nj_sid_u: the records, _nj_sid_mas_h + 1 of them, a power of two; the
-**            first is never given out.  They have names the stencils can
-**            share them by.
+**            first is never given out.
 */
-static nj_side _nj_sid_non_u;
-nj_side*       _nj_sid_u     = &_nj_sid_non_u;
-c3_h           _nj_sid_mas_h = 0;
+static nj_side  _nj_sid_non_u;
+static nj_side* _nj_sid_u     = &_nj_sid_non_u;
+static c3_h     _nj_sid_mas_h = 0;
 static c3_h    _nj_sid_top_h = 1;   //  records ever given out, and the first
 static c3_h    _nj_sid_fre_h;       //  the first free one, or 0
 static c3_d    _nj_sid_use_d;       //  records in use
@@ -5496,15 +5472,6 @@ _nj_side_wipe(void)
   _nj_sid_fre_h = 0;
   _nj_sid_use_d = 0;
 }
-
-/* nj_run: what a body shared by native code tells its stencil to run
-**          next: a program on its slots, or nothing; or, from an op that
-**          ends the activation, its product in place of the slots.
-*/
-typedef struct {
-  u3nc_prog* gop_u;
-  u3_noun*   nex;
-} nj_run;
 #endif
 
 /* _nc_prog_fix(): set the pointers of a program from its lengths.
@@ -7121,7 +7088,7 @@ u3nc_fail(c3_m mot_m)
   }
   _nc_decl.arm_t = 0;
 
-#if defined(U3NC_JIT) && !defined(U3NC_STENCIL)
+#ifdef U3NC_JIT
   //  a signal abandons the road of the computation, and the roads within
   //  it, with their programs, which nothing walks: what native code kept
   //  of them goes here, and what a machine function was saying to the
@@ -7516,11 +7483,6 @@ _nc_box_in(u3_noun sap, c3_h* i_h)
   }
 }
 
-#ifdef U3NC_JIT
-//  out of line: a stencil calls the one copy of the real build (_nj_keep_v)
-//
-__attribute__((noinline))
-#endif
 static u3_noun
 _nc_box(u3_noun sap, u3_noun pro)
 {
@@ -7892,9 +7854,6 @@ typedef struct __attribute__((__packed__)) {
 #ifdef U3NC_GAINS
   c3_d       blk_d;   //  the run of a block the caller is in (_ng_blk_d)
 #endif
-#ifdef U3NC_JIT
-  void*      ret_f;   //  caller code past the call, if it is native; else 0
-#endif
 } nc_frame;
 
 #define _nc_frame_w  c3_wiseof(nc_frame)
@@ -8243,30 +8202,18 @@ _nc_memo_jet(const u3u_harm* arm_u)
 u3nc_prog* u3nc_Gop;
 void**     u3nc_Liv_v;
 
-//  the emitter has no terminators that sweep: in a build that sweeps
-//  (_nc_swe_t) native code is the stencils'
+//  the emitter has no terminators that sweep: a build that sweeps
+//  (_nc_swe_t) has no native code
 //
 #if defined(U3NC_JIT) && !defined(U3NC_SWEEP)
 c3_t u3nc_Jit  = 1;
 c3_t u3nc_Emit = 1;
-#elif defined(U3NC_JIT) && !defined(U3NC_NOSTEN)
-c3_t u3nc_Jit  = 1;
-c3_t u3nc_Emit = 0;
 #else
 c3_t u3nc_Jit  = 0;
 c3_t u3nc_Emit = 0;
 #endif
 c3_h u3nc_Hot = 500;
 c3_h u3nc_Win = 10000;
-c3_h u3nc_Jop = 0;
-
-/*  the stencils that are pieces of a call (nock-compile-burn.c): past the
-**  opcodes in the table of the stencils
-*/
-enum {
-  CALB = LAST + 1, ARGB, ARGK, ARGC, CALE, JETB, JETE, JETP,
-  JMPB, JMPE, JMPE1, JMPE2, JMPE3, JMPE4, nj_last
-};
 
 #ifdef U3NC_JIT
 /* _nj_epo_h: the stretch of the clock we are in: the count of a program's
@@ -8317,92 +8264,13 @@ _nj_tick(void)
 #undef _nc_mov_ws
 #undef _nc_burn
 
-/* _nj_burn_north_OP_far(), ..: the bodies native code shares or, in the
-**   compilation that makes the stencils (U3NC_STENCIL), the stencils.
-*/
+//  native code: the emitter
+//
 #ifdef U3NC_JIT
 #  if defined(U3NC_CHECK) || defined(C3DBG) || defined(U3NC_STAT)
 #    error "U3NC_JIT: no native code in a checking or counting build"
 #  endif
-#  ifdef U3NC_STENCIL
-#    define _nj_mode  2
-#  else
-#    define _nj_mode  1
-#  endif
-
-//  a build whose native code is the emitter's alone (U3NC_NOSTEN) has no
-//  stencils, and no bodies for them to share
-//
-#  ifndef U3NC_NOSTEN
-#  define _nc_mode  _nj_mode
-#  define _nc_mov_ws   (-1)
-#  define _nc_burn  _nj_burn_north
-#  define _nc_base  _nc_burn_north
-#  include "nock-compile-burn.c"
-#  undef _nc_mov_ws
-#  undef _nc_burn
-
-#  define _nc_mode  _nj_mode
-#  define _nc_mov_ws   1
-#  define _nc_burn  _nj_burn_south
-#  define _nc_base  _nc_burn_south
-#  include "nock-compile-burn.c"
-#  undef _nc_mov_ws
-#  undef _nc_burn
-#  endif
-
-#  ifdef U3NC_STENCIL
-/* _nj_keep_v: the functions of this file the stencils call out of line,
-**             and u3i_cell(), which a build that inlines nothing calls.
-**             The stencils' calls reach the copies of the real build, so
-**             the compiler must not change how the ones here take their
-**             arguments: an address taken keeps it from that.
-**             jit/stencils.py checks the list.
-*/
-void* const _nj_keep_v[] = {
-  (void*)u3i_cell,
-  (void*)_nc_gain_slow,       (void*)_nc_lose_slow,
-  (void*)_nc_burn_north_done, (void*)_nc_burn_south_done,
-  (void*)_nc_callee,          (void*)_nc_box,
-  (void*)_nc_mark,
-  (void*)_nc_burn_north_bail_exit, (void*)_nc_burn_south_bail_exit,
-  (void*)_nc_burn_north_bail_fail, (void*)_nc_burn_south_bail_fail,
-  (void*)_nc_burn_north_cold, (void*)_nc_burn_south_cold
-};
-
-//  the interpreter of this compilation is never run
-//
-static void
-_nj_lower(u3nc_prog* pog_u, c3_y dir_y)
-{
-}
-
-static c3_t
-_ne_lower(u3nc_prog* pog_u)
-{
-  return 0;
-}
-
-static ne_duo
-_ne_run(u3nc_prog* pog_u, u3_noun* arg)
-{
-  return _ne_duo(0, 0);
-}
-
-static void
-_ne_lose(nj_side* sid_u)
-{
-}
-
-static c3_t
-_ne_evict_idle(void)
-{
-  return 0;
-}
-#  else
-#    include "nock-compile-jit.c"
-#    include "nock-compile-emit.c"
-#  endif
+#  include "nock-compile-emit.c"
 #endif
 
 /* _nc_burn_out(): run a program on its arguments.  TRANSFERS.
@@ -8995,7 +8863,7 @@ _nc_prog_free(u3nc_prog* pog_u)
     u3z(pog_u->dir_u.dat_u[i_h].bell);
     u3z(pog_u->dir_u.dat_u[i_h].ring);
   }
-#if defined(U3NC_JIT) && !defined(U3NC_STENCIL)
+#ifdef U3NC_JIT
   _nj_lose(pog_u);
 #endif
 
@@ -9016,8 +8884,10 @@ _nc_prog_take(u3nc_prog* pog_u)
   gop_u->tot_h = pog_u->tot_h;
   gop_u->arg_h = pog_u->arg_h;
   gop_u->ned   = u3a_take(pog_u->ned);
-#if defined(U3NC_JIT) && !defined(U3NC_STENCIL)
-  _nj_keep(gop_u, pog_u);
+#ifdef U3NC_JIT
+  //  a machine function names its program: the copy starts over without
+  //
+  _nj_lose(pog_u);
 #endif
 
   memcpy(gop_u->byc_u.ops_y, pog_u->byc_u.ops_y, pog_u->byc_u.len_h);
@@ -9450,7 +9320,7 @@ _nc_ream_ent_cb(u3_noun kev)
 void
 u3nc_wipe(void)
 {
-#if defined(U3NC_JIT) && !defined(U3NC_STENCIL)
+#ifdef U3NC_JIT
   _nj_reset();
 #endif
 }
@@ -9463,7 +9333,7 @@ u3nc_wipe(void)
 c3_o
 u3nc_fault(void* adr_v)
 {
-#if defined(U3NC_JIT) && !defined(U3NC_STENCIL)
+#ifdef U3NC_JIT
   return _ne_fault(adr_v);
 #else
   return c3n;

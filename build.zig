@@ -51,10 +51,8 @@ const CdbGenStep = struct {
         const w = &ww.interface;
 
         // A source compiled again with other flags leaves its old fragment
-        // behind: an include directory of generated headers (-Dska-jit's
-        // stencils) moves whenever what it is generated from changes. Keep
-        // the newest fragment of each source and delete the others, or clangd
-        // takes whichever it reads first.
+        // behind. Keep the newest fragment of each source and delete the
+        // others, or clangd takes whichever it reads first.
         const Frag = struct { name: []const u8, mtime: i128, json: []const u8 };
         var newest = std.StringArrayHashMap(Frag).init(self.b.allocator);
 
@@ -192,7 +190,6 @@ const BuildCfg = struct {
     ska_verbose: bool = false,
     ska_zero: bool = false,
     ska_jit: bool = false,
-    ska_no_stencils: bool = false,
     ubsan: bool = false,
     asan: bool = false,
     vere64: bool = false,
@@ -283,12 +280,6 @@ pub fn build(b: *std.Build) !void {
         "Native code for compiled nock (-DU3NC_JIT)",
     ) orelse false;
 
-    const ska_no_stencils = b.option(
-        bool,
-        "ska-no-stencils",
-        "With -Dska-jit: the emitter alone, as on every target but x86-64 Linux (-DU3NC_NOSTEN)",
-    ) orelse false;
-
     const binary_name = b.option(
         []const u8,
         "binary-name",
@@ -369,7 +360,6 @@ pub fn build(b: *std.Build) !void {
         .ska_verbose = ska_verbose,
         .ska_zero = ska_zero,
         .ska_jit = ska_jit,
-        .ska_no_stencils = ska_no_stencils,
         .asan = asan,
         .ubsan = ubsan,
         .vere64 = vere64,
@@ -520,14 +510,8 @@ fn buildBinary(
     if (cfg.ska_zero)
         try urbit_flags.appendSlice(&.{"-DU3NC_ZERO"});
 
-    //  the stencils are x86-64 ELF; elsewhere native code is the
-    //  emitter's alone
-    //
-    if (cfg.ska_jit) {
+    if (cfg.ska_jit)
         try urbit_flags.appendSlice(&.{"-DU3NC_JIT"});
-        if (cfg.ska_no_stencils or t.cpu.arch != .x86_64 or t.os.tag != .linux)
-            try urbit_flags.appendSlice(&.{"-DU3NC_NOSTEN"});
-    }
 
     if (cfg.tracy_enable) {
         try urbit_flags.appendSlice(&.{"-DTRACY_ENABLE"});

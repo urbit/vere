@@ -112,32 +112,21 @@ _setup(void)
   if ( getenv("U3NC_WIN") ) {
     u3nc_Win = atoi(getenv("U3NC_WIN"));
   }
-  //  U3NC_JOP: experiments in the lowering (u3nc_Jop)
+  //  U3NC_EMIT: native code for every program when it first starts, or
+  //  with 2 for the programs that start often, as U3NC_JIT
   //
-  if ( getenv("U3NC_JOP") ) {
-    u3nc_Jop = atoi(getenv("U3NC_JOP"));
-  }
-  //  U3NC_EMIT: native code by the emitter instead of the stencils: for
-  //  every program when it first starts, or with 2 for the programs that
-  //  start often (U3NC_HOT, U3NC_WIN)
-  //
-  //  a build without the stencils (U3NC_NOSTEN): U3NC_JIT is the emitter
-  //  for the programs that start often
-  //
-#ifdef U3NC_NOSTEN
-  u3nc_Emit = u3nc_Jit ? 2 : 0;
-#else
-  u3nc_Emit = 0;
-#endif
+  u3nc_Emit = 2;
   if ( getenv("U3NC_EMIT") && atoi(getenv("U3NC_EMIT")) ) {
-#ifdef U3NC_SWEEP
-    fprintf(stderr, "U3NC_EMIT: the emitter lowers nothing in a build that "
-                    "sweeps: stencils\r\n");
-#else
     u3nc_Emit = ( 2 == atoi(getenv("U3NC_EMIT")) ) ? 2 : 1;
-#endif
     u3nc_Jit  = 1;
   }
+#  ifdef U3NC_SWEEP
+  if ( u3nc_Jit ) {
+    fprintf(stderr, "U3NC_JIT, U3NC_EMIT: no native code in a build that "
+                    "sweeps\r\n");
+    u3nc_Jit = 0;
+  }
+#  endif
 #endif
 
   u3C.wag_h |= u3o_hashless;
@@ -463,11 +452,6 @@ _run(const c3_c* nam_c, u3_funk fun_f, u3_noun bus, u3_noun fol)
             u3nc_Stat.lon_d - low_u.lon_d,
             (u3nc_Stat.lot_d - low_u.lot_d) / 1000);
   }
-#ifdef U3NC_JIT
-  if ( u3nc_Jop & 4 ) {
-    u3nc_jit_counts();
-  }
-#endif
 #ifdef U3NC_STAT
   //  the cells the run allocated, in either interpreter
   //
@@ -2238,7 +2222,7 @@ _test_life(void)
   c3_t    all_t = 1;
   c3_w    i_w;
 
-  if ( !u3nc_Emit ) {
+  if ( !u3nc_Jit ) {
     u3z(fol);
     return 1;
   }
@@ -2441,7 +2425,7 @@ _test_gone(c3_w fro_w, c3_w til_w)
   c3_i  ret_i = 1;
   c3_w  i_w;
 
-  if ( !u3nc_Emit ) {
+  if ( !u3nc_Jit ) {
     return 1;
   }
   u3nc_Hot  = 1;
@@ -2717,7 +2701,7 @@ _test_fams(void)
   c3_i    ret_i = 1;
   c3_w    i_w, mis_w = 0;
 
-  if ( !u3nc_Emit ) {
+  if ( !u3nc_Jit ) {
     u3z(fol);
     return 1;
   }
@@ -2851,7 +2835,7 @@ _test_home(void)
   c3_d    ran_d;
   c3_w    i_w;
 
-  if ( !u3nc_Emit ) {
+  if ( !u3nc_Jit ) {
     u3z(fol);
     return 1;
   }
@@ -2947,7 +2931,7 @@ _test_deep(void)
   c3_t    own_t;
   c3_i    ret_i = 1;
 
-  if ( !u3nc_Emit ) {
+  if ( !u3nc_Jit ) {
     u3z(fol);
     return 1;
   }

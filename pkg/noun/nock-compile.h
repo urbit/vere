@@ -149,7 +149,7 @@
                     //  an alias, needing no gain and no drop
       c3_d alx_d;   //  of them, with an indirect product
       //  native code (U3NC_JIT)
-      c3_d low_d;   //  programs lowered to native code, per road direction
+      c3_d low_d;   //  programs lowered to native code
       c3_d lob_d;   //    bytes of bytecode lowered
       c3_d lon_d;   //    bytes of native code made
       c3_d lot_d;   //    nanoseconds making it
@@ -257,38 +257,22 @@
     */
       extern c3_h u3nc_Tail;
 
-    /* u3nc_Jit: whether programs get native code, which they do in a
-    **           build with U3NC_JIT unless this is cleared: the hot ones,
-    **           those that start, as bytecode,
+    /* u3nc_Jit: whether programs get native code (nock-compile-emit.c),
+    **           which they do in a build with U3NC_JIT unless this is
+    **           cleared, or the terminators of the build sweep
+    **           (U3NC_SWEEP).
+    ** u3nc_Emit: when: 1, every program when it first starts, which is
+    **            how a build with U3NC_JIT runs unless this is changed;
+    **            else the hot ones, those that start, as bytecode,
     ** u3nc_Hot: times within
     ** u3nc_Win: microseconds.
     */
       extern c3_t u3nc_Jit;
+      extern c3_t u3nc_Emit;
       extern c3_h u3nc_Hot;
       extern c3_h u3nc_Win;
 
-    /* u3nc_Emit: who makes the native code, and when: 1, the emitter
-    **            (nock-compile-emit.c), for every program when it first
-    **            starts, which is how a build with U3NC_JIT runs unless
-    **            this is changed; 2, the emitter, for the programs that
-    **            the rule above finds hot; 0, the stencils, for those,
-    **            which is all there is in a build whose terminators sweep
-    **            (U3NC_SWEEP): the emitter lowers nothing there.
-    */
-      extern c3_t u3nc_Emit;
-
-    /* u3nc_Jop: experiments in the lowering, bits: 1, a stencil that ends
-    **           "jcc next; jmp target" becomes "j!cc target" and falls
-    **           through; 2, a HOP to the op that follows is nothing; 4,
-    **           the code counts its ops and the jumps to the next op that
-    **           were not dropped (u3nc_jit_counts()).
-    */
-      extern c3_h u3nc_Jop;
-
 #ifdef U3NC_JIT
-      void
-      u3nc_jit_counts(void);
-
 
       void
       u3nc_emit_usage(c3_d* use_d, c3_d* top_d, c3_d* pek_d, c3_d* evi_d,

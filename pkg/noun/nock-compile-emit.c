@@ -1,9 +1,13 @@
 /// @file
 ///
 /// Machine code for u3nc programs, by an emitter of our own.  Included by
-/// nock-compile.c in a build with U3NC_JIT, beside the stencils
-/// (nock-compile-jit.c): u3nc_Emit says which of the two lowers a program.
-/// Not a standalone header.
+/// nock-compile.c in a build with U3NC_JIT.  Not a standalone header.
+///
+/// A program starts as bytecode and gets its machine function when it
+/// first starts or, if the rule is asked for (u3nc_Emit), when it has
+/// started often enough (u3nc_Hot): machine code is some tens of times
+/// the size of the bytecode.  The code is this process's: a restored
+/// program starts over from the stubs (_nc_prog_fix()).
 ///
 /// A program becomes a machine function.  Its slots live in machine
 /// registers, the ones no call of a nock function is ever live across;
@@ -31,7 +35,7 @@
 ///
 /// The code names its program (literals are immediates, the call sites
 /// have cells in the code), so it does not go with a program that is
-/// copied to a senior road: the copy starts over (_ne_keep()).
+/// copied to a senior road: the copy starts over (_nc_prog_take()).
 ///
 /// The machine is behind an encoder (nock-compile-x64.h,
 /// nock-compile-a64.h): the lowering names registers by their roles and
@@ -1567,18 +1571,14 @@ _ne_evict_idle(void)
   return 1;
 }
 
-/* _nj_reset(): no program has native code of either kind, and both arenas
-**              are empty: the programs were dropped wholesale, or their
-**              records are no longer theirs (a restored image).
+/* _nj_reset(): no program has native code, and the arena is empty: the
+**              programs were dropped wholesale, or their records are no
+**              longer theirs (a restored image).
 */
 static void
 _nj_reset(void)
 {
   _nj_side_wipe();
-#ifndef U3NC_NOSTEN
-  _nj_top_z = 0;
-  _nj_fre_u = 0;
-#endif
 
   if ( _ne_exe_y ) {
     _ne_evict();
@@ -1611,6 +1611,40 @@ _ne_lose(nj_side* sid_u)
 
   if ( fre_t ) {
     _ne_shut();
+  }
+}
+
+/* _nj_lose(): free the native code of a program, and its record.
+*/
+static void
+_nj_lose(u3nc_prog* pog_u)
+{
+  nj_side* sid_u = _nj_side(pog_u);
+
+  if ( sid_u ) {
+    _ne_lose(sid_u);
+    _nj_side_free(sid_u);
+  }
+}
+
+/* _nj_sweep(): free the native code and the records of the programs that
+**              are not on the home road, when it is the only road: a
+**              road abandoned by a signal leaves its programs unfreed and
+**              untaken, and their records name memory that is no
+**              program now.
+*/
+static void
+_nj_sweep(void)
+{
+  c3_h i_h;
+
+  for ( i_h = 1; i_h < _nj_sid_top_h; i_h++ ) {
+    nj_side* sid_u = &_nj_sid_u[i_h];
+
+    if ( sid_u->pog_u && !_nc_here(sid_u->pog_u, &(u3H->rod_u)) ) {
+      _ne_lose(sid_u);
+      _nj_side_free(sid_u);
+    }
   }
 }
 
