@@ -7,7 +7,7 @@ warningAsError = true
 
 [[lean_lib]]
 name = "Jets"
-needs = ["comparisonSources", "capSource"]
+needs = ["comparisonSources", "capSource", "flopSource"]
 
 [[lean_lib]]
 name = "Checks"
@@ -19,3 +19,7 @@ path = "../pkg/noun/jets/a"
 [[input_file]]
 name = "capSource"
 path = "../pkg/noun/jets/c/cap.c"
+
+[[input_file]]
+name = "flopSource"
+path = "../pkg/noun/jets/b/flop.c"

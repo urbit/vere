@@ -3,7 +3,7 @@ import Jets.SourceBytes
 
 /-! Exact concrete syntax for the accepted fragment. There are no
     verbatim body strings or user-supplied operator or variable names.
-    Only the six concrete units with checked source equations are used. -/
+    Only the concrete units with checked source equations are used. -/
 namespace Jets.Fragment
 
 inductive Arm where
@@ -18,6 +18,8 @@ def Arm.name : Arm → Bytes
   | .max => ascii% "max"
 
 def Var.print : Var → Bytes
+  | .i => ascii% "i"
+  | .t => ascii% "t"
   | .cor => ascii% "cor"
   | .a => ascii% "a"
   | .b => ascii% "b"
@@ -46,6 +48,8 @@ def Expr.print (arm : Option Arm) : Expr → Bytes
   | .atom x => ascii% "u3x_atom(" ++ x.print arm ++ ascii% ")"
   | .head x => ascii% "u3h(" ++ x.print arm ++ ascii% ")"
   | .tail x => ascii% "u3t(" ++ x.print arm ++ ascii% ")"
+  | .null => ascii% "u3_nul"
+  | .cons x y => ascii% "u3nc(" ++ x.print arm ++ ascii% ", " ++ y.print arm ++ ascii% ")"
   | .gain v => ascii% "u3k(" ++ v.print ++ ascii% ")"
   | .loobean p => ascii% "__( " ++ p.print ++ ascii% " )"
   | .cond p y n => ascii% "( " ++ p.print ++ ascii% " ) ? " ++ y.print arm ++ ascii% " : " ++ n.print arm

@@ -9,6 +9,8 @@ cp -R Jets Jets.lean Checks.lean lakefile.toml lean-toolchain lake-manifest.json
 cp -R ../pkg/noun/jets/a "$tmp/pkg/noun/jets/"
 mkdir "$tmp/pkg/noun/jets/c"
 cp ../pkg/noun/jets/c/cap.c "$tmp/pkg/noun/jets/c/"
+mkdir "$tmp/pkg/noun/jets/b"
+cp ../pkg/noun/jets/b/flop.c "$tmp/pkg/noun/jets/b/"
 cd "$tmp/proofs"
 cp ../pkg/noun/jets/a/min.c "$tmp/original.c"
 lake build Jets.CompareSource

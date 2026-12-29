@@ -1,3 +1,4 @@
+import Jets.FlopSource
 import Jets.CapSource
 import Jets.Refinement
 import Jets.Leading
@@ -244,5 +245,34 @@ theorem consuming_correct (existsK : arm.unit.consuming.isSome)
   | max =>
     rw [show consume R Arm.max.unit = C.u3ka_max R from Option.some.inj eq]
     exact Jets.max_owned M own h
+
+end Jets.Fragment
+
+namespace Jets.Fragment
+variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref}
+  {cor a : Ref} {ctx : Noun} {xs : List Noun}
+  (M : Laws R) (h : Nock.slot 1564411 ctx = some Battery.mkHomo)
+include M h
+
+theorem flop_correct (own : Own R s rs) (live : Live rs a) (input : a.val = list xs) :
+    renderFlop flopUnit = flopSource ∧
+    Equivalent R s (runFlop R flopUnit (xs.length+1) a) rs
+      (Battery.flop ◃ a.val ◃ ctx) Battery.flop := by
+  rw [flop_eq]
+  exact ⟨exact_flop, Jets.flop M own live input h⟩
+
+theorem flop_entry_correct (own : Own R s rs) (live : Live rs cor)
+    (input : cor.val = Battery.flop ◃ list xs ◃ ctx) :
+    renderFlop flopUnit = flopSource ∧
+    Equivalent R s (entryFlop R flopUnit (xs.length+1) cor) rs cor.val Battery.flop := by
+  rw [flop_entry_eq]
+  exact ⟨exact_flop, Entry.flop M own live input h⟩
+
+theorem flop_owned_correct (own : Own R s (a :: rs)) (input : a.val = list xs) :
+    renderFlop flopUnit = flopSource ∧
+    Equivalent R s (consumeFlop R flopUnit (xs.length+1) a) rs
+      (Battery.flop ◃ a.val ◃ ctx) Battery.flop := by
+  rw [flop_consume_eq]
+  exact ⟨exact_flop, Jets.flop_owned M own input h⟩
 
 end Jets.Fragment

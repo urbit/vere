@@ -1,3 +1,4 @@
+import Jets.FlopSource
 import Jets.Fragment
 import Jets.Ledger
 
@@ -23,5 +24,17 @@ example : (eval R bad (pairFrame x x)
 example : (exec R bad (pairFrame x nul)
     (.init (.var .a) (.lose .a (.lose .c (.ret (.var .b)))))).run ⟨[x],2,[]⟩ =
     none := by rfl
+
+private def single := Ref.cell 2 x nul
+private def pair := Ref.cell 3 (.atom 7 0) single
+private def reversed := Ref.cell 5 x (.cell 4 (.atom 7 0) nul)
+
+-- Both evaluation orders, a shared head and the final guard check.
+example : (runFlop R flopUnit 3 pair).run ⟨[pair],4,[]⟩ =
+    some (reversed,⟨[reversed,pair],6,[]⟩) := by rfl
+example : (consumeFlop (Ledger.runtime (fun _ => true)) flopUnit 3 pair).run ⟨[pair],4,[]⟩ =
+    some (reversed,⟨[reversed],6,[]⟩) := by rfl
+example : (runFlop R flopUnit 2 pair).run ⟨[pair],4,[]⟩ = none := by rfl
+example : (runFlop R flopUnit 1 nul).run empty = some (nul,empty) := by rfl
 
 end Jets.Fragment

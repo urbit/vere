@@ -1,13 +1,14 @@
 import Jets.API
 
-/-! Executable semantics for the loop-free fragment of C used in
+/-! Executable semantics for the expression and statement fragment of C used in
     pkg/noun/jets/a/{lth,lte,gth,gte,min,max}.c. The grammar restricts
-    calls with two arguments to simple variable reads. There are no
+    binary worker calls to simple variable reads. Cell construction models
+    both argument orders. There are no
     writes to locals within expressions or unsequenced runtime effects. -/
 namespace Jets.Fragment
 
 inductive Var where
-  | cor | a | b | c
+  | cor | a | b | c | i | t
   deriving DecidableEq
 
 /-- Automatic noun variables. An uninitialized local has no value.
@@ -46,6 +47,8 @@ inductive Expr where
   | atom (x : Expr)
   | head (x : Expr)
   | tail (x : Expr)
+  | null
+  | cons (x y : Expr)
   | gain (v : Var)
   | loobean (p : Test)
   | cond (p : Test) (yes no : Expr)
@@ -101,6 +104,8 @@ def eval (call : Worker H) (ρ : Frame) : Expr → Op H Ref
     if C.isAtom a then pure a else failure
   | .head x => do C.u3h R (← eval call ρ x)
   | .tail x => do C.u3t R (← eval call ρ x)
+  | .null => pure nul
+  | .cons x y => C.consM R (eval call ρ x) (eval call ρ y)
   | .gain v => do R.u3k (← load ρ v)
   | .loobean p => do return if ← test R ρ p then nul else .atom 1 0
   | .cond p y n => do if ← test R ρ p then eval call ρ y else eval call ρ n
