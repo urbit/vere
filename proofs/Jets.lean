@@ -1,10 +1,9 @@
+import Jets.Constructors
 import Jets.Prefixes
 import Jets.Measure
 import Jets.Comparisons
 import Jets.Weld
 import Jets.Lists
-
-import Jets.Equivalence
 
 namespace Jets
 

@@ -22,6 +22,8 @@ run_cmd do
                ``Entry.need, ``Entry.reap, ``Entry.slag, ``Entry.snag,
                ``Jets.lent, ``Jets.lent_owned, ``Jets.wyt, ``Entry.lent, ``Entry.wyt,
                ``Jets.zing, ``Jets.scag, ``Entry.zing, ``Entry.scag, ``C.zing, ``C.scag,
+               ``Jets.cell, ``Jets.face, ``Jets.core, ``Jets.cons,
+               ``Entry.cell, ``Entry.face, ``Entry.core, ``Entry.cons,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
@@ -128,5 +130,17 @@ private def flat := Ref.cell 8 x (.cell 9 x single)
 example : (C.u3qb_zing R 7 rows).run ⟨[rows], 7, [7]⟩ =
     some (flat, ⟨[flat, rows], 10, [7]⟩) := by rfl
 example : (C.u3qb_zing R 3 single).run ⟨[single], 3, []⟩ = none := by rfl
+
+-- Quoted formulas fold into a single quote. Both uses of the same payload
+-- require a gain. Either order of evaluating the C arguments is valid.
+private def quoted := Ref.cell 2 (.atom 1 0) x
+private def folded := Ref.cell 4 (.atom 1 0) (.cell 3 x x)
+example (order : Bool) :
+    (C.u3qf_cons (Ledger.runtime (fun _ => order)) quoted quoted).run ⟨[quoted], 3, []⟩ =
+      some (folded, ⟨[folded, quoted], 5, []⟩) := by cases order <;> rfl
+example : (C.u3qf_face R x (.atom 1684631414 0)).run ⟨[x], 2, []⟩ =
+    some (.atom 1684631414 0, ⟨[x], 2, []⟩) := by rfl
+private def legacy := Ref.cell 5 nul (.cell 4 nul (.cell 3 (.cell 2 nul nul) nul))
+example : (C.u3qf_core R nul legacy).run ⟨[legacy], 6, []⟩ = none := by rfl
 
 end Jets.Checks

@@ -68,4 +68,15 @@ def consM (x y : Op H Ref) : Op H Ref := do
     let a ← x
     R.u3nc a b
 
+/-- The first argument to u3nt here is always an immediate. The other
+    two may be evaluated in either order before u3i_trel builds its tail. -/
+def trelM (tag : Nat) (x y : Op H Ref) : Op H Ref := do
+  R.u3nc (.atom tag 0) (← consM R x y)
+
+/-- u3r_p with tag 1. Comparison against an immediate cannot unify
+    two indirect nouns. The returned payload is still borrowed. -/
+def literal (x : Ref) : Op H (Option Ref) := do
+  let .cell _ a b ← R.read x | return none
+  if (1 : Noun) = a.val then return some b else return none
+
 end Jets.C

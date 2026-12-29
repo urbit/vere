@@ -29,6 +29,10 @@ SOURCES = {
     "c/dor": ["_cqc_dor_atom", "u3qc_dor", "u3wc_dor"],
     "d/in_wyt": ["_wyt_in", "u3qdi_wyt", "u3wdi_wyt"],
     "d/in_tap": ["_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"],
+    "f/cell": ["u3qf_cell", "u3wf_cell"],
+    "f/face": ["u3qf_face", "u3wf_face"],
+    "f/core": ["u3qf_core", "u3wf_core"],
+    "f/cons": ["u3qf_cons", "u3wf_cons"],
 }
 FUEL = {"u3qb_zing", "u3wb_zing", "u3qb_lent", "u3wb_lent", "u3kb_lent", "_wyt_in", "u3qdi_wyt", "u3wdi_wyt",
         "u3qb_flop", "u3wb_flop", "u3kb_flop", "u3qb_weld", "u3wb_weld", "u3kb_weld",
@@ -47,9 +51,23 @@ def var(x):
     return "nul" if x.name == "u3_nul" else x.name
 
 
+def mote(x):
+    if C(x) == "1":
+        return 1
+    tag = var(x).removeprefix("c3__")
+    require(C(x) == "c3__" + tag and tag in ("void", "cell", "core", "face"), x)
+    header = (HERE.parent / "pkg/c3/motes.h").read_text()
+    code = "c3_s4(" + ",".join(map(repr, tag)) + ")"
+    require(re.search(rf"#\s*define\s+{var(x)}\s+{re.escape(code)}", header), x)
+    return int.from_bytes(tag.encode(), "little")
+
+
 def comparison(e):
     require(isinstance(e, c.BinaryOp), e)
     a, b = e.left, e.right
+    if C(a) == "c3__void":
+        require(e.op == "==", e)
+        return f"({mote(a)} : Noun) = {var(b)}.val"
     if e.op == "&&":
         return f"{comparison(a)} ∧ {comparison(b)}"
     if e.op == "||":
@@ -74,6 +92,8 @@ def comparison(e):
 
 def action(e):
     if isinstance(e, c.ID):
+        if e.name == "c3__void":
+            return f"pure (.atom {mote(e)} 0)"
         return "pure " + var(e)
     if isinstance(e, c.TernaryOp):
         return f"if {comparison(e.cond)} then {action(e.iftrue)} else {action(e.iffalse)}"
@@ -91,6 +111,9 @@ def action(e):
     if f == "__":
         test, = args
         return f"pure (flag ({comparison(test)}))"
+    if f == "u3nt":
+        tag, x, y = args
+        return f"trelM R {mote(tag)} ({action(x)}) ({action(y)})"
     if f == "u3nc":
         head, tail = args
         return f"consM R ({action(head)}) ({action(tail)})"
@@ -178,7 +201,8 @@ def statements(xs, indent="  ", pointers=False):
             lines.append(indent + "if " + comparison(x.cond) + " then")
             lines.append(statements(x.iftrue.block_items, indent + "  "))
             lines.append(indent + "else")
-            lines.append(statements(x.iffalse.block_items, indent + "  "))
+            branch = x.iffalse.block_items if isinstance(x.iffalse, c.Compound) else [x.iffalse]
+            lines.append(statements(branch, indent + "  "))
             continue
         else:
             raise ValueError(C(x))
@@ -309,6 +333,44 @@ def zing(signature, body):
             + "\n    zingLoop R fuel fuel i t pro lit")
 
 
+def constructor(name, signature, body):
+    if name == "u3qf_cons":
+        p, q, branch, fallback = body
+        expect([p, q, branch.cond],
+               ["u3_noun p_vur", "u3_noun p_sed",
+                "(c3y == u3r_p(vur, 1, &p_vur)) && (c3y == u3r_p(sed, 1, &p_sed))"])
+        require(branch.iffalse is None, branch)
+        ret, = branch.iftrue.block_items
+        require(isinstance(ret, c.Return), ret)
+        return (signature + "  if let some p_vur ← literal R vur then\n"
+                "    if let some p_sed ← literal R sed then\n"
+                + "      return ← " + action(ret.expr)
+                + "\n" + statements([fallback]))
+    if name == "u3qf_core":
+        branch, = body
+        guard, ret = branch.iffalse.block_items
+        *decls, trel, cell, test = guard.block_items
+        expect([*decls, trel, cell, test.cond, test.iftrue],
+               [f"u3_noun {x}" for x in ("p_con", "q_con", "r_con", "hr_con", "tr_con")]
+               + ["u3r_trel(con, &p_con, &q_con, &r_con)", "u3r_cell(r_con, &hr_con, &tr_con)",
+                  "((c3y == u3du(hr_con)) && (u3_nul == u3h(hr_con))) && (u3_nul == u3t(hr_con))",
+                  '{u3l_log("old core"); abort();}'])
+        require(test.iffalse is None, test)
+        return (signature + f"  if {comparison(branch.cond)} then\n"
+                + statements(branch.iftrue.block_items, "    ") + "\n  else\n"
+                "    let (_, _, r_con) ← u3x_trel R con\n"
+                "    let (hr_con, _) ← u3x_cell R r_con\n"
+                "    if hr_con.val = (0 ◃ 0) then failure else\n" + statements([ret], "      "))
+    if name.startswith("u3wf_"):
+        a, b, check = body
+        expect([a, b, check.cond, check.iftrue], [f"u3_noun {a.name}", f"u3_noun {b.name}",
+               f"c3n == u3r_mean2(cor, u3x_sam_2, &{a.name}, u3x_sam_3, &{b.name})",
+               "{return u3m_bail(c3__fail);}"])
+        return (signature + f"  let ({a.name}, {b.name}) ← u3x_cell R (← sample R cor)\n"
+                + statements(check.iffalse.block_items))
+    return signature + statements(body)
+
+
 def lower(fn):
     name = fn.decl.name
     args = fn.decl.type.args.params
@@ -326,6 +388,8 @@ def lower(fn):
                 + statements(body, "    "))
     fuel = "(fuel : Nat) " if name in FUEL else ""
     signature = f"def {name} {fuel}({params} : Ref) : Op H Ref := do\n"
+    if name.startswith(("u3wf_", "u3qf_")):
+        return constructor(name, signature, body)
     if name in ("u3qb_lent", "_wyt_in", "u3qdi_wyt"):
         require(params == "a", fn)
         return measure(name, signature, fn.decl, body)
@@ -379,9 +443,9 @@ def helper_digest():
         if not re.search(rf"#\s*define\s+{name}\s+\(c3_w\){axis}\b", header):
             raise ValueError(f"review axis {name} in xtract.h")
     helpers = {
-        "retrieve.c": ("_comp_words", "u3r_comp", "_cr_sing_push", "_cr_sing_wed",
+        "retrieve.c": ("_comp_words", "u3r_comp", "u3r_p", "_cr_sing_push", "_cr_sing_wed",
                        "_cr_sing_walk", "u3r_rift"),
-        "imprison.c": ("_ci_defcons_cold", "u3i_defcons"),
+        "imprison.c": ("_ci_defcons_cold", "u3i_defcons", "u3i_trel"),
     }
     digest = hashlib.sha256()
     for filename, names in helpers.items():
@@ -403,6 +467,10 @@ def lift():
         source = HERE.parent / "pkg" / "noun" / "jets" / (path + ".c")
         text = re.sub(r"/\*.*?\*/|//[^\n]*|^#include [^\n]*", "", source.read_text(),
                       flags=re.S | re.M)
+        if path in ("f/cons", "f/core"):
+            text = re.sub(r"^#if 0$.*?^#endif$", "", text, flags=re.S | re.M)
+        text = re.sub(r"u3r_mean\((\w+),\s*\{(\w+),\s*(&\w+)\},\s*\{(\w+),\s*(&\w+)\}\)",
+                      r"u3r_mean2(\1, \2, \3, \4, \5)", text)
         # Expose the braced macro arguments as ordinary C expressions.
         text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\},\s*\{(\w+),\s*(&\w+)\}\);",
                       r"u3x_mean2(\1, \2, \3, \4, \5);", text)

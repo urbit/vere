@@ -15,17 +15,18 @@ of the formulas and the runtime contracts are trust boundaries.
 | --- | --- | --- | --- |
 | A | [lth](../pkg/noun/jets/a/lth.c) | Two atoms | Compare words against a Nock loop that repeatedly decrements both atoms |
 | A | [min](../pkg/noun/jets/a/min.c) | Two atoms | Keep the selected operand alive when releasing both inputs, including aliases |
+| A | [lte, gte, gth, max](Jets/Comparisons.lean) | Two atoms | Follow calls through the compiled comparison arms and handle ties and aliases |
 | B | [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
 | B | [weld](../pkg/noun/jets/b/weld.c) | A proper left list and any suffix | Fill both fields of each deferred cell once, sharing heads and the original suffix |
-| C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
-| D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
-| A | [lte, gte, gth, max](Jets/Comparisons.lean) | Two atoms | Follow calls through the compiled comparison arms and handle ties and aliases |
 | B | [need](Jets/Sequence.lean) | Cell or null | Retain the payload or show that neither side returns a value |
 | B | [reap, slag, snag](Jets/Sequence.lean) | Direct count and any noun for reap, proper list for slag and snag | Repeated retention, sharing the dropped suffix, and in-range lookup |
 | B | [scag, zing](Jets/Prefixes.lean) | Direct count and list for scag, list of lists for zing | Close a partial prefix with null or an entire shared final row |
 | B, D | [lent, wyt:in, wyt:by](Jets/Measure.lean) | List or tree with count fitting a word | Rule out wraparound before boxing the count |
+| C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
+| D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
+| F | [cell, face, cons, core](Jets/Constructors.lean) | Any pair for the first three, current coil layout for core | Handle void types and constant folding, including two references to one payload |
 
-These are 18 distinct implementations. The two `wyt` names are aliases
+These are 22 distinct implementations. The two `wyt` names are aliases
 in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
@@ -175,6 +176,17 @@ bound on distinct physical cells alone would be insufficient for an
 arbitrary shared tree. The proofs quantify over all shapes satisfying
 the stated count bound.
 
+## Type and formula constructors
+
+[Constructors.lean](Jets/Constructors.lean) checks both argument orders
+for the two gains inside a pair or triple. The `cons` proof follows
+the two `u3r_p` tests against the immediate tag 1. It retains the
+payloads when both arguments are quoted and the whole inputs otherwise.
+`core` assumes a coil shaped like `[p q semi chapters]` with
+`semi ≠ [0 0]`. The C function checks for this legacy value and aborts
+on it for non-void payloads. The translation treats that branch as
+failure. For a modern seminoun the first field is a tagged stencil.
+
 ## Limits and lessons
 
 The C front end covers a small subset. It strips includes, recognizes
@@ -187,7 +199,7 @@ The recursion stack stands in for the C pile.
 [Words.lean](Jets/Words.lean) proves the comparison summary from the
 tag check, length comparison and high-to-low scan on canonical atom
 buffers, assuming equal raw handles denote equal values. The C check
-fingerprints the reviewed comparison and deferred allocation helpers to
+fingerprints the reviewed comparison, projection and allocation helpers to
 catch changes.
 
 The memory proof concerns ownership at the API boundary. It assumes
