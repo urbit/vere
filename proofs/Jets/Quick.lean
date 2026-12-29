@@ -96,7 +96,7 @@ theorem quick_run (fuel : Nat) (enough : buf.length < fuel) (fit : off + buf.len
           have endSlice : (l ++ pivot :: r).drop (l.length+1) = r := by
             rw [← List.drop_drop, List.drop_left]; rfl
           simp only [StateT.run_bind, splitRun, Option.bind_eq_bind, Option.bind_some, copy,
-            mid, List.take_left, first, endSlice, last, tail]
+            mid, List.take_left, first, endSlice, List.take_length, last, tail]
           rfl
         · exact (pl.append (pr.cons pivot)).trans (List.perm_middle.trans (parts.cons pivot))
         · rw [List.map_append, List.map_cons, vl, vr, List.map_cons, pivotSort,

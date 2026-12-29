@@ -1,4 +1,4 @@
-import Jets.Workspace
+import Jets.QuickSource
 import Jets.WeldSource
 import Jets.FlopSource
 import Jets.CapSource

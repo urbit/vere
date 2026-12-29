@@ -31,7 +31,7 @@ def quick (cap : Nat) (b : Ref) : Nat → Nat → List Ref → Op H (List Ref)
       let some a := Raw.copyBack cap off buf pivot l r | failure
       let some mid := a[l.length]? | failure
       let left ← quick cap b fuel off (a.take l.length)
-      let right ← quick cap b fuel (off + l.length + 1) (a.drop (l.length+1))
+      let right ← quick cap b fuel (off + l.length + 1) ((a.drop (l.length+1)).take r.length)
       pure (left ++ mid :: right)
 
 def measureSort : Nat → Ref → Nat → Op H Nat
