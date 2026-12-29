@@ -1,3 +1,4 @@
+import Jets.CollectSource
 import Jets.GateSource
 import Jets.NestedSource
 import Jets.CountedSource
