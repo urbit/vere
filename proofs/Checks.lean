@@ -8,7 +8,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
+  for name in [``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
+               ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
                ``Jets.weld, ``Jets.weld_owned, ``Entry.weld, ``Nock.weld_lists,
                ``C.publish_full, ``C.head_once,
                ``C.weld, ``C.weld_owned, ``C.weld_entry, ``Ledger.deferredLaws,
@@ -284,5 +285,17 @@ run_cmd do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
         throwError "{name} depends on unexpected axiom {ax}"
+
+-- An isolated malloc slot, size overflow, invalid base and double free.
+example : (Raw.malloc ⟨8, 48⟩ 2).run none = none := by rfl
+example : (Raw.malloc ⟨8, 49⟩ 2).run none = some ((), some 6) := by rfl
+example : (Raw.free 1).run (some 6) = none := by rfl
+example : (Raw.free 0).run none = none := by rfl
+
+-- Reject overlap, uninitialized scratch and writes outside a subarray.
+example : Raw.memcpy 9 1 0 0 2 [x,x] [x,x] = none := by rfl
+example : Raw.memcpy 9 3 0 0 2 [x,x] [x] = none := by rfl
+example : Raw.memcpy 9 6 0 1 2 [x,x] [x,x] = none := by rfl
+example : Raw.copyBack 3 1 [x,nul] x [nul] [] = some [nul,x] := by rfl
 
 end Jets.Checks
