@@ -127,6 +127,13 @@ private theorem add_pending (s : State) (a : Ref) : (add a s).pending = s.pendin
   unfold add
   split <;> rfl
 
+theorem word_pending {s t : State} {x : Nat} {r : Ref} (order : State → Bool)
+    (h : ((runtime order).u3i_word x).run s = some (r,t)) : t.pending = s.pending := by
+  simp only [runtime,StateT.run] at h
+  split at h <;> cases h
+  · rfl
+  · exact add_pending _ _
+
 private theorem remove_pending {t : State} (h : remove a s = some t) :
     t.pending = s.pending := by
   unfold remove at h

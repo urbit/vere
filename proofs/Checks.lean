@@ -10,7 +10,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.LayerC.rig_correct,
+  for name in [``Fragment.LayerC.hew_correct,
+               ``Fragment.LayerC.rig_correct,
                ``Fragment.LayerC.rig_atom_correct,
                ``Fragment.LayerC.rev_correct,
                ``Fragment.LayerC.swp_correct,
@@ -538,6 +539,21 @@ example : (C.clzBody R 32 0 64 (2^80) nul).run ⟨[],1,[]⟩ =
 
 section
 open Fragment.LayerC
+
+example (order : Ledger.State → Bool) :
+    HewLaws (Ledger.runtime order) (Ledger.runtime order).u3i_word where
+  toAtomLaws := Ledger.atomLaws order
+  reserve := (Ledger.deferredLaws order).reserve
+  gain_pending := (Ledger.deferredLaws order).gain_pending
+  lose_pending := (Ledger.deferredLaws order).lose_pending
+  sealCell := (Ledger.deferredLaws order).sealCell
+  stable h := Ledger.word_pending order h
+
+-- The second reservation stays nested inside the first one.
+example : (hewIn R R.u3i_word hewCode 0 13 0 (1 ◃ 2 ◃ 1)).run ⟨[],1,[]⟩ =
+    some ((.cell 1 (.atom 1 0) (.cell 2 (.atom 2 0) (.atom 1 0)),4),
+      ⟨[.cell 1 (.atom 1 0) (.cell 2 (.atom 2 0) (.atom 1 0))],3,[]⟩) := by rfl
+
 
 -- Overwrite the zero prefix instead of filling the remaining interval.
 example : (left R R.u3i_word {lshCode with put := ⟨.zero,.len,.zero⟩} 0 1 7 nul).run

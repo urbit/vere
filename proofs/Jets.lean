@@ -1,3 +1,4 @@
+import Jets.HewSource
 import Jets.RigSource
 import Jets.RevSource
 import Jets.SwapSource
