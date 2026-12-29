@@ -34,4 +34,35 @@ def quick (cap : Nat) (b : Ref) : Nat → Nat → List Ref → Op H (List Ref)
       let right ← quick cap b fuel (off + l.length + 1) (a.drop (l.length+1))
       pure (left ++ mid :: right)
 
+def measureSort : Nat → Ref → Nat → Op H Nat
+  | 0, _, _ => failure
+  | fuel+1, t, n => do
+    if 0 = t.val then pure n else
+      measureSort fuel (← u3t R t) ((n+1) % R.wordMod)
+
+/-- One traversal step per slot. The tail of the view is initialized
+    recursively after retaining the current head. -/
+def loadSort : Nat → Ref → Op H (List Ref)
+  | 0, _ => pure []
+  | n+1, a => do
+    let (x,t) ← u3x_cell R a
+    let head ← R.u3k x
+    pure (head :: (← loadSort n t))
+
+/-- The last slot is consumed first, as in the descending C loop. -/
+def unloadSort : List Ref → Op H Ref
+  | [] => pure nul
+  | x :: xs => do R.u3nc x (← unloadSort xs)
+
+def sortWork (fuel : Nat) (a b : Ref) (cap : Nat) : Op H Ref := do
+  let arr ← loadSort R cap a
+  let out ← quick R slam cap b fuel 0 arr
+  unloadSort R out
+
+def sortBody (abi : Raw.Layout) (fuel : Nat) (a b : Ref) : Op H Ref := do
+  if 0 = a.val then return nul
+  let len ← measureSort R fuel (← u3t R a) 1
+  if len = 1 then R.u3k a else
+    Raw.scope abi len (sortWork R slam fuel a b)
+
 end Jets.C

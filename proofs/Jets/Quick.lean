@@ -69,7 +69,7 @@ theorem quick_run (fuel : Nat) (enough : buf.length < fuel) (fit : off + buf.len
         rw [List.length_cons] at enough fit
         have paths : ∀ y ∈ tail, Live rs y := fun y m => live y (.tail _ m)
         have steps : ∀ y ∈ tail, Call R slam b (y.val ◃ pivot.val) (truth (p y.val pivot.val)) :=
-          fun y m => spec _ (List.mem_map_of_mem (.tail _ m)) _ (.head _)
+          fun y m => spec (by simp) _ (List.mem_map_of_mem (.tail _ m)) _ (.head _)
         obtain ⟨u, splitRun, post⟩ :=
           distribute_run M (cap := cap) own hb (live pivot (.head _)) paths steps [] []
             (by simp; omega)
@@ -84,7 +84,7 @@ theorem quick_run (fuel : Nat) (enough : buf.length < fuel) (fit : off + buf.len
             intro v hv
             obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hv
             exact List.mem_map_of_mem (.tail _ (inc hz))
-          exact fun y m z n => spec y (incl m) z (incl n)
+          exact fun _ y m z n => spec (by simp) y (incl m) z (incl n)
         obtain ⟨ll, sl⟩ := sub l (fun _ m => (List.mem_filter.mp m).1)
         obtain ⟨lr, sr⟩ := sub r (fun _ m => (List.mem_filter.mp m).1)
         obtain ⟨left, v, first, pl, vl, hl⟩ :=

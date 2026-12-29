@@ -1,8 +1,8 @@
 # Jet equivalence in Lean 4
 
-Lean checks **33 distinct C implementations** against their compiled
+Lean checks **34 distinct C implementations** against their compiled
 Nock formulas. The 23 first-order jets use the runtime and representation
-assumptions below. The ten higher-order jets also require a proof about
+assumptions below. The eleven higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
 
@@ -38,11 +38,13 @@ in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
-Ten additional implementations have conditional higher-order proofs
+Eleven additional implementations have conditional higher-order proofs
 covering [levy and lien](Jets/Scan.lean),
 [turn, skim, skip and murn](Jets/Transform.lean),
-[roll and reel](Jets/Folds.lean), [skid](Jets/Skid.lean), and [spin](Jets/Spin.lean).
-These depend on the supplied gate as described below.
+[roll and reel](Jets/Folds.lean), [skid](Jets/Skid.lean), [spin](Jets/Spin.lean)
+and [sort](Jets/Sort.lean).
+These depend on the supplied gate as described below. Together the proofs
+cover all 21 C files in [layer B](../pkg/noun/jets/b).
 
 ## Reproduce
 
@@ -258,6 +260,39 @@ of the wrapper’s three gains and the consuming call. `SpinLaws` adds
 the assumption that ordinary cell allocation preserves open reservations.
 The ledger satisfies this condition. Compiled Nock reverses its accumulated
 list with `flop`, while C writes a forward chain of deferred cells.
+
+## Sort and temporary storage
+
+[Entry.sort](Jets/Sort.lean) connects the public wrapper to the compiled
+battery. [SortNock.lean](Jets/SortNock.lean) evaluates the first-pivot
+recursion using the compiled `skid` and `weld` arms. For lists of at least
+two elements, `SortCalls` requires agreement on each pair of input members.
+Empty and singleton lists bypass the comparator. Equivalence holds even
+for a comparator that always returns yes. A separate sortedness claim
+would need ordering laws.
+
+[Raw.lean](Jets/Raw.lean) models a fresh private allocation of three
+equal regions. The caller supplies the noun width in bytes and the
+modulus of `size_t`. The list length must fit a `c3_w` and the allocation
+size must fit a `size_t`, corresponding to the static assertions in
+[sort.c](../pkg/noun/jets/b/sort.c). The model assumes successful,
+aligned allocation disjoint from the noun heap. The scope checks that
+freeing the base leaves no live block on successful return.
+
+[SortLoop.lean](Jets/SortLoop.lean) represents each subarray by its
+offset and contents. Each partition starts with two empty scratch
+prefixes, so stale slots from a previous partition cannot be read.
+`copy_ok` proves both copies succeed and reconstruct the partition around
+the pivot. The checks cover initialized sources, disjoint ranges and
+destination bounds, including zero-length copies. `bytes_safe` transports
+the slot bounds to byte offsets.
+
+The key ownership step in [Quick.lean](Jets/Quick.lean) is a permutation
+of the actual handles. Each input occurrence contributes one retained
+reference. Scratch writes and `memcpy` duplicate bits without acquiring
+credits. Even when several elements share an address, the permutation
+lets the descending loop transfer exactly those credits into the output
+cells. The caller keeps the input list, gate and other roots.
 
 ## Limits and lessons
 

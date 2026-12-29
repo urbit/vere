@@ -8,7 +8,7 @@ abbrev CompareGate := Noun → Noun → Bool
 
 def SortCalls {H : Type} (R : Runtime H) (slam : Slam H) (b : Ref)
     (xs : List Noun) (p : CompareGate) :=
-  ∀ x ∈ xs, ∀ y ∈ xs, Call R slam b (x ◃ y) (truth (p x y))
+  2 ≤ xs.length → ∀ x ∈ xs, ∀ y ∈ xs, Call R slam b (x ◃ y) (truth (p x y))
 
 /-- Stable partition around the first element. No ordering laws needed. -/
 def pivotSort (p : CompareGate) : Nat → List Noun → List Noun
@@ -55,11 +55,11 @@ private theorem sort_iter (fuel : Nat) (fit : xs.length < fuel)
       have smaller (q : Noun → Bool) :
           Eval (subject (xs.filter q) b.val ctx) loop (list (pivotSort p n (xs.filter q))) :=
         ih (by have := List.length_filter_le q xs; simp at fit; omega)
-          (fun a ha z hz => spec a (.tail _ (List.mem_filter.mp ha).1)
+          (fun big a ha z hz => spec (by have := List.length_filter_le q xs; simp; omega) a (.tail _ (List.mem_filter.mp ha).1)
             z (.tail _ (List.mem_filter.mp hz).1))
       let q := fun y => p y x
       have part := skid_gate (xs := xs) (gate := test ◃ x ◃ subject (x :: xs) b.val ctx)
-        (p := q) (fun y m => capture (spec y (.tail _ m) x (.head _)).nock) ctx
+        (p := q) (fun y m => capture (spec (by have := List.length_pos_of_mem m; simp; omega) y (.tail _ m) x (.head _)).nock) ctx
       rw [pivotSort]
       exact .no (.diff .const (.axis rfl) (by intro e; cases e))
         (.push (.push (.call (.axis rfl) h.1

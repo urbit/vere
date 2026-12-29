@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
+  for name in [``Jets.sort, ``Entry.sort, ``C.sort_run, ``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
                ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
                ``Jets.weld, ``Jets.weld_owned, ``Entry.weld, ``Nock.weld_lists,
                ``C.publish_full, ``C.head_once,
@@ -154,7 +154,8 @@ example : (C.u3qf_core R nul legacy).run ⟨[legacy], 6, []⟩ = none := by rfl
 
 -- An actual call contract, proved from the primitive laws. The constant
 -- gate consumes each sample even when a predicate short-circuits.
-private def yesGate := Ref.cell 5 (.cell 3 (.atom 1 0) nul) (.cell 4 nul nul)
+private def constantGate (n : Nat) := Ref.cell (n+2) (.cell n (.atom 1 0) nul) (.cell (n+1) nul nul)
+private def yesGate := constantGate 3
 private def alwaysYes {H : Type} (r : Runtime H) : C.Slam H :=
   fun _ arg => do r.u3z arg; pure nul
 
@@ -297,5 +298,28 @@ example : Raw.memcpy 9 1 0 0 2 [x,x] [x,x] = none := by rfl
 example : Raw.memcpy 9 3 0 0 2 [x,x] [x] = none := by rfl
 example : Raw.memcpy 9 6 0 1 2 [x,x] [x,x] = none := by rfl
 example : Raw.copyBack 3 1 [x,nul] x [nul] [] = some [nul,x] := by rfl
+
+-- A comparator that puts every element before the pivot. No order laws
+-- are required for equivalence. The pair sample is consumed at address 7.
+private def cmpGate := constantGate 4
+private def sortedPair := Ref.cell 9 (.atom 3 0) (.cell 8 x nul)
+example : (C.u3qb_sort R (alwaysYes R) ⟨8,2^64⟩ 3 inputs cmpGate).run ⟨[inputs,cmpGate],7,[]⟩ =
+    some (sortedPair, ⟨[sortedPair,inputs,cmpGate],10,[]⟩) := by rfl
+
+-- Two references to one indirect atom must survive the transfer.
+private def repeated := Ref.cell 9 x (.cell 8 x nul)
+example : (C.u3qb_sort R (alwaysYes R) ⟨4,2^64⟩ 3 twice cmpGate).run ⟨[twice,cmpGate],7,[]⟩ =
+    some (repeated, ⟨[repeated,twice,cmpGate],10,[]⟩) := by rfl
+
+example : Raw.copyBack 5 2 [x,nul,single] x [single] [nul] = some [single,x,nul] := by rfl
+
+-- Neither a usable gate nor a raw block is needed for the singleton.
+example : (C.u3qb_sort R (fun _ _ => failure) ⟨8,1⟩ 2 single nul).run ⟨[single],3,[]⟩ =
+    some (single, ⟨[single,single],3,[]⟩) := by rfl
+
+example {H : Type} {r : Runtime H} (D : DeferredLaws r) (xs : List Noun) :
+    SortCalls r (alwaysYes r) yesGate xs (fun _ _ => true) := by
+  intro _ a _ b _
+  exact yes_calls D [a ◃ b] _ (.head _)
 
 end Jets.Checks

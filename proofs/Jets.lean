@@ -1,6 +1,4 @@
-import Jets.Quick
-import Jets.Raw
-import Jets.SortNock
+import Jets.Sort
 import Jets.Find
 import Jets.Spin
 import Jets.Skid
