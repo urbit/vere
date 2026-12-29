@@ -1,3 +1,5 @@
+import Jets.RevSource
+import Jets.SwapSource
 import Jets.RepSource
 import Jets.RipSource
 import Jets.SewSource
