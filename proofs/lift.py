@@ -10,6 +10,8 @@ from pycparser import c_ast as c, c_generator, c_parser
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "Jets" / "Lifted.lean"
+GATES = ("levy", "lien", "turn", "skim", "skip", "murn")
+WITH_GATE = {f"u3{kind}b_{arm}" for arm in GATES for kind in ("q", "w")}
 SOURCES = {
     "a/lth": ["u3qa_lth", "u3wa_lth"],
     "a/gte": ["u3qa_gte", "u3wa_gte"],
@@ -17,6 +19,7 @@ SOURCES = {
     "a/lte": ["u3qa_lte", "u3wa_lte", "u3ka_lte"],
     "a/max": ["u3qa_max", "u3wa_max", "u3ka_max"],
     "a/min": ["u3qa_min", "u3wa_min", "u3ka_min"],
+    **{f"b/{arm}": [f"u3qb_{arm}", f"u3wb_{arm}"] for arm in GATES},
     "b/need": ["u3qb_need", "u3wb_need"],
     "b/lent": ["u3qb_lent", "u3wb_lent", "u3kb_lent"],
     "b/reap": ["u3qb_reap", "u3wb_reap"],
@@ -34,7 +37,7 @@ SOURCES = {
     "f/core": ["u3qf_core", "u3wf_core"],
     "f/cons": ["u3qf_cons", "u3wf_cons"],
 }
-FUEL = {"u3qb_zing", "u3wb_zing", "u3qb_lent", "u3wb_lent", "u3kb_lent", "_wyt_in", "u3qdi_wyt", "u3wdi_wyt",
+FUEL = WITH_GATE | {"u3qb_zing", "u3wb_zing", "u3qb_lent", "u3wb_lent", "u3kb_lent", "_wyt_in", "u3qdi_wyt", "u3wdi_wyt",
         "u3qb_flop", "u3wb_flop", "u3kb_flop", "u3qb_weld", "u3wb_weld", "u3kb_weld",
         "_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"}
 FUNCTIONS = {f for names in SOURCES.values() for f in names}
@@ -127,7 +130,8 @@ def action(e):
         return f"R.{f} {term}"
     require(f in FUNCTIONS or f in ("u3r_comp", "u3r_rift", "u3h", "u3t"), e)
     terms = [var(x) if isinstance(x, c.ID) else f"(← {action(x)})" for x in args]
-    return " ".join([f, "R"] + (["fuel"] if f in FUEL else []) + terms)
+    extra = (["slam"] if f in WITH_GATE else []) + (["fuel"] if f in FUEL else [])
+    return " ".join([f, "R"] + extra + terms)
 
 
 def pointer_assignment(x):
@@ -371,6 +375,50 @@ def constructor(name, signature, body):
     return signature + statements(body)
 
 
+# These jets have identical traversal skeletons. Match the entire parsed
+# body, including each gain, loss, break and cursor update, before using
+# the corresponding shared translation in Jets/Gates.lean.
+def gate_loop(name, block, signature):
+    start = "u3j_gate_prep(&sit_u, u3k(b)); u3k(a); do {"
+    end = "t = u3k(u3t(a)); u3z(a), a = t; } while (u3_nul != a);"
+    site = "u3j_gate_lose(&sit_u); }"
+    fields = "u3_noun *hed; u3_noun *tel;"
+    locals_ = "u3_noun i; u3_noun t;"
+    if name in ("u3qb_levy", "u3qb_lien"):
+        init, stop = ("c3y", "c3n") if name == "u3qb_levy" else ("c3n", "c3y")
+        expect([block], [f"""{{ u3_noun pro = {init}; c3_o loz_o;
+            if (u3_nul != a) {{ u3j_site sit_u; {locals_}
+            {start} i = u3h(a); loz_o = u3x_loob(u3j_gate_slam(&sit_u, u3k(i)));
+            if ({stop} == loz_o) {{ pro = {stop}; break; }}
+            {end} u3z(a); {site} return pro; }}"""])
+        return signature + f"  scan R slam {str(stop == 'c3y').lower()} fuel a b"
+    decls = fields + locals_
+    if name == "u3qb_turn":
+        step = """i = u3h(a); *lit = u3i_defcons(&hed, &tel);
+                  *hed = u3j_gate_slam(&sit_u, u3k(i)); lit = tel;"""
+        emit = "emitTurn R slam"
+    elif name == "u3qb_murn":
+        decls = fields + "u3_noun res;" + locals_
+        step = """i = u3h(a); res = u3j_gate_slam(&sit_u, u3k(i));
+                  if (u3_nul != res) { *lit = u3i_defcons(&hed, &tel);
+                  *hed = u3k(u3t(res)); lit = tel; u3z(res); }"""
+        emit = "emitMurn R slam"
+    else:
+        require(name in ("u3qb_skim", "u3qb_skip"), block)
+        decls = locals_ + fields
+        save = "{ *lit = u3i_defcons(&hed, &tel); *hed = i; lit = tel; }"
+        drop = "{ u3z(i); }"
+        keep = name == "u3qb_skim"
+        yes, no = (save, drop) if keep else (drop, save)
+        step = f"""i = u3k(u3k(u3h(a)));
+                   if (c3y == u3x_loob(u3j_gate_slam(&sit_u, i))) {yes} else {no}"""
+        emit = f"emitFilter R slam {str(keep).lower()}"
+    expect([block], [f"""{{ u3_noun pro; u3_noun *lit = &pro;
+            if (u3_nul != a) {{ {decls} u3j_site sit_u;
+            {start} {step} {end} {site} *lit = u3_nul; return pro; }}"""])
+    return signature + f"  buildList R ({emit}) fuel a b"
+
+
 def lower(fn):
     name = fn.decl.name
     args = fn.decl.type.args.params
@@ -387,7 +435,11 @@ def lower(fn):
                 f"  | 0, _, _ => failure\n  | fuel+1, {params.replace(' ', ', ')} => do\n"
                 + statements(body, "    "))
     fuel = "(fuel : Nat) " if name in FUEL else ""
-    signature = f"def {name} {fuel}({params} : Ref) : Op H Ref := do\n"
+    gate = "(slam : Slam H) " if name in WITH_GATE else ""
+    signature = f"def {name} {gate}{fuel}({params} : Ref) : Op H Ref := do\n"
+    if name in WITH_GATE and name.startswith("u3qb_"):
+        require(params == "a b", fn)
+        return gate_loop(name, fn.body, signature)
     if name.startswith(("u3wf_", "u3qf_")):
         return constructor(name, signature, body)
     if name in ("u3qb_lent", "_wyt_in", "u3qdi_wyt"):
@@ -445,6 +497,7 @@ def helper_digest():
     helpers = {
         "retrieve.c": ("_comp_words", "u3r_comp", "u3r_p", "_cr_sing_push", "_cr_sing_wed",
                        "_cr_sing_walk", "u3r_rift"),
+        "jets.c": ("u3j_gate_prep", "u3j_gate_slam", "u3j_gate_lose"),
         "imprison.c": ("_ci_defcons_cold", "u3i_defcons", "u3i_trel"),
     }
     digest = hashlib.sha256()
@@ -461,7 +514,7 @@ def helper_digest():
 def lift():
     chunks = ["-- Generated by lift.py. Do not edit.\n"
               f"-- Reviewed runtime helpers (SHA-256) {helper_digest()}\n"
-              "import Jets.API\nimport Jets.Deferred\n\nnamespace Jets.C",
+              "import Jets.Gates\n\nnamespace Jets.C",
               "variable {H : Type} (R : Runtime H)"]
     for path, names in SOURCES.items():
         source = HERE.parent / "pkg" / "noun" / "jets" / (path + ".c")
@@ -477,7 +530,7 @@ def lift():
         text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\}\);",
                       r"u3x_mean1(\1, \2, \3);", text)
         text = re.sub(r'STATIC_ASSERT\(\s*\(c3_w_max > u3a_cells\),\s*"\w+ precision"\s*\);', "", text)
-        types = "typedef int u3_noun, u3_atom, c3_i, c3_w;\n"
+        types = "typedef int u3_noun, u3_atom, c3_i, c3_w, c3_o, u3j_site;\n"
         ast = c_parser.CParser().parse(types + text, str(source))
         funcs = {x.decl.name: x for x in ast.ext if isinstance(x, c.FuncDef)}
         chunks.append("-- pkg/noun/jets/" + path + ".c")

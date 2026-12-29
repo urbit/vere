@@ -1,3 +1,4 @@
+import Jets.Scan
 import Jets.Constructors
 import Jets.Prefixes
 import Jets.Measure

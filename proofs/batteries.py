@@ -24,6 +24,14 @@ ARMS = {
     "scag": "-:scag",
     "welp": "-:welp",
     "zing": "-:zing",
+    "levy": "-:levy",
+    "lien": "-:lien",
+    "turn": "-:turn",
+    "skim": "-:skim",
+    "skip": "-:skip",
+    "murn": "-:murn",
+    "roll": "-:roll",
+    "reel": "-:reel",
     "flop": "-:flop",
     "weld": "-:weld",
     "dor": "-:dor",
@@ -43,6 +51,8 @@ ARMS = {
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
+    ".*(+7:turn [0 1.564.411])": "mkHomo",
+    ".*(+7:murn [0 1.564.411])": "mkHomo",
     ".*(-:by [0 54])": "wyt",
     ".*(+15:by [0 36])": "mkAdd",
     **{f".*(+7:{arm} [0 2.398])": "mkDec" for arm in ("add", "min", "gte", "lte", "gth", "max")},

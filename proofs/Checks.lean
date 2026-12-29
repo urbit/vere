@@ -24,6 +24,7 @@ run_cmd do
                ``Jets.zing, ``Jets.scag, ``Entry.zing, ``Entry.scag, ``C.zing, ``C.scag,
                ``Jets.cell, ``Jets.face, ``Jets.core, ``Jets.cons,
                ``Entry.cell, ``Entry.face, ``Entry.core, ``Entry.cons,
+               ``Jets.levy, ``Jets.lien, ``Entry.levy, ``Entry.lien, ``C.scan_run,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
@@ -142,5 +143,25 @@ example : (C.u3qf_face R x (.atom 1684631414 0)).run ⟨[x], 2, []⟩ =
     some (.atom 1684631414 0, ⟨[x], 2, []⟩) := by rfl
 private def legacy := Ref.cell 5 nul (.cell 4 nul (.cell 3 (.cell 2 nul nul) nul))
 example : (C.u3qf_core R nul legacy).run ⟨[legacy], 6, []⟩ = none := by rfl
+
+-- An actual call contract, proved from the primitive laws. The constant
+-- gate consumes each sample even when a predicate short-circuits.
+private def yesGate := Ref.cell 5 (.cell 3 (.atom 1 0) nul) (.cell 4 nul nul)
+private def alwaysYes {H : Type} (r : Runtime H) : C.Slam H :=
+  fun _ arg => do r.u3z arg; pure nul
+
+theorem yes_calls {H : Type} {r : Runtime H} (D : DeferredLaws r) (xs : List Noun) :
+    OnList r (alwaysYes r) yesGate xs (truth ∘ fun _ => true) := by
+  intro x _
+  refine ⟨⟨1 ◃ 0, 0, 0, rfl, .const⟩, ?_⟩
+  intro s arg rs _ _ own
+  obtain ⟨t, lose, post⟩ := D.lose own
+  exact ⟨nul, t, by simp [alwaysYes, lose], rfl, fun _ => rfl,
+    (by intro h; cases h), post.nul, D.lose_pending lose⟩
+
+example : (C.u3qb_lien R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, []⟩ =
+    some (nul, ⟨[twice, yesGate], 6, []⟩) := by rfl
+example : (C.u3qb_levy R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, []⟩ =
+    some (nul, ⟨[twice, yesGate], 6, []⟩) := by rfl
 
 end Jets.Checks

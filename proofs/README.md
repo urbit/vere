@@ -31,6 +31,9 @@ in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
+In addition, [levy and lien](Jets/Scan.lean) have conditional higher-order
+proofs. These depend on the supplied gate as described below.
+
 ## Reproduce
 
 With elan installed, run the following in this directory. The project pins
@@ -186,6 +189,22 @@ payloads when both arguments are quoted and the whole inputs otherwise.
 `semi ≠ [0 0]`. The C function checks for this legacy value and aborts
 on it for non-void payloads. The translation treats that branch as
 failure. For a modern seminoun the first field is a tagged stencil.
+
+## Higher-order jets
+
+[GateSpec.lean](Jets/GateSpec.lean) requires a proof for the supplied
+gate on each list element. It must produce the same value under unjetted
+Nock and `u3j_gate_slam`, consume its sample, return an owned result
+with canonical booleans, and preserve the gate, other roots and pending
+cells. [Checks.lean](Checks.lean) proves this for a concrete constant
+gate. The application contract says nothing about iterating over a list.
+
+[lift.py](lift.py) matches complete parsed loop bodies to the shared
+translations in [Gates.lean](Jets/Gates.lean). The site owns a retained
+gate between prep and lose. Runtime-internal cache metadata is abstract.
+The scan proofs cover both the early break and exhaustion paths. The
+C and Nock loops agree on the first decisive boolean or the default
+answer for an empty list.
 
 ## Limits and lessons
 
