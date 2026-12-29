@@ -110,6 +110,28 @@ theorem left_run (M : AtomLaws R mint) (own : Own R s rs) (direct : b < R.wordMo
   simp only [u3qc_lsh,Nat.not_le_of_lt direct,Nat.not_le_of_lt fit,nz,ite_false,left_ok,finalize]
   exact M.finish own _
 
+theorem rev_run {w : Nat} (M : AtomLaws R mint) (own : Own R s rs)
+    (live : Live rs (.atom n i)) (valid : a < w) (direct : b < R.wordMod/2)
+    (fit : blocks a n < R.wordMod)
+    (space : let m := n % scale a b; b - blocks a m + blocks a (swapped a m) < R.wordMod)
+    (j k l : Nat) : Returns R s (rev R mint revCode w (.atom a j)
+      (.cell k (.atom b l) (.atom n i))) (.atom (padded a b n)) rs := by
+  let m := n % scale a b
+  obtain ⟨x,t,cut,vx,held⟩ := low_run M own live fit b
+  obtain ⟨j,rfl⟩ := Entry.atom vx
+  have swap : Returns R t (taking R true (.atom m j) (swp mint swpCode w (.atom a 0) (.atom m j)))
+      (.atom (swapped a m)) rs := C.consume M.toLaws (swp_run M held valid m 0 j)
+  obtain ⟨z,u,run,vz,post⟩ := swap
+  obtain ⟨l,rfl⟩ := Entry.atom vz
+  have done : Returns R u (taking R true (.atom (swapped a m) l)
+      (left R mint lshCode a (b-blocks a m) (swapped a m) (.atom (swapped a m) l)))
+      (.atom (padded a b n)) rs :=
+    C.consume M.toLaws (left_run M post (by omega) space _)
+  obtain ⟨_,_,last,v,final⟩ := done
+  refine ⟨_,_,?_,v,final⟩
+  unfold m at run last
+  simp [rev,revCode,Nat.not_le_of_lt valid,Nat.not_le_of_lt direct,StateT.run_bind,cut,run,last]
+
 theorem rev_correct {e ctx : Noun} {cor : Ref} {w : Nat}
     (M : AtomLaws R mint) (h : Nock.PackCtx e ctx) (arms : SwapArms (e ◃ ctx))
     (arm : Nock.slot 2678 (e ◃ ctx) = some Battery.mkSwp)
@@ -128,20 +150,18 @@ theorem rev_correct {e ctx : Noun} {cor : Ref} {w : Nat}
   obtain ⟨_,rfl⟩ := Entry.atom vb
   obtain ⟨i,rfl⟩ := Entry.atom vn
   refine agree ?_ (rev_eval h arms arm a b n)
-  let m := n % scale a b
-  obtain ⟨x,t,cut,vx,held⟩ := low_run M own hy.tail fit b
-  obtain ⟨j,rfl⟩ := Entry.atom vx
-  have swap : Returns R t (taking R true (.atom m j) (swp mint swpCode w (.atom a 0) (.atom m j)))
-      (.atom (swapped a m)) rs := C.consume M.toLaws (swp_run M held valid m 0 j)
-  obtain ⟨z,u,run,vz,post⟩ := swap
-  obtain ⟨l,rfl⟩ := Entry.atom vz
-  have done : Returns R u (taking R true (.atom (swapped a m) l)
-      (left R mint lshCode a (b-blocks a m) (swapped a m) (.atom (swapped a m) l)))
-      (.atom (padded a b n)) rs :=
-    C.consume M.toLaws (left_run M post (by omega) space _)
-  obtain ⟨_,_,last,v,final⟩ := done
-  refine ⟨_,_,?_,v,final⟩
-  unfold m at run last
-  simp [rev,revCode,Nat.not_le_of_lt valid,Nat.not_le_of_lt direct,StateT.run_bind,cut,run,last]
+  exact rev_run M own hy.tail valid direct fit space _ _ _
+
+theorem rev_consume_correct {e ctx : Noun} {w : Nat}
+    (M : AtomLaws R mint) (h : Nock.PackCtx e ctx) (arms : SwapArms (e ◃ ctx))
+    (arm : Nock.slot 2678 (e ◃ ctx) = some Battery.mkSwp)
+    (own : Own R s (.atom a 0 :: .atom b 0 :: (.atom n i) :: rs)) (valid : a < w) (direct : b < R.wordMod/2)
+    (fit : blocks a n < R.wordMod)
+    (space : let m := n % scale a b; b - blocks a m + blocks a (swapped a m) < R.wordMod) :
+    Equivalent R s (release3 R revCode.da revCode.db revCode.dc
+      (rev R mint revCode w (.atom a 0) (.cell 0 (.atom b 0) (.atom n i))) (.atom a 0) (.atom b 0) (.atom n i))
+      rs (Battery.rev ◃ (.atom a ◃ .atom b ◃ .atom n) ◃ e ◃ ctx) Battery.rev := by
+  exact agree (release3_ok R M.toLaws (rev_run M own (.root (by simp)) valid direct fit space 0 0 0))
+    (rev_eval h arms arm a b n)
 
 end Jets.Fragment.LayerC

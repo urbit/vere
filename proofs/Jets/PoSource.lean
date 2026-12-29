@@ -218,4 +218,15 @@ theorem ins_high_byte (gate : Nock.slot 23 (poCtx f g j e ctx) = some Battery.mk
   obtain ⟨_,_,run,post⟩ := M.cons held
   exact ⟨miss,_,_,run,rfl,post⟩
 
+-- 0x01646f7a is 'zod' with a nonzero fourth byte.
+include M own in
+theorem ind_high_byte (gate : Nock.slot 10 (poCtx f g j e ctx) = some Battery.mkTod) :
+    Nock.Eval (Battery.ind ◃ .atom 0x01646f7a ◃ poCtx f g j e ctx) Battery.ind 0 ∧
+    Returns R s (parsePo R suffixTable (.atom 0x01646f7a 0)) (0 ◃ 0) rs := by
+  have miss := ind_eval h arm gate 0x01646f7a
+  rw [high_miss _ _ _ _ (by decide)] at miss
+  have held : Own R s (nul :: nul :: rs) := own
+  obtain ⟨_,_,run,post⟩ := M.cons held
+  exact ⟨miss,_,_,run,rfl,post⟩
+
 end Jets.Fragment.LayerC

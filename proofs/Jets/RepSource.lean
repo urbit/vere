@@ -154,18 +154,71 @@ theorem atoms_list (xs : List Nat) : atoms (list (xs.map Noun.atom)) = some xs :
   induction xs <;> simp_all [list,atoms]
   rfl
 
-/-- A bit slab represents both the flushed words and the occupied low
-    bits of the accumulator. A final partial word requires one more store. -/
-def storeFixed (u : RepCode) (a b : Nat) : List Nat → Nat → Slab → Option Nat
+/-- A crossing field fills the accumulator, flushes it, then puts
+    the high part at the start of the next word. The bit slab retains
+    both the flushed prefix and the low bits in the current register. -/
+def putField (w a b dst x : Nat) (s : Slab) : Option Slab := do
+  let free := w - s.used%w
+  if a = 0 ∧ b ≠ 1 ∧ free < b then
+    let t ← s.chop a 0 free dst x
+    t.chop a free (b-free) (dst+free) x
+  else s.chop a 0 b dst x
+
+theorem put_field (w a b x : Nat) (s : Slab) (room : s.used+b ≤ s.cap) :
+    putField w a b s.used x s = s.chop a 0 b s.used x := by
+  unfold putField
+  dsimp only
+  split
+  · rename_i crossing
+    let f := w - s.used%w
+    have lt : f < b := crossing.2.2
+    have one : s.used+f ≤ s.cap := by omega
+    have two : s.used+f+(b-f) = s.used+b := by omega
+    have value : x % scale a b = x % scale a f +
+        scale a f * (x / scale a f % scale a (b-f)) := by
+      rw [← Nat.mod_mul,← scale_sum,Nat.add_sub_of_le (Nat.le_of_lt lt)]
+    unfold f at *
+    simp [Slab.chop,scale_zero,one,two,room,value,scale_sum a s.used (w-s.used%w)]
+    simp only [Nat.add_mul,Nat.add_assoc]
+    ac_rfl
+  · rfl
+
+/-- Number of stores after full flushes and the optional partial flush. -/
+def flushed (w n : Nat) := n/w + if n%w = 0 then 0 else 1
+
+theorem flushed_ok {w n : Nat} (p : 0 < w) (nz : 0 < n) :
+    flushed w n = 1 + (n-1)/w := by
+  have eq := Nat.div_add_mod' n w
+  have lt := Nat.mod_lt n p
+  unfold flushed
+  split
+  · have big : 0 < n/w := by
+      by_cases bad : n/w = 0
+      · rw [bad,Nat.zero_mul,Nat.zero_add] at eq; omega
+      · exact Nat.pos_of_ne_zero bad
+    have prev := Nat.sub_mul (n/w) 1 w
+    rw [Nat.one_mul] at prev
+    have h : (n-1)/w = n/w-1 := by
+      apply Nat.div_eq_of_lt_le
+      · omega
+      · rw [Nat.sub_add_cancel big]; omega
+    omega
+  · have h : (n-1)/w = n/w := by
+      apply Nat.div_eq_of_lt_le
+      · omega
+      · rw [Nat.succ_mul]; omega
+    omega
+
+def storeFixed (u : RepCode) (w a b : Nat) : List Nat → Nat → Slab → Option Nat
   | [], _, s => s.finish
   | x::xs, i, s => do
     let dst := if b = 1 then (if u.advance then i else 0) else if u.stride then b*i else i
-    let next ← s.chop a 0 b dst x
-    storeFixed u a b xs (i+1) next
+    let next ← putField w a b dst x s
+    storeFixed u w a b xs (i+1) next
 
-theorem store_fixed (xs : List Nat) (i : Nat) (s : Slab)
+theorem store_fixed (w : Nat) (xs : List Nat) (i : Nat) (s : Slab)
     (pos : s.used = b*i) (room : s.used + b*xs.length = s.cap) :
-    storeFixed repCode a b xs i s = some (s.value + fixed a b xs * scale a s.used) := by
+    storeFixed repCode w a b xs i s = some (s.value + fixed a b xs * scale a s.used) := by
   induction xs generalizing s i with
   | nil => simp [fixed,Jets.pack,storeFixed,Slab.finish] at *; exact room
   | cons x xs ih =>
@@ -176,8 +229,8 @@ theorem store_fixed (xs : List Nat) (i : Nat) (s : Slab)
       split <;> simp_all [repCode]
     have step : s.chop a 0 b s.used x = some t := by
       simp [Slab.chop,scale_zero,t,show s.used+b ≤ s.cap by omega]
-    rw [storeFixed,dst]; dsimp only; rw [step]
-    change storeFixed repCode a b xs (i+1) t = _
+    rw [storeFixed,dst]; dsimp only; rw [put_field _ _ _ _ _ (by omega),step]
+    change storeFixed repCode w a b xs (i+1) t = _
     rw [ih _ _ (by simp [t,Nat.mul_succ,pos]) (by simp [t];omega)]
     have sc : scale a (s.used+b) = scale a b * scale a s.used := by
       rw [Nat.add_comm,scale_sum]
@@ -196,7 +249,20 @@ def rep (u : RepCode) (w : Nat) : Worker H := fun k x => do
   let some xs := atoms x.val | failure
   if !repSpace R.wordMod w a b xs then failure
   if b ≠ 1 ∧ a = 0 ∧ b*xs.length % w ≠ 0 ∧ !u.flush then failure
-  finalize mint (storeFixed u a b xs 0 {cap := b*xs.length})
+  finalize mint (storeFixed u w a b xs 0 {cap := b*xs.length})
+
+theorem rep_run {R : Runtime H} {mint : Mint H} {s : H} {rs : List Ref}
+    {w : Nat} {xs : List Nat} (M : AtomLaws R mint) (own : Own R s rs)
+    (fit : repSpace R.wordMod w a b xs) {k x : Ref} (dec : decodeBite k.val = some (a,b))
+    (vx : x.val = list (xs.map Noun.atom)) :
+    Returns R s (rep R mint repCode w k x) (.atom (fixed a b xs)) rs := by
+  have fill := store_fixed w (a := a) (b := b) xs 0 {cap := b*xs.length}
+    (by simp) (by simp)
+  simp only [rep,vx,dec,atoms_list,fit,Bool.not_true,Bool.false_eq_true,ite_false,
+    show repCode.flush = true from rfl,and_false,fill,scale_zero,Nat.mul_one,Nat.zero_add,finalize]
+  cases xs with
+  | nil => exact ⟨nul,s,rfl,rfl,own.nul⟩
+  | cons x xs => exact M.finish own _
 
 theorem rep_correct {R : Runtime H} {mint : Mint H} {s : H} {rs : List Ref}
     {w : Nat} {cor : Ref} {xs : List Nat} (M : AtomLaws R mint) (h : Nock.PackCtx e ctx)
@@ -211,12 +277,17 @@ theorem rep_correct {R : Runtime H} {mint : Mint H} {s : H} {rs : List Ref}
   have dec : decodeBite k.val = some (a,b) := by
     rw [vk]
     rcases bite with rfl | ⟨rfl,rfl⟩ <;> rfl
-  have fill := store_fixed (a := a) (b := b) xs 0 {cap := b*xs.length}
-    (by simp) (by simp)
-  simp only [rep,vx,dec,atoms_list,fit,Bool.not_true,Bool.false_eq_true,ite_false,
-    show repCode.flush = true from rfl,and_false,fill,scale_zero,Nat.mul_one,Nat.zero_add,finalize]
-  cases xs with
-  | nil => exact ⟨nul,s,rfl,rfl,own.nul⟩
-  | cons x xs => exact M.finish own _
+  exact rep_run M own fit (k := k) dec vx
+
+theorem rep_consume_correct {R : Runtime H} {mint : Mint H} {s : H} {rs : List Ref}
+    {w : Nat} {xs : List Nat} (M : AtomLaws R mint) (h : Nock.PackCtx e ctx)
+    (bite : Bite bit a b) (fit : repSpace R.wordMod w a b xs)
+    {x : Ref} (vx : x.val = list (xs.map Noun.atom))
+    (own : Own R s (.atom a 0 :: .atom b 0 :: x :: rs)) :
+    Equivalent R s (release3 R repCode.da repCode.db repCode.dc
+      (rep R mint repCode w (.cell 0 (.atom a 0) (.atom b 0)) x) (.atom a 0) (.atom b 0) x)
+      rs (Battery.rep ◃ (bit ◃ list (xs.map Noun.atom)) ◃ e ◃ ctx) Battery.rep := by
+  exact agree (release3_ok R M.toLaws (rep_run M own fit (k := .cell 0 (.atom a 0) (.atom b 0)) rfl vx))
+    (rep_eval h bite xs)
 
 end Jets.Fragment.LayerC

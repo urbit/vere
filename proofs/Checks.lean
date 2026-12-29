@@ -10,7 +10,11 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.LayerC.gor_correct,
+  for name in [``Fragment.LayerC.rep_consume_correct,
+               ``Fragment.LayerC.rip_consume_correct,
+               ``Fragment.LayerC.swp_consume_correct,
+               ``Fragment.LayerC.rev_consume_correct,
+               ``Fragment.LayerC.gor_correct,
                ``Fragment.LayerC.mor_correct,
                ``Fragment.LayerC.mug_correct,
                ``Fragment.LayerC.muk_correct,
@@ -19,6 +23,9 @@ run_cmd do
                ``Fragment.LayerC.tod_correct,
                ``Fragment.LayerC.ind_correct,
                ``Fragment.LayerC.ins_high_byte,
+               ``Fragment.LayerC.ind_high_byte,
+               ``Fragment.LayerC.hew_outer,
+               ``Fragment.LayerC.flushed_ok,
                ``Fragment.LayerC.sqt_correct,
                ``Fragment.LayerC.aor_correct,
                ``Fragment.LayerC.hew_correct,
@@ -172,12 +179,28 @@ example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
   ⟨embed 17 195540 Battery.mkWelp, rfl⟩
 
 -- All arithmetic constructor axes can coexist in one pair of contexts.
-private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((0 ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ 0)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
-private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((Battery.mkCut ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ (embed 7 238 Battery.mkDis)))
+private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((Battery.mkLte ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ Battery.mkGth)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
+private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (Battery.mkRip ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((Battery.mkCut ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (Battery.mkSwp ◃ ((Battery.mkXeb ◃ 0) ◃ (0 ◃ (Battery.mkRsh ◃ (0 ◃ Battery.mkCan))))))) ◃ (Battery.mkFe ◃ (0 ◃ Battery.mkRep)))))) ◃ 0) ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkDor))) ◃ (0 ◃ ((Battery.mkMix ◃ ((Battery.mkCon ◃ 0) ◃ (0 ◃ (Battery.mkDis ◃ 0)))) ◃ ((0 ◃ (0 ◃ (0 ◃ (((Battery.mkMuk ◃ Battery.mkMug) ◃ 0) ◃ ((0 ◃ ((0 ◃ (0 ◃ (0 ◃ (0 ◃ (0 ◃ (0 ◃ (0 ◃ Battery.mkFlop))))))) ◃ (0 ◃ (0 ◃ (0 ◃ ((0 ◃ (0 ◃ Battery.mkHomo)) ◃ 0)))))) ◃ 0))))) ◃ 0))))))
 example : Nock.slot 1518 (bitCtx ◃ mathCtx) = some Battery.mkDis := rfl
 example : Nock.slot 668 (bitCtx ◃ mathCtx) = some Battery.mkCut := rfl
 private theorem packCtx : Nock.PackCtx bitCtx mathCtx :=
   ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl⟩
+
+section
+open Fragment.LayerC
+example : MukCtx bitCtx mathCtx := ⟨packCtx,rfl,rfl,rfl,rfl,rfl⟩
+example : Nock.HasGth mathCtx := ⟨rfl,rfl,rfl,rfl⟩
+example : SwapArms (bitCtx ◃ mathCtx) := ⟨rfl,rfl,rfl,rfl⟩
+private def phonetic := poCtx (0 ◃ Battery.mkTod ◃ 0 ◃ Battery.mkTos) 0 0 bitCtx mathCtx
+example : Nock.slot 10 phonetic = some Battery.mkTod ∧
+          Nock.slot 23 phonetic = some Battery.mkTos := ⟨rfl,rfl⟩
+example : Nock.slot 12216 (bitCtx ◃ mathCtx) = some Battery.mkMuk := rfl
+example : Nock.slot 12217 (bitCtx ◃ mathCtx) = some Battery.mkMug := rfl
+example : Nock.slot 183 (bitCtx ◃ mathCtx) = some Battery.mkDor := rfl
+example : Nock.slot 2678 (bitCtx ◃ mathCtx) = some Battery.mkSwp := rfl
+example : Nock.slot 42879 (bitCtx ◃ mathCtx) = some Battery.mkCan := rfl
+example : Nock.slot 10716 (bitCtx ◃ mathCtx) = some Battery.mkXeb := rfl
+end
 
 private def R := Ledger.runtime (fun _ => false)
 private def x := Ref.atom (2^80) 1

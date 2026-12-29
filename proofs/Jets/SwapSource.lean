@@ -1,3 +1,4 @@
+import Jets.Comparisons
 import Jets.RepSource
 
 namespace Jets.Fragment.LayerC
@@ -108,5 +109,16 @@ theorem swp_correct {cor : Ref} (M : AtomLaws R mint) (h : Nock.PackCtx e ctx)
   obtain ⟨_,rfl⟩ := Entry.atom vx
   obtain ⟨_,rfl⟩ := Entry.atom vy
   exact agree (swp_run M own valid n _ _) (swp_eval h arms a n)
+
+theorem swp_consume_correct (M : AtomLaws R mint) (h : Nock.PackCtx e ctx)
+    (arms : SwapArms (e ◃ ctx)) {i : Nat} (own : Own R s (.atom a 0 :: .atom n i :: rs))
+    (valid : a < w) :
+    Equivalent R s (do
+      let v ← swp mint swpCode w (.atom a 0) (.atom n i)
+      if swpCode.da then R.u3z (.atom a 0)
+      if swpCode.db then R.u3z (.atom n i)
+      pure v) rs (Battery.swp ◃ (.atom a ◃ .atom n) ◃ e ◃ ctx) Battery.swp := by
+  exact Equivalent.consumePair M.toLaws (a := .atom a 0) (b := .atom n i)
+    (agree (swp_run M own valid n 0 i) (swp_eval h arms a n))
 
 end Jets.Fragment.LayerC

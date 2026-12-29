@@ -126,12 +126,57 @@ theorem rip_eval {e ctx bit : Noun} {a b : Nat} (h : Nock.PackCtx e ctx)
       (.seq (.push .const (.pair .const (.axis rfl))) (.hint .const (.axis rfl))))
       (.call (.set (.pair (.axis rfl) (.axis rfl)) (.axis rfl) rfl) rfl (Nock.rsh h.toShiftCtx bite n))) (.axis rfl) rfl) rfl next))
 
-/-- The small-item path uses the zero-extended bit window starting at
-    pos. This abstracts the two adjacent little-endian loads and OR. -/
+/-- A bounded pair of little-endian word loads. The two disjoint
+    fields of the OR are represented by addition before masking. -/
+def loadWindow (w n pos width : Nat) :=
+  let base := pos / w * w
+  let off := pos % w
+  let buf := n / 2^base
+  let val := buf % 2^w / 2^off
+  let room := w-off
+  if off+width > w ∧ base+w < blocks 0 n then
+    val + 2^room * (buf / 2^w % 2^w)
+  else val
+
+theorem load_window (w n pos width : Nat) (p : 0 < width) (small : width ≤ w)
+    (start : pos < blocks 0 n) :
+    loadWindow w n pos width % 2^width = n / 2^pos % 2^width := by
+  let base := pos/w*w
+  let off := pos%w
+  let room := w-off
+  let buf := n / 2^base
+  have inside : off < w := Nat.mod_lt _ (by omega)
+  have offset : base + off = pos := Nat.div_add_mod' pos w
+  have first : base < blocks 0 n := by omega
+  have low : buf % 2^w / 2^off = n / 2^pos % 2^room := by
+    have split : 2^w = 2^off * 2^room := by rw [← Nat.pow_add, Nat.add_sub_of_le (by omega : off ≤ w)]
+    rw [split,Nat.mod_mul_right_div_self]
+    unfold buf
+    rw [Nat.div_div_eq_div_mul,← Nat.pow_add,offset]
+  have next : buf / 2^w = n / 2^pos / 2^room := by
+    unfold buf
+    rw [Nat.div_div_eq_div_mul,Nat.div_div_eq_div_mul,← Nat.pow_add,← Nat.pow_add,
+      show pos+room = base+w by unfold room; omega]
+  unfold loadWindow
+  dsimp only
+  rw [low]
+  split
+  · rw [next,← Nat.mod_mul,← Nat.pow_add,Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ (by omega))]
+  · rename_i stop
+    by_cases narrow : width ≤ room
+    · exact Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow _ narrow)
+    have bound : blocks 0 n ≤ base+w := by unfold room off base at *; omega
+    have lt := (blocks_le _ _ _).mp bound
+    simp only [scale,Nat.pow_zero,Nat.one_mul] at lt
+    have last : n / 2^pos < 2^room := by
+      rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← Nat.pow_add,
+        show room+pos = base+w by unfold room; omega]
+      exact lt
+    rw [Nat.mod_eq_of_lt last]
+
 def window (u : RipCode) (w n pos width : Nat) : Option Nat := do
   guard (0 < width ∧ width ≤ w ∧ pos < blocks 0 n)
-  let lo := n / 2^pos
-  pure (lo % 2^(if u.mask then width else w))
+  pure (loadWindow w n pos width % 2^(if u.mask then width else w))
 
 def readPiece (u : RipCode) (w a b n i : Nat) :=
   if u.small ∧ b * 2^a ≤ w then window u w n (i*b*2^a) (b*2^a)
@@ -146,7 +191,8 @@ theorem read_piece {a b n i w : Nat} (pos : 0 < b) (lt : i < pieces a b n) :
     rw [pieces_le pos] at bad
     simpa [scale,Nat.mul_comm (i*b)] using bad
   by_cases small : b*2^a ≤ w
-  · simp [readPiece,ripCode,small,window,guard,start,Nat.mul_pos pos (Nat.two_pow_pos a),
+  · have p := Nat.mul_pos pos (Nat.two_pow_pos a)
+    simp [readPiece,ripCode,small,window,guard,start,p,load_window _ _ _ _ p small start,
       scale, Nat.mul_comm (2^a) (i*b),Nat.mul_comm (2^a) b]
   · simp [readPiece,ripCode,small,Jets.one_ok]
 
@@ -205,6 +251,18 @@ def rip (R : Runtime H) (mint : Mint H) (u : RipCode) (w : Nat) : Worker H := fu
     let count := if u.small ∧ b*2^a ≤ w then wordPieces a b n else pieces a b n
     ripLoop R mint u w a b n count nul
 
+theorem rip_run (M : AtomLaws R mint) (own : Own R s rs)
+    (width : R.wordMod = 2^w) (pos : 0 < b) (valid : a < w) (direct : b < R.wordMod/2)
+    {k : Ref} (dec : decodeBite k.val = some (a,b)) (n j : Nat) :
+    Returns R s (rip R mint ripCode w k (.atom n j)) (list ((items a b n).map Noun.atom)) rs := by
+  by_cases z : n = 0
+  · subst n
+    exact ⟨nul,s,rfl,rfl,own.nul⟩
+  have nz : (Ref.atom n j).val ≠ 0 := fun eq => z (Noun.atom.inj eq)
+  simp only [rip,nz,ite_false,dec,Nat.not_le_of_lt valid,Nat.not_le_of_lt direct,
+    Nat.ne_of_gt pos,or_self,word_count a n pos,ite_self]
+  simpa [items] using rip_loop M width pos (a := a) (n := n) (Nat.le_refl _) own.nul (xs := []) rfl
+
 theorem rip_correct {e ctx bit : Noun} {cor : Ref}
     (M : AtomLaws R mint) (width : R.wordMod = 2^w) (h : Nock.PackCtx e ctx)
     (bite : Bite bit a b) (pos : 0 < b) (valid : a < w) (direct : b < R.wordMod/2)
@@ -219,12 +277,16 @@ theorem rip_correct {e ctx bit : Noun} {cor : Ref}
   have dec : decodeBite k.val = some (a,b) := by
     rw [vk]
     rcases bite with rfl | ⟨rfl,rfl⟩ <;> rfl
-  by_cases z : n = 0
-  · subst n
-    exact ⟨nul,s,rfl,rfl,own.nul⟩
-  have nz : (Ref.atom n j).val ≠ 0 := fun eq => z (Noun.atom.inj eq)
-  simp only [rip,nz,ite_false,dec,Nat.not_le_of_lt valid,Nat.not_le_of_lt direct,
-    Nat.ne_of_gt pos,or_self,word_count a n pos,ite_self]
-  simpa [items] using rip_loop M width pos (a := a) (n := n) (Nat.le_refl _) own.nul (xs := []) rfl
+  exact rip_run M own width pos valid direct (k := k) dec n j
+
+theorem rip_consume_correct {e ctx bit : Noun}
+    (M : AtomLaws R mint) (width : R.wordMod = 2^w) (h : Nock.PackCtx e ctx)
+    (bite : Bite bit a b) (pos : 0 < b) (valid : a < w) (direct : b < R.wordMod/2)
+    {j : Nat} (own : Own R s (.atom a 0 :: .atom b 0 :: (.atom n j) :: rs)) :
+    Equivalent R s (release3 R ripCode.da ripCode.db ripCode.dc
+      (rip R mint ripCode w (.cell 0 (.atom a 0) (.atom b 0)) (.atom n j)) (.atom a 0) (.atom b 0) (.atom n j))
+      rs (Battery.rip ◃ (bit ◃ .atom n) ◃ e ◃ ctx) Battery.rip := by
+  exact agree (release3_ok R M.toLaws (rip_run M own width pos valid direct (k := .cell 0 (.atom a 0) (.atom b 0)) rfl n j))
+    (rip_eval h bite pos n)
 
 end Jets.Fragment.LayerC
