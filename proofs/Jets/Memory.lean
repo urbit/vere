@@ -46,6 +46,9 @@ structure Runtime (H : Type) where
   u3k : Ref → Op H Ref
   u3z : Ref → Op H Unit
   u3nc : Ref → Ref → Op H Ref
+  /-- Modulus of unsigned c3_w arithmetic (2^32 or 2^64). -/
+  wordMod : Nat
+  u3i_word : Nat → Op H Ref
   wed : Ref → Ref → Op H Unit
   /-- Deferred allocations, newest first. Their fields are tracked separately
       from the inventory of ready-to-use nouns. -/
@@ -75,6 +78,11 @@ structure Laws : Prop where
     ∃ i t, (R.u3nc a b).run s = some (.cell i a b, t) ∧ Own R t (.cell i a b :: rs)
   wed : ∀ {s rs a b}, Own R s rs → Live rs a → Live rs b → a.val = b.val →
     ∃ t, (R.wed a b).run s = some ((), t) ∧ Own R t rs
+
+/-- The constructor may allocate an indirect atom. -/
+structure WordLaws : Prop extends Laws R where
+  word : ∀ {s rs n}, Own R s rs → n < R.wordMod →
+    ∃ i t, (R.u3i_word n).run s = some (.atom n i, t) ∧ Own R t (.atom n i :: rs)
 
 /-- Exact postcondition. A failed operation, a leaked root or a missing
     output credit cannot witness this predicate. -/

@@ -36,7 +36,7 @@ theorem Welded.returns {op : Op H Ref} {before : List Ref} {xs : List Noun}
   obtain ⟨r, t, run, copy, own, _⟩ := h
   exact ⟨r, t, run, copy.value input, own⟩
 
-private theorem Live.frame (ha : Live rs a) (xs : List Ref) : Live (xs ++ rs) a := by
+theorem Live.frame (ha : Live rs a) (xs : List Ref) : Live (xs ++ rs) a := by
   induction xs with
   | nil => exact ha
   | cons x _ ih => exact ih.weaken x
@@ -44,11 +44,11 @@ private theorem Live.frame (ha : Live rs a) (xs : List Ref) : Live (xs ++ rs) a 
 namespace C
 
 /-- Plug the final tail into an already built prefix, newest frame first. -/
-private def plug : Frames → Ref → Ref
+def plug : Frames → Ref → Ref
   | [], b => b
   | (i,a) :: fs, b => plug fs (.cell i a b)
 
-private theorem seal_all (M : DeferredLaws R) {fs : Frames} {base : List Nat}
+theorem seal_all (M : DeferredLaws R) {fs : Frames} {base : List Nat}
     (own : Own R s (b :: (fs.map Prod.snd ++ rs)))
     (pending : R.pending s = fs.map Prod.fst ++ base) :
     ∃ t, (sealAll R fs b).run s = some (plug fs b,t) ∧

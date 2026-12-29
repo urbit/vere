@@ -1,23 +1,14 @@
+import Jets.Prefixes
+import Jets.Measure
+import Jets.Comparisons
 import Jets.Weld
 import Jets.Lists
 
-/-! The public equivalence theorems. See README.md for the C and Nock boundaries. -/
+import Jets.Equivalence
 
 namespace Jets
 
 variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref}
-
-/-- The lifted C computation terminates, returns the unique unjetted result,
-    and leaves exactly that result's ownership plus the indicated frame. -/
-def Equivalent (R : Runtime H) (s : H) (op : Op H Ref) (frame : List Ref)
-    (subject formula : Noun) : Prop :=
-  ∃ result, Returns R s op result frame ∧ Nock.Eval subject formula result ∧
-    ∀ other, Nock.Eval subject formula other → other = result
-
-private theorem agree {op : Op H Ref} {subject formula result : Noun}
-    (run : Returns R s op result rs) (eval : Nock.Eval subject formula result) :
-    Equivalent R s op rs subject formula :=
-  ⟨result, run, eval, fun _ h => h.unique eval⟩
 
 variable {ctx : Noun} {i j m n : Nat} {a b : Ref}
 
@@ -88,26 +79,6 @@ open C
 
 variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref} {cor : Ref}
 
-private theorem cell {x : Ref} {a b : Noun} (h : x.val = a ◃ b) :
-    ∃ i y z, x = .cell i y z ∧ y.val = a ∧ z.val = b := by
-  cases x with
-  | atom => cases h
-  | cell => exact ⟨_, _, _, rfl, Noun.cell.inj h⟩
-
-private theorem atom {x : Ref} {m : Nat} (h : x.val = .atom m) :
-    ∃ i, x = .atom m i := by
-  cases x with
-  | atom => cases h; exact ⟨_, rfl⟩
-  | cell => cases h
-
-/-- Replace the operation by another with the same execution on this state. -/
-private theorem replace {op op' : Op H Ref} {subj f : Noun}
-    (e : Equivalent R s op rs subj f) (run : op'.run s = op.run s) :
-    Equivalent R s op' rs subj f := by
-  unfold Equivalent Returns at *
-  rw [run]
-  exact e
-
 variable (M : Laws R) (own : Own R s rs) (live : Live rs cor)
   {m n : Nat} {ctx : Noun}
 include M own live
@@ -116,9 +87,9 @@ theorem lth (input : cor.val = Battery.lth ◃ (.atom m ◃ .atom n) ◃ ctx)
     (context : Nock.HasDec ctx) :
     Equivalent R s (u3wa_lth R cor) rs cor.val Battery.lth := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, pair, _⟩ := cell payload
-  obtain ⟨_, _, _, rfl, a, b⟩ := cell pair
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, pair, _⟩ := asCell payload
+  obtain ⟨_, _, _, rfl, a, b⟩ := asCell pair
   obtain ⟨_, rfl⟩ := atom a
   obtain ⟨_, rfl⟩ := atom b
   refine replace (Jets.lth M own live.tail.head.head live.tail.head.tail context) ?_
@@ -129,9 +100,9 @@ theorem min (input : cor.val = Battery.min ◃ (.atom m ◃ .atom n) ◃ ctx)
     (context : Nock.HasLth ctx) :
     Equivalent R s (u3wa_min R cor) rs cor.val Battery.min := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, pair, _⟩ := cell payload
-  obtain ⟨_, _, _, rfl, a, b⟩ := cell pair
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, pair, _⟩ := asCell payload
+  obtain ⟨_, _, _, rfl, a, b⟩ := asCell pair
   obtain ⟨_, rfl⟩ := atom a
   obtain ⟨_, rfl⟩ := atom b
   refine replace (Jets.min M own live.tail.head.head live.tail.head.tail context) ?_
@@ -142,8 +113,8 @@ theorem flop {xs : List Noun} (input : cor.val = Battery.flop ◃ list xs ◃ ct
     (context : Nock.slot 1564411 ctx = some Battery.mkHomo) :
     Equivalent R s (u3wb_flop R (xs.length + 1) cor) rs cor.val Battery.flop := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, xs', _⟩ := cell payload
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, xs', _⟩ := asCell payload
   rw [← xs']
   refine replace (Jets.flop M own live.tail.head xs' context) ?_
   simp [u3wb_flop, sample, u3h, u3t, StateT.run_bind, read_cell M own live,
@@ -154,18 +125,18 @@ theorem weld (D : DeferredLaws R) {xs : List Noun} {b : Noun}
     (input : cor.val = Battery.weld ◃ (list xs ◃ b) ◃ ctx) :
     Equivalent R s (u3wb_weld R (xs.length + 1) cor) rs cor.val Battery.weld := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, pair, _⟩ := cell payload
-  obtain ⟨_, _, _, rfl, x, rfl⟩ := cell pair
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, pair, _⟩ := asCell payload
+  obtain ⟨_, _, _, rfl, x, rfl⟩ := asCell pair
   exact agree ((C.weld_entry D (Nat.lt_succ_self _) own live x).returns x) (Nock.weld xs _ ctx)
 
 theorem dor {a b extra : Noun}
     (input : cor.val = Battery.dor ◃ (a ◃ b) ◃ extra ◃ ctx) (context : Nock.HasLth ctx) :
     Equivalent R s (u3wc_dor R cor) rs cor.val Battery.dor := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, pair, _⟩ := cell payload
-  obtain ⟨_, _, _, rfl, x, y⟩ := cell pair
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, pair, _⟩ := asCell payload
+  obtain ⟨_, _, _, rfl, x, y⟩ := asCell pair
   rw [← x, ← y]
   refine replace (Jets.dor M own live.tail.head.head live.tail.head.tail extra context) ?_
   simp [u3wc_dor, u3h, u3t, StateT.run_bind, read_cell M own live,
@@ -177,10 +148,10 @@ theorem tap {tree : Tree} {bat : Noun}
     (input : cor.val = Nock.tapLoop ◃ 0 ◃ bat ◃ tree.noun ◃ ctx) :
     Equivalent R s (u3wdi_tap R (height tree + 1) cor) rs cor.val Nock.tapLoop := by
   rw [input]
-  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
-  obtain ⟨_, _, _, rfl, _, outer⟩ := cell payload
-  obtain ⟨_, _, _, rfl, _, inner⟩ := cell outer
-  obtain ⟨_, _, _, rfl, value, _⟩ := cell inner
+  obtain ⟨_, _, _, rfl, _, payload⟩ := asCell input
+  obtain ⟨_, _, _, rfl, _, outer⟩ := asCell payload
+  obtain ⟨_, _, _, rfl, _, inner⟩ := asCell outer
+  obtain ⟨_, _, _, rfl, value, _⟩ := asCell inner
   refine replace (agree (C.tap M (Nat.lt_succ_self _) own live.tail.tail.tail.head value) ?_) ?_
   · simpa only [List.append_nil, list] using Nock.tap_iter tree [] bat ctx
   · simp [u3wdi_tap, contextSample, sample, u3h, u3t, StateT.run_bind, read_cell M own live,

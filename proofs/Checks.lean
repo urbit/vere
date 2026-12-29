@@ -14,7 +14,15 @@ run_cmd do
                ``C.weld, ``C.weld_owned, ``C.weld_entry, ``Ledger.deferredLaws,
                ``Jets.dor, ``Jets.tap, ``Jets.tap_owned,
                ``Entry.lth, ``Entry.min, ``Entry.flop, ``Entry.dor, ``Entry.tap,
-               ``C.compare_words, ``Ledger.laws] do
+               ``Jets.lte, ``Jets.gte, ``Jets.gth, ``Jets.max,
+               ``Jets.lte_owned, ``Jets.gth_owned, ``Jets.max_owned,
+               ``Entry.lte, ``Entry.gte, ``Entry.gth, ``Entry.max,
+               ``Jets.need, ``Jets.need_null, ``Jets.reap, ``Jets.slag, ``Jets.snag,
+               ``Jets.snag_oob, ``Nock.snag_oob, ``Jets.indirect_count,
+               ``Entry.need, ``Entry.reap, ``Entry.slag, ``Entry.snag,
+               ``Jets.lent, ``Jets.lent_owned, ``Jets.wyt, ``Entry.lent, ``Entry.wyt,
+               ``Jets.zing, ``Jets.scag, ``Entry.zing, ``Entry.scag, ``C.zing, ``C.scag,
+               ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
         throwError "{name} depends on unexpected axiom {ax}"
@@ -30,6 +38,14 @@ example : ∃ ctx, Nock.HasLth ctx :=
 
 example : ∃ ctx, Nock.slot 1564411 ctx = some Battery.mkHomo :=
   ⟨embed 20 1564411 Battery.mkHomo, rfl⟩
+
+example : ∃ ctx, Nock.HasGth ctx ∧ Nock.HasAdd ctx :=
+  ⟨embed 4 18 (Battery.mkAdd ◃ (Battery.mkLte ◃
+    embed 3 1199 (Battery.mkDec ◃ Battery.mkLth)) ◃ Battery.mkGth),
+    ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+
+example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
+  ⟨embed 17 195540 Battery.mkWelp, rfl⟩
 
 private def R := Ledger.runtime (fun _ => false)
 private def x := Ref.atom (2^80) 1
@@ -90,5 +106,27 @@ example : (C.store openTail (.hed 3) x).run pending = none := by rfl
 example : (C.defcons R openTail .pro).run pending = none := by rfl
 example : (C.store openTail (.tel 2) nul).run pending = none := by rfl
 example : (C.publish R (.full [(3,x)] nul)).run pending = none := by rfl
+
+-- Aliased arguments, immediate counts and the boundary between direct and boxed.
+example : (C.u3ka_max R x x).run ⟨[x, x], 2, []⟩ = some (x, ⟨[x], 2, []⟩) := by rfl
+example : (C.u3ka_lte R x x).run ⟨[x, x], 2, []⟩ = some (nul, ⟨[], 2, []⟩) := by rfl
+example : (R.u3i_word (2^31)).run ⟨[], 3, []⟩ =
+    some (.atom (2^31) 3, ⟨[.atom (2^31) 3], 4, []⟩) := by rfl
+example : (C.u3kb_lent R 3 twice).run ⟨[twice], 4, []⟩ =
+    some (.atom 2 0, ⟨[], 4, []⟩) := by rfl
+example : (C.u3qdi_wyt R 3 tree).run ⟨[tree], 6, []⟩ =
+    some (.atom 2 0, ⟨[tree], 6, []⟩) := by rfl
+example : (C.u3qb_slag R (.atom 1 0) twice).run ⟨[twice], 4, []⟩ =
+    some (single, ⟨[single, twice], 4, []⟩) := by rfl
+example : (C.u3qb_snag R (.atom 2 0) twice).run ⟨[twice], 4, []⟩ = none := by rfl
+example : (C.u3qb_scag R (.atom 1 0) twice).run ⟨[twice], 4, [4]⟩ =
+    some (.cell 5 x nul, ⟨[.cell 5 x nul, twice], 6, [4]⟩) := by rfl
+
+-- Flatten [twice, [], single]. The last row is shared and a pending cell survives.
+private def rows := Ref.cell 6 twice (.cell 5 nul (.cell 4 single nul))
+private def flat := Ref.cell 8 x (.cell 9 x single)
+example : (C.u3qb_zing R 7 rows).run ⟨[rows], 7, [7]⟩ =
+    some (flat, ⟨[flat, rows], 10, [7]⟩) := by rfl
+example : (C.u3qb_zing R 3 single).run ⟨[single], 3, []⟩ = none := by rfl
 
 end Jets.Checks

@@ -63,10 +63,10 @@ theorem dec (n : Nat) (ctx : Noun) :
 def HasDec (ctx : Noun) := slot 2398 ctx = some Battery.mkDec
 def HasLth (ctx : Noun) := slot 2399 ctx = some Battery.mkLth ∧ HasDec ctx
 
-private theorem call_dec {ctx s : Noun} (h : HasDec ctx) (n k : Nat)
-    (subj : slot 15 s = some ctx)
+theorem call_dec {ctx s : Noun} {axis : Nat} (h : HasDec ctx) (n k : Nat)
+    (subj : slot axis s = some ctx)
     (arg : slot k ((Battery.dec ◃ 0 ◃ ctx) ◃ s) = some (.atom (n+1))) :
-    Eval s (8 ◃ (9 ◃ 2398 ◃ 0 ◃ 15) ◃ 9 ◃ 2 ◃ 10 ◃ (6 ◃ 0 ◃ .atom k) ◃ 0 ◃ 2) (.atom n) :=
+    Eval s (8 ◃ (9 ◃ 2398 ◃ 0 ◃ .atom axis) ◃ 9 ◃ 2 ◃ 10 ◃ (6 ◃ 0 ◃ .atom k) ◃ 0 ◃ 2) (.atom n) :=
   .push (.call (.axis subj) h
     (.seq (.push .const (.pair .const (.axis rfl))) (.hint .const (.axis rfl))))
     (.call (.set (.axis arg) (.axis rfl) rfl) rfl (dec n ctx))
@@ -105,7 +105,7 @@ theorem lth (a b : Nat) {ctx : Noun} (h : HasDec ctx) :
     exact .yes (.no (.diff (.axis rfl) (.axis rfl) (by simpa using e)) .const)
       (.bool (.push .const (.call (.axis rfl) rfl (lth_iter a b h))))
 
-private theorem call_lth {ctx s : Noun} (h : HasLth ctx) (a b k : Nat)
+theorem call_lth {ctx s : Noun} (h : HasLth ctx) (a b k : Nat)
     (subj : slot k s = some ctx)
     (ha : slot 28 ((Battery.lth ◃ (0 ◃ 0) ◃ ctx) ◃ s) = some (.atom a))
     (hb : slot 29 ((Battery.lth ◃ (0 ◃ 0) ◃ ctx) ◃ s) = some (.atom b)) :

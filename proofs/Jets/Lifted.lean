@@ -20,6 +20,76 @@ def u3wa_lth (cor : Ref) : Op H Ref := do
   else
     u3qa_lth R a b
 
+-- pkg/noun/jets/a/gte.c
+
+def u3qa_gte (a b : Ref) : Op H Ref := do
+  pure (flag ((-1 : Int) ≠ (← u3r_comp R a b)))
+
+def u3wa_gte (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom b = false ∨ isAtom a = false then
+    failure
+  else
+    u3qa_gte R a b
+
+-- pkg/noun/jets/a/gth.c
+
+def u3qa_gth (a b : Ref) : Op H Ref := do
+  pure (flag ((1 : Int) = (← u3r_comp R a b)))
+
+def u3wa_gth (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom b = false ∨ isAtom a = false then
+    failure
+  else
+    u3qa_gth R a b
+
+def u3ka_gth (a b : Ref) : Op H Ref := do
+  let c ← u3qa_gth R a b
+  R.u3z a
+  R.u3z b
+  pure c
+
+-- pkg/noun/jets/a/lte.c
+
+def u3qa_lte (a b : Ref) : Op H Ref := do
+  pure (flag ((1 : Int) ≠ (← u3r_comp R a b)))
+
+def u3wa_lte (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom b = false ∨ isAtom a = false then
+    failure
+  else
+    u3qa_lte R a b
+
+def u3ka_lte (a b : Ref) : Op H Ref := do
+  let c ← u3qa_lte R a b
+  R.u3z a
+  R.u3z b
+  pure c
+
+-- pkg/noun/jets/a/max.c
+
+def u3qa_max (a b : Ref) : Op H Ref := do
+  if (← u3r_comp R a b) > (0 : Int) then R.u3k a else R.u3k b
+
+def u3wa_max (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom b = false ∨ isAtom a = false then
+    failure
+  else
+    u3qa_max R a b
+
+def u3ka_max (a b : Ref) : Op H Ref := do
+  let c ← u3qa_max R a b
+  R.u3z a
+  R.u3z b
+  pure c
+
 -- pkg/noun/jets/a/min.c
 
 def u3qa_min (a b : Ref) : Op H Ref := do
@@ -38,6 +108,132 @@ def u3ka_min (a b : Ref) : Op H Ref := do
   R.u3z a
   R.u3z b
   pure c
+
+-- pkg/noun/jets/b/need.c
+
+def u3qb_need (a : Ref) : Op H Ref := do
+  if (0 : Noun) = a.val then
+    failure
+  else
+    R.u3k (← u3t R a)
+
+def u3wb_need (cor : Ref) : Op H Ref := do
+  let a ← sample R cor
+  u3qb_need R a
+
+-- pkg/noun/jets/b/lent.c
+
+def lentLoop : Nat → Ref → Nat → Op H Ref
+  | 0, _, _ => failure
+  | fuel+1, a, len_w => do
+    if (0 : Noun) ≠ a.val then
+      let a ← u3t R a
+      lentLoop fuel a ((len_w + 1) % R.wordMod)
+    else R.u3i_word len_w
+
+def u3qb_lent (fuel : Nat) (a : Ref) : Op H Ref := do
+  lentLoop R fuel a 0
+
+def u3wb_lent (fuel : Nat) (cor : Ref) : Op H Ref := do
+  u3qb_lent R fuel (← sample R cor)
+
+def u3kb_lent (fuel : Nat) (a : Ref) : Op H Ref := do
+  let b ← u3qb_lent R fuel a
+  R.u3z a
+  pure b
+
+-- pkg/noun/jets/b/reap.c
+
+def reapLoop : Nat → Ref → Ref → Op H Ref
+  | 0, _, acc => pure acc
+  | n+1, b, acc => do
+    let acc ← consM R (R.u3k b) (pure acc)
+    reapLoop n b acc
+
+def u3qb_reap (a b : Ref) : Op H Ref := do
+  let .atom n 0 := a | failure
+  reapLoop R n b nul
+
+def u3wb_reap (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom a = false then
+    failure
+  else
+    u3qb_reap R a b
+
+-- pkg/noun/jets/b/slag.c
+
+def slagLoop : Nat → Ref → Op H Ref
+  | 0, b => do
+    R.u3k b
+  | n+1, b => do
+    if (0 : Noun) = b.val then return nul
+    let b ← u3t R b
+    slagLoop n b
+
+def u3qb_slag (a b : Ref) : Op H Ref := do
+  if 0 = b.val then return nul
+  let .atom n 0 := a | failure
+  slagLoop R n b
+
+def u3wb_slag (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom a = false ∧ (0 : Noun) ≠ b.val then
+    failure
+  else
+    u3qb_slag R a b
+
+-- pkg/noun/jets/b/snag.c
+
+def snagLoop : Nat → Ref → Op H Ref
+  | 0, b => do
+    if isAtom b = true then return ← failure
+    R.u3k (← u3h R b)
+  | n+1, b => do
+    if isAtom b = true then return ← failure
+    let b ← u3t R b
+    snagLoop n b
+
+def u3qb_snag (a b : Ref) : Op H Ref := do
+  let .atom n 0 := a | failure
+  snagLoop R n b
+
+def u3wb_snag (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  if isAtom a = false then
+    failure
+  else
+    u3qb_snag R a b
+
+-- pkg/noun/jets/b/scag.c
+
+def scagFinish (pro : Draft) (lit : Slot) : Op H Ref := do
+  let pro ← store pro lit (← pure nul)
+  publish R pro
+
+def scagLoop : Nat → Ref → Draft → Slot → Op H Ref
+  | 0, _, pro, lit => scagFinish R pro lit
+  | n+1, t, pro, lit => do
+    if (0 : Noun) ≠ t.val then
+      let (i, t) ← u3x_cell R t
+      let (pro, hed, tel) ← defcons R pro lit
+      let pro ← store pro hed (← R.u3k i)
+      let lit := tel
+      scagLoop n t pro lit
+    else scagFinish R pro lit
+
+def u3qb_scag (a b : Ref) : Op H Ref := do
+  if 0 = b.val then return nul
+  let .atom n 0 := a | failure
+  scagLoop R n b (.gap []) .pro
+
+def u3wb_scag (cor : Ref) : Op H Ref := do
+  let (a, b) ← u3x_cell R (← sample R cor)
+  if isAtom a = false ∧ (0 : Noun) ≠ b.val then return ← failure
+  u3qb_scag R a b
 
 -- pkg/noun/jets/b/flop.c
 
@@ -63,6 +259,53 @@ def u3kb_flop (fuel : Nat) (a : Ref) : Op H Ref := do
   let b ← u3qb_flop R fuel a
   R.u3z a
   pure b
+
+-- pkg/noun/jets/b/zing.c
+
+def zingCopy : Nat → Ref → Draft → Slot → Op H (Draft × Slot)
+  | 0, _, _, _ => failure
+  | fuel+1, t_i, pro, lit => do
+    if (0 : Noun) ≠ t_i.val then
+      let (i_i, t_i) ← u3x_cell R t_i
+      let (pro, hed, tel) ← defcons R pro lit
+      let pro ← store pro hed (← R.u3k i_i)
+      let lit := tel
+      zingCopy fuel t_i pro lit
+    else pure (pro, lit)
+
+def zingCheck : Nat → Ref → Op H Unit
+  | 0, _ => failure
+  | fuel+1, t_i => do
+    if (0 : Noun) ≠ t_i.val then
+      let t_i ← u3t R t_i
+      zingCheck fuel t_i
+    else pure ()
+
+def zingLoop (width : Nat) : Nat → Ref → Ref → Draft → Slot → Op H Ref
+  | 0, _, _, _, _ => failure
+  | fuel+1, i, t, pro, lit => do
+    if (0 : Noun) ≠ t.val then
+      let (pro, lit) ← zingCopy R width i pro lit
+      let (i, t) ← u3x_cell R t
+      zingLoop width fuel i t pro lit
+    else
+      zingCheck R width i
+      let pro ← store pro lit (← R.u3k i)
+      publish R pro
+
+def u3qb_zing (fuel : Nat) (a : Ref) : Op H Ref := do
+  let pro := Draft.gap []
+  let lit := Slot.pro
+  if (0 : Noun) = a.val then
+    let pro ← store pro lit (← pure nul)
+    publish R pro
+  else
+    let t := a
+    let (i, t) ← u3x_cell R t
+    zingLoop R fuel fuel i t pro lit
+
+def u3wb_zing (fuel : Nat) (cor : Ref) : Op H Ref := do
+  u3qb_zing R fuel (← sample R cor)
 
 -- pkg/noun/jets/b/weld.c
 
@@ -106,6 +349,21 @@ def u3wc_dor (cor : Ref) : Op H Ref := do
   let a ← u3h R (← u3h R (← u3t R cor))
   let b ← u3t R (← u3h R (← u3t R cor))
   u3qc_dor R a b
+
+-- pkg/noun/jets/d/in_wyt.c
+
+def _wyt_in : Nat → Ref → Op H Nat
+  | 0, _ => failure
+  | fuel+1, a => do
+    if (0 : Noun) = a.val then pure 0 else
+      let (_, l_a, r_a) ← u3x_trel R a
+      pure ((1 + (← _wyt_in fuel l_a) + (← _wyt_in fuel r_a)) % R.wordMod)
+
+def u3qdi_wyt (fuel : Nat) (a : Ref) : Op H Ref := do
+  R.u3i_word (← _wyt_in R fuel a)
+
+def u3wdi_wyt (fuel : Nat) (cor : Ref) : Op H Ref := do
+  u3qdi_wyt R fuel (← u3h R (← u3t R (← u3t R cor)))
 
 -- pkg/noun/jets/d/in_tap.c
 

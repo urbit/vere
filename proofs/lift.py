@@ -12,14 +12,28 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "Jets" / "Lifted.lean"
 SOURCES = {
     "a/lth": ["u3qa_lth", "u3wa_lth"],
+    "a/gte": ["u3qa_gte", "u3wa_gte"],
+    "a/gth": ["u3qa_gth", "u3wa_gth", "u3ka_gth"],
+    "a/lte": ["u3qa_lte", "u3wa_lte", "u3ka_lte"],
+    "a/max": ["u3qa_max", "u3wa_max", "u3ka_max"],
     "a/min": ["u3qa_min", "u3wa_min", "u3ka_min"],
+    "b/need": ["u3qb_need", "u3wb_need"],
+    "b/lent": ["u3qb_lent", "u3wb_lent", "u3kb_lent"],
+    "b/reap": ["u3qb_reap", "u3wb_reap"],
+    "b/slag": ["u3qb_slag", "u3wb_slag"],
+    "b/snag": ["u3qb_snag", "u3wb_snag"],
+    "b/scag": ["u3qb_scag", "u3wb_scag"],
     "b/flop": ["u3qb_flop", "u3wb_flop", "u3kb_flop"],
+    "b/zing": ["u3qb_zing", "u3wb_zing"],
     "b/weld": ["u3qb_weld", "u3wb_weld", "u3kb_weld"],
     "c/dor": ["_cqc_dor_atom", "u3qc_dor", "u3wc_dor"],
+    "d/in_wyt": ["_wyt_in", "u3qdi_wyt", "u3wdi_wyt"],
     "d/in_tap": ["_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"],
 }
-FUEL = {"u3qb_flop", "u3wb_flop", "u3kb_flop", "u3qb_weld", "u3wb_weld", "u3kb_weld",
+FUEL = {"u3qb_zing", "u3wb_zing", "u3qb_lent", "u3wb_lent", "u3kb_lent", "_wyt_in", "u3qdi_wyt", "u3wdi_wyt",
+        "u3qb_flop", "u3wb_flop", "u3kb_flop", "u3qb_weld", "u3wb_weld", "u3kb_weld",
         "_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"}
+FUNCTIONS = {f for names in SOURCES.values() for f in names}
 C = c_generator.CGenerator().visit
 
 
@@ -36,21 +50,23 @@ def var(x):
 def comparison(e):
     require(isinstance(e, c.BinaryOp), e)
     a, b = e.left, e.right
+    if e.op == "&&":
+        return f"{comparison(a)} ∧ {comparison(b)}"
     if e.op == "||":
         return f"{comparison(a)} ∨ {comparison(b)}"
     if e.op == "==" and C(a) == "c3n":
-        require(isinstance(b, c.FuncCall) and var(b.name) == "u3ud", b)
+        require(isinstance(b, c.FuncCall) and var(b.name) in ("u3ud", "u3du"), b)
         x, = b.args.exprs
-        return f"isAtom {var(x)} = false"
-    op = {"==": "=", "!=": "≠", ">=": "≥", "<": "<"}[e.op]
-    if isinstance(a, c.ID) and a.name == "u3_nul":
+        return f"isAtom {var(x)} = {'false' if var(b.name) == 'u3ud' else 'true'}"
+    op = {"==": "=", "!=": "≠", ">=": "≥", "<": "<", ">": ">"}[e.op]
+    if C(a) in ("u3_nul", "0") and isinstance(b, c.ID):
         return f"(0 : Noun) {op} {var(b)}.val"
 
     def operand(x):
         if isinstance(x, c.FuncCall):
             require(var(x.name) in ("u3r_comp", "u3r_rift"), x)
             return f"(← {action(x)})"
-        require(C(x) in ("-1", "0"), x)
+        require(C(x) in ("-1", "0", "1"), x)
         return f"({C(x)} : Int)"
 
     return f"{operand(a)} {op} {operand(b)}"
@@ -64,10 +80,12 @@ def action(e):
     require(isinstance(e, c.FuncCall), e)
     f, args = var(e.name), e.args.exprs
     if f == "u3m_bail":
-        require(C(e) == "u3m_bail(c3__fail)", e)
+        require(C(e) in ("u3m_bail(c3__fail)", "u3m_bail(c3__exit)"), e)
         return "failure"
     if f == "u3x_at":
         axis, core = args
+        if var(axis) == "u3x_con_2":
+            return f"u3h R (← u3t R (← u3t R {var(core)}))"
         require(var(axis) == "u3x_sam", e)
         return f"sample R {var(core)}"
     if f == "__":
@@ -82,8 +100,9 @@ def action(e):
         args = [a, b]
     if f in ("u3k", "u3z"):
         x, = args
-        return f"R.{f} {var(x)}"
-    require(f in FUEL or f in ("u3r_comp", "u3r_rift", "u3qa_min", "u3qa_lth", "u3qc_dor", "u3h", "u3t"), e)
+        term = var(x) if isinstance(x, c.ID) else f"(← {action(x)})"
+        return f"R.{f} {term}"
+    require(f in FUNCTIONS or f in ("u3r_comp", "u3r_rift", "u3h", "u3t"), e)
     terms = [var(x) if isinstance(x, c.ID) else f"(← {action(x)})" for x in args]
     return " ".join([f, "R"] + (["fuel"] if f in FUEL else []) + terms)
 
@@ -144,7 +163,18 @@ def statements(xs, indent="  ", pointers=False):
         elif isinstance(x, c.FuncCall) and var(x.name) == "u3z":
             stmt = action(x)
         elif isinstance(x, c.If):
-            require(i == len(xs) - 1 and x.iffalse is not None, x)
+            if x.iffalse is None:
+                ret, = x.iftrue.block_items
+                require(isinstance(ret, c.Return), x)
+                val = action(ret.expr)
+                if val == "pure nul":
+                    val = "return nul"
+                else:
+                    require(val == "failure", x)
+                    val = "return ← failure"
+                lines.append(indent + f"if {comparison(x.cond)} then {val}")
+                continue
+            require(i == len(xs) - 1, x)
             lines.append(indent + "if " + comparison(x.cond) + " then")
             lines.append(statements(x.iftrue.block_items, indent + "  "))
             lines.append(indent + "else")
@@ -156,6 +186,129 @@ def statements(xs, indent="  ", pointers=False):
     return "\n".join(lines)
 
 
+def expect(nodes, expected):
+    """Match the entire control skeleton before specializing a loop."""
+    for node, code in zip(nodes, expected, strict=True):
+        require(re.sub(r"\s+", "", C(node)) == re.sub(r"\s+", "", code), node)
+
+
+def counted(name, signature, body):
+    """Lower a cat guard and a decreasing c3_w counter to Nat recursion.
+    A post-decrement at zero in scag is dead on loop exit.
+    """
+    early = name in ("u3qb_slag", "u3qb_scag")
+    guard, = body
+    start = ""
+    if early:
+        expect([guard.cond, guard.iftrue], ["u3_nul == b", "{return u3_nul;}"])
+        start = "  if 0 = b.val then return nul\n"
+        guard = guard.iffalse
+    expect([guard.cond, guard.iftrue], ["!_(u3a_is_cat(a))", "{return u3m_bail(c3__fail);}"])
+    start += "  let .atom n 0 := a | failure\n"
+    items = guard.iffalse.block_items
+    fun = name.removeprefix("u3qb_") + "Loop"
+    if name == "u3qb_scag":
+        pro, lit, block, *finish = items
+        count, hed, tel, i, t, loop = block.block_items
+        expect([pro, lit, count, hed, tel, i, t, loop.cond],
+               ["u3_noun pro", "u3_noun *lit = &pro", "c3_w len_w = (c3_w)a",
+                "u3_noun *hed", "u3_noun *tel", "u3_noun i", "u3_noun t = b",
+                "(len_w--) && (u3_nul != t)"])
+        require(isinstance(loop, c.While), loop)
+        return ("def scagFinish (pro : Draft) (lit : Slot) : Op H Ref := do\n"
+                + statements(finish, pointers=True)
+                + "\n\ndef scagLoop : Nat → Ref → Draft → Slot → Op H Ref\n"
+                "  | 0, _, pro, lit => scagFinish R pro lit\n"
+                "  | n+1, t, pro, lit => do\n    if (0 : Noun) ≠ t.val then\n"
+                + statements(loop.stmt.block_items, "      ", pointers=True)
+                + "\n      scagLoop n t pro lit\n    else scagFinish R pro lit\n\n"
+                + signature + start + "  scagLoop R n b (.gap []) .pro")
+    if name == "u3qb_reap":
+        init, count, loop, ret = items
+        expect([init, count, loop.cond, ret], ["u3_noun acc = u3_nul", "c3_w i_w = a",
+                                               "i_w", "return acc;"])
+        require(isinstance(loop, c.While), loop)
+        step, dec = loop.stmt.block_items
+        expect([dec], ["i_w--"])
+        return ("def reapLoop : Nat → Ref → Ref → Op H Ref\n"
+                "  | 0, _, acc => pure acc\n  | n+1, b, acc => do\n"
+                + statements([step], "    ") + "\n    reapLoop n b acc\n\n"
+                + signature + start + "  reapLoop R n b nul")
+    count, loop, *finish = items
+    require(isinstance(loop, c.While), loop)
+    test, step, dec = loop.stmt.block_items
+    expect([count, loop.cond, dec], ["c3_w len_w = a", "len_w", "len_w--"])
+    return (f"def {fun} : Nat → Ref → Op H Ref\n  | 0, b => do\n"
+            + statements(finish, "    ") + "\n  | n+1, b => do\n"
+            + statements([test, step], "    ") + f"\n    {fun} n b\n\n"
+            + signature + start + f"  {fun} R n b")
+
+
+def measure(name, signature, params, body):
+    if name == "u3qb_lent":
+        count, loop, ret = body
+        require(isinstance(loop, c.While), loop)
+        step, inc = loop.stmt.block_items
+        expect([count, inc, ret], ["c3_w len_w = 0", "len_w++", "return u3i_word(len_w);"])
+        return ("def lentLoop : Nat → Ref → Nat → Op H Ref\n"
+                "  | 0, _, _ => failure\n  | fuel+1, a, len_w => do\n"
+                f"    if {comparison(loop.cond)} then\n"
+                + statements([step], "      ") +
+                "\n      lentLoop fuel a ((len_w + 1) % R.wordMod)\n"
+                "    else R.u3i_word len_w\n\n" + signature + "  lentLoop R fuel a 0")
+    if name == "_wyt_in":
+        require(C(params.type.type) == "c3_w", params)
+        test, = body
+        expect([test.iftrue, *test.iffalse.block_items],
+               ["{return 0;}", "u3_noun l_a", "u3_noun r_a",
+                "u3x_trel(a, 0, &l_a, &r_a)", "return (1 + _wyt_in(l_a)) + _wyt_in(r_a);"])
+        # Both recursive calls only read. The proof shows they preserve s.
+        return ("def _wyt_in : Nat → Ref → Op H Nat\n"
+                "  | 0, _ => failure\n  | fuel+1, a => do\n"
+                f"    if {comparison(test.cond)} then pure 0 else\n"
+                "      let (_, l_a, r_a) ← u3x_trel R a\n"
+                "      pure ((1 + (← _wyt_in fuel l_a) + (← _wyt_in fuel r_a)) % R.wordMod)")
+    expect(body, ["return u3i_word(_wyt_in(a));"])
+    return signature + "  R.u3i_word (← _wyt_in R fuel a)"
+
+
+def zing(signature, body):
+    """The two inner loops have different effects. Only the first builds
+    cells. The last list is checked and retained as a single suffix.
+    """
+    pro, lit, test, ret = body
+    init_i, init_t, first, outer, block, last = test.iffalse.block_items
+    hed, tel, elem, row, inner, step = outer.stmt.block_items
+    check, walk = block.block_items
+    expect([pro, lit, init_i, init_t, hed, tel, elem, row, check, ret],
+           ["u3_noun pro", "u3_noun *lit = &pro", "u3_noun i", "u3_noun t = a",
+            "u3_noun *hed", "u3_noun *tel", "u3_noun i_i", "u3_noun t_i = i",
+            "u3_noun t_i = i", "return pro;"])
+    require(all(isinstance(x, c.While) for x in [outer, inner, walk]), outer)
+    return ("def zingCopy : Nat → Ref → Draft → Slot → Op H (Draft × Slot)\n"
+            "  | 0, _, _, _ => failure\n  | fuel+1, t_i, pro, lit => do\n"
+            f"    if {comparison(inner.cond)} then\n"
+            + statements(inner.stmt.block_items, "      ", pointers=True)
+            + "\n      zingCopy fuel t_i pro lit\n    else pure (pro, lit)\n\n"
+            "def zingCheck : Nat → Ref → Op H Unit\n"
+            "  | 0, _ => failure\n  | fuel+1, t_i => do\n"
+            f"    if {comparison(walk.cond)} then\n"
+            + statements(walk.stmt.block_items, "      ")
+            + "\n      zingCheck fuel t_i\n    else pure ()\n\n"
+            "def zingLoop (width : Nat) : Nat → Ref → Ref → Draft → Slot → Op H Ref\n"
+            "  | 0, _, _, _, _ => failure\n  | fuel+1, i, t, pro, lit => do\n"
+            f"    if {comparison(outer.cond)} then\n"
+            "      let (pro, lit) ← zingCopy R width i pro lit\n"
+            + statements([step], "      ")
+            + "\n      zingLoop width fuel i t pro lit\n    else\n      zingCheck R width i\n"
+            + statements([last, ret], "      ", pointers=True)
+            + "\n\n" + signature + "  let pro := Draft.gap []\n  let lit := Slot.pro\n"
+            f"  if {comparison(test.cond)} then\n"
+            + statements([*test.iftrue.block_items, ret], "    ", pointers=True) + "\n  else\n"
+            + statements([init_t, first], "    ")
+            + "\n    zingLoop R fuel fuel i t pro lit")
+
+
 def lower(fn):
     name = fn.decl.name
     args = fn.decl.type.args.params
@@ -165,13 +318,28 @@ def lower(fn):
     if name == "_cqc_dor_atom":
         require(params == "a b" and [C(x) for x in body] == ["return u3r_comp(a, b);"], fn)
         return "-- _cqc_dor_atom inlined into u3r_rift (Jets/API.lean)."
-    require(C(fn.decl.type.type) == "u3_noun", fn)
+    if name != "_wyt_in":
+        require(C(fn.decl.type.type) == "u3_noun", fn)
     if name == "_tap_in":
         return (f"def {name} (R : Runtime H) : Nat → Ref → Ref → Op H Ref\n"
                 f"  | 0, _, _ => failure\n  | fuel+1, {params.replace(' ', ', ')} => do\n"
                 + statements(body, "    "))
     fuel = "(fuel : Nat) " if name in FUEL else ""
     signature = f"def {name} {fuel}({params} : Ref) : Op H Ref := do\n"
+    if name in ("u3qb_lent", "_wyt_in", "u3qdi_wyt"):
+        require(params == "a", fn)
+        return measure(name, signature, fn.decl, body)
+    if name in ("u3qb_reap", "u3qb_slag", "u3qb_snag", "u3qb_scag"):
+        require(params == "a b", fn)
+        return counted(name, signature, body)
+    if name == "u3wb_need":
+        decl, check = body
+        expect([decl, check.cond, check.iftrue], ["u3_noun a",
+               "u3_none == (a = u3r_at(u3x_sam, cor))", "{return u3m_bail(c3__exit);}"])
+        return signature + "  let a ← sample R cor\n" + statements(check.iffalse.block_items)
+    if name == "u3qb_zing":
+        require(params == "a", fn)
+        return zing(signature, body)
     if name == "u3qb_weld":
         # The loop carries the input tail, source of the suffix, current
         # writable pointer, and the partially initialized object behind pro.
@@ -207,7 +375,7 @@ def helper_digest():
     """Flag edits to hand-modeled helpers so they get a fresh review."""
     noun = HERE.parent / "pkg" / "noun"
     header = (noun / "xtract.h").read_text()
-    for name, axis in [("u3x_sam", 6), ("u3x_sam_2", 12), ("u3x_sam_3", 13), ("u3x_con_sam", 30)]:
+    for name, axis in [("u3x_sam", 6), ("u3x_sam_2", 12), ("u3x_sam_3", 13), ("u3x_con_sam", 30), ("u3x_con_2", 14)]:
         if not re.search(rf"#\s*define\s+{name}\s+\(c3_w\){axis}\b", header):
             raise ValueError(f"review axis {name} in xtract.h")
     helpers = {
@@ -240,7 +408,8 @@ def lift():
                       r"u3x_mean2(\1, \2, \3, \4, \5);", text)
         text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\}\);",
                       r"u3x_mean1(\1, \2, \3);", text)
-        types = "typedef int u3_noun, u3_atom, c3_i;\n"
+        text = re.sub(r'STATIC_ASSERT\(\s*\(c3_w_max > u3a_cells\),\s*"\w+ precision"\s*\);', "", text)
+        types = "typedef int u3_noun, u3_atom, c3_i, c3_w;\n"
         ast = c_parser.CParser().parse(types + text, str(source))
         funcs = {x.decl.name: x for x in ast.ext if isinstance(x, c.FuncDef)}
         chunks.append("-- pkg/noun/jets/" + path + ".c")

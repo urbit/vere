@@ -4,7 +4,7 @@ namespace Jets.C
 
 variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref} {a b : Ref}
 
-private theorem consume (M : Laws R) {op : Op H Ref} {out : Noun}
+theorem consume (M : Laws R) {op : Op H Ref} {out : Noun}
     (q : Returns R s op out (a :: rs)) :
     Returns R s (do let r ← op; R.u3z a; pure r) out rs := by
   obtain ⟨r, t, run, value, post⟩ := q
@@ -13,7 +13,7 @@ private theorem consume (M : Laws R) {op : Op H Ref} {out : Noun}
 
 variable {m n i j : Nat}
 
-private theorem compare_atoms (M : Laws R) (own : Own R s rs)
+theorem compare_atoms (M : Laws R) (own : Own R s rs)
     (ha : Live rs (.atom m i)) (hb : Live rs (.atom n j)) :
     (u3r_comp R (.atom m i) (.atom n j)).run s = some (comp m n, s) := by
   simp [u3r_comp, StateT.run_bind, M.read own ha, M.read own hb]
@@ -116,7 +116,7 @@ theorem dor (M : Laws R) (own : Own R s rs) (ha : Live rs a) (hb : Live rs b) :
 
 /-- An owned accumulator b and a borrowed element a. The tail computation
     must work even with the extra outstanding credit if u3k goes first. -/
-private theorem prepend (M : Laws R) {y : Op H Ref} {out : Noun}
+theorem prepend (M : Laws R) {y : Op H Ref} {out : Noun}
     (own : Own R s (b :: rs)) (ha : Live rs a)
     (tail : Returns R s y out rs)
     (framed : ∀ {t}, Own R t (b :: a :: rs) → Returns R t y out (a :: rs)) :
@@ -183,7 +183,7 @@ def height : Tree → Nat
   | .empty => 0
   | .node _ l r => 1 + max (height l) (height r)
 
-private theorem read_trel (M : Laws R) {l r : Ref} (own : Own R s rs)
+theorem read_trel (M : Laws R) {l r : Ref} (own : Own R s rs)
     (ha : Live rs (.cell i a (.cell j l r))) :
     (u3x_trel R (.cell i a (.cell j l r))).run s = some ((a, l, r), s) := by
   simp [u3x_trel, StateT.run_bind, read_cell M own ha, read_cell M own ha.tail]

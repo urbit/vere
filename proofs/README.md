@@ -19,6 +19,16 @@ of the formulas and the runtime contracts are trust boundaries.
 | B | [weld](../pkg/noun/jets/b/weld.c) | A proper left list and any suffix | Fill both fields of each deferred cell once, sharing heads and the original suffix |
 | C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
+| A | [lte, gte, gth, max](Jets/Comparisons.lean) | Two atoms | Follow calls through the compiled comparison arms and handle ties and aliases |
+| B | [need](Jets/Sequence.lean) | Cell or null | Retain the payload or show that neither side returns a value |
+| B | [reap, slag, snag](Jets/Sequence.lean) | Direct count and any noun for reap, proper list for slag and snag | Repeated retention, sharing the dropped suffix, and in-range lookup |
+| B | [scag, zing](Jets/Prefixes.lean) | Direct count and list for scag, list of lists for zing | Close a partial prefix with null or an entire shared final row |
+| B, D | [lent, wyt:in, wyt:by](Jets/Measure.lean) | List or tree with count fitting a word | Rule out wraparound before boxing the count |
+
+These are 18 distinct implementations. The two `wyt` names are aliases
+in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
+of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
+a proof of the compiled `add` gate. It contributes no C jet to the count.
 
 ## Reproduce
 
@@ -140,10 +150,35 @@ duplicate writes and missing ownership. The native
 identity and reference counts across releases. Run it from the repository
 root with `zig build jets-test` or `zig build -Dmem-dbg=true jets-test`.
 
+## More list and tree operations
+
+[SequenceNock.lean](Jets/SequenceNock.lean) proves the compiled list
+loops using the same `dec` as the comparisons. `snag` requires a valid
+index for a successful return. For every index past the end, Lean shows
+the C model bails and Nock has no successful evaluation. The failure
+model erases bail codes. A direct atom has address zero. For an indirect
+count the four count-based C routines bail on nonempty inputs even
+when Hoon can compute an answer. The source checks for an empty list
+first in `scag` and `slag`. These restrictions matter for equivalence.
+
+[Prefixes.lean](Jets/Prefixes.lean) proves that `scag` and `zing` restore
+the initial reservation list. Each copied row of `zing` extends a draft
+whose value is specified for every possible suffix. The last row is
+traversed to check its shape, retained once and attached whole. One
+plus the outer length plus the flattened length suffices for every loop.
+
+`WordLaws` assumes `u3i_word` returns an owned atom of the given value.
+The model uses modular unsigned arithmetic with modulus `R.wordMod`
+(2^32 in the example ledger, 2^64 for VERE64). The tree bound counts
+node visits, including repeated visits to shared subtrees. An allocator
+bound on distinct physical cells alone would be insufficient for an
+arbitrary shared tree. The proofs quantify over all shapes satisfying
+the stated count bound.
+
 ## Limits and lessons
 
 The C front end covers a small subset. It strips includes, recognizes
-specific macro calls and handles the pointer assignments in `weld`
+specific macro calls and handles pointer assignments in `weld`, `scag` and `zing`
 through the draft protocol above.
 It does not verify preprocessing, C undefined behavior, the compiler or
 the linked binary. [API.lean](Jets/API.lean) models projections, the

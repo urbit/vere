@@ -50,6 +50,12 @@ def runtime (order : State → Bool) : Runtime State where
     let u ← remove b t
     let c := Ref.cell (fresh s) a b
     pure (c, add c { u with next := fresh s + 1 })
+  wordMod := 2^32
+  u3i_word n := fun s =>
+    if n < 2^31 then some (.atom n 0, s)
+    else
+      let a := Ref.atom n (fresh s)
+      some (a, add a {s with next := fresh s + 1})
   wed a b := fun s =>
     if accessible s a && accessible s b && decide (a.val = b.val) then some ((),s) else none
   pending := State.pending
@@ -128,6 +134,14 @@ private theorem remove_pending {t : State} (h : remove a s = some t) :
     rfl
   · cases h
     rfl
+
+theorem wordLaws (order : State → Bool) : WordLaws (runtime order) where
+  toLaws := laws order
+  word {s rs n} h _ := by
+    by_cases e : n < 2^31
+    · exact ⟨0, s, by simp [runtime, StateT.run, e], h⟩
+    · refine ⟨fresh s, _, ?_, credit (s := {s with next := fresh s + 1}) ⟨trivial, h.2⟩ _⟩
+      simp [runtime, StateT.run, e]
 
 theorem deferredLaws (order : State → Bool) : DeferredLaws (runtime order) where
   toLaws := laws order
