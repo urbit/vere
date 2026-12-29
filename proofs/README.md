@@ -1,7 +1,7 @@
 # Jet equivalence in Lean 4
 
-Lean checks **54 distinct C implementations** against their compiled
-Nock formulas. The 43 first-order jets use the runtime and representation
+Lean checks **60 distinct C implementations** against their compiled
+Nock formulas. The 49 first-order jets use the runtime and representation
 assumptions below. The eleven higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
@@ -13,9 +13,10 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
-Ten jets also have [direct C source checks](#direct-c-source-checks)
-covering 28 functions. These strengthen existing proofs and do not
-increase the jet count.
+**34 jets** also have [direct C source checks](#direct-c-source-checks).
+They cover all 12 layer A and all 21 layer B jet files, plus `cap` in
+layer C. The arithmetic checks include `divide.h` and `limbs.h`.
+These 34 are included in the total above.
 
 This is a source-level experiment. Lean checks a translation of selected C
 functions against concrete Nock formulas. The C translation, the extraction
@@ -23,10 +24,21 @@ of the formulas and the runtime contracts are trust boundaries.
 
 | Layer | Jet | Input domain | Main proof obligation |
 | --- | --- | --- | --- |
+| A | [add, sub, dec](Jets/CarrySource.lean) | Canonical atoms, representable sizes, no underflow | Carry and borrow propagation, suffix copies and exact result ownership |
+| A | [mul](Jets/MulSource.lean) | Canonical atoms and sufficient space | Tagged fast path, operand order, high carry and scratch lifetime |
+| A | [div, mod](Jets/DivSource.lean) | Canonical atoms, positive divisor and sufficient space | Compare word buffers, retain a small dividend or finalize the requested result and release unused storage |
 | A | [lth](../pkg/noun/jets/a/lth.c) | Two atoms | Compare words against a Nock loop that repeatedly decrements both atoms |
 | A | [min](../pkg/noun/jets/a/min.c) | Two atoms | Keep the selected operand alive when releasing both inputs, including aliases |
 | A | [lte, gte, gth, max](Jets/Comparisons.lean) | Two atoms | Follow calls through the compiled comparison arms and handle ties and aliases |
-| B | [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
+| B | add, sub, dec | Worker, core and consuming wrappers | [CarrySource](Jets/CarrySource.lean) |
+| mul | Worker, core and consuming wrappers | [MulSource](Jets/MulSource.lean) |
+| div, mod | Shared helper, workers, core and consuming wrappers | [DivSource](Jets/DivSource.lean) |
+| need, lent, reap, slag, snag | Workers and core wrappers, plus consuming lent | [CountedSource](Jets/CountedSource.lean) |
+| scag, zing, find | Workers and core wrappers | [NestedSource](Jets/NestedSource.lean) |
+| levy, lien, roll, reel | Workers and core wrappers | [GateSource](Jets/GateSource.lean) |
+| turn, skim, skip, murn | Workers and core wrappers | [CollectSource](Jets/CollectSource.lean) |
+| skid, spin | Borrowing skid and consuming spin with core wrappers | [StateSource](Jets/StateSource.lean) |
+| [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
 | B | [weld](../pkg/noun/jets/b/weld.c) | A proper left list and any suffix | Fill both fields of each deferred cell once, sharing heads and the original suffix |
 | B | [need](Jets/Sequence.lean) | Cell or null | Retain the payload or show that neither side returns a value |
 | B | [reap, slag, snag](Jets/Sequence.lean) | Direct count and any noun for reap, proper list for slag and snag | Repeated retention, sharing the dropped suffix, and in-range lookup |
@@ -47,8 +59,8 @@ of the formulas and the runtime contracts are trust boundaries.
 
 The two `wyt` names are aliases
 in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
-of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
-a proof of the compiled `add` gate. It contributes no C jet to the count.
+of `in` and 54 of `by`. The Nock proof of `wyt` and the C proof of `add` share the same
+evaluation theorem for the compiled addition gate.
 
 Eleven additional implementations have conditional higher-order proofs
 covering [levy and lien](Jets/Scan.lean),
@@ -104,6 +116,14 @@ argument order, both arms of branches, releases, headers and whitespace.
 | --- | --- | --- |
 | [lth](../pkg/noun/jets/a/lth.c), [gte](../pkg/noun/jets/a/gte.c) | Worker and core wrapper | [worker_correct and entry_correct](Jets.lean) |
 | [lte](../pkg/noun/jets/a/lte.c), [gth](../pkg/noun/jets/a/gth.c), [min](../pkg/noun/jets/a/min.c), [max](../pkg/noun/jets/a/max.c) | Worker, core wrapper and consuming wrapper | [Also consuming_correct](Jets.lean) |
+| add, sub, dec | Worker, core and consuming wrappers | [CarrySource](Jets/CarrySource.lean) |
+| mul | Worker, core and consuming wrappers | [MulSource](Jets/MulSource.lean) |
+| div, mod | Shared helper, workers, core and consuming wrappers | [DivSource](Jets/DivSource.lean) |
+| need, lent, reap, slag, snag | Workers and core wrappers, plus consuming lent | [CountedSource](Jets/CountedSource.lean) |
+| scag, zing, find | Workers and core wrappers | [NestedSource](Jets/NestedSource.lean) |
+| levy, lien, roll, reel | Workers and core wrappers | [GateSource](Jets/GateSource.lean) |
+| turn, skim, skip, murn | Workers and core wrappers | [CollectSource](Jets/CollectSource.lean) |
+| skid, spin | Borrowing skid and consuming spin with core wrappers | [StateSource](Jets/StateSource.lean) |
 | [flop](../pkg/noun/jets/b/flop.c) | Worker, core wrapper and consuming wrapper | [flop_correct, flop_entry_correct and flop_owned_correct](Jets.lean) |
 | [weld](../pkg/noun/jets/b/weld.c) | Worker, core wrapper and consuming wrapper | [weld_correct, weld_entry_correct and weld_owned_correct](Jets.lean) |
 | [sort](../pkg/noun/jets/b/sort.c) | Recursive partition, list helper, worker and core wrapper | [sort_correct and sort_entry_correct](Jets/SortSource.lean) |
@@ -139,6 +159,55 @@ offset and bit read to the earlier value model on live, valid cores.
 It uses a bit-length fit hypothesis. The comparison and `cap` proofs
 do not assume the same scope for failing executions.
 
+### Arithmetic and GMP
+
+The public theorems in `Jets.Fragment.Arith` are `add_correct`,
+`sub_correct`, `mul_correct`, `div_correct`, `mod_correct` and
+`dec_correct`. For binary jets, [Verified](Jets/ArithInterface.lean)
+packages the worker, core entry and consuming wrapper. Each conclusion
+uses `Equivalent`, including a unique Nock value and exact root inventory.
+The unary jet has separate entry and ownership theorems. The additional
+`u3qa_inc` helper in `dec.c` has a transfer proof conditional on the
+`u3i_vint` contract. It is excluded from the jet count.
+
+[CarrySyntax](Jets/CarrySyntax.lean), [MulSyntax](Jets/MulSyntax.lean),
+[DivSyntax](Jets/DivSyntax.lean) and [ScratchSyntax](Jets/ScratchSyntax.lean)
+check the source spelling including both architecture branches. These
+are specialized grammars. They fix control flow and expose selected
+operands such as the carry store, free calls and wrapper releases.
+The interpreter uses `lg = 5` for 32-bit words and `lg = 6` for 64-bit
+words. A word view consists of a number and a remaining length, with
+the lowest word at index zero. Slabs and read-only inputs are separate
+typed views. Minting is the runtime's consuming atom constructor.
+
+* [Ripple](Jets/Ripple.lean) verifies carry and borrow across both
+  word sizes, including the early suffix copy. `room_ok` establishes
+  capacity for the sum from the bit count used in `add.c`. The model
+  gives the intrinsic and portable implementations the same unsigned
+  digit semantics.
+* [SingleWord](Jets/SingleWord.lean) proves the 32-bit multiplication
+  and division loops, including the bounds on their double-width
+  temporaries. The remainder-only loop discards the ghost quotient.
+* [Limbs](Jets/Limbs.lean) specifies **GMP as an assumption**. A caller
+  supplies `GmpLaws g` for the five mpn calls. The proof establishes
+  length, operand order and normalization requirements before using
+  these laws. `mpn_mul_1` returns a separate carry. The interpreter
+  requires the extra store before minting. [ArithChecks](Jets/ArithChecks.lean)
+  uses an executable test double.
+* [GmpMemory](Jets/GmpMemory.lean) verifies the packed scratch offsets,
+  alignment allowance and odd-word padding. [Divide](Jets/Divide.lean)
+  proves the high-to-low comparison, the lengths of both output views
+  and the 32-bit conversion bounds. On the 64-bit multi-limb path the
+  interpreter fails if the unused slab is left allocated.
+
+The proofs assume valid canonical handles, representable lengths and
+successful runtime operations. `Fits` is a conservative sufficient
+size bound for multiplication and division. Addition uses a bit-length
+bound. The division and subtraction theorems cover positive divisors
+and nonnegative differences, and decrement requires a positive atom.
+Allocation failures, physical addresses, compiler intrinsics and the
+GMP implementation are outside these source-level results.
+
 ### Interpreting the list loops
 
 [ListLoop.lean](Jets/ListLoop.lean) evaluates the loop guard, runs the
@@ -170,6 +239,17 @@ the runtime laws for valid inputs. Each `weld` theorem also returns
 `Welded`, which records exact sharing and pending reservations. The
 pointer model is specific to the deferred cell protocol. General C
 pointer arithmetic, casts and memory layout remain outside its scope.
+
+The remaining list proofs live in `Jets.Fragment.Lists`. For example,
+`skim_eq` proves equality of the direct and lifted state transformers
+for every runtime, gate operation and fuel value. `skim_correct` combines
+the checked spelling with the Nock and ownership theorem, and
+`skim_entry_correct` covers the core wrapper. The syntax fixes each
+loop shape and exposes selected choices such as tail versus head,
+retains, predicate polarity, and release operations. In `spin` the
+three gains run in any order admitted by the wrapper contract.
+The tests in [Checks.lean](Checks.lean) include a missing gate release
+that preserves the boolean result but changes the final inventory.
 
 ### Interpreting sort
 
@@ -203,16 +283,15 @@ language rules for `restrict`.
 
 ### Reproducing the source checks
 
-Run `lake build` from this directory. Lake tracks the layer A directory,
-`flop.c`, `weld.c`, `sort.c` and `cap.c` as build inputs. Run `./test-source.sh`
-for five negative tests in a temporary copy. Removing a retain from
-`min.c` or `flop.c`, changing `lit = tel` to `lit = hed` in `weld.c`,
-or using `lef_w` for the right-hand copy length in `sort.c`
-must break the source equality on incremental rebuild. Removing the
-retain from the generated Lean worker alone must break the interpreter
-equivalence. [FragmentChecks.lean](Jets/FragmentChecks.lean) also runs
-faulty syntax trees to check that the interpreter rejects missing field
-writes, stale pointers and uses of out-of-scope locals.
+Run `lake build` from this directory. Lake tracks both layer A and B
+directories and `cap.c`. Run `./test-source.sh` for nine negative tests
+in a temporary copy. They mutate retains in `min` and `flop`, the tail
+cursor in `weld`, the copy length in `sort`, the result release in
+`spin`, the allocation size in `add`, the high-limb store in `mul`
+and an unused slab release in `divide.h`. A separate mutation of the
+generated Lean comparison worker must break interpreter equivalence.
+[FragmentChecks.lean](Jets/FragmentChecks.lean) also exercises missing
+field writes, stale pointers and uses of out-of-scope locals.
 
 ### What remains trusted
 
