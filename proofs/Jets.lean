@@ -1,3 +1,4 @@
+import Jets.SqrtSource
 import Jets.AorSource
 import Jets.HewSource
 import Jets.RigSource
