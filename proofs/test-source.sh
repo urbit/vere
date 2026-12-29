@@ -30,7 +30,8 @@ echo "Lean rejected the modified min.c"
 
 # Restore the source, then inject a translation error only in the old lift.
 cp "$tmp/original.c" ../pkg/noun/jets/a/min.c
-lake build Jets.Refinement Jets.CapSource
+lake build Jets.Refinement Jets.CapSource Jets.FlopSource Jets.WeldSource
+cp Jets/Lifted.lean "$tmp/original.lean"
 python3 - <<'PY'
 from pathlib import Path
 f = Path("Jets/Lifted.lean")
@@ -45,3 +46,23 @@ if lake build Jets.Refinement > "$tmp/log" 2>&1; then
 fi
 grep -q 'error: Jets/Refinement.lean:.*unsolved goals' "$tmp/log" || { cat "$tmp/log"; exit 1; }
 echo "Lean rejected the modified worker translation"
+
+# Force both source equations to be rechecked after a successful build.
+cp "$tmp/original.lean" Jets/Lifted.lean
+python3 - <<'PY'
+from pathlib import Path
+for name, old, new in (("flop", "u3nc(u3k(i), b)", "u3nc(i, b)"),
+                       ("weld", "lit  = tel;", "lit  = hed;")):
+    f = Path("../pkg/noun/jets/b") / (name + ".c")
+    src = f.read_text()
+    assert src.count(old) == 1
+    f.write_text(src.replace(old, new))
+PY
+for module in FlopSource WeldSource; do
+  if lake build "Jets.$module" > "$tmp/log" 2>&1; then
+    echo "unexpected success for modified $module" >&2
+    exit 1
+  fi
+  grep -q "error: Jets/$module.lean:.*rfl" "$tmp/log" || { cat "$tmp/log"; exit 1; }
+  echo "Lean rejected the modified C source for $module"
+done

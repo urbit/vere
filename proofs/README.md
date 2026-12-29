@@ -13,8 +13,8 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
-Seven jets also have [direct C source checks](#direct-c-source-checks)
-covering 18 functions. These strengthen existing proofs and do not
+Nine jets also have [direct C source checks](#direct-c-source-checks)
+covering 24 functions. These strengthen existing proofs and do not
 increase the jet count.
 
 This is a source-level experiment. Lean checks a translation of selected C
@@ -104,6 +104,8 @@ argument order, both arms of branches, releases, headers and whitespace.
 | --- | --- | --- |
 | [lth](../pkg/noun/jets/a/lth.c), [gte](../pkg/noun/jets/a/gte.c) | Worker and core wrapper | [worker_correct and entry_correct](Jets.lean) |
 | [lte](../pkg/noun/jets/a/lte.c), [gth](../pkg/noun/jets/a/gth.c), [min](../pkg/noun/jets/a/min.c), [max](../pkg/noun/jets/a/max.c) | Worker, core wrapper and consuming wrapper | [Also consuming_correct](Jets.lean) |
+| [flop](../pkg/noun/jets/b/flop.c) | Worker, core wrapper and consuming wrapper | [flop_correct, flop_entry_correct and flop_owned_correct](Jets.lean) |
+| [weld](../pkg/noun/jets/b/weld.c) | Worker, core wrapper and consuming wrapper | [weld_correct, weld_entry_correct and weld_owned_correct](Jets.lean) |
 | [cap](../pkg/noun/jets/c/cap.c) | Worker and core wrapper | [cap_correct](Jets/CapSource.lean) |
 
 Start with [CompareSource.lean](Jets/CompareSource.lean). For `min`,
@@ -136,15 +138,49 @@ offset and bit read to the earlier value model on live, valid cores.
 It uses a bit-length fit hypothesis. The comparison and `cap` proofs
 do not assume the same scope for failing executions.
 
+### Interpreting the list loops
+
+[ListLoop.lean](Jets/ListLoop.lean) evaluates the loop guard, runs the
+body in source order and passes the updated locals to the next iteration.
+For `u3x_cell(t, &i, &t)` the original value of `t` must be read before
+writing either output. Fuel counts guard evaluations. A list of length
+`n` takes `n+1`, including the final false guard. The two loop refinement
+theorems quantify over every fuel value, including insufficient fuel.
+
+[FlopSource.lean](Jets/FlopSource.lean) proves that the live loop locals
+are the remaining input `t` and the owned accumulator `b`. The old value
+of `i` is irrelevant because the next iteration writes it first. The
+expression interpreter uses `consM` for both C argument orders. The
+consuming wrapper saves the result before releasing the input.
+
+[WeldSource.lean](Jets/WeldSource.lean) uses the same loop interpreter
+with a [pointer store](Jets/Pointer.lean). The worker begins with `lit`
+pointing to the uninitialized `pro`. At each guard, the draft has one
+gap and `lit` points exactly to it. A reservation writes two symbolic
+addresses to `hed` and `tel`, then the assignment links the still-blank
+cell into that gap. The head store checks its address. Copying `tel`
+to `lit` preserves the field address after the inner block ends. The
+last store can therefore close the draft without access to either
+inner pointer variable. See [the sharing invariant](#how-weld-fills-a-cell).
+
+For both jets the direct interpreter agrees with the existing lift on
+all runtime states from function entry. The source theorems then apply
+the runtime laws for valid inputs. Each `weld` theorem also returns
+`Welded`, which records exact sharing and pending reservations. The
+pointer model is specific to the deferred cell protocol. General C
+pointer arithmetic, casts and memory layout remain outside its scope.
+
 ### Reproducing the source checks
 
-Run `lake build` from this directory. Lake tracks the layer A directory
-and `cap.c` as build inputs. Run `./test-source.sh` for two negative
-tests in a temporary copy. The first removes a retain from `min.c`
-and checks that an incremental build fails at the source equality.
-The second removes it from the generated Lean worker alone and checks
-that the interpreter equivalence fails. [FragmentChecks.lean](Jets/FragmentChecks.lean)
-also exercises short circuiting, aliasing and double release.
+Run `lake build` from this directory. Lake tracks the layer A directory,
+`flop.c`, `weld.c` and `cap.c` as build inputs. Run `./test-source.sh`
+for four negative tests in a temporary copy. Removing a retain from
+`min.c` or `flop.c`, or changing `lit = tel` to `lit = hed` in `weld.c`,
+must break the source equality on incremental rebuild. Removing the
+retain from the generated Lean worker alone must break the interpreter
+equivalence. [FragmentChecks.lean](Jets/FragmentChecks.lean) also runs
+faulty syntax trees to check that the interpreter rejects missing field
+writes, stale pointers and uses of out-of-scope locals.
 
 ### What remains trusted
 
