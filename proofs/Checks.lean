@@ -1,3 +1,4 @@
+import Jets.FragmentChecks
 import Jets
 import Jets.Ledger
 import Lean.Elab.Command
