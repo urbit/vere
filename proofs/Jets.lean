@@ -1,3 +1,4 @@
+import Jets.Slices
 import Jets.Axes
 import Jets.Sort
 import Jets.Find

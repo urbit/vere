@@ -43,7 +43,11 @@ ARMS = {
     "core": "-:core",
     "cons": "-:cons",
     **{("low" if arm == "end" else arm): "-:" + arm for arm in
-       ("mul", "sub", "dvr", "div", "mod", "bex", "rsh", "lsh", "end", "met", "xeb", "cap", "mas", "peg")},
+       ("mul", "sub", "dvr", "div", "mod", "bex", "rsh", "lsh", "end", "met", "xeb", "cap", "mas", "peg",
+        "cat", "cut", "can", "rap")},
+    "mkLsh": ".*(+7:cat [0 663])",
+    "mkLow": ".*(+7:cut [0 10.711])",
+    "mkCat": ".*(+7:rap [0 166])",
     "mkMul": ".*(+15:bex [0 8])",
     "mkSub": ".*(+7:dvr [0 79])",
     "mkDvr": ".*(+7:div [0 298])",
@@ -68,6 +72,19 @@ ARMS = {
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
+    ".*(+7:can [0 663])": "mkLsh",
+    ".*(+7:can [0 10.711])": "mkLow",
+    ".*(+7:cat [0 10.710])": "mkMet",
+    ".*(+7:cut [0 21.438])": "mkRsh",
+    ".*(+7:mul [0 36])": "mkAdd",
+    ".*(+7:dvr [0 2.399])": "mkLth",
+    ".*(+7:mod [0 298])": "mkDvr",
+    ".*(+7:peg [0 8])": "mkMul",
+    ".*(+7:peg [0 1.198])": "mkDiv",
+    ".*(+7:peg [0 157])": "mkMod",
+    ".*(+7:mas [0 1.198])": "mkDiv",
+    **{f".*(+15:{arm} [0 36])": "mkAdd" for arm in ("can", "cat")},
+    **{f".*(+7:{arm} [0 2.676])": "mkBex" for arm in ("lsh", "end")},
     ".*(+7:spin [0 1.564.411])": "mkHomo",
     ".*(+7:turn [0 1.564.411])": "mkHomo",
     ".*(+7:murn [0 1.564.411])": "mkHomo",
