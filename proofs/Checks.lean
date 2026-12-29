@@ -9,7 +9,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.weld_correct, ``Fragment.weld_entry_correct, ``Fragment.weld_owned_correct,
+  for name in [``Fragment.Workspace.memcpy_safe, ``Fragment.Workspace.restore_eq,
+               ``Fragment.Workspace.scope_eq, ``Fragment.weld_correct, ``Fragment.weld_entry_correct, ``Fragment.weld_owned_correct,
                ``Fragment.weld_loop_eq, ``Fragment.exact_weld,
                ``Fragment.flop_correct, ``Fragment.flop_entry_correct, ``Fragment.flop_owned_correct,
                ``Fragment.flop_loop_eq, ``Fragment.exact_flop,
@@ -318,6 +319,16 @@ example : (Raw.free 0).run none = none := by rfl
 example : Raw.memcpy 9 1 0 0 2 [x,x] [x,x] = none := by rfl
 example : Raw.memcpy 9 3 0 0 2 [x,x] [x] = none := by rfl
 example : Raw.memcpy 9 6 0 1 2 [x,x] [x,x] = none := by rfl
+section
+open Fragment.Workspace
+example : memcpy 8 3 3 0 0 7 [x] [x] = none := by rfl
+example : memcpy 8 3 1 0 0 16 [x,x] [x,x] = none := by rfl
+example : memcpy 8 3 6 2 1 0 [x] [] = some [x] := by rfl
+example : (scope {layout with release := none} ⟨8,49⟩ 2 pure).run () = none := by rfl
+example : (scope {layout with release := some .lef} ⟨8,49⟩ 2 pure).run () = none := by rfl
+example : (scope {layout with rightBase := .arr} ⟨8,49⟩ 2 pure).run () = none := by rfl
+end
+
 example : Raw.copyBack 3 1 [x,nul] x [nul] [] = some [nul,x] := by rfl
 
 -- A comparator that puts every element before the pivot. No order laws
