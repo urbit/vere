@@ -1,4 +1,4 @@
-import Jets.CompareSource
+import Jets.Refinement
 import Jets.Leading
 import Jets.Logic
 import Jets.Assembly
@@ -170,3 +170,78 @@ theorem tap {tree : Tree} {bat : Noun}
       read_cell M own live.tail, read_cell M own live.tail.tail, read_cell M own live.tail.tail.tail]
 
 end Jets.Entry
+
+namespace Jets.Fragment
+
+def Arm.battery : Arm → Noun
+  | .lth => Battery.lth
+  | .lte => Battery.lte
+  | .gte => Battery.gte
+  | .gth => Battery.gth
+  | .min => Battery.min
+  | .max => Battery.max
+
+def Arm.context : Arm → Noun → Prop
+  | .lth => Nock.HasDec
+  | .lte | .gte | .min => Nock.HasLth
+  | .gth => Nock.HasLte
+  | .max => Nock.HasGth
+
+variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref}
+  {cor : Ref} {ctx : Noun} {m n i j : Nat} (M : Laws R) (arm : Arm)
+include M
+
+/-- The same syntax tree must account for every byte of the translation
+    unit and compute the unique Nock result with the original frame. -/
+theorem entry_correct (own : Own R s rs) (live : Live rs cor)
+    (input : cor.val = arm.battery ◃ (.atom m ◃ .atom n) ◃ ctx) (h : arm.context ctx) :
+    render arm arm.unit = arm.source ∧
+    Equivalent R s (entry R arm.unit cor) rs cor.val arm.battery := by
+  refine ⟨exact_source arm, ?_⟩
+  rw [entry_eq]
+  cases arm with
+  | lth => exact Entry.lth M own live input h
+  | lte => exact Entry.lte M own live input h
+  | gte => exact Entry.gte M own live input h
+  | gth => exact Entry.gth M own live input h
+  | min => exact Entry.min M own live input h
+  | max => exact Entry.max M own live input h
+
+theorem worker_correct (own : Own R s rs) (ha : Live rs (.atom m i)) (hb : Live rs (.atom n j))
+    (h : arm.context ctx) :
+    render arm arm.unit = arm.source ∧
+    Equivalent R s (borrow R arm.unit (.atom m i) (.atom n j)) rs
+      (arm.battery ◃ (.atom m ◃ .atom n) ◃ ctx) arm.battery := by
+  refine ⟨exact_source arm, ?_⟩
+  rw [worker_eq]
+  cases arm with
+  | lth => exact Jets.lth M own ha hb h
+  | lte => exact Jets.lte M own ha hb h
+  | gte => exact Jets.gte M own ha hb h
+  | gth => exact Jets.gth M own ha hb h
+  | min => exact Jets.min M own ha hb h
+  | max => exact Jets.max M own ha hb h
+
+theorem consuming_correct (existsK : arm.unit.consuming.isSome)
+    (own : Own R s (.atom m i :: .atom n j :: rs)) (h : arm.context ctx) :
+    render arm arm.unit = arm.source ∧
+    Equivalent R s (consume R arm.unit (.atom m i) (.atom n j)) rs
+      (arm.battery ◃ (.atom m ◃ .atom n) ◃ ctx) arm.battery := by
+  refine ⟨exact_source arm, ?_⟩
+  have eq := consuming_eq R arm
+  cases arm with
+  | lth | gte => cases existsK
+  | lte =>
+    rw [show consume R Arm.lte.unit = C.u3ka_lte R from Option.some.inj eq]
+    exact Jets.lte_owned M own h
+  | gth =>
+    rw [show consume R Arm.gth.unit = C.u3ka_gth R from Option.some.inj eq]
+    exact Jets.gth_owned M own h
+  | min =>
+    rw [show consume R Arm.min.unit = C.u3ka_min R from Option.some.inj eq]
+    exact Jets.min_owned M own h
+  | max =>
+    rw [show consume R Arm.max.unit = C.u3ka_max R from Option.some.inj eq]
+    exact Jets.max_owned M own h
+
+end Jets.Fragment
