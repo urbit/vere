@@ -154,7 +154,8 @@ example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
 
 -- All arithmetic constructor axes can coexist in one pair of contexts.
 private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((0 ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ 0)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
-private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((Battery.mkCut ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
+private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((Battery.mkCut ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ (embed 7 238 Battery.mkDis)))
+example : Nock.slot 1518 (bitCtx ◃ mathCtx) = some Battery.mkDis := rfl
 example : Nock.slot 668 (bitCtx ◃ mathCtx) = some Battery.mkCut := rfl
 private theorem packCtx : Nock.PackCtx bitCtx mathCtx :=
   ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl⟩
@@ -527,5 +528,28 @@ example : (C.clzBody R 32 0 70 (2^80+2^31) nul).run ⟨[],1,[]⟩ =
     some (.atom 38 0, ⟨[],1,[]⟩) := by rfl
 example : (C.clzBody R 32 0 64 (2^80) nul).run ⟨[],1,[]⟩ =
     some (.atom 64 0, ⟨[],1,[]⟩) := by rfl
+
+section
+open Fragment.LayerC
+
+-- Overwrite the zero prefix instead of filling the remaining interval.
+example : (left R R.u3i_word {lshCode with put := ⟨.zero,.len,.zero⟩} 0 1 7 nul).run
+    ⟨[],1,[]⟩ = none := by rfl
+example : ({bitwiseHeaderCode with copy := false} : BitwiseHeaderCode).words
+    .either 5 (2^80) 1 = none := by decide
+example : trailing {ctzCode with inc := false} (2^80) 32 3 0 = none := by decide
+example : population hamCode (2^80+1) 32 3 = 2 := by decide
+
+-- Exponent one aliases a borrowed base. Without a retain the result
+-- has no credit of its own and the consumer cannot release it.
+private def releasePower (u : PowCode) : Op Ledger.State Unit := do
+  R.u3z (← Fragment.LayerC.pow R R.u3i_word (· ^ ·) (2^32) u x (.atom 1 0))
+
+example : (releasePower powCode).run ⟨[single],3,[]⟩ =
+    some ((),⟨[single],3,[]⟩) := by rfl
+example : (releasePower {powCode with retain := false}).run ⟨[single],3,[]⟩ = none := by rfl
+example : mpRun (· ^ ·) 16 powCode 3 16 = none := by decide
+example : mpRun (· ^ ·) 16 powCode 3 5 = some 243 := by decide
+end
 
 end Jets.Checks

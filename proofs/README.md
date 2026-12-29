@@ -1,7 +1,7 @@
 # Jet equivalence in Lean 4
 
-Lean checks **60 distinct C implementations** against their compiled
-Nock formulas. The 49 first-order jets use the runtime and representation
+Lean checks **61 distinct C implementations** against their compiled
+Nock formulas. The 50 first-order jets use the runtime and representation
 assumptions below. The eleven higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
@@ -13,10 +13,10 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
-**34 jets** also have [direct C source checks](#direct-c-source-checks).
-They cover all 12 layer A and all 21 layer B jet files, plus `cap` in
-layer C. The arithmetic checks include `divide.h` and `limbs.h`.
-These 34 are included in the total above.
+**55 jets** also have [direct C source checks](#direct-c-source-checks).
+They cover all 12 layer A files, all 21 layer B files and 22 of 36
+layer C files. Shared headers include `divide.h`, `limbs.h` and `bitwise.h`.
+These 55 are included in the total above.
 
 This is a source-level experiment. Lean checks a translation of selected C
 functions against concrete Nock formulas. The C translation, the extraction
@@ -30,15 +30,7 @@ of the formulas and the runtime contracts are trust boundaries.
 | A | [lth](../pkg/noun/jets/a/lth.c) | Two atoms | Compare words against a Nock loop that repeatedly decrements both atoms |
 | A | [min](../pkg/noun/jets/a/min.c) | Two atoms | Keep the selected operand alive when releasing both inputs, including aliases |
 | A | [lte, gte, gth, max](Jets/Comparisons.lean) | Two atoms | Follow calls through the compiled comparison arms and handle ties and aliases |
-| B | add, sub, dec | Worker, core and consuming wrappers | [CarrySource](Jets/CarrySource.lean) |
-| mul | Worker, core and consuming wrappers | [MulSource](Jets/MulSource.lean) |
-| div, mod | Shared helper, workers, core and consuming wrappers | [DivSource](Jets/DivSource.lean) |
-| need, lent, reap, slag, snag | Workers and core wrappers, plus consuming lent | [CountedSource](Jets/CountedSource.lean) |
-| scag, zing, find | Workers and core wrappers | [NestedSource](Jets/NestedSource.lean) |
-| levy, lien, roll, reel | Workers and core wrappers | [GateSource](Jets/GateSource.lean) |
-| turn, skim, skip, murn | Workers and core wrappers | [CollectSource](Jets/CollectSource.lean) |
-| skid, spin | Borrowing skid and consuming spin with core wrappers | [StateSource](Jets/StateSource.lean) |
-| [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
+| B | [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
 | B | [weld](../pkg/noun/jets/b/weld.c) | A proper left list and any suffix | Fill both fields of each deferred cell once, sharing heads and the original suffix |
 | B | [need](Jets/Sequence.lean) | Cell or null | Retain the payload or show that neither side returns a value |
 | B | [reap, slag, snag](Jets/Sequence.lean) | Direct count and any noun for reap, proper list for slag and snag | Repeated retention, sharing the dropped suffix, and in-range lookup |
@@ -47,6 +39,7 @@ of the formulas and the runtime contracts are trust boundaries.
 | B, D | [lent, wyt:in, wyt:by](Jets/Measure.lean) | List or tree with count fitting a word | Rule out wraparound before boxing the count |
 | C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
 | C | [bex, dvr](Jets/Binary.lean) | Representable exponent or positive divisor | Locate a single set bit or transfer two division products, including a retained remainder |
+| C | [pow](Jets/PowSource.lean) | Atom base and direct exponent fitting unsigned long | Prove exponentiation by squaring, retain the base for exponent one and consume the GMP temporary |
 | C | [met, xeb](Jets/BitSize.lean) | Atom and supported block size for met | Count successive right shifts and box the result |
 | C | [lsh, rsh, end](Jets/Shifts.lean) | Bite and atom | Fill the output slab or reuse a full slice |
 | C | [cap, mas, peg](Jets/Axes.lean) | Axes ≥ 2 for cap and mas, positive axes for peg | Relate bit masks to recursion by halving |
@@ -128,6 +121,13 @@ argument order, both arms of branches, releases, headers and whitespace.
 | [weld](../pkg/noun/jets/b/weld.c) | Worker, core wrapper and consuming wrapper | [weld_correct, weld_entry_correct and weld_owned_correct](Jets.lean) |
 | [sort](../pkg/noun/jets/b/sort.c) | Recursive partition, list helper, worker and core wrapper | [sort_correct and sort_entry_correct](Jets/SortSource.lean) |
 | [cap](../pkg/noun/jets/c/cap.c) | Worker and core wrapper | [cap_correct](Jets/CapSource.lean) |
+| bex, mas, peg, met, xeb, dor | Scalar operations and borrowed sample projections | [ScalarSource](Jets/ScalarSource.lean) |
+| lsh, rsh, end, cat, cut | Slab offsets and sharing, plus consuming shifts | [ChopSource](Jets/ChopSource.lean) |
+| ham, ctz, clz | Word scans and partial high words | [CountSource](Jets/CountSource.lean) |
+| can, rap | Size and write passes across a borrowed list | [PackSource](Jets/PackSource.lean) |
+| dis, con, mix | Shared word loop, suffix copy and consuming con and mix | [LogicSource](Jets/LogicSource.lean) |
+| dvr | Both output pointers in the shared division helper | [DvrSource](Jets/DvrSource.lean) |
+| pow | Fast returns and in-place exponentiation | [PowSource](Jets/PowSource.lean) |
 
 Start with [CompareSource.lean](Jets/CompareSource.lean). For `min`,
 the worker compares two signed values, then retains one operand. The
@@ -283,12 +283,13 @@ language rules for `restrict`.
 
 ### Reproducing the source checks
 
-Run `lake build` from this directory. Lake tracks both layer A and B
-directories and `cap.c`. Run `./test-source.sh` for nine negative tests
+Run `lake build` from this directory. Lake tracks the source directories
+for layers A, B and C. Run `./test-source.sh` for eleven negative tests
 in a temporary copy. They mutate retains in `min` and `flop`, the tail
 cursor in `weld`, the copy length in `sort`, the result release in
-`spin`, the allocation size in `add`, the high-limb store in `mul`
-and an unused slab release in `divide.h`. A separate mutation of the
+`spin`, the allocation size in `add`, the high-limb store in `mul`,
+an unused slab release in `divide.h`, the destination in `lsh` and the
+copy length in `bitwise.h`. A separate mutation of the
 generated Lean comparison worker must break interpreter equivalence.
 [FragmentChecks.lean](Jets/FragmentChecks.lean) also exercises missing
 field writes, stale pointers and uses of out-of-scope locals.
@@ -425,12 +426,15 @@ the stated count bound.
 
 ## Layer C arithmetic and storage
 
-The proofs cover 21 of the 36 C files in [layer C](../pkg/noun/jets/c),
-including the earlier `dor`. The new public theorems are in `Jets.Entry`.
+The proofs cover 22 of the 36 C files in [layer C](../pkg/noun/jets/c).
+See `Jets.Fragment.LayerC` for the new source theorems and
+[CapSource](Jets/CapSource.lean) for `cap`. Most proofs reuse the
+corresponding `Jets.Entry` theorem after proving agreement on live cores.
 Use `Entry.low` for `end` and `Entry.logic` with `.both`, `.either` or
 `.different` for `dis`, `con` or `mix`. Each theorem includes the wrapper
 sample and the caller’s root inventory. The count excludes the consuming
-`u3kc_*` convenience functions.
+`u3kc_*` convenience functions. The remaining files are `aor`, `gor`,
+`hew`, `mor`, `mug`, `muk`, `po`, `rep`, `rev`, `rig`, `rip`, `sew`, `sqt` and `swp`.
 
 [Arithmetic.lean](Jets/Arithmetic.lean) proves the compiled subtraction,
 multiplication, division and remainder formulas. The division invariant
@@ -466,19 +470,33 @@ Three kinds of loops need different memory arguments.
 
 ### Scope of the layer C proofs
 
-These 20 additional jets have handwritten Lean translations.
-The direct source check above also covers `cap`.
-[lift.py](lift.py) fingerprints the complete C files and shared division
-and bitwise headers to flag source changes. Review of the translation
-is still required. The proofs assume canonical atoms, valid samples,
-correct word parameters (32 or 64 bits, with logarithm 5 or 6), and
-successful runtime helpers. In particular, the `u3r_met` summary counts
-occupied blocks, `u3r_chop` copies a zero-extended block slice, and
-word access and slab finalization use their mathematical specifications.
-For `dvr` the limb arithmetic, temporary GMP storage and conversion in
-`_cqa_divide` are summarized. Lean checks the returned pair and ownership
-at that boundary. It does not certify the GMP buffers or every raw access
-inside a runtime helper.
+Each layer C check uses a handwritten, specialized Lean model. For
+example, [ChopSource](Jets/ChopSource.lean) interprets the source offset,
+length and destination of a chop. The same operands determine the
+printed C text. Fixed statements and control flow are built into the
+printer and interpreter. The byte equality catches changes to either
+part of the source. Review is still needed to check that the interpreter
+gives the fixed statements their actual C meaning.
+
+[DvrSource](Jets/DvrSource.lean) runs the shared comparison, retains a
+smaller dividend and constructs a cell from the two live results.
+For a single-word divisor it boxes the remainder with `u3i_word`. For
+long division it checks the 32-bit scratch layout and release or uses
+both 64-bit output slabs. The model assumes GMP arithmetic and represents
+the two local output pointers as distinct slots in a pair.
+
+[PowNock](Jets/PowNock.lean) proves the recursive call halves the
+exponent and that testing the low bit selects the correct product.
+[PowSource](Jets/PowSource.lean) checks initialization, an in-place
+`mpz_pow_ui` with a representable exponent and consumption by `u3i_mp`.
+The GMP operation is a hypothesis. The model tracks whether a local
+owns a value and abstracts away GMP’s internal allocations.
+
+The proofs assume canonical atoms, valid samples, correct word parameters
+(32 or 64 bits, with logarithm 5 or 6) and successful runtime helpers.
+In particular, `u3r_met` counts occupied blocks, `u3r_chop` copies a
+zero-extended block slice, and word access and slab finalization use
+their mathematical specifications.
 
 The results cover successful paths under the size hypotheses in each
 theorem. Block exponents must be supported, counts and allocations must

@@ -29,7 +29,7 @@ echo "Lean rejected the modified min.c"
 # Restore the source, then inject a translation error only in the old lift.
 cp "$tmp/original.c" ../pkg/noun/jets/a/min.c
 lake build Jets.Refinement Jets.CapSource Jets.FlopSource Jets.WeldSource Jets.SortSource Jets.StateSource \
-  Jets.DivSource Jets.MulSource Jets.CarrySource
+  Jets.DivSource Jets.MulSource Jets.CarrySource Jets.ChopSource Jets.LogicSource
 cp Jets/Lifted.lean "$tmp/original.lean"
 python3 - <<'PY'
 from pathlib import Path
@@ -65,8 +65,14 @@ for name, old, new in (("spin", "u3z(res);", ""),
     src = f.read_text()
     assert src.count(old) == 1
     f.write_text(src.replace(old, new))
+for name, old, new in (("lsh.c", "0, len_w, b_w", "0, len_w, 0"),
+                       ("bitwise.h", "(a_len_w - b_len_w)", "a_len_w")):
+    f = Path("../pkg/noun/jets/c") / name
+    src = f.read_text()
+    assert src.count(old) == 1
+    f.write_text(src.replace(old, new))
 PY
-for module in FlopSource WeldSource SortSource StateSource CarrySyntax DivSyntax MulSyntax; do
+for module in ChopSource LogicSource FlopSource WeldSource SortSource StateSource CarrySyntax DivSyntax MulSyntax; do
   if lake build "Jets.$module" > "$tmp/log" 2>&1; then
     echo "unexpected success for modified $module" >&2
     exit 1
