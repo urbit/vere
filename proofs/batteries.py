@@ -70,6 +70,8 @@ ARMS = {
     "mkSkid": ".*(+7:sort [0 12.515.326])",
     "mkWeld": ".*(+7:sort [0 12.515.316])",
     "mkFlop": ".*(+7:spin [0 3.128.703])",
+    "pow": "-:pow",
+    "mkDis": ".*(+7:pow [0 1.518])",
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
@@ -108,6 +110,8 @@ SHARED = {
     **{f".*(+15:{arm} [0 2.398])": "mkDec"
        for arm in ("dor", "reap", "slag", "snag", "scag", "in", "by")},
     ".*(+15:dor [0 2.399])": "mkLth",
+    ".*(+15:pow [0 8])": "mkMul",
+    ".*(+15:pow [0 1.198])": "mkDiv",
 }
 
 
