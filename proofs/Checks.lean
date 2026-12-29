@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
+  for name in [``Entry.ham, ``Entry.ctz, ``Entry.pop_fits, ``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
                ``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
@@ -64,7 +64,8 @@ example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
 
 -- All arithmetic constructor axes can coexist in one pair of contexts.
 private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((0 ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ 0)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
-private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((0 ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
+private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((Battery.mkCut ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
+example : Nock.slot 668 (bitCtx ◃ mathCtx) = some Battery.mkCut := rfl
 private theorem packCtx : Nock.PackCtx bitCtx mathCtx :=
   ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl⟩
 
@@ -374,5 +375,11 @@ example : C.bitSlab .both 6 (2^80+5) 7 = some 5 := by rfl
 example : C.wordLoop .either 32 3 1 2 (2^80) 1 = none := by rfl
 example : (C.bitwise R R.u3i_word .different 5 x x).run ⟨[x],2,[]⟩ =
     some (nul, ⟨[x],2,[]⟩) := by rfl
+
+example : (C.u3qc_ham R R.u3i_word 5 x).run ⟨[x],2,[]⟩ =
+    some (.atom 1 0, ⟨[x],2,[]⟩) := by rfl
+example : (C.u3qc_ctz R R.u3i_word 5 x).run ⟨[x],2,[]⟩ =
+    some (.atom 80 0, ⟨[x],2,[]⟩) := by rfl
+example : C.tzLoop (2^80) 32 2 0 = none := by rfl
 
 end Jets.Checks

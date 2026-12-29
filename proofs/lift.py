@@ -647,7 +647,7 @@ def helper_digest():
     digest = hashlib.sha256()
     # Manual layer C models include preprocessor branches and slab writes.
     # Pin complete translation units (including wrappers) for review.
-    for path in ("c/c0n.c", "c/mix.c", "c/dis.c", "c/bitwise.h",
+    for path in ("c/ctz.c", "c/ham.c", "c/c0n.c", "c/mix.c", "c/dis.c", "c/bitwise.h",
                  "c/can.c", "c/rap.c", "c/cat.c", "c/cut.c", "c/cap.c", "c/mas.c", "c/peg.c",
                  "c/lsh.c", "c/rsh.c", "c/end.c", "c/met.c", "c/xeb.c", "c/bex.c", "c/dvr.c", "a/divide.h", "a/limbs.h"):
         digest.update((noun / "jets" / path).read_bytes())
