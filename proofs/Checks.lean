@@ -10,7 +10,9 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.LayerC.mug_correct,
+  for name in [``Fragment.LayerC.gor_correct,
+               ``Fragment.LayerC.mor_correct,
+               ``Fragment.LayerC.mug_correct,
                ``Fragment.LayerC.muk_correct,
                ``Fragment.LayerC.tos_correct,
                ``Fragment.LayerC.ins_correct,
