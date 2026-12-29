@@ -51,6 +51,9 @@ ARMS = {
     "mkHomo": ".*(+7:flop [0 1.564.411])",
     "spin": "-:spin",
     "find": "-:find",
+    "sort": "-:sort",
+    "mkSkid": ".*(+7:sort [0 12.515.326])",
+    "mkWeld": ".*(+7:sort [0 12.515.316])",
     "mkFlop": ".*(+7:spin [0 3.128.703])",
 }
 # Check the same constructors at every site using the shared context lemmas.

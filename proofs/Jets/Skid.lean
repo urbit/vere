@@ -128,26 +128,30 @@ private theorem skid_test {gate x y : Noun} (h : Applies gate x y) (result t ctx
 
 /-- Nock computes the partition of the tail before testing the head.
     The shared gate specification makes the traversal order immaterial. -/
-private theorem skid_iter (spec : OnList R slam b xs (truth ∘ p)) (ctx : Noun) :
-    Eval (body Battery.skid ◃ Battery.skid ◃ (list xs ◃ b.val) ◃ ctx) (body Battery.skid)
+private theorem skid_iter {gate : Noun} (spec : ∀ x ∈ xs, Applies gate x (truth (p x))) (ctx : Noun) :
+    Eval (body Battery.skid ◃ Battery.skid ◃ (list xs ◃ gate) ◃ ctx) (body Battery.skid)
       (list (xs.filter p) ◃ list (xs.filter (fun x => !(p x)))) := by
   induction xs with
   | nil => exact .yes (.same .const (.axis rfl)) .const
   | cons x xs ih =>
     refine .no (.diff .const (.axis rfl) (by intro e; cases e))
-      (.push (.call (.set (.axis rfl) (.axis rfl) rfl) rfl (ih spec.tail)) ?_)
-    have test := skid_test spec.head.nock
+      (.push (.call (.set (.axis rfl) (.axis rfl) rfl) rfl (ih (fun y m => spec y (.tail _ m)))) ?_)
+    have test := skid_test (spec x (.head _))
       (list (xs.filter p) ◃ list (xs.filter (fun x => !(p x)))) (list xs) ctx
-    simp only [Function.comp_apply] at test
     cases e : p x <;> rw [e] at test <;> simp only [List.filter_cons, e, Bool.not_true,
       Bool.not_false, Bool.false_eq_true, ite_true, ite_false, list]
     · exact .no test (.pair (.axis rfl) (.pair (.axis rfl) (.axis rfl)))
     · exact .yes test (.pair (.pair (.axis rfl) (.axis rfl)) (.axis rfl))
 
+theorem skid_gate {gate : Noun} (spec : ∀ x ∈ xs, Applies gate x (truth (p x))) (ctx : Noun) :
+    Eval (Battery.skid ◃ (list xs ◃ gate) ◃ ctx) Battery.skid
+      (list (xs.filter p) ◃ list (xs.filter (fun x => !(p x)))) :=
+  .push .const (.call (.axis rfl) rfl (skid_iter spec ctx))
+
 theorem skid (spec : OnList R slam b xs (truth ∘ p)) (ctx : Noun) :
     Eval (Battery.skid ◃ (list xs ◃ b.val) ◃ ctx) Battery.skid
       (list (xs.filter p) ◃ list (xs.filter (fun x => !(p x)))) :=
-  .push .const (.call (.axis rfl) rfl (skid_iter spec ctx))
+  skid_gate (fun x h => (spec x h).nock) ctx
 
 end Nock
 

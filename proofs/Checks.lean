@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
+  for name in [``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
                ``Jets.weld, ``Jets.weld_owned, ``Entry.weld, ``Nock.weld_lists,
                ``C.publish_full, ``C.head_once,
                ``C.weld, ``C.weld_owned, ``C.weld_entry, ``Ledger.deferredLaws,
@@ -254,6 +254,9 @@ example : (C.u3qb_find R 2 twice single).run ⟨[twice], 4, []⟩ =
     some (nul, ⟨[twice], 4, []⟩) := by rfl
 example : (C.u3qb_find R 2 nul single).run ⟨[single], 3, []⟩ =
     some (nul, ⟨[single], 3, []⟩) := by rfl
+
+example : ∃ ctx, Nock.HasSort ctx :=
+  ⟨embed 19 782207 (embed 3 12515316 Battery.mkWeld ◃ embed 3 12515326 Battery.mkSkid), rfl, rfl⟩
 
 example : ∃ ctx, Nock.HasFlop ctx :=
   ⟨embed 13 12221 (embed 7 3128703 Battery.mkFlop ◃ embed 6 1564411 Battery.mkHomo), rfl, rfl⟩
