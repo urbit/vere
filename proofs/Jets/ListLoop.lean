@@ -48,9 +48,10 @@ def Action.print (extra : α → Bytes) : Action α → Bytes
   | .assign v rhs => v.print ++ ascii% " = " ++ rhs.print none ++ ascii% ";"
   | .extra op => extra op
 
-def Loop.print (extra : α → Bytes) (indent : Bytes) (loop : Loop α) : Bytes :=
+def Loop.print (extra : α → Bytes) (indent : Bytes) (loop : Loop α)
+    (before : Action α → Bytes := fun _ => []) : Bytes :=
   indent ++ ascii% "while ( u3_nul != " ++ loop.testVar.print ++ ascii% " ) {\n" ++
-    loop.body.flatMap (fun op => indent ++ ascii% "  " ++ op.print extra ++ ascii% "\n") ++
+    loop.body.flatMap (fun op => before op ++ indent ++ ascii% "  " ++ op.print extra ++ ascii% "\n") ++
     indent ++ ascii% "}\n"
 
 def listHeaders : Bytes :=

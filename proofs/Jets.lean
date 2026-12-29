@@ -1,3 +1,4 @@
+import Jets.WeldSource
 import Jets.FlopSource
 import Jets.CapSource
 import Jets.Refinement
@@ -274,5 +275,42 @@ theorem flop_owned_correct (own : Own R s (a :: rs)) (input : a.val = list xs) :
       (Battery.flop ◃ a.val ◃ ctx) Battery.flop := by
   rw [flop_consume_eq]
   exact ⟨exact_flop, Jets.flop_owned M own input h⟩
+
+end Jets.Fragment
+
+namespace Jets.Fragment
+variable {H : Type} {R : Runtime H} {s : H} {rs : List Ref}
+  {cor a b : Ref} {ctx : Noun} {xs : List Noun} (D : DeferredLaws R)
+include D
+
+/-- The witness includes the fresh spine, unchanged head handles, exact
+    suffix and restoration of all reservations present at entry. -/
+theorem weld_correct (own : Own R s rs) (ha : Live rs a) (hb : Live rs b)
+    (input : a.val = list xs) (ctx : Noun) :
+    renderWeld weldUnit = weldSource ∧
+    Welded R s (runWeld R weldUnit (xs.length+1) a b) a b rs rs ∧
+    Equivalent R s (runWeld R weldUnit (xs.length+1) a b) rs
+      (Battery.weld ◃ (a.val ◃ b.val) ◃ ctx) Battery.weld := by
+  rw [weld_eq]
+  exact ⟨exact_weld, C.weld D (Nat.lt_succ_self _) own ha hb input, Jets.weld D own ha hb input ctx⟩
+
+theorem weld_owned_correct (own : Own R s (a :: b :: rs)) (input : a.val = list xs) (ctx : Noun) :
+    renderWeld weldUnit = weldSource ∧
+    Welded R s (consumeWeld R weldUnit (xs.length+1) a b) a b (a :: b :: rs) rs ∧
+    Equivalent R s (consumeWeld R weldUnit (xs.length+1) a b) rs
+      (Battery.weld ◃ (a.val ◃ b.val) ◃ ctx) Battery.weld := by
+  rw [weld_consume_eq]
+  exact ⟨exact_weld, C.weld_owned D (Nat.lt_succ_self _) own input, Jets.weld_owned D own input ctx⟩
+
+theorem weld_entry_correct {suffix : Noun} (own : Own R s rs) (live : Live rs cor)
+    (input : cor.val = Battery.weld ◃ (list xs ◃ suffix) ◃ ctx) :
+    renderWeld weldUnit = weldSource ∧
+    Equivalent R s (entryWeld R weldUnit (xs.length+1) cor) rs cor.val Battery.weld ∧
+    ∃ a b, Entry.Arguments cor a b ∧
+      Welded R s (entryWeld R weldUnit (xs.length+1) cor) a b rs rs := by
+  rw [weld_entry_eq]
+  refine ⟨exact_weld, Entry.weld own live D input, ?_⟩
+  obtain ⟨_,_,_,_,a,b,_,rfl,va,_⟩ := Entry.binary input
+  exact ⟨a,b,⟨_,_,_,_,_,rfl⟩,C.weld_entry D (Nat.lt_succ_self _) own live va⟩
 
 end Jets.Fragment

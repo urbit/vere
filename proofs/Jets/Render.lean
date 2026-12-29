@@ -42,7 +42,15 @@ def Test.print : Test → Bytes
   | .nonAtom x => ascii% "(c3n == u3ud(" ++ x.print ++ ascii% "))"
   | .or p q => p.print ++ ascii% "\n     || " ++ q.print
 
-def Expr.print (arm : Option Arm) : Expr → Bytes
+inductive Target where
+  | comparison (arm : Arm)
+  | weld
+
+def Target.name : Target → Bytes
+  | .comparison arm => ascii% "u3qa_" ++ arm.name
+  | .weld => ascii% "u3qb_weld"
+
+def Expr.print (arm : Option Target) : Expr → Bytes
   | .var v => v.print
   | .sample v => ascii% "u3x_at(u3x_sam, " ++ v.print ++ ascii% ")"
   | .atom x => ascii% "u3x_atom(" ++ x.print arm ++ ascii% ")"
@@ -56,10 +64,10 @@ def Expr.print (arm : Option Arm) : Expr → Bytes
   | .call x y =>
     match arm with
     | none => ascii% "<unbound call>" -- No binary worker in this translation unit.
-    | some fn => ascii% "u3qa_" ++ fn.name ++ ascii% "(" ++ x.print ++ ascii% ", " ++ y.print ++ ascii% ")"
+    | some fn => fn.name ++ ascii% "(" ++ x.print ++ ascii% ", " ++ y.print ++ ascii% ")"
   | .bail => ascii% "u3m_bail(c3__fail)"
 
-def Stmt.print (arm : Arm) (indent : Bytes) : Stmt → Bytes
+def Stmt.print (arm : Target) (indent : Bytes) : Stmt → Bytes
   | .ret x => indent ++ ascii% "return " ++ x.print arm ++ ascii% ";\n"
   | .set v x next => indent ++ v.print ++ ascii% " = " ++ x.print arm ++ ascii% ";\n" ++
       next.print arm indent
@@ -78,13 +86,13 @@ def render (arm : Arm) (u : UnitC) : Bytes :=
   (if u.consuming.isSome then ascii% "#include \"jets/k.h\"\n" else []) ++
   ascii% "#include \"jets/q.h\"\n#include \"jets/w.h\"\n\n#include \"noun.h\"\n\n" ++
   ascii% "u3_noun\nu3qa_" ++ arm.name ++ ascii% "(u3_atom a, u3_atom b)\n{\n" ++
-  u.worker.print arm (ascii% "  ") ++ ascii% "}\n\nu3_noun\nu3wa_" ++ arm.name ++
+  u.worker.print (.comparison arm) (ascii% "  ") ++ ascii% "}\n\nu3_noun\nu3wa_" ++ arm.name ++
   ascii% "(u3_noun cor)\n{\n  u3_noun a, b;\n\n" ++
-  u.wrapper.print arm (ascii% "  ") ++ ascii% "}\n" ++
+  u.wrapper.print (.comparison arm) (ascii% "  ") ++ ascii% "}\n" ++
   match u.consuming with
   | none => []
   | some body =>
     ascii% "\nu3_noun\nu3ka_" ++ arm.name ++ ascii% "(u3_noun a, u3_noun b)\n{\n" ++
-    body.print arm (ascii% "  ") ++ ascii% "}\n"
+    body.print (.comparison arm) (ascii% "  ") ++ ascii% "}\n"
 
 end Jets.Fragment
