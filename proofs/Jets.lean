@@ -1,3 +1,4 @@
+import Jets.RipSource
 import Jets.SewSource
 import Jets.PowSource
 import Jets.DvrSource
