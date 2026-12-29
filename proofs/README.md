@@ -13,6 +13,10 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
+Seven jets also have [direct C source checks](#direct-c-source-checks)
+covering 18 functions. These strengthen existing proofs and do not
+increase the jet count.
+
 This is a source-level experiment. Lean checks a translation of selected C
 functions against concrete Nock formulas. The C translation, the extraction
 of the formulas and the runtime contracts are trust boundaries.
@@ -87,6 +91,79 @@ Both scripts compare by default. After an intentional source change, use
 change `URBIT` in [batteries.py](batteries.py). These terms were checked
 with [Vere b1a32152f3](https://github.com/urbit/vere/commit/b1a32152f3b718c5e1d4c5d50304fc2e132e83fd)
 and [Urbit e1503d28f5, Hoon 135](https://github.com/urbit/urbit/blob/e1503d28f5d9d0d5622d74eeb96d19e5c1b2ea56/pkg/arvo/sys/hoon.hoon).
+
+## Direct C source checks
+
+The pilot uses Lean as an interpreter for a small C fragment. Each
+accepted program has a syntax tree, an executable meaning and a printer.
+The same tree must print the exact bytes of the complete C file and
+satisfy the Nock and ownership theorem. This includes function names,
+argument order, both arms of branches, releases, headers and whitespace.
+
+| Files | Functions | Proof |
+| --- | --- | --- |
+| [lth](../pkg/noun/jets/a/lth.c), [gte](../pkg/noun/jets/a/gte.c) | Worker and core wrapper | [worker_correct and entry_correct](Jets.lean) |
+| [lte](../pkg/noun/jets/a/lte.c), [gth](../pkg/noun/jets/a/gth.c), [min](../pkg/noun/jets/a/min.c), [max](../pkg/noun/jets/a/max.c) | Worker, core wrapper and consuming wrapper | [Also consuming_correct](Jets.lean) |
+| [cap](../pkg/noun/jets/c/cap.c) | Worker and core wrapper | [cap_correct](Jets/CapSource.lean) |
+
+Start with [CompareSource.lean](Jets/CompareSource.lean). For `min`,
+the worker compares two signed values, then retains one operand. The
+consuming wrapper saves the result before releasing both arguments.
+[Fragment.lean](Jets/Fragment.lean) defines local storage, expression
+evaluation, short circuiting and statement sequencing. Copying a
+handle to a local changes no ownership. Reading an uninitialized
+local fails. A comparison uses the signed result of `u3r_comp`.
+The concrete programs have no competing unsequenced effects.
+
+[SourceBytes.lean](Jets/SourceBytes.lean) embeds raw file bytes as
+lists of natural numbers during elaboration. The kernel checks
+`render arm arm.unit = arm.source` by reduction. The source adapter
+performs no C parsing. [Render.lean](Jets/Render.lean) specifies the
+accepted spelling of the C constructs. A formatting change alone
+can break the proof. The checked trees are supplied by hand.
+
+[Refinement.lean](Jets/Refinement.lean) proves that interpreting the
+six comparison units gives the same state transformer as the earlier
+pycparser lift for every runtime, including failure. This step uses
+no runtime laws. An error in the old generator that changes behavior
+must now also pass this independent equality proof. The final theorems
+use the existing runtime laws to establish successful execution,
+the unique Nock value, and the exact remaining ownership inventory.
+
+[CapSource.lean](Jets/CapSource.lean) extends the grammar with a
+`c3_w` local and unsigned subtraction. It relates the guarded word
+offset and bit read to the earlier value model on live, valid cores.
+It uses a bit-length fit hypothesis. The comparison and `cap` proofs
+do not assume the same scope for failing executions.
+
+### Reproducing the source checks
+
+Run `lake build` from this directory. Lake tracks the layer A directory
+and `cap.c` as build inputs. Run `./test-source.sh` for two negative
+tests in a temporary copy. The first removes a retain from `min.c`
+and checks that an incremental build fails at the source equality.
+The second removes it from the generated Lean worker alone and checks
+that the interpreter equivalence fails. [FragmentChecks.lean](Jets/FragmentChecks.lean)
+also exercises short circuiting, aliasing and double release.
+
+### What remains trusted
+
+The source theorem checks a specific tree’s spelling. Its meaning
+still depends on our definitions of the fragment, its concrete
+syntax, the byte reader, and the semantics assigned to Vere macros,
+headers and runtime calls. We have no general C parser correctness
+or ISO C semantics theorem. There is no proof about preprocessing,
+compiler output or compiled machine code. Other jets keep the source
+boundaries described below.
+
+We reviewed [Clift](https://github.com/eisbaw/Clift#trust-model)
+(BSD-2-Clause) and [Cerberus](https://github.com/rems-project/cerberus)
+([license and exceptions](https://github.com/rems-project/cerberus/blob/master/LICENSE)).
+Clift has a larger C subset and trusts its importer and Clang.
+Cerberus uses OCaml and Lem. The small direct model lets Lean check
+the exact source and reuse the existing ownership model without a
+new build dependency. Clift is a candidate for larger functions
+with loops, pointers and arrays.
 
 ## How the proofs fit together
 
@@ -242,7 +319,8 @@ Three kinds of loops need different memory arguments.
 
 ### Scope of the layer C proofs
 
-These 20 additional jets have **handwritten Lean translations**.
+These 20 additional jets have handwritten Lean translations.
+The direct source check above also covers `cap`.
 [lift.py](lift.py) fingerprints the complete C files and shared division
 and bitwise headers to flag source changes. Review of the translation
 is still required. The proofs assume canonical atoms, valid samples,
