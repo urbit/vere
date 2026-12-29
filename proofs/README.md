@@ -1,7 +1,7 @@
 # Jet equivalence in Lean 4
 
-Lean checks **34 distinct C implementations** against their compiled
-Nock formulas. The 23 first-order jets use the runtime and representation
+Lean checks **54 distinct C implementations** against their compiled
+Nock formulas. The 43 first-order jets use the runtime and representation
 assumptions below. The eleven higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
@@ -30,6 +30,14 @@ of the formulas and the runtime contracts are trust boundaries.
 | B | [find](Jets/Find.lean) | Two lists, haystack length fitting a word | Restart at overlapping positions and handle exhaustion |
 | B, D | [lent, wyt:in, wyt:by](Jets/Measure.lean) | List or tree with count fitting a word | Rule out wraparound before boxing the count |
 | C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
+| C | [bex, dvr](Jets/Binary.lean) | Representable exponent or positive divisor | Locate a single set bit or transfer two division products, including a retained remainder |
+| C | [met, xeb](Jets/BitSize.lean) | Atom and supported block size for met | Count successive right shifts and box the result |
+| C | [lsh, rsh, end](Jets/Shifts.lean) | Bite and atom | Fill the output slab or reuse a full slice |
+| C | [cap, mas, peg](Jets/Axes.lean) | Axes ≥ 2 for cap and mas, positive axes for peg | Relate bit masks to recursion by halving |
+| C | [cat, cut](Jets/Slices.lean) | Block size, atoms and slice bounds | Concatenate or clamp a slice without adding offset and width |
+| C | [can, rap](Jets/Assembly.lean) | Lists of width/atom pairs or atoms | Measure before filling a slab, preserving every borrowed reference |
+| C | [dis, con, mix](Jets/Logic.lean) | Two atoms | Match word loops and high-word copies with bitwise Nock recursion |
+| C | [ham, ctz](Jets/Counts.lean), [clz](Jets/Leading.lean) | Atom and a bite for clz | Count bits or scan for the first or last set bit |
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
 | F | [cell, face, cons, core](Jets/Constructors.lean) | Any pair for the first three, current coil layout for core | Handle void types and constant folding, including two references to one payload |
 
@@ -190,6 +198,69 @@ node visits, including repeated visits to shared subtrees. An allocator
 bound on distinct physical cells alone would be insufficient for an
 arbitrary shared tree. The proofs quantify over all shapes satisfying
 the stated count bound.
+
+## Layer C arithmetic and storage
+
+The proofs cover 21 of the 36 C files in [layer C](../pkg/noun/jets/c),
+including the earlier `dor`. The new public theorems are in `Jets.Entry`.
+Use `Entry.low` for `end` and `Entry.logic` with `.both`, `.either` or
+`.different` for `dis`, `con` or `mix`. Each theorem includes the wrapper
+sample and the caller’s root inventory. The count excludes the consuming
+`u3kc_*` convenience functions.
+
+[Arithmetic.lean](Jets/Arithmetic.lean) proves the compiled subtraction,
+multiplication, division and remainder formulas. The division invariant
+is that the returned quotient equals the current counter plus the quotient
+of the remaining dividend. [ShiftNock.lean](Jets/ShiftNock.lean) uses
+these proofs to show that an atom fits in `b` blocks of size `2^a` bits
+exactly when it is less than `2^(2^a*b)`. This also covers zero. The
+result justifies both early returns and the bounds on truncated copies.
+
+[AtomMemory.lean](Jets/AtomMemory.lean) adds one local assumption about
+finalizing an arbitrary precision atom. The constructor returns the
+specified value with one result credit and preserves the other roots.
+The ledger implements this contract. A direct atom needs no credit.
+When `end` or `cut` returns a whole borrowed atom, the model uses
+`u3k` so the caller can release the result independently.
+
+Three kinds of loops need different memory arguments.
+
+* [Shifts.lean](Jets/Shifts.lean) tracks the capacity, initialized length
+  and contents of a bare slab. Writes must start at the end of the
+  initialized prefix. [Assembly.lean](Jets/Assembly.lean) proves the two
+  passes over a live list agree on the total size. [Pack.lean](Jets/Pack.lean)
+  proves the second pass leaves exactly the value computed by Nock.
+* [BitWords.lean](Jets/BitWords.lean) tracks the remaining input lengths
+  and output capacity after each word. For OR and XOR the remaining
+  capacity must equal the longer input’s suffix length. The copy is
+  modeled in whole words into a fresh slab. AND stops at the shorter
+  length. The Nock loop instead consumes a single bit per iteration.
+* [BitCount.lean](Jets/BitCount.lean) relates word-local bit indices
+  to absolute positions. This justifies skipping zero words in `ctz`
+  and ignoring unused high bits in `ham`. [Leading.lean](Jets/Leading.lean)
+  handles a partial high word before descending through whole words.
+
+### Scope of the layer C proofs
+
+These 20 additional jets have **handwritten Lean translations**.
+[lift.py](lift.py) fingerprints the complete C files and shared division
+and bitwise headers to flag source changes. Review of the translation
+is still required. The proofs assume canonical atoms, valid samples,
+correct word parameters (32 or 64 bits, with logarithm 5 or 6), and
+successful runtime helpers. In particular, the `u3r_met` summary counts
+occupied blocks, `u3r_chop` copies a zero-extended block slice, and
+word access and slab finalization use their mathematical specifications.
+For `dvr` the limb arithmetic, temporary GMP storage and conversion in
+`_cqa_divide` are summarized. Lean checks the returned pair and ownership
+at that boundary. It does not certify the GMP buffers or every raw access
+inside a runtime helper.
+
+The results cover successful paths under the size hypotheses in each
+theorem. Block exponents must be supported, counts and allocations must
+fit, and the C paths requiring direct atoms must receive them. In
+particular `can` requires direct widths and `lsh` a direct step. A
+`rsh`, `end` or `cut` offset or width may itself exceed a word. The
+proofs exclude malformed inputs, unavailable resources and bailout paths.
 
 ## Type and formula constructors
 
