@@ -1,3 +1,4 @@
+import Jets.AtomMemory
 import Jets.Deferred
 
 /-! A witness for the memory hypotheses. The ledger follows references from
@@ -153,6 +154,17 @@ theorem wordLaws (order : State → Bool) : WordLaws (runtime order) where
     by_cases e : n < 2^31
     · exact ⟨0, s, by simp [runtime, StateT.run, e], h⟩
     · refine ⟨fresh s, _, ?_, credit (s := {s with next := fresh s + 1}) ⟨trivial, h.2⟩ _⟩
+      simp [runtime, StateT.run, e]
+
+-- The ledger constructor already works for unbounded Nat arguments.
+theorem atomLaws (order : State → Bool) :
+    AtomLaws (runtime order) (runtime order).u3i_word where
+  toWordLaws := wordLaws order
+  finish {s rs} h n := by
+    by_cases e : n < 2^31
+    · exact ⟨.atom n 0, s, by simp [runtime, StateT.run, e], rfl, h⟩
+    · refine ⟨.atom n (fresh s), _, ?_, rfl,
+        credit (s := {s with next := fresh s + 1}) ⟨trivial, h.2⟩ _⟩
       simp [runtime, StateT.run, e]
 
 theorem deferredLaws (order : State → Bool) : DeferredLaws (runtime order) where

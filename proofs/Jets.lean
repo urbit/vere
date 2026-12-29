@@ -1,3 +1,4 @@
+import Jets.Arithmetic
 import Jets.Sort
 import Jets.Find
 import Jets.Spin
