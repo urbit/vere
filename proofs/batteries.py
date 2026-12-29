@@ -28,6 +28,7 @@ ARMS = {
     "lien": "-:lien",
     "turn": "-:turn",
     "skim": "-:skim",
+    "skid": "-:skid",
     "skip": "-:skip",
     "murn": "-:murn",
     "roll": "-:roll",

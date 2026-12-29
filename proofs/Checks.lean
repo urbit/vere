@@ -29,6 +29,7 @@ run_cmd do
                ``Entry.turn, ``Entry.murn, ``Entry.skim, ``Entry.skip,
                ``C.turn_run, ``C.filter_run, ``C.murn_run,
                ``Jets.roll, ``Jets.reel, ``Entry.roll, ``Entry.reel,
+               ``Jets.skid, ``Entry.skid, ``C.skid_run,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
@@ -224,6 +225,21 @@ example : (C.u3qb_roll R identityCall 3 inputs pairGate).run ⟨[inputs, pairGat
 set_option maxRecDepth 4000 in
 example : (C.u3qb_reel R identityCall 3 inputs pairGate).run ⟨[inputs, pairGate], 8, []⟩ =
     some (backward, ⟨[backward, inputs, pairGate], 10, []⟩) := by rfl
+
+-- Alternating true and false results allocate l, r, l, r. Both lists
+-- close with null and keep their original order and the prior reservation.
+private def no := Ref.atom 1 0
+private def alternate := Ref.cell 11 nul (.cell 10 no (.cell 9 nul (.cell 8 no nul)))
+private def splitPair := Ref.cell 17 (.cell 13 nul (.cell 15 nul nul))
+  (.cell 14 no (.cell 16 no nul))
+
+set_option maxRecDepth 6000 in
+example : (C.u3qb_skid R identityCall 5 alternate pairGate).run ⟨[alternate, pairGate], 12, [12]⟩ =
+    some (splitPair, ⟨[splitPair, alternate, pairGate], 18, [12]⟩) := by rfl
+
+-- The trace must account for both lists. A stale side cannot close the other one.
+example : (C.sealBoth R [false] [(3,x)] [] nul nul).run pending = none := by rfl
+example : (C.sealBoth R [] [(3,x)] [] nul nul).run pending = none := by rfl
 
 run_cmd do
   for name in [``yes_calls, ``wrap_calls, ``pair_steps] do

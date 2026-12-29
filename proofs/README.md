@@ -1,5 +1,11 @@
 # Jet equivalence in Lean 4
 
+Lean checks **31 distinct C implementations** against their compiled
+Nock formulas. The 22 first-order jets use the runtime and representation
+assumptions below. The nine higher-order jets also require a proof about
+the caller’s gate. The count excludes wrappers, aliases and Nock-only
+helper proofs.
+
 Start with [`Jets.Entry.flop`](Jets.lean). Given a live core with a proper
 list sample and the expected `homo` arm, the modeled `u3wb_flop` returns
 the unique result of running the compiled Nock battery. It leaves the
@@ -26,14 +32,16 @@ of the formulas and the runtime contracts are trust boundaries.
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
 | F | [cell, face, cons, core](Jets/Constructors.lean) | Any pair for the first three, current coil layout for core | Handle void types and constant folding, including two references to one payload |
 
-These are 22 distinct implementations. The two `wyt` names are aliases
+The two `wyt` names are aliases
 in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
-Eight additional implementations have conditional higher-order proofs
+Nine additional implementations have conditional higher-order proofs
 covering [levy and lien](Jets/Scan.lean),
-[turn, skim, skip and murn](Jets/Transform.lean), and [roll and reel](Jets/Folds.lean). These depend on the supplied gate as described below.
+[turn, skim, skip and murn](Jets/Transform.lean),
+[roll and reel](Jets/Folds.lean), and [skid](Jets/Skid.lean).
+These depend on the supplied gate as described below.
 
 ## Reproduce
 
@@ -198,10 +206,12 @@ gate on each list element. It must produce the same value under unjetted
 Nock and `u3j_gate_slam`, consume its sample, return an owned result
 with canonical booleans, and preserve the gate, other roots and pending
 cells. [Checks.lean](Checks.lean) proves this for a concrete constant
-gate. The application contract says nothing about iterating over a list.
+gate and an allocating unit constructor. The application contract says
+nothing about iterating over a list.
 
 [lift.py](lift.py) matches complete parsed loop bodies to the shared
-translations in [Gates.lean](Jets/Gates.lean). The site owns a retained
+translations in [Gates.lean](Jets/Gates.lean) and
+[Partition.lean](Jets/Partition.lean). The site owns a retained
 gate between prep and lose. Runtime-internal cache metadata is abstract.
 The scan proofs cover both the early break and exhaustion paths. The
 C and Nock loops agree on the first decisive boolean or the default
@@ -223,6 +233,14 @@ exactly one credit into a new sample with the current accumulator.
 orders against the two different formulas. The tests use a gate returning
 its entire sample to distinguish the results.
 
+[Skid.lean](Jets/Skid.lean) handles two open tails. A ghost list of
+booleans records which side received each allocation. `Split` proves
+that the two sequences of heads and cell addresses interleave to form
+the global sequence. `close_both` accounts for each pending cell in
+reverse allocation order before transferring both roots to the result
+pair. Nock tests the head after partitioning the tail. The common
+per-element gate specification justifies the opposite order in C.
+
 ## Limits and lessons
 
 The C front end covers a small subset. It strips includes, recognizes
@@ -235,8 +253,8 @@ The recursion stack stands in for the C pile.
 [Words.lean](Jets/Words.lean) proves the comparison summary from the
 tag check, length comparison and high-to-low scan on canonical atom
 buffers, assuming equal raw handles denote equal values. The C check
-fingerprints the reviewed comparison, projection and allocation helpers to
-catch changes.
+fingerprints the reviewed comparison, projection, gate and allocation
+helpers to catch changes.
 
 The memory proof concerns ownership at the API boundary. It assumes
 valid representations, enough space and correct primitive operations,
@@ -251,6 +269,6 @@ mathematical list, but fails the ownership proof for the first nonempty
 case. In `tap:in`, the left recursive call must also work with an extra
 outstanding reference when C evaluates `u3k(n_a)` first. In `dor`, the
 cost moved into the shared comparison helper. In `weld`, the key
-invariant is the location of the next writable slot. The current model
-covers forward construction with one open tail. General tree builders
-can have several partially filled branches at once.
+invariant is the location of the next writable slot. The same technique works
+for two simultaneous open tails in `skid`. General tree builders can
+have a variable number of partially filled branches at once.
