@@ -72,6 +72,18 @@ ARMS = {
     "mkFlop": ".*(+7:spin [0 3.128.703])",
     "pow": "-:pow",
     "mkDis": ".*(+7:pow [0 1.518])",
+    **{arm: "-:" + arm for arm in
+       ("rip", "rep", "swp", "rev", "rig", "sqt", "sew", "hew", "aor", "muk", "mug", "gor", "mor")},
+    **{arm: "-:" + arm + ":po" for arm in ("tos", "tod", "ins", "ind")},
+    "mkMug": ".*(+7:gor [0 12.217])",
+    "mkDor": ".*(+7:gor [0 183])",
+    "mkMuk": ".*(+7:mug [0 12.216])",
+    "mkMix": ".*(+7:mug [0 188])",
+    "mkRip": ".*(+7:swp [0 330])",
+    "mkRep": ".*(+7:swp [0 1.343])",
+    "mkSwp": ".*(+7:rev [0 2.678])",
+    "mkCan": ".*(+7:sew [0 42.879])",
+    "mkXeb": ".*(+7:sqt [0 10.716])",
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {

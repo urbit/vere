@@ -1,3 +1,4 @@
+import Jets.SewSource
 import Jets.PowSource
 import Jets.DvrSource
 import Jets.LogicSource
