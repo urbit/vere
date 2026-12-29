@@ -1,8 +1,8 @@
 # Jet equivalence in Lean 4
 
-Lean checks **31 distinct C implementations** against their compiled
+Lean checks **32 distinct C implementations** against their compiled
 Nock formulas. The 22 first-order jets use the runtime and representation
-assumptions below. The nine higher-order jets also require a proof about
+assumptions below. The ten higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
 
@@ -37,10 +37,10 @@ in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
-Nine additional implementations have conditional higher-order proofs
+Ten additional implementations have conditional higher-order proofs
 covering [levy and lien](Jets/Scan.lean),
 [turn, skim, skip and murn](Jets/Transform.lean),
-[roll and reel](Jets/Folds.lean), and [skid](Jets/Skid.lean).
+[roll and reel](Jets/Folds.lean), [skid](Jets/Skid.lean), and [spin](Jets/Spin.lean).
 These depend on the supplied gate as described below.
 
 ## Reproduce
@@ -240,6 +240,14 @@ the global sequence. `close_both` accounts for each pending cell in
 reverse allocation order before transferring both roots to the result
 pair. Nock tests the head after partitioning the tail. The common
 per-element gate specification justifies the opposite order in C.
+
+[Spin.lean](Jets/Spin.lean) combines a fold and a list builder. The gate
+returns a pair of output and new accumulator. Both children must be
+retained before releasing the pair. The proof covers all six orders
+of the wrapper’s three gains and the consuming call. `SpinLaws` adds
+the assumption that ordinary cell allocation preserves open reservations.
+The ledger satisfies this condition. Compiled Nock reverses its accumulated
+list with `flop`, while C writes a forward chain of deferred cells.
 
 ## Limits and lessons
 

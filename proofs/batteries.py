@@ -49,9 +49,12 @@ ARMS = {
     "mkDec": ".*(+7:lth [0 2.398])",
     "mkLth": ".*(+7:min [0 2.399])",
     "mkHomo": ".*(+7:flop [0 1.564.411])",
+    "spin": "-:spin",
+    "mkFlop": ".*(+7:spin [0 3.128.703])",
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
+    ".*(+7:spin [0 1.564.411])": "mkHomo",
     ".*(+7:turn [0 1.564.411])": "mkHomo",
     ".*(+7:murn [0 1.564.411])": "mkHomo",
     ".*(-:by [0 54])": "wyt",

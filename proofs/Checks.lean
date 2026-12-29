@@ -29,6 +29,7 @@ run_cmd do
                ``Entry.turn, ``Entry.murn, ``Entry.skim, ``Entry.skip,
                ``C.turn_run, ``C.filter_run, ``C.murn_run,
                ``Jets.roll, ``Jets.reel, ``Entry.roll, ``Entry.reel,
+               ``Jets.spin_owned, ``Entry.spin, ``C.spin_run,
                ``Jets.skid, ``Entry.skid, ``C.skid_run,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
@@ -241,8 +242,29 @@ example : (C.u3qb_skid R identityCall 5 alternate pairGate).run ⟨[alternate, p
 example : (C.sealBoth R [false] [(3,x)] [] nul nul).run pending = none := by rfl
 example : (C.sealBoth R [] [(3,x)] [] nul nul).run pending = none := by rfl
 
+example : ∃ ctx, Nock.HasFlop ctx :=
+  ⟨embed 13 12221 (embed 7 3128703 Battery.mkFlop ◃ embed 6 1564411 Battery.mkHomo), rfl, rfl⟩
+
+theorem spin_laws (order : Ledger.State → Bool) : C.SpinLaws (Ledger.runtime order) where
+  toDeferredLaws := Ledger.deferredLaws order
+  stable := Ledger.cons_pending
+
+theorem spin_steps {H : Type} (r : Runtime H) (xs : List Noun) :
+    SpinSteps r identityCall pairGate xs Prod.mk :=
+  pair_steps r xs
+
+-- The initial accumulator aliases the first element. The gate returns
+-- its input pair, so both children must survive releasing that pair.
+private def spun := Ref.cell 11 (.cell 10 x nul) x
+
+set_option maxRecDepth 6000 in
+example : (C.u3kb_spin R identityCall 2 single x pairGate).run ⟨[single,x,pairGate], 8, [8]⟩ =
+    some (spun, ⟨[spun], 12, [8]⟩) := by rfl
+example : (C.u3kb_spin R identityCall 1 nul x pairGate).run ⟨[x,pairGate], 8, []⟩ =
+    some (.cell 8 nul x, ⟨[.cell 8 nul x], 9, []⟩) := by rfl
+
 run_cmd do
-  for name in [``yes_calls, ``wrap_calls, ``pair_steps] do
+  for name in [``spin_laws, ``spin_steps, ``yes_calls, ``wrap_calls, ``pair_steps] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
         throwError "{name} depends on unexpected axiom {ax}"
