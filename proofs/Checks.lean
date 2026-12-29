@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.bex, ``Entry.dvr,
+  for name in [``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
                ``Jets.sort, ``Entry.sort, ``C.sort_run, ``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
                ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
@@ -59,6 +59,14 @@ example : ∃ ctx, Nock.HasGth ctx ∧ Nock.HasAdd ctx :=
 
 example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
   ⟨embed 17 195540 Battery.mkWelp, rfl⟩
+
+-- All arithmetic constructor axes can coexist in one pair of contexts.
+private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((0 ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ 0)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
+private def bitCtx := (0 ◃ (((0 ◃ (0 ◃ (0 ◃ ((0 ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ 0))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
+example : Nock.ShiftCtx bitCtx mathCtx ∧
+    Nock.slot 21438 (bitCtx ◃ mathCtx) = some Battery.mkRsh ∧
+    Nock.slot 10710 (bitCtx ◃ mathCtx) = some Battery.mkMet :=
+  ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl⟩
 
 private def R := Ledger.runtime (fun _ => false)
 private def x := Ref.atom (2^80) 1
