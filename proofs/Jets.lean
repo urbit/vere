@@ -1,3 +1,4 @@
+import Jets.Logic
 import Jets.Assembly
 import Jets.Slices
 import Jets.Axes

@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
+  for name in [``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
                ``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
@@ -367,5 +367,12 @@ example : C.fillSlab 0 [(0,3),(2,7),(3,4)] {cap := 5} = some 19 := by rfl
 example : C.fillSlab 0 [(2,3),(3,4)] {cap := 4} = none := by rfl
 example : (C.cutBody R R.u3i_word 0 0 (2^40) (2^80) x).run ⟨[x],2,[]⟩ =
     some (x, ⟨[x,x],2,[]⟩) := by rfl
+
+-- Shorter left operand, copied suffix, cancellation and missing space.
+example : C.bitSlab .different 5 7 (2^80+3) = some (2^80+4) := by rfl
+example : C.bitSlab .both 6 (2^80+5) 7 = some 5 := by rfl
+example : C.wordLoop .either 32 3 1 2 (2^80) 1 = none := by rfl
+example : (C.bitwise R R.u3i_word .different 5 x x).run ⟨[x],2,[]⟩ =
+    some (nul, ⟨[x],2,[]⟩) := by rfl
 
 end Jets.Checks
