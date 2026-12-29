@@ -135,6 +135,18 @@ private theorem remove_pending {t : State} (h : remove a s = some t) :
   · cases h
     rfl
 
+theorem cons_pending {b c : Ref} {v : State}
+    (run : ((runtime order).u3nc a b).run s = some (c,v)) : v.pending = s.pending := by
+  cases first : remove a s with
+  | none => simp [runtime, StateT.run, first] at run
+  | some t =>
+    cases second : remove b t with
+    | none => simp [runtime, StateT.run, first, second] at run
+    | some u =>
+      simp [runtime, StateT.run, first, second] at run
+      rw [← run.2, add_pending]
+      exact (remove_pending second).trans (remove_pending first)
+
 theorem wordLaws (order : State → Bool) : WordLaws (runtime order) where
   toLaws := laws order
   word {s rs n} h _ := by

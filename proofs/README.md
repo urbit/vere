@@ -31,8 +31,9 @@ in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
-In addition, [levy and lien](Jets/Scan.lean) have conditional higher-order
-proofs. These depend on the supplied gate as described below.
+Six additional implementations have conditional higher-order proofs
+covering [levy and lien](Jets/Scan.lean) and
+[turn, skim, skip and murn](Jets/Transform.lean). These depend on the supplied gate as described below.
 
 ## Reproduce
 
@@ -205,6 +206,13 @@ gate between prep and lose. Runtime-internal cache metadata is abstract.
 The scan proofs cover both the early break and exhaustion paths. The
 C and Nock loops agree on the first decisive boolean or the default
 answer for an empty list.
+
+[Map.lean](Jets/Map.lean) uses the same draft invariant for four different
+ways of emitting zero or one element. `turn` reserves its cell before
+invoking the gate. `skim` and `skip` first retain the input twice, once
+for the gate and once to keep or release. `murn` retains the payload of
+each nonempty unit before releasing the unit. The terminal null is an
+immediate, so leaving it in a local variable consumes no heap credit.
 
 ## Limits and lessons
 

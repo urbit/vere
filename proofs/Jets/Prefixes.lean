@@ -19,11 +19,11 @@ theorem Finished.returns {op : Op H Ref} {out : Noun} (h : Finished R s op out r
 
 namespace C
 
-private def fill : Frames → Noun → Noun
+def fill : Frames → Noun → Noun
   | [], tail => tail
   | (_,x) :: fs, tail => fill fs (x.val ◃ tail)
 
-private theorem plug_val (fs : Frames) (b : Ref) : (plug fs b).val = fill fs b.val := by
+theorem plug_val (fs : Frames) (b : Ref) : (plug fs b).val = fill fs b.val := by
   induction fs generalizing b with
   | nil => rfl
   | cons f fs ih => exact ih (.cell f.1 f.2 b)

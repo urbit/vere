@@ -25,6 +25,9 @@ run_cmd do
                ``Jets.cell, ``Jets.face, ``Jets.core, ``Jets.cons,
                ``Entry.cell, ``Entry.face, ``Entry.core, ``Entry.cons,
                ``Jets.levy, ``Jets.lien, ``Entry.levy, ``Entry.lien, ``C.scan_run,
+               ``Jets.turn, ``Jets.murn, ``Jets.skim, ``Jets.skip,
+               ``Entry.turn, ``Entry.murn, ``Entry.skim, ``Entry.skip,
+               ``C.turn_run, ``C.filter_run, ``C.murn_run,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
@@ -163,5 +166,37 @@ example : (C.u3qb_lien R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate],
     some (nul, ⟨[twice, yesGate], 6, []⟩) := by rfl
 example : (C.u3qb_levy R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, []⟩ =
     some (nul, ⟨[twice, yesGate], 6, []⟩) := by rfl
+
+-- The same predicate keeps every element in skim and drops every one
+-- in skip. The loop must balance the second gain either way.
+private def kept := Ref.cell 7 x (.cell 8 x nul)
+example : (C.u3qb_skim R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
+    some (kept, ⟨[kept, twice, yesGate], 9, [6]⟩) := by rfl
+example : (C.u3qb_skip R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
+    some (nul, ⟨[twice, yesGate], 6, [6]⟩) := by rfl
+example : (C.u3qb_turn R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
+    some (.cell 7 nul (.cell 8 nul nul), ⟨[.cell 7 nul (.cell 8 nul nul), twice, yesGate], 9, [6]⟩) := by rfl
+example : (C.u3qb_murn R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
+    some (nul, ⟨[twice, yesGate], 6, [6]⟩) := by rfl
+
+-- A gate returning [0 sample] transfers the sample into a new unit.
+-- murn retains its payload before releasing that temporary unit.
+private def wrapGate := Ref.cell 7 (.cell 5 (.cell 3 (.atom 1 0) nul)
+  (.cell 4 nul (.atom 6 0))) (.cell 6 nul nul)
+private def wrap {H : Type} (r : Runtime H) : C.Slam H := fun _ arg => r.u3nc nul arg
+
+theorem wrap_calls (xs : List Noun) : OnList R (wrap R) wrapGate xs (unitNoun ∘ some) := by
+  intro x _
+  refine ⟨⟨(1 ◃ 0) ◃ 0 ◃ 6, 0, 0, rfl, .pair .const (.axis rfl)⟩, ?_⟩
+  intro s arg rs value _ own
+  obtain ⟨i, t, run, post⟩ := (Ledger.laws _).cons own.nul
+  refine ⟨_, t, run, ?_, (by intro h; cases h), (by intro h; cases h), post,
+    Ledger.cons_pending run⟩
+  rw [← value]
+  rfl
+
+set_option maxRecDepth 4000 in
+example : (C.u3qb_murn R (wrap R) 2 single wrapGate).run ⟨[single, wrapGate], 8, []⟩ =
+    some (.cell 9 x nul, ⟨[.cell 9 x nul, single, wrapGate], 10, []⟩) := by rfl
 
 end Jets.Checks
