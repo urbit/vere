@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
+  for name in [``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
                ``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
@@ -64,11 +64,9 @@ example : ∃ ctx, Nock.slot 195540 ctx = some Battery.mkWelp :=
 
 -- All arithmetic constructor axes can coexist in one pair of contexts.
 private def mathCtx := (((Battery.mkMul ◃ ((Battery.mkAdd ◃ ((0 ◃ (Battery.mkDvr ◃ (0 ◃ (Battery.mkDiv ◃ (Battery.mkDec ◃ Battery.mkLth))))) ◃ 0)) ◃ (0 ◃ ((0 ◃ Battery.mkMod) ◃ Battery.mkSub)))) ◃ 0) ◃ 0)
-private def bitCtx := (0 ◃ (((0 ◃ (0 ◃ (0 ◃ ((0 ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ 0))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
-example : Nock.ShiftCtx bitCtx mathCtx ∧
-    Nock.slot 21438 (bitCtx ◃ mathCtx) = some Battery.mkRsh ∧
-    Nock.slot 10710 (bitCtx ◃ mathCtx) = some Battery.mkMet :=
-  ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl⟩
+private def bitCtx := (0 ◃ (((0 ◃ ((0 ◃ (0 ◃ (0 ◃ Battery.mkLsh))) ◃ (Battery.mkCat ◃ ((0 ◃ ((Battery.mkBex ◃ (0 ◃ (Battery.mkMet ◃ Battery.mkLow))) ◃ (0 ◃ (0 ◃ (0 ◃ (Battery.mkRsh ◃ 0)))))) ◃ 0)))) ◃ 0) ◃ 0))
+private theorem packCtx : Nock.PackCtx bitCtx mathCtx :=
+  ⟨⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl,rfl⟩,rfl,rfl,rfl,rfl,rfl⟩
 
 private def R := Ledger.runtime (fun _ => false)
 private def x := Ref.atom (2^80) 1
@@ -362,5 +360,12 @@ example : (C.u3qc_peg R R.u3i_word x (.atom 1 0)).run ⟨[x],2,[]⟩ =
 example : C.pegSlab 5 6 2 3 = some 22 := by rfl
 example : (C.u3qc_mas R R.u3i_word 32 x).run ⟨[x],2,[]⟩ =
     some (.atom (2^79) 2, ⟨[.atom (2^79) 2,x],3,[]⟩) := by rfl
+
+example : (C.assemble R R.u3i_word 32 false nul twice).run ⟨[twice],4,[]⟩ =
+    some (.atom (2^80+2^161) 4, ⟨[.atom (2^80+2^161) 4,twice],5,[]⟩) := by rfl
+example : C.fillSlab 0 [(0,3),(2,7),(3,4)] {cap := 5} = some 19 := by rfl
+example : C.fillSlab 0 [(2,3),(3,4)] {cap := 4} = none := by rfl
+example : (C.cutBody R R.u3i_word 0 0 (2^40) (2^80) x).run ⟨[x],2,[]⟩ =
+    some (x, ⟨[x,x],2,[]⟩) := by rfl
 
 end Jets.Checks
