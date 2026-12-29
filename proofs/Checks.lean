@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.lsh, ``Entry.rsh, ``Entry.low,
+  for name in [``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
                ``Jets.sort, ``Entry.sort, ``C.sort_run, ``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
@@ -353,5 +353,13 @@ example : (C.u3qc_end R R.u3i_word 0 81 (2^80) x).run ⟨[x],2,[]⟩ =
     some (x, ⟨[x,x],2,[]⟩) := by rfl
 example : (C.u3qc_rsh R R.u3i_word 0 (2^40) (2^80) x).run ⟨[x],2,[]⟩ =
     some (nul, ⟨[x],2,[]⟩) := by rfl
+
+example : Nock.AxisCtx mathCtx :=
+  ⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,rfl,rfl⟩
+example : (C.u3qc_peg R R.u3i_word x (.atom 1 0)).run ⟨[x],2,[]⟩ =
+    some (x, ⟨[x,x],2,[]⟩) := by rfl
+example : C.pegSlab 5 6 2 3 = some 22 := by rfl
+example : (C.u3qc_mas R R.u3i_word 32 x).run ⟨[x],2,[]⟩ =
+    some (.atom (2^79) 2, ⟨[.atom (2^79) 2,x],3,[]⟩) := by rfl
 
 end Jets.Checks
