@@ -4528,6 +4528,17 @@ _nc_home(u3_noun som);
 **   the home road, good for the era; the part of the subject is held, as
 **   nc_idin holds a context, and given back the same way.  Only a cell
 **   that something else holds too is remembered (u3d_fits_las()).
+**
+**   The home road has stays too, and frees its own nouns in them, a sock
+**   among them (u3nc_drop(), a new state of the SKA core): an entry of
+**   that road (rod_u) holds the part of the sock with the part of the
+**   subject.  A stay there ends at a leap, and when the one who runs nock
+**   there says so (u3nc_road()): before a checkpoint (u3m_save()), before
+**   the programs go (u3nc_reclaim(), which a pack and a meld begin with),
+**   and at every turn of the king's loop.  Until then the entries hold
+**   what the road would have freed: a call of +de-purl leaves about six
+**   thousand words that nothing else holds, and the entries, when all of
+**   them are in use, about ten MB of such.
 */
 typedef struct {
   c3_d     sta_d;
@@ -4558,6 +4569,19 @@ _nc_seen_live(nc_seen* see_u)
   return (_nc_idin_d == see_u->sta_d) && (u3R == see_u->rod_u);
 }
 
+/* _nc_seen_lose(): give back what a live entry holds.
+*/
+static inline void
+_nc_seen_lose(nc_seen* see_u)
+{
+  u3z(see_u->sub);
+
+  if ( &(u3H->rod_u) == see_u->rod_u ) {
+    u3z(see_u->cape);
+    u3z(see_u->data);
+  }
+}
+
 /* u3nc_seen(): was sub found to nest under [cape data] in this stay in
 **              the road?  By identity.
 */
@@ -4579,19 +4603,27 @@ void
 u3nc_see(u3_noun cape, u3_noun data, u3_noun sub)
 {
   nc_seen* see_u;
+  c3_t     hom_t = (&(u3H->rod_u) == u3R);
 
-  //  the home road is not counted on; a sock of another road may go
+  //  a sock of another road may go
   //
-  if (  (&(u3H->rod_u) == u3R)
-     || !_nc_home(cape)
-     || !_nc_home(data) )
-  {
+  if ( !hom_t && (!_nc_home(cape) || !_nc_home(data)) ) {
     return;
   }
   see_u = _nc_seen_slot(cape, data, sub);
 
+  //  a sock of the home road may go too, while that road runs: there it
+  //  is held
+  //
+  u3k(sub);
+
+  if ( hom_t ) {
+    u3k(cape);
+    u3k(data);
+  }
+
   if ( _nc_seen_live(see_u) ) {
-    u3z(see_u->sub);
+    _nc_seen_lose(see_u);
   }
   else {
     _nc_seen_s[_nc_seen_w++] = (c3_s)(see_u - _nc_seen_u);
@@ -4600,7 +4632,7 @@ u3nc_see(u3_noun cape, u3_noun data, u3_noun sub)
   see_u->rod_u = u3R;
   see_u->cape  = cape;
   see_u->data  = data;
-  see_u->sub   = u3k(sub);
+  see_u->sub   = sub;
 }
 
 void
@@ -4622,7 +4654,7 @@ u3nc_road(void)
     nc_seen* see_u = &(_nc_seen_u[_nc_seen_s[i_w]]);
 
     if ( _nc_seen_live(see_u) ) {
-      u3z(see_u->sub);
+      _nc_seen_lose(see_u);
     }
   }
   _nc_idin_w = 0;
@@ -7010,6 +7042,11 @@ u3nc_mark(void)
   for ( i_h = 0; i_h < (1 << _nc_seen_bits); i_h++ ) {
     if ( _nc_seen_live(&(_nc_seen_u[i_h])) ) {
       u3a_mark_noun(_nc_seen_u[i_h].sub);
+
+      if ( &(u3H->rod_u) == _nc_seen_u[i_h].rod_u ) {
+        u3a_mark_noun(_nc_seen_u[i_h].cape);
+        u3a_mark_noun(_nc_seen_u[i_h].data);
+      }
     }
   }
 
@@ -7062,6 +7099,12 @@ u3nc_free(void)
 void
 u3nc_reclaim(void)
 {
+  //  the socks and the parts of subjects that this stay in the home road
+  //  holds (nc_seen) go first: the entries go, and a pack moves the rest
+  //
+  if ( &(u3H->rod_u) == u3R ) {
+    u3nc_road();
+  }
   u3nc_free();
   u3R->ska.dir_p = u3h_new();
   u3R->ska.ent_p = u3h_new();

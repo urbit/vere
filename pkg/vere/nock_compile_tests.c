@@ -1418,6 +1418,106 @@ _check(const c3_c* nam_c, c3_t cnd_t)
   return cnd_t;
 }
 
+/* _test_seen(): a part of a subject that nests under a part of a sock is
+**               remembered for the stay in the road (nc_seen), on the home
+**               road too, where the two parts of the sock are held with
+**               it; u3nc_road() ends the stay and gives all three back,
+**               and so does a leap.  In another road a sock of that road
+**               is not remembered.
+*/
+static c3_w
+_use(u3_noun som)
+{
+  return ((u3a_noun*)u3a_to_ptr(som))->use_w;
+}
+
+static c3_i
+_test_seen(void)
+{
+  u3_noun cape  = u3nc(c3y, c3n);
+  u3_noun data  = u3nc(7, 0);
+  u3_noun sub   = u3nc(7, 8);
+  u3_noun oth   = u3nc(7, 9);
+  c3_i    ret_i = 1;
+
+  u3_assert( &(u3H->rod_u) == u3R );
+  u3nc_road();
+
+  ret_i = _check("seen, nothing yet", !u3nc_seen(cape, data, sub)) && ret_i;
+
+  u3nc_see(cape, data, sub);
+  ret_i = _check("seen, home road",
+                 u3nc_seen(cape, data, sub) && !u3nc_seen(cape, data, oth))
+       && ret_i;
+  ret_i = _check("seen, home road holds",
+                 (2 == _use(cape)) && (2 == _use(data)) && (2 == _use(sub)))
+       && ret_i;
+
+  u3nc_see(cape, data, sub);
+  ret_i = _check("seen, home road, again",
+                 u3nc_seen(cape, data, sub)
+                 && (2 == _use(cape)) && (2 == _use(data)) && (2 == _use(sub)))
+       && ret_i;
+
+  u3nc_road();
+  ret_i = _check("seen, stay over",
+                 !u3nc_seen(cape, data, sub)
+                 && (1 == _use(cape)) && (1 == _use(data)) && (1 == _use(sub)))
+       && ret_i;
+
+  u3nc_see(cape, data, sub);
+  u3m_hate(1 << 18);
+  {
+    u3_noun cap = u3nc(c3y, c3n);
+    u3_noun dat = u3nc(7, 0);
+    u3_noun bus = u3nc(7, 8);
+
+    ret_i = _check("seen, leap ends the stay",
+                   !u3nc_seen(cape, data, sub)
+                   && (1 == _use(cape)) && (1 == _use(data))
+                   && (1 == _use(sub)))
+         && ret_i;
+
+    u3nc_see(cape, data, bus);
+    ret_i = _check("seen, inner road", u3nc_seen(cape, data, bus))
+         && ret_i;
+
+    u3nc_see(cap, dat, bus);
+    ret_i = _check("seen, inner road, its own sock",
+                   !u3nc_seen(cap, dat, bus))
+         && ret_i;
+
+    u3z(cap); u3z(dat); u3z(bus);
+  }
+  u3m_love(u3_nul);
+
+  ret_i = _check("seen, fall ends the stay",
+                 !u3nc_seen(cape, data, sub)
+                 && (1 == _use(cape)) && (1 == _use(data)) && (1 == _use(sub)))
+       && ret_i;
+
+  //  the home road frees a sock in a stay: the entry keeps it, so no
+  //  other noun comes to its address
+  //
+  u3nc_see(cape, data, sub);
+  u3z(cape); u3z(data);
+  {
+    u3_noun cap = u3nc(c3y, c3n);
+    u3_noun dat = u3nc(7, 0);
+
+    ret_i = _check("seen, sock freed in the stay",
+                   (cap != cape) && (dat != data)
+                   && (1 == _use(cape)) && (1 == _use(data))
+                   && !u3nc_seen(cap, dat, sub))
+         && ret_i;
+    u3z(cap); u3z(dat);
+  }
+  u3nc_road();
+
+  u3z(sub); u3z(oth);
+  return ret_i;
+}
+
 /* _has_entry(): is there an entry program for [bus fol]?  RETAINS.
 */
 static c3_t
@@ -3294,6 +3394,205 @@ _jets_len(void)
   return len_c ? (c3_w)atoi(len_c) : ( getenv("U3NC_BENCH") ? 1000 : 0 );
 }
 
+/* _urth(): the calls that urth makes of the kernel, a gate by its name
+**          (u3v_do()), on the home road, where urth makes them: one call
+**          timed apart (the wish, and the first run of what is compiled),
+**          then rep_w calls.
+**
+**   U3NC_URTH_CLEAR=K: u3nc_road() after every K calls, as a cleanup
+**   between the handlings of urth's IO would be.  U3NC_URTH_SOFT: the
+**   rep_w calls in a road of their own each, for comparison.
+*/
+typedef u3_noun (*_urth_f)(void);
+
+static const c3_c* _urth_pap_c =
+  ";~(pfix fas (most fas (cook crip (star ;~(less fas prn)))))";
+static u3_noun  _urth_pax;
+static u3_noun  _urth_tan;
+static u3_noun  _urth_sat;
+static _urth_f  _urth_cur_f;
+
+static u3_noun
+_urth_stab(void)
+{
+  return u3do("stab",
+              u3i_string("/~zod/base/~2026.12.29..10.00.00/app/landscape/hoon"));
+}
+static u3_noun
+_urth_spat(void)
+{
+  return u3do("spat", u3k(_urth_pax));
+}
+static u3_noun
+_urth_rush_stap(void)
+{
+  return u3dc("rush", u3i_string("/apps/landscape/assets/index-9f2c1a.js"),
+              u3v_wish("stap"));
+}
+static u3_noun
+_urth_rush_fine(void)
+{
+  return u3dc("rush", u3i_string("/~zod/1/2/c/x/~2026.12.29/base/sys/kelvin"),
+              u3v_wish(_urth_pap_c));
+}
+static u3_noun
+_urth_wash(void)
+{
+  return u3dc("wash", u3nc(0, 80), u3k(_urth_tan));
+}
+static u3_noun
+_urth_clan(void)
+{
+  return u3do("clan:title", 0x12345678);
+}
+static u3_noun
+_urth_taft(void)
+{
+  return u3do("taft", u3i_string("a line of text that the terminal takes"));
+}
+static u3_noun
+_urth_sane(void)
+{
+  return u3n_slam_on(u3k(_urth_sat), u3i_string("landscape-hoon"));
+}
+static u3_noun
+_urth_purl(void)
+{
+  return u3do("de-purl:html",
+              u3i_string("https://example.com:8443/a/b/c.json?x=1&y=2"));
+}
+static u3_noun
+_urth_scot(void)
+{
+  return u3dc("scot", 'p', 0x12345678);
+}
+static u3_noun
+_urth_in(u3_noun a)
+{
+  return _urth_cur_f();
+}
+
+static int
+_urth(c3_w rep_w)
+{
+  static const struct { const c3_c* nam_c; _urth_f fun_f; } cas_u[] = {
+    { "stab",      _urth_stab },
+    { "spat",      _urth_spat },
+    { "rush-stap", _urth_rush_stap },
+    { "rush-fine", _urth_rush_fine },
+    { "wash",      _urth_wash },
+    { "clan",      _urth_clan },
+    { "taft",      _urth_taft },
+    { "sane",      _urth_sane },
+    { "de-purl",   _urth_purl },
+    { "scot",      _urth_scot },
+  };
+  c3_w cle_w = getenv("U3NC_URTH_CLEAR") ? atoi(getenv("U3NC_URTH_CLEAR")) : 0;
+  c3_t sof_t = !!getenv("U3NC_URTH_SOFT");
+  c3_w cal_w = 0;
+  c3_d all_d = 0;
+
+  if ( &(u3H->rod_u) != u3R ) {
+    fprintf(stderr, "urth: not on the home road\r\n");
+    return 1;
+  }
+  _urth_pax = _urth_stab();
+  _urth_tan = u3v_wish("`tank`[%rose [\" \" \"[\" \"]\"] leaf+\"alpha\" "
+                       "leaf+\"beta\" [%palm [\".\" \"\" \"\" \"\"] "
+                       "leaf+\"gamma\" leaf+\"delta\" leaf+\"epsilon\" ~] "
+                       "leaf+\"a longer leaf of text, as a trace line is\" ~]");
+  _urth_sat = u3do("sane", c3__ta);
+
+  for ( c3_w i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    c3_d    ent_d = u3nc_Stat.ent_d, com_d = u3nc_Stat.com_d;
+    c3_d    mat_d = u3nc_Stat.mat_d, hug_d = u3nc_Stat.hug_d;
+    c3_d    beg_d = _time(), fir_d, tot_d;
+    u3_noun pro   = cas_u[i_w].fun_f();
+    c3_h    mug_h = u3r_mug(pro);
+
+    fir_d = _time() - beg_d;
+    u3z(pro);
+    _urth_cur_f = cas_u[i_w].fun_f;
+    {
+      c3_d en2_d = u3nc_Stat.ent_d, ma2_d = u3nc_Stat.mat_d;
+      c3_d hu2_d = u3nc_Stat.hug_d;
+      u3nc_stat sta_u = u3nc_Stat;
+
+      beg_d = _time();
+      for ( c3_w j_w = 0; j_w < rep_w; j_w++ ) {
+        if ( sof_t ) {
+          u3_noun gon = u3m_soft(0, _urth_in, 0);
+
+          if ( (0 != u3h(gon)) || (mug_h != u3r_mug(u3t(gon))) ) {
+            fprintf(stderr, "urth: %s: another product\r\n", cas_u[i_w].nam_c);
+            return 1;
+          }
+          u3z(gon);
+        }
+        else {
+          pro = cas_u[i_w].fun_f();
+          if ( mug_h != u3r_mug(pro) ) {
+            fprintf(stderr, "urth: %s: another product\r\n", cas_u[i_w].nam_c);
+            return 1;
+          }
+          u3z(pro);
+        }
+        if ( cle_w && (0 == (++cal_w % cle_w)) ) {
+          u3nc_road();
+        }
+      }
+      tot_d  = _time() - beg_d;
+      all_d += tot_d;
+      fprintf(stderr, "urth: %-9s first %8" PRIu64 " us (%" PRIu64
+                      " compiled), then %8.2f us a call; a call: %.1f lookups, "
+                      "%.1f entries scanned, %.0f sock nodes; product %x\r\n",
+              cas_u[i_w].nam_c, fir_d, u3nc_Stat.com_d - com_d,
+              (double)tot_d / rep_w,
+              (double)(u3nc_Stat.ent_d - en2_d) / rep_w,
+              (double)(u3nc_Stat.mat_d - ma2_d) / rep_w,
+              (double)(u3nc_Stat.hug_d - hu2_d) / rep_w, mug_h);
+      (void)ent_d; (void)mat_d; (void)hug_d;
+      //  U3NC_URTH_HELD: the words of the home road that only the caches
+      //  hold after these calls: what a cleanup here gives back
+      //
+      if ( getenv("U3NC_URTH_HELD") ) {
+        c3_w use_w = u3a_heap(u3R) - u3a_idle(u3R);
+
+        u3nc_road();
+        fprintf(stderr, "urth:   held by the caches: %" PRIc3_w " words\r\n",
+                use_w - (u3a_heap(u3R) - u3a_idle(u3R)));
+      }
+      if ( getenv("U3NC_URTH_STAT") ) {
+        fprintf(stderr, "urth:   a call: %.2f compiled, %.1f direct calls, "
+                        "%.1f by subject, %.1f jets, %.1f indirect, "
+                        "%.1f by nouns (idem)\r\n",
+                (double)(u3nc_Stat.com_d - sta_u.com_d) / rep_w,
+                (double)(u3nc_Stat.dir_d - sta_u.dir_d) / rep_w,
+                (double)(u3nc_Stat.sub_d - sta_u.sub_d) / rep_w,
+                (double)(u3nc_Stat.jet_d - sta_u.jet_d) / rep_w,
+                (double)(u3nc_Stat.nok_d - sta_u.nok_d) / rep_w,
+                (double)(u3nc_Stat.idm_d - sta_u.idm_d) / rep_w);
+      }
+    }
+  }
+  fprintf(stderr, "urth: all: %.2f us for one call of each\r\n",
+          (double)all_d / rep_w);
+
+  //  U3NC_URTH_GRAB: count the references of the home road, with what the
+  //  caches hold of it still held
+  //
+  if ( getenv("U3NC_URTH_GRAB") ) {
+    if ( !getenv("U3NC_URTH_LEAK") ) {
+      u3z(_urth_pax); u3z(_urth_tan); u3z(_urth_sat);
+    }
+    u3C.wag_h |= u3o_debug_ram;
+    fprintf(stderr, "urth: grab\r\n");
+    u3m_grab(u3_none);
+    fprintf(stderr, "urth: grab done\r\n");
+  }
+  return 0;
+}
+
 /* _stat_sum(): the sizes of everything compiled, for comparing
 **              encodings, and the time spent building it (-Dska-stat).
 */
@@ -3331,6 +3630,12 @@ main(int argc, char* argv[])
   }
 
   _setup();
+
+  //  U3NC_URTH=N: the calls of urth, N times each (_urth())
+  //
+  if ( getenv("U3NC_URTH") ) {
+    return _urth(atoi(getenv("U3NC_URTH")));
+  }
 
   //  U3NC_IVORY_GEN: write an ivory pill to that file, as +ivory of
   //  lib/pill.hoon does on a ship, from the sources in the directory
@@ -3805,6 +4110,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_leap() ) {
+    exit(1);
+  }
+
+  if ( !_test_seen() ) {
     exit(1);
   }
 

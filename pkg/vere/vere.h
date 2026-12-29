@@ -674,6 +674,7 @@
           void           (*ssl_x509_f)(void*);  //  setup ssl CAs in X509_STORE*
           u3_pier*         pir_u;               //  pier list
           uv_timer_t       tim_u;               //  gc timer
+          uv_check_t       cek_u;               //  after i/o, every turn
         } u3_king;
 
 #     define u3L  u3_Host.lup_u             //  global event loop
