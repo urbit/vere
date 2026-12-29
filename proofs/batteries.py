@@ -88,6 +88,12 @@ ARMS = {
     "dex": ".*(+7:tod:po [0 13])",
     "mkTos": ".*(+7:ins:po [0 23])",
     "mkTod": ".*(+7:ind:po [0 10])",
+    "mkCon": ".*(+7:con [0 756])",
+    "sit": "-:~(sit fe 5)",
+    "sum": "-:~(sum fe 5)",
+    "rol": "-:~(rol fe 5)",
+    "fe": "-:~(. fe 5)",
+    "mkFe": ".*(+7:muk [0 670])",
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
