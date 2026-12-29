@@ -419,8 +419,8 @@ jobs:
           VERE32_BINARY: "dist/32/x86_64-windows-gnu/urbit.exe"
         run: ./migration-test.sh
 
-  #  the machine code of compiled nock (-Dska-jit) is in none of the
-  #  binaries above, and is written per machine and per system: its
+  #  the machine code of compiled nock is written per machine and per
+  #  system, and the tests above run on x86-64 alone, without it: its
   #  tests are built here for every target, cross-compiled like the
   #  rest, and run by the next job on a machine of the target.
   #
@@ -459,7 +459,7 @@ jobs:
           bits: ${{ matrix.bits }}
 
       - name: Build unit tests
-        run: zig build test-bins -Dtarget=${{ matrix.target }} -Dno-lto -Dska-jit $VERE_FLAGS --summary all
+        run: zig build test-bins -Dtarget=${{ matrix.target }} -Dno-lto $VERE_FLAGS --summary all
 
       - name: Stage artifact
         run: |
@@ -527,8 +527,6 @@ jobs:
       - name: Every program as machine code
         run: U3NC_EMIT=1 $TEST
 
-      #  where there are stencils (linux on x86-64), this is their run
-      #
       - name: The programs that have run often
         run: U3NC_JIT=1 U3NC_HOT=3 $TEST
 

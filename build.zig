@@ -189,7 +189,7 @@ const BuildCfg = struct {
     ska_stat: bool = false,
     ska_verbose: bool = false,
     ska_zero: bool = false,
-    ska_jit: bool = false,
+    ska_jit: bool = true,
     ubsan: bool = false,
     asan: bool = false,
     vere64: bool = false,
@@ -274,11 +274,13 @@ pub fn build(b: *std.Build) !void {
         "Zero the slots compiled nock empties, as checking builds do (-DU3NC_ZERO)",
     ) orelse false;
 
+    //  on unless the build checks or counts, which native code does not
+    //
     const ska_jit = b.option(
         bool,
         "ska-jit",
-        "Native code for compiled nock (-DU3NC_JIT)",
-    ) orelse false;
+        "Native code for compiled nock (-DU3NC_JIT). Default: on, off with -Dc3dbg or -Dska-stat",
+    ) orelse !(c3dbg or ska_stat);
 
     const binary_name = b.option(
         []const u8,
