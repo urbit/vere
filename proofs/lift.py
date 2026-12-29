@@ -10,7 +10,7 @@ from pycparser import c_ast as c, c_generator, c_parser
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "Jets" / "Lifted.lean"
-GATES = ("levy", "lien", "turn", "skim", "skip", "murn")
+GATES = ("levy", "lien", "turn", "skim", "skip", "murn", "roll", "reel")
 WITH_GATE = {f"u3{kind}b_{arm}" for arm in GATES for kind in ("q", "w")}
 SOURCES = {
     "a/lth": ["u3qa_lth", "u3wa_lth"],
@@ -384,6 +384,25 @@ def gate_loop(name, block, signature):
     site = "u3j_gate_lose(&sit_u); }"
     fields = "u3_noun *hed; u3_noun *tel;"
     locals_ = "u3_noun i; u3_noun t;"
+    if name in ("u3qb_roll", "u3qb_reel"):
+        if name == "u3qb_roll":
+            operation = "rollList"
+            fold = f"""u3j_site sit_u; {locals_} {start} i = u3h(a);
+                       pro = u3j_gate_slam(&sit_u, u3nc(u3k(i), pro)); {end}"""
+        else:
+            operation = "reelList"
+            fold = """u3a_pile pil_u; u3j_site sit_u; u3_noun *top; u3_noun i; u3_noun t = a;
+                      u3a_pile_prep(&pil_u, sizeof(u3_noun), _Alignof(u3_noun));
+                      do { u3x_cell(t, &i, &t); top = u3a_push(&pil_u); *top = u3k(i);
+                      } while (u3_nul != t);
+                      u3j_gate_prep(&sit_u, u3k(b));
+                      while (c3n == u3a_pile_done(&pil_u)) {
+                        pro = u3j_gate_slam(&sit_u, u3nc(*top, pro));
+                        top = u3a_pop(&pil_u);
+                      }"""
+        expect([block], [f"""{{ u3_noun pro = u3k(u3x_at(u3x_sam_3, b));
+            if (u3_nul != a) {{ {fold} {site} return pro; }}"""])
+        return signature + f"  {operation} R slam fuel a b"
     if name in ("u3qb_levy", "u3qb_lien"):
         init, stop = ("c3y", "c3n") if name == "u3qb_levy" else ("c3n", "c3y")
         expect([block], [f"""{{ u3_noun pro = {init}; c3_o loz_o;
@@ -520,6 +539,8 @@ def lift():
         source = HERE.parent / "pkg" / "noun" / "jets" / (path + ".c")
         text = re.sub(r"/\*.*?\*/|//[^\n]*|^#include [^\n]*", "", source.read_text(),
                       flags=re.S | re.M)
+        if path == "b/reel":
+            text = text.replace("alignof(", "_Alignof(")
         if path in ("f/cons", "f/core"):
             text = re.sub(r"^#if 0$.*?^#endif$", "", text, flags=re.S | re.M)
         text = re.sub(r"u3r_mean\((\w+),\s*\{(\w+),\s*(&\w+)\},\s*\{(\w+),\s*(&\w+)\}\)",
@@ -530,7 +551,7 @@ def lift():
         text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\}\);",
                       r"u3x_mean1(\1, \2, \3);", text)
         text = re.sub(r'STATIC_ASSERT\(\s*\(c3_w_max > u3a_cells\),\s*"\w+ precision"\s*\);', "", text)
-        types = "typedef int u3_noun, u3_atom, c3_i, c3_w, c3_o, u3j_site;\n"
+        types = "typedef int u3_noun, u3_atom, c3_i, c3_w, c3_o, u3j_site, u3a_pile;\n"
         ast = c_parser.CParser().parse(types + text, str(source))
         funcs = {x.decl.name: x for x in ast.ext if isinstance(x, c.FuncDef)}
         chunks.append("-- pkg/noun/jets/" + path + ".c")

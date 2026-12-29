@@ -90,4 +90,50 @@ def buildList (emit : Emit H) (fuel : Nat) (a b : Ref) : Op H Ref := do
     let _ ← R.u3k a
     mapLoop R emit fuel a site (.gap []) .pro
 
+/-- Axis 13 of the gate holds the initial accumulator. -/
+def seed (b : Ref) : Op H Ref := do
+  R.u3k (← u3t R (← sample R b))
+
+def rollLoop : Nat → Ref → Ref → Ref → Op H Ref
+  | 0, _, _, _ => failure
+  | fuel+1, a, b, pro => do
+    if 0 = a.val then
+      R.u3z b
+      pure pro
+    else
+      let i ← u3h R a
+      let pro ← slam b (← consM R (R.u3k i) (pure pro))
+      rollLoop fuel (← advance R a) b pro
+
+def rollList (fuel : Nat) (a b : Ref) : Op H Ref := do
+  let pro ← seed R b
+  if 0 = a.val then pure pro else
+    let site ← R.u3k b
+    let _ ← R.u3k a
+    rollLoop R slam fuel a site pro
+
+/-- The road pile is modeled by a LIFO list of owned references. -/
+def pilePush : Nat → Ref → List Ref → Op H (List Ref)
+  | 0, _, _ => failure
+  | fuel+1, t, stack => do
+    if 0 = t.val then pure stack else
+      let (i,t) ← u3x_cell R t
+      let top ← R.u3k i
+      pilePush fuel t (top :: stack)
+
+def pilePop (b : Ref) : List Ref → Ref → Op H Ref
+  | [], pro => do
+    R.u3z b
+    pure pro
+  | top :: stack, pro => do
+    let pro ← slam b (← R.u3nc top pro)
+    pilePop b stack pro
+
+def reelList (fuel : Nat) (a b : Ref) : Op H Ref := do
+  let pro ← seed R b
+  if 0 = a.val then pure pro else
+    let stack ← pilePush R fuel a []
+    let site ← R.u3k b
+    pilePop R slam site stack pro
+
 end Jets.C

@@ -164,6 +164,26 @@ def u3wb_murn (slam : Slam H) (fuel : Nat) (cor : Ref) : Op H Ref := do
   let (a, b) ← u3x_cell R (← sample R cor)
   u3qb_murn R slam fuel a b
 
+-- pkg/noun/jets/b/roll.c
+
+def u3qb_roll (slam : Slam H) (fuel : Nat) (a b : Ref) : Op H Ref := do
+  rollList R slam fuel a b
+
+def u3wb_roll (slam : Slam H) (fuel : Nat) (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  u3qb_roll R slam fuel a b
+
+-- pkg/noun/jets/b/reel.c
+
+def u3qb_reel (slam : Slam H) (fuel : Nat) (a b : Ref) : Op H Ref := do
+  reelList R slam fuel a b
+
+def u3wb_reel (slam : Slam H) (fuel : Nat) (cor : Ref) : Op H Ref := do
+  let a ← u3h R (← u3h R (← u3t R cor))
+  let b ← u3t R (← u3h R (← u3t R cor))
+  u3qb_reel R slam fuel a b
+
 -- pkg/noun/jets/b/need.c
 
 def u3qb_need (a : Ref) : Op H Ref := do

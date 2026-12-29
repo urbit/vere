@@ -1,3 +1,4 @@
+import Jets.Folds
 import Jets.Transform
 import Jets.Scan
 import Jets.Constructors

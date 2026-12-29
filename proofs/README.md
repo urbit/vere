@@ -31,9 +31,9 @@ in [w.h](../pkg/noun/jets/w.h) and have identical formulas at axes 60
 of `in` and 54 of `by`. The arithmetic in the Nock proof of `wyt` includes
 a proof of the compiled `add` gate. It contributes no C jet to the count.
 
-Six additional implementations have conditional higher-order proofs
-covering [levy and lien](Jets/Scan.lean) and
-[turn, skim, skip and murn](Jets/Transform.lean). These depend on the supplied gate as described below.
+Eight additional implementations have conditional higher-order proofs
+covering [levy and lien](Jets/Scan.lean),
+[turn, skim, skip and murn](Jets/Transform.lean), and [roll and reel](Jets/Folds.lean). These depend on the supplied gate as described below.
 
 ## Reproduce
 
@@ -82,8 +82,8 @@ and [Urbit e1503d28f5, Hoon 135](https://github.com/urbit/urbit/blob/e1503d28f5d
   Nock for `dec` down to increments, equality tests and recursive calls.
 * [lift.py](lift.py) parses selected function bodies, treating Vere macros
   as API calls, and emits [Lifted.lean](Jets/Lifted.lean). Failed operations
-  return `none`. The loop and recursive calls have a depth budget to keep
-  the definitions total. [Correct.lean](Jets/Correct.lean) and
+  return `none`. Loops use structural recursion or a depth budget
+  to keep the definitions total. [Correct.lean](Jets/Correct.lean) and
   [Weld.lean](Jets/Weld.lean) prove that
   every budget greater than the list length or tree height suffices.
   There is no fixed input-size cutoff.
@@ -213,6 +213,15 @@ invoking the gate. `skim` and `skip` first retain the input twice, once
 for the gate and once to keep or release. `murn` retains the payload of
 each nonempty unit before releasing the unit. The terminal null is an
 immediate, so leaving it in a local variable consumes no heap credit.
+
+[Folds.lean](Jets/Folds.lean) uses a gate contract on pairs of an input
+element and any accumulator. Both folds retain the initial accumulator
+at axis 13. `roll` consumes the list from the front. `reel` first retains
+all elements on a road pile, modeled as a stack. Each pop transfers
+exactly one credit into a new sample with the current accumulator.
+[FoldNock.lean](Jets/FoldNock.lean) checks the corresponding evaluation
+orders against the two different formulas. The tests use a gate returning
+its entire sample to distinguish the results.
 
 ## Limits and lessons
 

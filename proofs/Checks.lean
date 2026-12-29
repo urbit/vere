@@ -28,6 +28,7 @@ run_cmd do
                ``Jets.turn, ``Jets.murn, ``Jets.skim, ``Jets.skip,
                ``Entry.turn, ``Entry.murn, ``Entry.skim, ``Entry.skip,
                ``C.turn_run, ``C.filter_run, ``C.murn_run,
+               ``Jets.roll, ``Jets.reel, ``Entry.roll, ``Entry.reel,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
@@ -198,5 +199,36 @@ theorem wrap_calls (xs : List Noun) : OnList R (wrap R) wrapGate xs (unitNoun �
 set_option maxRecDepth 4000 in
 example : (C.u3qb_murn R (wrap R) 2 single wrapGate).run ⟨[single, wrapGate], 8, []⟩ =
     some (.cell 9 x nul, ⟨[.cell 9 x nul, single, wrapGate], 10, []⟩) := by rfl
+
+-- A gate whose battery is [0 6] returns the entire sample. Each step
+-- makes a pair, so the two fold directions produce different values.
+private def pairGate := Ref.cell 7 (.cell 4 nul (.atom 6 0))
+  (.cell 6 (.cell 5 nul (.atom 9 0)) nul)
+private def identityCall {H : Type} : C.Slam H := fun _ arg => pure arg
+
+theorem pair_steps {H : Type} (r : Runtime H) (xs : List Noun) :
+    FoldSteps r identityCall pairGate xs Noun.cell := by
+  intro x _ acc
+  refine ⟨⟨0 ◃ 6, 0 ◃ 9, 0, rfl, .axis rfl⟩, ?_⟩
+  intro s arg rs value _ own
+  exact ⟨arg, s, rfl, value, (by intro h; cases h), (by intro h; cases h), own, rfl⟩
+
+private def inputs := Ref.cell 3 x (.cell 2 (.atom 3 0) nul)
+private def forward := Ref.cell 9 (.atom 3 0) (.cell 8 x (.atom 9 0))
+private def backward := Ref.cell 9 x (.cell 8 (.atom 3 0) (.atom 9 0))
+
+set_option maxRecDepth 4000 in
+example : (C.u3qb_roll R identityCall 3 inputs pairGate).run ⟨[inputs, pairGate], 8, []⟩ =
+    some (forward, ⟨[forward, inputs, pairGate], 10, []⟩) := by rfl
+
+set_option maxRecDepth 4000 in
+example : (C.u3qb_reel R identityCall 3 inputs pairGate).run ⟨[inputs, pairGate], 8, []⟩ =
+    some (backward, ⟨[backward, inputs, pairGate], 10, []⟩) := by rfl
+
+run_cmd do
+  for name in [``yes_calls, ``wrap_calls, ``pair_steps] do
+    for ax in ← Lean.collectAxioms name do
+      unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "{name} depends on unexpected axiom {ax}"
 
 end Jets.Checks
