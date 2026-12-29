@@ -46,6 +46,10 @@ env:
 #    windows, windows-migration
 #                             the windows binary and tests, run on
 #                             windows, after build and windows-tests
+#    emit-tests (target x width), emit
+#                             the tests of compiled nock with its machine
+#                             code, built for every target and run on a
+#                             machine of each
 #    upload                   after everything, if asked for
 #
 #  nothing is compiled twice: a job that tests a binary downloads the
@@ -414,6 +418,119 @@ jobs:
           VERE64_BINARY: "dist/64/x86_64-windows-gnu/urbit.exe"
           VERE32_BINARY: "dist/32/x86_64-windows-gnu/urbit.exe"
         run: ./migration-test.sh
+
+  #  the machine code of compiled nock (-Dska-jit) is in none of the
+  #  binaries above, and is written per machine and per system: its
+  #  tests are built here for every target, cross-compiled like the
+  #  rest, and run by the next job on a machine of the target.
+  #
+  #  (no cache is saved for these builds: the targets that have no
+  #  tests otherwise build their dependencies here each time.)
+  #
+  emit-tests:
+    name: Build emitter tests (${{ matrix.leg }}, ${{ matrix.bits }}-bit)
+    strategy:
+      fail-fast: false
+      matrix:
+        bits: [64, 32]
+        leg: [linux, windows, aarch64-linux, aarch64-macos, x86_64-macos]
+        include:
+          - leg: linux
+            target: x86_64-linux-musl
+          - leg: windows
+            target: x86_64-windows-gnu
+          - leg: aarch64-linux
+            target: aarch64-linux-musl
+          - leg: aarch64-macos
+            target: aarch64-macos
+          - leg: x86_64-macos
+            target: x86_64-macos
+
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/zig
+        with:
+          cache: ${{ matrix.leg }}-no-lto
+          pace: ${{ inputs.pace }}
+          bits: ${{ matrix.bits }}
+
+      - name: Build unit tests
+        run: zig build test-bins -Dtarget=${{ matrix.target }} -Dno-lto -Dska-jit $VERE_FLAGS --summary all
+
+      - name: Stage artifact
+        run: |
+          mkdir -p dist
+          cp zig-out/bin/nock-compile-test* dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: emit-${{ matrix.leg }}-${{ matrix.bits }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 5
+
+  emit:
+    name: Emitter (${{ matrix.leg }}, ${{ matrix.bits }}-bit)
+    needs: [emit-tests]
+    strategy:
+      fail-fast: false
+      matrix:
+        bits: [64, 32]
+        leg: [linux, windows, aarch64-linux, aarch64-macos, x86_64-macos]
+        include:
+          - leg: linux
+            runner: ubuntu-22.04
+          - leg: windows
+            runner: windows-2022
+          - leg: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - leg: aarch64-macos
+            runner: macos-15
+          - leg: x86_64-macos
+            runner: macos-15-intel
+
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      #  the quick suite fits a loom of 4 GB at both widths
+      U3NC_LOOM: "32"
+      TEST: "dist/nock-compile-test${{ matrix.leg == 'windows' && '.exe' || '' }}"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/loom-host
+        if: ${{ runner.os == 'Linux' }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: emit-${{ matrix.leg }}-${{ matrix.bits }}
+          path: dist
+
+      #  an artifact doesn't keep file modes
+      - run: chmod +x $TEST
+
+      #  first without machine code: what fails here is not the emitter
+      #
+      - name: Bytecode
+        run: $TEST
+
+      - name: Every program as machine code
+        run: U3NC_EMIT=1 $TEST
+
+      #  where there are stencils (linux on x86-64), this is their run
+      #
+      - name: The programs that have run often
+        run: U3NC_JIT=1 U3NC_HOT=3 $TEST
 
   #  one job publishes everything, after every test: the binaries of
   #  both widths, then the version string that points at them.
