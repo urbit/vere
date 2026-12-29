@@ -14,10 +14,12 @@ SOURCES = {
     "a/lth": ["u3qa_lth", "u3wa_lth"],
     "a/min": ["u3qa_min", "u3wa_min", "u3ka_min"],
     "b/flop": ["u3qb_flop", "u3wb_flop", "u3kb_flop"],
+    "b/weld": ["u3qb_weld", "u3wb_weld", "u3kb_weld"],
     "c/dor": ["_cqc_dor_atom", "u3qc_dor", "u3wc_dor"],
     "d/in_tap": ["_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"],
 }
-FUEL = {"u3wb_flop", "u3wdi_tap", "_tap_in", "u3qdi_tap", "u3kdi_tap", "u3qb_flop", "u3kb_flop"}
+FUEL = {"u3qb_flop", "u3wb_flop", "u3kb_flop", "u3qb_weld", "u3wb_weld", "u3kb_weld",
+        "_tap_in", "u3qdi_tap", "u3wdi_tap", "u3kdi_tap"}
 C = c_generator.CGenerator().visit
 
 
@@ -86,7 +88,23 @@ def action(e):
     return " ".join([f, "R"] + (["fuel"] if f in FUEL else []) + terms)
 
 
-def statements(xs, indent="  "):
+def pointer_assignment(x):
+    """Track pro and the actual field pointers, including the selected lvalue."""
+    lhs, rhs = x.lvalue, x.rvalue
+    if isinstance(lhs, c.ID):
+        require(var(lhs) == "lit", x)
+        return f"let lit := {var(rhs)}"
+    require(isinstance(lhs, c.UnaryOp) and lhs.op == "*", x)
+    slot = var(lhs.expr)
+    if isinstance(rhs, c.FuncCall) and var(rhs.name) == "u3i_defcons":
+        head, tail = rhs.args.exprs
+        for out in (head, tail):
+            require(isinstance(out, c.UnaryOp) and out.op == "&", x)
+        return f"let (pro, {var(head.expr)}, {var(tail.expr)}) ← defcons R pro {slot}"
+    return f"let pro ← store pro {slot} (← {action(rhs)})"
+
+
+def statements(xs, indent="  ", pointers=False):
     lines = []
     for i, x in enumerate(xs):
         if isinstance(x, c.Decl):
@@ -98,10 +116,15 @@ def statements(xs, indent="  "):
             stmt = "let " + x.name + rhs
         elif isinstance(x, c.Return):
             require(i == len(xs) - 1, x)
-            stmt = action(x.expr)
+            if pointers:
+                require(var(x.expr) == "pro", x)
+                stmt = "publish R pro"
+            else:
+                stmt = action(x.expr)
         elif isinstance(x, c.Assignment):
             require(x.op == "=", x)
-            stmt = f"let {var(x.lvalue)} ← {action(x.rvalue)}"
+            stmt = (pointer_assignment(x) if pointers else
+                    f"let {var(x.lvalue)} ← {action(x.rvalue)}")
         elif isinstance(x, c.FuncCall) and var(x.name) in ("u3x_cell", "u3x_trel"):
             src, *outputs = x.args.exprs
             for arg in outputs:
@@ -112,6 +135,12 @@ def statements(xs, indent="  "):
             core, axis, out = x.args.exprs
             require(var(axis) == "u3x_con_sam" and out.op == "&", x)
             stmt = f"let {var(out.expr)} ← contextSample R {var(core)}"
+        elif isinstance(x, c.FuncCall) and var(x.name) == "u3x_mean2":
+            core, left, a, right, b = x.args.exprs
+            require((var(left), var(right)) == ("u3x_sam_2", "u3x_sam_3")
+                    and a.op == b.op == "&", x)
+            stmt = (f"let ({var(a.expr)}, {var(b.expr)}) ← "
+                    f"u3x_cell R (← sample R {var(core)})")
         elif isinstance(x, c.FuncCall) and var(x.name) == "u3z":
             stmt = action(x)
         elif isinstance(x, c.If):
@@ -143,6 +172,23 @@ def lower(fn):
                 + statements(body, "    "))
     fuel = "(fuel : Nat) " if name in FUEL else ""
     signature = f"def {name} {fuel}({params} : Ref) : Op H Ref := do\n"
+    if name == "u3qb_weld":
+        # The loop carries the input tail, source of the suffix, current
+        # writable pointer, and the partially initialized object behind pro.
+        pro, lit, block, *finish = body
+        require(params == "a b" and C(pro) == "u3_noun pro"
+                and C(lit) == "u3_noun *lit = &pro" and isinstance(block, c.Compound), fn)
+        hed, tel, i, t, loop = block.block_items
+        require([C(x) for x in (hed, tel, i)] == ["u3_noun *hed", "u3_noun *tel", "u3_noun i"]
+                and t.name == "t" and isinstance(loop, c.While), fn)
+        return ("def weldLoop : Nat → Ref → Ref → Draft → Slot → Op H Ref\n"
+                "  | 0, _, _, _, _ => failure\n  | fuel+1, t, b, pro, lit => do\n"
+                f"    if {comparison(loop.cond)} then\n"
+                + statements(loop.stmt.block_items, "      ", pointers=True)
+                + "\n      weldLoop fuel t b pro lit\n    else\n"
+                + statements(finish, "      ", pointers=True)
+                + "\n\n" + signature + "  let pro := Draft.gap []\n  let lit := Slot.pro\n"
+                + statements([t]) + "\n  weldLoop R fuel t b pro lit")
     if name == "u3qb_flop":
         # The live variables across this loop are t and b. i is an out-parameter.
         i, t, b, loop, ret = body
@@ -161,30 +207,37 @@ def helper_digest():
     """Flag edits to hand-modeled helpers so they get a fresh review."""
     noun = HERE.parent / "pkg" / "noun"
     header = (noun / "xtract.h").read_text()
-    for name, axis in [("u3x_sam", 6), ("u3x_con_sam", 30)]:
+    for name, axis in [("u3x_sam", 6), ("u3x_sam_2", 12), ("u3x_sam_3", 13), ("u3x_con_sam", 30)]:
         if not re.search(rf"#\s*define\s+{name}\s+\(c3_w\){axis}\b", header):
             raise ValueError(f"review axis {name} in xtract.h")
-    source = (noun / "retrieve.c").read_text()
+    helpers = {
+        "retrieve.c": ("_comp_words", "u3r_comp", "_cr_sing_push", "_cr_sing_wed",
+                       "_cr_sing_walk", "u3r_rift"),
+        "imprison.c": ("_ci_defcons_cold", "u3i_defcons"),
+    }
     digest = hashlib.sha256()
-    for f in ("_comp_words", "u3r_comp", "_cr_sing_push", "_cr_sing_wed",
-              "_cr_sing_walk", "u3r_rift"):
-        # These helpers place the name and closing brace at column zero.
-        pattern = rf"^{f}\(.*?^}}"
-        body, = re.findall(pattern, source, flags=re.M | re.S)
-        digest.update(body.encode())
+    for filename, names in helpers.items():
+        source = (noun / filename).read_text()
+        for f in names:
+            # These helpers place the name and closing brace at column zero.
+            pattern = rf"^{f}\(.*?^}}"
+            body, = re.findall(pattern, source, flags=re.M | re.S)
+            digest.update(body.encode())
     return digest.hexdigest()
 
 
 def lift():
     chunks = ["-- Generated by lift.py. Do not edit.\n"
-              f"-- Reviewed retrieve.c helpers (SHA-256) {helper_digest()}\n"
-              "import Jets.API\n\nnamespace Jets.C",
+              f"-- Reviewed runtime helpers (SHA-256) {helper_digest()}\n"
+              "import Jets.API\nimport Jets.Deferred\n\nnamespace Jets.C",
               "variable {H : Type} (R : Runtime H)"]
     for path, names in SOURCES.items():
         source = HERE.parent / "pkg" / "noun" / "jets" / (path + ".c")
         text = re.sub(r"/\*.*?\*/|//[^\n]*|^#include [^\n]*", "", source.read_text(),
                       flags=re.S | re.M)
-        # Expose the one-pair macro argument as ordinary C expressions.
+        # Expose the braced macro arguments as ordinary C expressions.
+        text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\},\s*\{(\w+),\s*(&\w+)\}\);",
+                      r"u3x_mean2(\1, \2, \3, \4, \5);", text)
         text = re.sub(r"u3x_mean\((\w+),\s*\{(\w+),\s*(&\w+)\}\);",
                       r"u3x_mean1(\1, \2, \3);", text)
         types = "typedef int u3_noun, u3_atom, c3_i;\n"

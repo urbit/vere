@@ -1,4 +1,4 @@
-import Jets.Correct
+import Jets.Weld
 import Jets.Lists
 
 /-! The public equivalence theorems. See README.md for the C and Nock boundaries. -/
@@ -50,6 +50,20 @@ theorem flop_owned (M : Laws R) {xs : List Noun} (own : Own R s (a :: rs))
     Equivalent R s (C.u3kb_flop R (xs.length + 1) a) rs
       (Battery.flop ◃ a.val ◃ ctx) Battery.flop :=
   agree (C.flop_owned M (Nat.lt_succ_self _) own input) (by rw [input]; exact Nock.flop xs ctx context)
+
+theorem weld (M : DeferredLaws R) {xs : List Noun} (own : Own R s rs)
+    (ha : Live rs a) (hb : Live rs b) (input : a.val = list xs) (ctx : Noun) :
+    Equivalent R s (C.u3qb_weld R (xs.length + 1) a b) rs
+      (Battery.weld ◃ (a.val ◃ b.val) ◃ ctx) Battery.weld :=
+  agree ((C.weld M (Nat.lt_succ_self _) own ha hb input).returns input)
+    (by rw [input]; exact Nock.weld xs b.val ctx)
+
+theorem weld_owned (M : DeferredLaws R) {xs : List Noun} (own : Own R s (a :: b :: rs))
+    (input : a.val = list xs) (ctx : Noun) :
+    Equivalent R s (C.u3kb_weld R (xs.length + 1) a b) rs
+      (Battery.weld ◃ (a.val ◃ b.val) ◃ ctx) Battery.weld :=
+  agree ((C.weld_owned M (Nat.lt_succ_self _) own input).returns input)
+    (by rw [input]; exact Nock.weld xs b.val ctx)
 
 theorem dor (M : Laws R) (own : Own R s rs) (ha : Live rs a) (hb : Live rs b)
     (extra : Noun) (context : Nock.HasLth ctx) :
@@ -134,6 +148,16 @@ theorem flop {xs : List Noun} (input : cor.val = Battery.flop ◃ list xs ◃ ct
   refine replace (Jets.flop M own live.tail.head xs' context) ?_
   simp [u3wb_flop, sample, u3h, u3t, StateT.run_bind, read_cell M own live,
     read_cell M own live.tail]
+
+omit M in
+theorem weld (D : DeferredLaws R) {xs : List Noun} {b : Noun}
+    (input : cor.val = Battery.weld ◃ (list xs ◃ b) ◃ ctx) :
+    Equivalent R s (u3wb_weld R (xs.length + 1) cor) rs cor.val Battery.weld := by
+  rw [input]
+  obtain ⟨_, _, _, rfl, _, payload⟩ := cell input
+  obtain ⟨_, _, _, rfl, pair, _⟩ := cell payload
+  obtain ⟨_, _, _, rfl, x, rfl⟩ := cell pair
+  exact agree ((C.weld_entry D (Nat.lt_succ_self _) own live x).returns x) (Nock.weld xs _ ctx)
 
 theorem dor {a b extra : Noun}
     (input : cor.val = Battery.dor ◃ (a ◃ b) ◃ extra ◃ ctx) (context : Nock.HasLth ctx) :

@@ -16,6 +16,7 @@ of the formulas and the runtime contracts are trust boundaries.
 | A | [lth](../pkg/noun/jets/a/lth.c) | Two atoms | Compare words against a Nock loop that repeatedly decrements both atoms |
 | A | [min](../pkg/noun/jets/a/min.c) | Two atoms | Keep the selected operand alive when releasing both inputs, including aliases |
 | B | [flop](../pkg/noun/jets/b/flop.c) | A proper list | Retain each borrowed head and transfer the accumulator into the new cell |
+| B | [weld](../pkg/noun/jets/b/weld.c) | A proper left list and any suffix | Fill both fields of each deferred cell once, sharing heads and the original suffix |
 | C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
 
@@ -67,7 +68,8 @@ and [Urbit e1503d28f5, Hoon 135](https://github.com/urbit/urbit/blob/e1503d28f5d
 * [lift.py](lift.py) parses selected function bodies, treating Vere macros
   as API calls, and emits [Lifted.lean](Jets/Lifted.lean). Failed operations
   return `none`. The loop and recursive calls have a depth budget to keep
-  the definitions total. [Correct.lean](Jets/Correct.lean) proves that
+  the definitions total. [Correct.lean](Jets/Correct.lean) and
+  [Weld.lean](Jets/Weld.lean) prove that
   every budget greater than the list length or tree height suffices.
   There is no fixed input-size cutoff.
 * [Memory.lean](Jets/Memory.lean) expresses the assumed memory axioms as
@@ -89,10 +91,60 @@ uses the gap between the target and the counter as its termination
 measure. The Nock terms here come from Hoon 135. No K installation is
 required.
 
+## How weld fills a cell
+
+[`Jets.Entry.weld`](Jets.lean) proves equivalence to the compiled battery.
+The Nock loop only traverses the left input. For lists it computes
+`xs ++ ys`. More generally it replaces the left list's terminating zero
+with any noun `b`. [`C.weld`, `C.weld_owned` and `C.weld_entry`](Jets/Weld.lean)
+give a stronger ownership and sharing postcondition, `Welded`.
+
+The C code links a new cell into the result **before either field is
+initialized**. [Deferred.lean](Jets/Deferred.lean) gives this unfinished
+object its own type, `Draft`. The generated [loop](Jets/Lifted.lean)
+carries both the draft and the symbolic pointer `lit`. Each store checks
+the field and the address. For a left list with two elements the states are
+
+| C step | Draft | Remaining writes |
+| --- | --- | --- |
+| `lit = &pro` | `gap []` | Write `pro` |
+| `*lit = u3i_defcons(&hed, &tel)` | `blank` at cell 1 | Fill head 1, then tail 1 |
+| `*hed = u3k(x)`, advance `lit` | `gap` at tail 1 | Write tail 1 |
+| Link the next cell into tail 1 | `blank` at cell 2 | Fill head 2, then tail 2 |
+| Retain `y` and advance | `gap` at tail 2 | Write tail 2 |
+| `*lit = u3k(b)` | `full` | None |
+
+At every loop boundary there is one writable slot. Each cell in the
+unfinished prefix has one reserved address and one retained head. The
+ledger tracks these head credits separately from the caller's original
+roots. The final suffix credit closes the gap. For an empty left list
+that single write goes straight to `pro`.
+
+`DeferredLaws` assumes that [`u3i_defcons`](../pkg/noun/imprison.c)
+reserves a fresh cell, that gains and releases preserve reservations,
+and that a reserved cell with two owned children can be accounted for
+as one owned cell. The proof applies that last rule one cell at a time
+from the suffix back to the root. This is a bookkeeping step in Lean.
+The C loop allocates and writes each cell in forward order.
+
+The proof restores the exact incoming reservation list, including any
+unrelated pending cells. `Copied` proves that all new cells are distinct,
+every head is the original handle, and the suffix is `b` itself. These
+properties still hold when `b` is a tail of the first input or the two
+arguments are identical. The consuming call requires two input credits
+in the latter case.
+
+[Checks.lean](Checks.lean) exercises missing writes, stale pointers,
+duplicate writes and missing ownership. The native
+[`_test_weld`](../pkg/noun/jets_tests.c) also checks actual pointer
+identity and reference counts across releases. Run it from the repository
+root with `zig build jets-test` or `zig build -Dmem-dbg=true jets-test`.
+
 ## Limits and lessons
 
 The C front end covers a small subset. It strips includes, recognizes
-specific macro calls and models the loop in `flop` with two live variables.
+specific macro calls and handles the pointer assignments in `weld`
+through the draft protocol above.
 It does not verify preprocessing, C undefined behavior, the compiler or
 the linked binary. [API.lean](Jets/API.lean) models projections, the
 ordered branch of `_cr_sing_walk` and the other runtime helpers by hand.
@@ -100,7 +152,8 @@ The recursion stack stands in for the C pile.
 [Words.lean](Jets/Words.lean) proves the comparison summary from the
 tag check, length comparison and high-to-low scan on canonical atom
 buffers, assuming equal raw handles denote equal values. The C check
-fingerprints the reviewed comparison helpers to catch changes.
+fingerprints the reviewed comparison and deferred allocation helpers to
+catch changes.
 
 The memory proof concerns ownership at the API boundary. It assumes
 valid representations, enough space and correct primitive operations,
@@ -114,7 +167,7 @@ transferring the accumulator. Removing `u3k(i)` still gives the right
 mathematical list, but fails the ownership proof for the first nonempty
 case. In `tap:in`, the left recursive call must also work with an extra
 outstanding reference when C evaluates `u3k(n_a)` first. In `dor`, the
-cost moved into the shared comparison helper. A useful next experiment
-is `weld`, where `u3i_defcons` exposes a partially initialized cell.
-That needs a contract for writing each slot exactly once before publishing
-the completed noun.
+cost moved into the shared comparison helper. In `weld`, the key
+invariant is the location of the next writable slot. The current model
+covers forward construction with one open tail. General tree builders
+can have several partially filled branches at once.

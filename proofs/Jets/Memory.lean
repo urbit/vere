@@ -47,6 +47,13 @@ structure Runtime (H : Type) where
   u3z : Ref → Op H Unit
   u3nc : Ref → Ref → Op H Ref
   wed : Ref → Ref → Op H Unit
+  /-- Deferred allocations, newest first. Their fields are tracked separately
+      from the inventory of ready-to-use nouns. -/
+  pending : H → List Nat
+  reserve : Op H Nat
+  /-- Ghost transfer of two owned references into an already allocated cell.
+      This changes the accounting only. There is no second allocation. -/
+  sealCell : Nat → Ref → Ref → Op H Unit
   /-- C permits either order for evaluating function arguments. -/
   leftFirst : H → Bool
 

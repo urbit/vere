@@ -1,4 +1,4 @@
-import Jets.Memory
+import Jets.Deferred
 
 /-! A witness for the memory hypotheses. The ledger follows references from
     roots on demand. It is an executable checker, not an allocator for Vere. -/
@@ -7,6 +7,7 @@ namespace Jets.Ledger
 structure State where
   held : List Ref
   next : Nat
+  pending : List Nat
 
 private def family : Ref → List Ref
   | .atom n p => [.atom n p]
@@ -23,6 +24,21 @@ private def remove (a : Ref) (s : State) : Option State :=
     if a ∈ s.held then some { s with held := s.held.erase a } else none
   else some s
 
+private def occupied (s : State) : List Nat :=
+  s.pending ++ (s.held.flatMap family).map Ref.addr
+
+private def fresh (s : State) : Nat :=
+  max s.next ((0 :: occupied s).max (by simp) + 1)
+
+private theorem free (s : State) : fresh s ∉ occupied s := by
+  intro used
+  have le := List.le_max_of_mem (List.mem_cons_of_mem 0 used)
+  unfold fresh at le
+  omega
+
+private def allocate (s : State) : State :=
+  {s with next := fresh s + 1, pending := fresh s :: s.pending}
+
 def runtime (order : State → Bool) : Runtime State where
   valid _ := True
   roots := State.held
@@ -32,10 +48,18 @@ def runtime (order : State → Bool) : Runtime State where
   u3nc a b := fun s => do
     let t ← remove a s
     let u ← remove b t
-    let c := Ref.cell u.next a b
-    pure (c, add c { u with next := u.next + 1 })
+    let c := Ref.cell (fresh s) a b
+    pure (c, add c { u with next := fresh s + 1 })
   wed a b := fun s =>
     if accessible s a && accessible s b && decide (a.val = b.val) then some ((),s) else none
+  pending := State.pending
+  reserve := fun s => some (fresh s, allocate s)
+  sealCell i a b := fun s => do
+    let j :: rest := s.pending | none
+    guard (i = j)
+    let t ← remove a s
+    let u ← remove b t
+    pure ((), add (.cell i a b) {u with pending := rest})
   leftFirst := order
 
 variable {order : State → Bool} {s : State} {rs : List Ref} {a : Ref}
@@ -85,11 +109,56 @@ theorem laws (order : State → Bool) : Laws (runtime order) where
   lose h := by
     obtain ⟨t, rem, ht⟩ := debit h
     exact ⟨t, by simp [runtime, StateT.run, rem], ht⟩
-  cons h := by
+  cons {s rs a b} h := by
     obtain ⟨t, first, ht⟩ := debit h
     obtain ⟨u, second, hu⟩ := debit ht
-    refine ⟨u.next, _, ?_, credit (s := {u with next := u.next + 1}) ⟨trivial, hu.2⟩ _⟩
+    refine ⟨fresh s, _, ?_, credit (s := {u with next := fresh s + 1}) ⟨trivial, hu.2⟩ _⟩
     simp [runtime, StateT.run, first, second]
   wed h ha hb equal := ⟨_, by simp [runtime, StateT.run, reach h ha, reach h hb, equal], h⟩
+
+private theorem add_pending (s : State) (a : Ref) : (add a s).pending = s.pending := by
+  unfold add
+  split <;> rfl
+
+private theorem remove_pending {t : State} (h : remove a s = some t) :
+    t.pending = s.pending := by
+  unfold remove at h
+  split at h
+  · split at h <;> cases h
+    rfl
+  · cases h
+    rfl
+
+theorem deferredLaws (order : State → Bool) : DeferredLaws (runtime order) where
+  toLaws := laws order
+  reserve {s rs} own := by
+    refine ⟨fresh s, allocate s, rfl, ⟨trivial, own.2⟩, rfl, ?_, ?_⟩
+    · exact fun h => free s (List.mem_append_left _ h)
+    · have nz : fresh s ≠ 0 := by unfold fresh; omega
+      refine ⟨nz, ?_⟩
+      intro x live eq
+      have counted : x.counted = true := by
+        cases x with
+        | atom n addr => cases addr <;> first | rfl | exact (nz eq.symm).elim
+        | cell => rfl
+      have mem : x ∈ s.held.flatMap family := by
+        simpa [accessible, counted] using reach own live
+      exact free s (List.mem_append_right _ (List.mem_map.mpr ⟨_, mem, eq⟩))
+  gain_pending {s t a} h := by
+    change (if accessible s a then some (a, add a s) else none) = some (a,t) at h
+    split at h <;> cases h
+    exact add_pending s a
+  lose_pending {s t a} h := by
+    change (remove a s).map ((), ·) = some ((),t) at h
+    obtain ⟨u, rem, eq⟩ := Option.map_eq_some_iff.mp h
+    cases eq
+    exact remove_pending rem
+  sealCell {s rs i ids a b} reserved own := by
+    obtain ⟨t, first, ht⟩ := debit own
+    obtain ⟨u, second, hu⟩ := debit ht
+    change s.pending = _ at reserved
+    refine ⟨add (.cell i a b) {u with pending := ids}, ?_,
+      credit (s := {u with pending := ids}) ⟨trivial, hu.2⟩ _, rfl⟩
+    simp [runtime, StateT.run, reserved, first, second, guard]
 
 end Jets.Ledger

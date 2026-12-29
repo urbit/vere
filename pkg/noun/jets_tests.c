@@ -2261,6 +2261,45 @@ _test_plot(void)
   return ret_i;
 }
 
+/* _test_weld(): share the second argument with the tail of the first.
+**   Check identity before any comparison that could unify equal cells.
+*/
+static c3_i
+_test_weld(void)
+{
+  c3_i    ret_i = 1;
+  u3_noun x = u3nc(42, 43);
+  u3_noun b = u3nc(x, u3_nul);
+  u3_noun a = u3nc(u3k(x), b);
+  u3_noun pro = u3qb_weld(u3_nul, b);
+
+  //  No deferred cells. The result owns the suffix directly.
+  //
+  ret_i &= (pro == b) && (2 == u3a_use(b));
+  u3z(pro);
+
+  //  Each copied head and the final tail need their own gain.
+  //
+  pro = u3kb_weld(u3k(a), u3k(b));
+  ret_i &= (pro != a) && (u3t(pro) != b) && (u3h(pro) == x)
+        && (u3h(u3t(pro)) == x) && (u3t(u3t(pro)) == b)
+        && (1 == u3a_use(pro)) && (1 == u3a_use(u3t(pro)))
+        && (1 == u3a_use(a)) && (2 == u3a_use(b)) && (4 == u3a_use(x));
+  u3z(pro);
+  ret_i &= (1 == u3a_use(b)) && (2 == u3a_use(x));
+
+  //  The result must also outlive the calling core.
+  //
+  {
+    u3_noun cor = u3nt(0, u3nc(a, u3k(b)), 0);
+    pro = u3wb_weld(cor);
+    u3z(cor);
+    ret_i &= (u3t(u3t(pro)) == b) && (1 == u3a_use(b)) && (3 == u3a_use(x));
+    u3z(pro);
+  }
+  return ret_i;
+}
+
 static c3_i
 _test_jets(void)
 {
@@ -2355,6 +2394,11 @@ _test_jets(void)
 
   if ( !_test_bitwise() ) {
     fprintf(stderr, "test jets: bitwise: failed\r\n");
+    ret_i = 0;
+  }
+
+  if ( !_test_weld() ) {
+    fprintf(stderr, "test jets: weld: failed\r\n");
     ret_i = 0;
   }
 

@@ -52,3 +52,33 @@ theorem tap (t : Tree) (bat ctx : Noun) :
     (.call (.axis rfl) rfl init)
 
 end Jets.Nock
+
+namespace Jets.Nock
+
+private def weldLoop : Noun :=
+  6 ◃ (5 ◃ (1 ◃ 0) ◃ 0 ◃ 28) ◃ (0 ◃ 29) ◃
+  (0 ◃ 56) ◃ 9 ◃ 2 ◃ 10 ◃ (28 ◃ 0 ◃ 57) ◃ 0 ◃ 1
+
+private theorem weld_iter (xs : List Noun) (b ctx : Noun) :
+    Eval (weldLoop ◃ Battery.weld ◃ (list xs ◃ b) ◃ ctx)
+      weldLoop (xs.foldr Noun.cell b) := by
+  induction xs with
+  | nil => exact .yes (.same .const (.axis rfl)) (.axis rfl)
+  | cons _ _ ih =>
+    exact .no (.diff .const (.axis rfl) (by intro e; cases e))
+      (.pair (.axis rfl) (.call (.set (.axis rfl) (.axis rfl) rfl) rfl ih))
+
+/-- The compiled gate only inspects the left spine. -/
+theorem weld (xs : List Noun) (b ctx : Noun) :
+    Eval (Battery.weld ◃ (list xs ◃ b) ◃ ctx) Battery.weld (xs.foldr Noun.cell b) :=
+  .seq (.set (.pair (.axis rfl) (.axis rfl)) (.axis rfl) rfl)
+    (.push .const (.call (.axis rfl) rfl (weld_iter xs b ctx)))
+
+theorem weld_lists (xs ys : List Noun) (ctx : Noun) :
+    Eval (Battery.weld ◃ (list xs ◃ list ys) ◃ ctx) Battery.weld (list (xs ++ ys)) := by
+  have append : list (xs ++ ys) = xs.foldr Noun.cell (list ys) := by
+    induction xs <;> simp_all [list]
+  rw [append]
+  exact weld xs (list ys) ctx
+
+end Jets.Nock

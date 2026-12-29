@@ -12,6 +12,7 @@ ARMS = {
     "lth": "-:lth",
     "min": "-:min",
     "flop": "-:flop",
+    "weld": "-:weld",
     "dor": "-:dor",
     "tap": ".*(-:in [0 122])",
     "mkDec": ".*(+7:lth [0 2.398])",
