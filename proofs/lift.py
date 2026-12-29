@@ -645,6 +645,10 @@ def helper_digest():
         "imprison.c": ("_ci_defcons_cold", "u3i_defcons", "u3i_trel"),
     }
     digest = hashlib.sha256()
+    # Manual layer C models include preprocessor branches and slab writes.
+    # Pin complete translation units (including wrappers) for review.
+    for path in ("c/bex.c", "c/dvr.c", "a/divide.h", "a/limbs.h"):
+        digest.update((noun / "jets" / path).read_bytes())
     for filename, names in helpers.items():
         source = (noun / filename).read_text()
         for f in names:

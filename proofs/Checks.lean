@@ -8,7 +8,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
+  for name in [``Entry.bex, ``Entry.dvr,
+               ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
                ``Jets.sort, ``Entry.sort, ``C.sort_run, ``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
                ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
                ``Jets.weld, ``Jets.weld_owned, ``Entry.weld, ``Nock.weld_lists,
@@ -322,5 +323,16 @@ example {H : Type} {r : Runtime H} (D : DeferredLaws r) (xs : List Noun) :
     SortCalls r (alwaysYes r) yesGate xs (fun _ _ => true) := by
   intro _ a _ b _
   exact yes_calls D [a ◃ b] _ (.head _)
+
+-- Check direct and slab cases at the 31-bit tag boundary.
+example : (C.u3qc_bex R R.u3i_word 32 (.atom 30 0)).run ⟨[],1,[]⟩ =
+    some (.atom (2^30) 0, ⟨[],1,[]⟩) := by rfl
+example : (C.u3qc_bex R R.u3i_word 32 (.atom 80 0)).run ⟨[],1,[]⟩ =
+    some (x, ⟨[x],2,[]⟩) := by rfl
+
+-- When the dividend is smaller the remainder aliases the caller's root.
+private def larger := Ref.atom (2^81) 2
+example : (C.u3qc_dvr R R.u3i_word x larger).run ⟨[x,larger],3,[]⟩ =
+    some (.cell 3 nul x, ⟨[.cell 3 nul x,x,larger],4,[]⟩) := by rfl
 
 end Jets.Checks

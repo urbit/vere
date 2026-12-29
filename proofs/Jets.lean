@@ -1,4 +1,4 @@
-import Jets.Arithmetic
+import Jets.Binary
 import Jets.Sort
 import Jets.Find
 import Jets.Spin
