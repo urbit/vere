@@ -1,3 +1,4 @@
+import Jets.ChopSource
 import Jets.ScalarSource
 import Jets.GmpMemory
 import Jets.DivSource
