@@ -1,3 +1,4 @@
+import Jets.ArithChecks
 import Jets.FragmentChecks
 import Jets
 import Jets.Ledger
@@ -9,7 +10,9 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.Arith.tdiv_fits, ``Fragment.Arith.quotient_bound,
+  for name in [``Fragment.Arith.product_layout, ``Fragment.Arith.division_layout,
+               ``Fragment.Arith.load_layout, ``Fragment.Arith.single_layout,
+               ``Fragment.Arith.align_ok, ``Fragment.Arith.tdiv_fits, ``Fragment.Arith.quotient_bound,
                ``Fragment.Arith.div_correct,
                ``Fragment.Arith.mod_correct,
                ``Fragment.Arith.mul_correct,

@@ -29,7 +29,8 @@ echo "Lean rejected the modified min.c"
 
 # Restore the source, then inject a translation error only in the old lift.
 cp "$tmp/original.c" ../pkg/noun/jets/a/min.c
-lake build Jets.Refinement Jets.CapSource Jets.FlopSource Jets.WeldSource Jets.SortSource Jets.StateSource
+lake build Jets.Refinement Jets.CapSource Jets.FlopSource Jets.WeldSource Jets.SortSource Jets.StateSource \
+  Jets.DivSource Jets.MulSource Jets.CarrySource
 cp Jets/Lifted.lean "$tmp/original.lean"
 python3 - <<'PY'
 from pathlib import Path
@@ -46,10 +47,17 @@ fi
 grep -q 'error: Jets/Refinement.lean:.*unsolved goals' "$tmp/log" || { cat "$tmp/log"; exit 1; }
 echo "Lean rejected the modified worker translation"
 
-# Force list source equations to be rechecked after a successful build.
+# Force source equations to be rechecked after a successful build.
 cp "$tmp/original.lean" Jets/Lifted.lean
 python3 - <<'PY'
 from pathlib import Path
+for file, old, new in (("add.c", "c3_max(a_met0_w, b_met0_w) + 1", "c3_max(a_met0_w, b_met0_w)"),
+                       ("divide.h", "u3i_slab_free(&quo_u);", "(void)0;"),
+                       ("mul.c", "p_lim_l[a_lim_i] = mpn_mul_1", "mpn_mul_1")):
+    f = Path("../pkg/noun/jets/a") / file
+    src = f.read_text()
+    assert src.count(old) == 1
+    f.write_text(src.replace(old, new))
 for name, old, new in (("spin", "u3z(res);", ""),
                        ("flop", "u3nc(u3k(i), b)", "u3nc(i, b)"),
                        ("weld", "lit  = tel;", "lit  = hed;"),
@@ -59,7 +67,7 @@ for name, old, new in (("spin", "u3z(res);", ""),
     assert src.count(old) == 1
     f.write_text(src.replace(old, new))
 PY
-for module in FlopSource WeldSource SortSource StateSource; do
+for module in FlopSource WeldSource SortSource StateSource CarrySyntax DivSyntax MulSyntax; do
   if lake build "Jets.$module" > "$tmp/log" 2>&1; then
     echo "unexpected success for modified $module" >&2
     exit 1

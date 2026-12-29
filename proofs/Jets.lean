@@ -1,3 +1,4 @@
+import Jets.GmpMemory
 import Jets.DivSource
 import Jets.MulSource
 import Jets.SingleWord
