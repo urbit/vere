@@ -84,6 +84,10 @@ ARMS = {
     "mkSwp": ".*(+7:rev [0 2.678])",
     "mkCan": ".*(+7:sew [0 42.879])",
     "mkXeb": ".*(+7:sqt [0 10.716])",
+    "sis": ".*(+7:tos:po [0 12])",
+    "dex": ".*(+7:tod:po [0 13])",
+    "mkTos": ".*(+7:ins:po [0 23])",
+    "mkTod": ".*(+7:ind:po [0 10])",
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {

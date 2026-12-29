@@ -10,7 +10,12 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.LayerC.sqt_correct,
+  for name in [``Fragment.LayerC.tos_correct,
+               ``Fragment.LayerC.ins_correct,
+               ``Fragment.LayerC.tod_correct,
+               ``Fragment.LayerC.ind_correct,
+               ``Fragment.LayerC.ins_high_byte,
+               ``Fragment.LayerC.sqt_correct,
                ``Fragment.LayerC.aor_correct,
                ``Fragment.LayerC.hew_correct,
                ``Fragment.LayerC.rig_correct,
@@ -409,7 +414,8 @@ example : (C.u3kb_spin R identityCall 1 nul x pairGate).run ⟨[x,pairGate], 8, 
     some (.cell 8 nul x, ⟨[.cell 8 nul x], 9, []⟩) := by rfl
 
 run_cmd do
-  for name in [``spin_laws, ``spin_steps, ``yes_calls, ``wrap_calls, ``pair_steps] do
+  for name in [``Fragment.LayerC.ins_high_byte,
+               ``spin_laws, ``spin_steps, ``yes_calls, ``wrap_calls, ``pair_steps] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext, ``Quot.sound, ``Classical.choice].contains ax do
         throwError "{name} depends on unexpected axiom {ax}"
