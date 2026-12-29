@@ -45,10 +45,12 @@ def Test.print : Test → Bytes
 inductive Target where
   | comparison (arm : Arm)
   | weld
+  | sort
 
 def Target.name : Target → Bytes
   | .comparison arm => ascii% "u3qa_" ++ arm.name
   | .weld => ascii% "u3qb_weld"
+  | .sort => ascii% "u3qb_sort"
 
 def Expr.print (arm : Option Target) : Expr → Bytes
   | .var v => v.print

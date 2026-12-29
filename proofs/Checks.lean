@@ -9,7 +9,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.Workspace.quick_correct, ``Fragment.Workspace.views,
+  for name in [``Fragment.sort_correct, ``Fragment.sort_entry_correct, ``Fragment.exact_sort,
+               ``Fragment.Workspace.quick_correct, ``Fragment.Workspace.views,
                ``Fragment.Workspace.memcpy_safe, ``Fragment.Workspace.restore_eq,
                ``Fragment.Workspace.scope_eq, ``Fragment.weld_correct, ``Fragment.weld_entry_correct, ``Fragment.weld_owned_correct,
                ``Fragment.weld_loop_eq, ``Fragment.exact_weld,
@@ -349,6 +350,29 @@ example : Raw.copyBack 5 2 [x,nul,single] x [single] [nul] = some [single,x,nul]
 -- Neither a usable gate nor a raw block is needed for the singleton.
 example : (C.u3qb_sort R (fun _ _ => failure) ⟨8,1⟩ 2 single nul).run ⟨[single],3,[]⟩ =
     some (single, ⟨[single,single],3,[]⟩) := by rfl
+
+section
+open Fragment
+example : (runSort R (alwaysYes R) ⟨4,2^64⟩ sortUnit 3 twice cmpGate).run ⟨[twice,cmpGate],7,[]⟩ =
+    some (repeated, ⟨[repeated,twice,cmpGate],10,[]⟩) := by rfl
+
+-- Nonzero recursive offset, three sample allocations, then three list cells.
+private def keepOrder : C.Slam Ledger.State := fun _ arg => do R.u3z arg; pure (.atom 1 0)
+private def triple := Ref.cell 14 x (.cell 13 x (.cell 12 (.atom 3 0) nul))
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
+example : (runSort R keepOrder ⟨8,73⟩ sortUnit 4 haystack cmpGate).run ⟨[haystack,cmpGate],9,[]⟩ =
+    some (triple, ⟨[triple,haystack,cmpGate],15,[]⟩) := by rfl
+
+-- An erroneous second copy would read a nonexistent right slot.
+private def badCopy : SortUnit :=
+  {sortUnit with split := {Workspace.partition with
+    copy2 := {Workspace.second with count := .left}}}
+example : (runSort R (alwaysYes R) ⟨8,49⟩ badCopy 3 inputs cmpGate).run
+    ⟨[inputs,cmpGate],7,[]⟩ = none := by rfl
+example : (runSort R (alwaysYes R) ⟨8,49⟩ {sortUnit with gain := false} 3 inputs cmpGate).run
+    ⟨[inputs,cmpGate],7,[]⟩ = none := by rfl
+end
 
 example {H : Type} {r : Runtime H} (D : DeferredLaws r) (xs : List Noun) :
     SortCalls r (alwaysYes r) yesGate xs (fun _ _ => true) := by
