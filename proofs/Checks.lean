@@ -9,7 +9,11 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Fragment.Lists.turn_correct,
+  for name in [``Fragment.Lists.skid_correct,
+               ``Fragment.Lists.skid_entry_correct,
+               ``Fragment.Lists.spin_correct,
+               ``Fragment.Lists.spin_entry_correct,
+               ``Fragment.Lists.turn_correct,
                ``Fragment.Lists.turn_entry_correct,
                ``Fragment.Lists.skim_correct,
                ``Fragment.Lists.skim_entry_correct,
@@ -233,6 +237,21 @@ example : (C.u3qb_levy R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate],
 -- The same predicate keeps every element in skim and drops every one
 -- in skip. The loop must balance the second gain either way.
 private def kept := Ref.cell 7 x (.cell 8 x nul)
+section
+open Fragment.Lists
+-- Dropping one of the two gains leaves no credit for the output.
+example : (run_skim R {skimCode with hold := false} (alwaysYes R) 3 twice yesGate).run
+    ⟨[twice,yesGate],6,[6]⟩ = none := by rfl
+example : (run_skim R skimCode (alwaysYes R) 3 twice yesGate).run
+    ⟨[twice,yesGate],6,[6]⟩ = some (kept, ⟨[kept,twice,yesGate],9,[6]⟩) := by rfl
+-- A missing gate release is observable even when the loobean is correct.
+example : (run_lien R {lienCode with walk := {walk with lose := false}} (alwaysYes R)
+    3 twice yesGate).run ⟨[twice,yesGate],6,[]⟩ =
+    some (nul, ⟨[yesGate,twice,yesGate],6,[]⟩) := by rfl
+example : (run_scag R {scagCode with tail := false} (.atom 2 0) twice).run
+    ⟨[twice],4,[]⟩ = none := by rfl
+end
+
 example : (C.u3qb_skim R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
     some (kept, ⟨[kept, twice, yesGate], 9, [6]⟩) := by rfl
 example : (C.u3qb_skip R (alwaysYes R) 3 twice yesGate).run ⟨[twice, yesGate], 6, [6]⟩ =
