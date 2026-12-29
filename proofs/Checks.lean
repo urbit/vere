@@ -9,7 +9,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.clz, ``C.leading_ok, ``Entry.ham, ``Entry.ctz, ``Entry.pop_fits, ``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
+  for name in [``Fragment.exact_source, ``Entry.clz, ``C.leading_ok, ``Entry.ham, ``Entry.ctz, ``Entry.pop_fits, ``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
                ``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,

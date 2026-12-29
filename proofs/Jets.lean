@@ -1,3 +1,4 @@
+import Jets.CompareSource
 import Jets.Leading
 import Jets.Logic
 import Jets.Assembly

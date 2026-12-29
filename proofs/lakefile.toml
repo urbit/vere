@@ -7,6 +7,11 @@ warningAsError = true
 
 [[lean_lib]]
 name = "Jets"
+needs = ["comparisonSources"]
 
 [[lean_lib]]
 name = "Checks"
+
+[[input_dir]]
+name = "comparisonSources"
+path = "../pkg/noun/jets/a"
