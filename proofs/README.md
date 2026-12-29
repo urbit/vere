@@ -1,7 +1,7 @@
 # Jet equivalence in Lean 4
 
-Lean checks **61 distinct C implementations** against their compiled
-Nock formulas. The 50 first-order jets use the runtime and representation
+Lean checks **78 jet entry points** against their compiled
+Nock formulas. The 67 first-order jets use the runtime and representation
 assumptions below. The eleven higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
@@ -13,10 +13,17 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
-**55 jets** also have [direct C source checks](#direct-c-source-checks).
-They cover all 12 layer A files, all 21 layer B files and 22 of 36
+**72 jets** also have [direct C source checks](#direct-c-source-checks).
+They cover all 12 layer A files, all 21 layer B files and all 36
 layer C files. Shared headers include `divide.h`, `limbs.h` and `bitwise.h`.
-These 55 are included in the total above.
+The 72 include four entries in `po.c` and are part of the total above.
+
+**Two exceptions to unrestricted equivalence.** For `ins` and `ind`, the
+proofs require an atom below 2^24. [PoSource](Jets/PoSource.lean) also
+proves two counterexamples. In `ins_high_byte` on `0x017a6f64` and
+`ind_high_byte` on `0x01646f7a`, the C model reads the low three bytes
+and finds syllable zero, returning `[0 0]`. The compiled Nock compares
+the entire atom and returns `0`. The runtime code is unchanged.
 
 This is a source-level experiment. Lean checks a translation of selected C
 functions against concrete Nock formulas. The C translation, the extraction
@@ -47,6 +54,13 @@ of the formulas and the runtime contracts are trust boundaries.
 | C | [can, rap](Jets/Assembly.lean) | Lists of width/atom pairs or atoms | Measure before filling a slab, preserving every borrowed reference |
 | C | [dis, con, mix](Jets/Logic.lean) | Two atoms | Match word loops and high-word copies with bitwise Nock recursion |
 | C | [ham, ctz](Jets/Counts.lean), [clz](Jets/Leading.lean) | Atom and a bite for clz | Count bits or scan for the first or last set bit |
+| C | [sew](Jets/SewSource.lean), [hew](Jets/HewSource.lean) | Bounded offsets and field widths | Overwrite a range or build a tree of slices |
+| C | [rip](Jets/RipSource.lean), [rep](Jets/RepSource.lean) | Supported bite and atom or list of atoms | Split and pack fields across word boundaries |
+| C | [swp](Jets/SwapSource.lean), [rev](Jets/RevSource.lean), [rig](Jets/RigSource.lean) | Atoms with representable sizes | Reverse blocks, pad or resize with rounding |
+| C | [sqt](Jets/SqrtSource.lean) | Atom fitting the limb layout | Return the floor root and remainder |
+| C | [tos, tod, ins, ind](Jets/PoSource.lean) | Byte index or 24-bit syllable | Relate both C tables to compiled lookup and search |
+| C | [muk](Jets/MukSource.lean), [mug](Jets/MugSource.lean) | Bounded byte span for muk, arbitrary noun for mug | Check the hash input, retries and result ownership |
+| C | [aor](Jets/AorSource.lean), [gor, mor](Jets/HashOrderSource.lean) | Two nouns | Compare byte sequences or resolve hash ties |
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
 | F | [cell, face, cons, core](Jets/Constructors.lean) | Any pair for the first three, current coil layout for core | Handle void types and constant folding, including two references to one payload |
 
@@ -126,6 +140,13 @@ argument order, both arms of branches, releases, headers and whitespace.
 | ham, ctz, clz | Word scans and partial high words | [CountSource](Jets/CountSource.lean) |
 | can, rap | Size and write passes across a borrowed list | [PackSource](Jets/PackSource.lean) |
 | dis, con, mix | Shared word loop, suffix copy and consuming con and mix | [LogicSource](Jets/LogicSource.lean) |
+| sew, hew | Slab writes and pending cell fields | [SewSource](Jets/SewSource.lean), [HewSource](Jets/HewSource.lean) |
+| rip, rep | Adjacent word loads, split stores and final flush | [RipSource](Jets/RipSource.lean), [RepSource](Jets/RepSource.lean) |
+| swp, rev, rig | Reversal, temporary releases and rounding | [SwapSource](Jets/SwapSource.lean), [RevSource](Jets/RevSource.lean), [RigSource](Jets/RigSource.lean) |
+| sqt | Scratch allocation and initialized result limbs | [SqrtSource](Jets/SqrtSource.lean) |
+| tos, tod, ins, ind | Table entries and optional results | [PoTable](Jets/PoTable.lean), [PoSource](Jets/PoSource.lean) |
+| muk, mug | Borrowed and allocated byte buffers, direct digest | [MukSource](Jets/MukSource.lean), [MugSource](Jets/MugSource.lean) |
+| aor, gor, mor | Borrowed noun comparisons | [AorSource](Jets/AorSource.lean), [HashOrderSource](Jets/HashOrderSource.lean) |
 | dvr | Both output pointers in the shared division helper | [DvrSource](Jets/DvrSource.lean) |
 | pow | Fast returns and in-place exponentiation | [PowSource](Jets/PowSource.lean) |
 
@@ -284,12 +305,14 @@ language rules for `restrict`.
 ### Reproducing the source checks
 
 Run `lake build` from this directory. Lake tracks the source directories
-for layers A, B and C. Run `./test-source.sh` for eleven negative tests
+for layers A, B and C. Run `./test-source.sh` for sixteen negative tests
 in a temporary copy. They mutate retains in `min` and `flop`, the tail
 cursor in `weld`, the copy length in `sort`, the result release in
 `spin`, the allocation size in `add`, the high-limb store in `mul`,
 an unused slab release in `divide.h`, the destination in `lsh` and the
-copy length in `bitwise.h`. A separate mutation of the
+copy length in `bitwise.h`. Five more edits change a `hew` output pointer,
+`sqt` zero fill, a `po` table index, the `muk` free and the `rep` flush.
+A separate mutation of the
 generated Lean comparison worker must break interpreter equivalence.
 [FragmentChecks.lean](Jets/FragmentChecks.lean) also exercises missing
 field writes, stale pointers and uses of out-of-scope locals.
@@ -426,15 +449,14 @@ the stated count bound.
 
 ## Layer C arithmetic and storage
 
-The proofs cover 22 of the 36 C files in [layer C](../pkg/noun/jets/c).
+The proofs cover 39 entry points across all 36 C files in [layer C](../pkg/noun/jets/c).
 See `Jets.Fragment.LayerC` for the new source theorems and
 [CapSource](Jets/CapSource.lean) for `cap`. Most proofs reuse the
 corresponding `Jets.Entry` theorem after proving agreement on live cores.
 Use `Entry.low` for `end` and `Entry.logic` with `.both`, `.either` or
 `.different` for `dis`, `con` or `mix`. Each theorem includes the wrapper
 sample and the caller’s root inventory. The count excludes the consuming
-`u3kc_*` convenience functions. The remaining files are `aor`, `gor`,
-`hew`, `mor`, `mug`, `muk`, `po`, `rep`, `rev`, `rig`, `rip`, `sew`, `sqt` and `swp`.
+`u3kc_*` convenience functions.
 
 [Arithmetic.lean](Jets/Arithmetic.lean) proves the compiled subtraction,
 multiplication, division and remainder formulas. The division invariant
@@ -491,6 +513,47 @@ exponent and that testing the low bit selects the correct product.
 `mpz_pow_ui` with a representable exponent and consumption by `u3i_mp`.
 The GMP operation is a hypothesis. The model tracks whether a local
 owns a value and abstracts away GMP’s internal allocations.
+
+For `sew`, three bounded slab writes preserve the prefix and suffix
+around the replacement. A zero-width update can share the input.
+For `hew`, `hew_outer` connects the compiled outer gate to the closure
+whose body is checked by `hew_correct`. A pending cell must remain
+available during recursive calls. The ledger proves the stability
+property used to complete both fields.
+
+For `rip`, a positive direct step and supported block exponent determine
+the load window. The model checks the adjacent word access when a
+field crosses a boundary and zero extends the last word. For `rep`,
+`repSpace` imposes conservative capacity bounds. A bit slab represents
+the flushed words and partial register. The proof splits fields at
+word boundaries and counts the final partial store. These are abstract
+buffer bounds, without a machine pointer aliasing model. Separate
+consuming proofs cover `rip`, `rep`, `swp` and `rev`.
+
+The `swp` proof relates a descending scan to splitting, reversing and
+repacking. The `rev` proof tracks ownership between truncation,
+reversal and padding. For `rig`, the model checks sharing on equal
+sizes and nonoverflow of the direct rounding path. It uses ownership
+summaries for arithmetic helpers on the slow path.
+
+For `sqt`, the Nock proof uses a binary search invariant. The C model
+assumes GMP's square root and remainder contract and checks 32-bit
+scratch storage, 64-bit slabs and initialization of unused limbs.
+For `po.c`, the printer checks the case labels and indices against the
+syllable tables. The interpreter uses indexed lookup. For `aor`, the
+model abstracts byte comparison and follows head-first noun traversal.
+
+[MukNock](Jets/MukNock.lean) proves the compiled hash rounds, tail
+and final mixing. The C proof assumes the external MurmurHash3 routine
+satisfies `MurmurLaw` on initialized little-endian spans. It checks
+the requested prefix, zero-length case and release of temporary storage.
+The theorem covers current `u3wc_muk`. The historical `_137` code is
+included in the source byte check only.
+
+For `mug`, the model gives the runtime helper `u3r_mug` its canonical
+digest specification and abstracts cache effects. The Nock proof
+checks the retry limit and recursive cell hashing. The `gor` and
+`mor` proofs use digest order and fall back to `dor` on ties.
 
 The proofs assume canonical atoms, valid samples, correct word parameters
 (32 or 64 bits, with logarithm 5 or 6) and successful runtime helpers.
