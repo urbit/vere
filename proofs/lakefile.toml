@@ -1,0 +1,25 @@
+name = "vere"
+version = "0.1.0"
+defaultTargets = ["Jets", "Checks"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Jets"
+needs = ["comparisonSources", "layerC", "listSources"]
+
+[[lean_lib]]
+name = "Checks"
+
+[[input_dir]]
+name = "comparisonSources"
+path = "../pkg/noun/jets/a"
+
+[[input_dir]]
+name = "layerC"
+path = "../pkg/noun/jets/c"
+
+[[input_dir]]
+name = "listSources"
+path = "../pkg/noun/jets/b"
