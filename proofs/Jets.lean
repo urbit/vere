@@ -1,4 +1,4 @@
-import Jets.BitSize
+import Jets.Shifts
 import Jets.Sort
 import Jets.Find
 import Jets.Spin

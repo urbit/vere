@@ -8,7 +8,8 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
+  for name in [``Entry.lsh, ``Entry.rsh, ``Entry.low,
+               ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
                ``Jets.sort, ``Entry.sort, ``C.sort_run, ``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
                ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
@@ -342,5 +343,15 @@ example : (C.u3qc_bex R R.u3i_word 32 (.atom 80 0)).run ⟨[],1,[]⟩ =
 private def larger := Ref.atom (2^81) 2
 example : (C.u3qc_dvr R R.u3i_word x larger).run ⟨[x,larger],3,[]⟩ =
     some (.cell 3 nul x, ⟨[.cell 3 nul x,x,larger],4,[]⟩) := by rfl
+
+-- A gap, overwrite or unfinished slab cannot pass the shift model.
+example : (C.Slab.mk 3 1 1).chop 0 0 1 2 0 = none := by rfl
+example : (C.Slab.mk 3 1 1).chop 0 0 1 0 0 = none := by rfl
+example : (C.Slab.mk 3 1 1).finish = none := by rfl
+example : C.leftSlab 3 2 255 1 = some 16711680 := by rfl
+example : (C.u3qc_end R R.u3i_word 0 81 (2^80) x).run ⟨[x],2,[]⟩ =
+    some (x, ⟨[x,x],2,[]⟩) := by rfl
+example : (C.u3qc_rsh R R.u3i_word 0 (2^40) (2^80) x).run ⟨[x],2,[]⟩ =
+    some (nul, ⟨[x],2,[]⟩) := by rfl
 
 end Jets.Checks

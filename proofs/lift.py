@@ -639,7 +639,7 @@ def helper_digest():
         if not re.search(rf"#\s*define\s+{name}\s+\(c3_w\){axis}\b", header):
             raise ValueError(f"review axis {name} in xtract.h")
     helpers = {
-        "retrieve.c": ("u3r_met", "_comp_words", "u3r_comp", "u3r_p", "_cr_sing_push", "_cr_sing_wed",
+        "retrieve.c": ("_cr_chop_words", "_cr_chop_bits", "u3r_chop_atom", "u3r_met", "_comp_words", "u3r_comp", "u3r_p", "_cr_sing_push", "_cr_sing_wed",
                        "_cr_sing_walk", "_cr_sing", "u3r_sing_imp", "u3r_rift"),
         "jets.c": ("u3j_gate_prep", "u3j_gate_slam", "u3j_gate_lose"),
         "imprison.c": ("_ci_defcons_cold", "u3i_defcons", "u3i_trel"),
@@ -647,7 +647,7 @@ def helper_digest():
     digest = hashlib.sha256()
     # Manual layer C models include preprocessor branches and slab writes.
     # Pin complete translation units (including wrappers) for review.
-    for path in ("c/met.c", "c/xeb.c", "c/bex.c", "c/dvr.c", "a/divide.h", "a/limbs.h"):
+    for path in ("c/lsh.c", "c/rsh.c", "c/end.c", "c/met.c", "c/xeb.c", "c/bex.c", "c/dvr.c", "a/divide.h", "a/limbs.h"):
         digest.update((noun / "jets" / path).read_bytes())
     for filename, names in helpers.items():
         source = (noun / filename).read_text()
