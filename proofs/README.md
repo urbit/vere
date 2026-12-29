@@ -13,8 +13,8 @@ caller’s roots intact and transfers one owned result to the caller. The
 proof works for every list length and arbitrary noun elements, including
 shared elements.
 
-Nine jets also have [direct C source checks](#direct-c-source-checks)
-covering 24 functions. These strengthen existing proofs and do not
+Ten jets also have [direct C source checks](#direct-c-source-checks)
+covering 28 functions. These strengthen existing proofs and do not
 increase the jet count.
 
 This is a source-level experiment. Lean checks a translation of selected C
@@ -106,6 +106,7 @@ argument order, both arms of branches, releases, headers and whitespace.
 | [lte](../pkg/noun/jets/a/lte.c), [gth](../pkg/noun/jets/a/gth.c), [min](../pkg/noun/jets/a/min.c), [max](../pkg/noun/jets/a/max.c) | Worker, core wrapper and consuming wrapper | [Also consuming_correct](Jets.lean) |
 | [flop](../pkg/noun/jets/b/flop.c) | Worker, core wrapper and consuming wrapper | [flop_correct, flop_entry_correct and flop_owned_correct](Jets.lean) |
 | [weld](../pkg/noun/jets/b/weld.c) | Worker, core wrapper and consuming wrapper | [weld_correct, weld_entry_correct and weld_owned_correct](Jets.lean) |
+| [sort](../pkg/noun/jets/b/sort.c) | Recursive partition, list helper, worker and core wrapper | [sort_correct and sort_entry_correct](Jets/SortSource.lean) |
 | [cap](../pkg/noun/jets/c/cap.c) | Worker and core wrapper | [cap_correct](Jets/CapSource.lean) |
 
 Start with [CompareSource.lean](Jets/CompareSource.lean). For `min`,
@@ -170,12 +171,43 @@ the runtime laws for valid inputs. Each `weld` theorem also returns
 pointer model is specific to the deferred cell protocol. General C
 pointer arithmetic, casts and memory layout remain outside its scope.
 
+### Interpreting sort
+
+[SortSource.lean](Jets/SortSource.lean) checks the complete file against
+the tree in [SortExec.lean](Jets/SortExec.lean). The grammar fixes the
+loop shapes, including index progression and the first pivot. The tree
+selects operands such as the retained fields, scratch destinations,
+copy lengths, recursive slices and pointer passed to free. For any
+positive noun width, interpreting this tree agrees with the earlier
+model on every state and fuel value. The interpreter reads the fields
+of a validated cell through the runtime contract. The descending loop
+consumes higher indices first and discards the dead final counter.
+
+[Workspace.lean](Jets/Workspace.lean) checks the two derived pointers
+before exposing three equal slices to the array code. Addresses are
+slot offsets in this private block. A byte count must divide exactly
+into slots. `memcpy_safe` proves that both byte ranges fit, are disjoint
+and have representable ends. It also bounds the read by the initialized
+prefix and the write by the current view. Allocation lifetime is scoped
+to the callback. The final check rejects a missing free.
+
+[QuickSource.lean](Jets/QuickSource.lean) uses the unread suffix for
+the scan cursor and the initialized prefix lengths for the two write
+cursors. `views` proves that the copies leave exactly the two recursive
+arguments separated by the pivot. An empty right slice may start one
+past the array. `quick_correct` proves a permutation of handles and
+preservation of the caller's roots. These are typed slice operations.
+The model assumes the C representation permits copying whole noun
+handles and does not formalize general pointer provenance or the
+language rules for `restrict`.
+
 ### Reproducing the source checks
 
 Run `lake build` from this directory. Lake tracks the layer A directory,
-`flop.c`, `weld.c` and `cap.c` as build inputs. Run `./test-source.sh`
-for four negative tests in a temporary copy. Removing a retain from
-`min.c` or `flop.c`, or changing `lit = tel` to `lit = hed` in `weld.c`,
+`flop.c`, `weld.c`, `sort.c` and `cap.c` as build inputs. Run `./test-source.sh`
+for five negative tests in a temporary copy. Removing a retain from
+`min.c` or `flop.c`, changing `lit = tel` to `lit = hed` in `weld.c`,
+or using `lef_w` for the right-hand copy length in `sort.c`
 must break the source equality on incremental rebuild. Removing the
 retain from the generated Lean worker alone must break the interpreter
 equivalence. [FragmentChecks.lean](Jets/FragmentChecks.lean) also runs
