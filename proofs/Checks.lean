@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
+  for name in [``C.quick_run, ``Raw.scope_ok, ``Raw.bytes_safe, ``Raw.copy_ok,
                ``Nock.sort, ``Jets.lth, ``Jets.min, ``Jets.min_owned, ``Jets.flop, ``Jets.flop_owned,
                ``Jets.weld, ``Jets.weld_owned, ``Entry.weld, ``Nock.weld_lists,
                ``C.publish_full, ``C.head_once,

@@ -9,7 +9,7 @@ include M own ha hb
 
 /-- The two arguments may be the same borrowed handle. Both gains must
     happen, even if the evaluator chooses to execute the right one first. -/
-private theorem pair :
+theorem pair :
     Returns R s (consM R (R.u3k a) (R.u3k b)) (a.val ◃ b.val) rs := by
   cases order : R.leftFirst s with
   | true =>

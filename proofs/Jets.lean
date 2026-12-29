@@ -1,3 +1,4 @@
+import Jets.Quick
 import Jets.Raw
 import Jets.SortNock
 import Jets.Find
