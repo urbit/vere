@@ -44,7 +44,7 @@ ARMS = {
     "cons": "-:cons",
     **{("low" if arm == "end" else arm): "-:" + arm for arm in
        ("mul", "sub", "dvr", "div", "mod", "bex", "rsh", "lsh", "end", "met", "xeb", "cap", "mas", "peg",
-        "cat", "cut", "can", "rap", "con", "dis", "mix", "ham", "ctz")},
+        "cat", "cut", "can", "rap", "con", "dis", "mix", "ham", "ctz", "clz")},
     "mkCut": ".*(+7:ham [0 668])",
     "mkLsh": ".*(+7:cat [0 663])",
     "mkLow": ".*(+7:cut [0 10.711])",
@@ -73,6 +73,11 @@ ARMS = {
 }
 # Check the same constructors at every site using the shared context lemmas.
 SHARED = {
+    ".*(+15:clz [0 79])": "mkSub",
+    ".*(+15:clz [0 8])": "mkMul",
+    ".*(+7:clz [0 2.676])": "mkBex",
+    ".*(+7:clz [0 10.710])": "mkMet",
+    ".*(+7:clz [0 10.711])": "mkLow",
     ".*(+7:ctz [0 668])": "mkCut",
     ".*(+7:ham [0 10.710])": "mkMet",
     ".*(+15:ham [0 2.398])": "mkDec",

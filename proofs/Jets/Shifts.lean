@@ -91,7 +91,7 @@ variable {H : Type} {R : Runtime H} {mint : Mint H} {s : H} {rs : List Ref}
   (M : AtomLaws R mint) (h : Nock.ShiftCtx e ctx)
   (own : Own R s rs) (live : Live rs cor) (bite : Bite bit a b) (valid : a < w)
 
-private theorem shift_eq (L : Laws R) (o : Own R s rs) (l : Live rs cor)
+theorem shift_eq (L : Laws R) (o : Own R s rs) (l : Live rs cor)
     (bt : Bite bit a b) (v : a < w) {f : Noun} {result : Nat}
     (core : cor.val = f ◃ (bit ◃ .atom n) ◃ e ◃ ctx)
     (op : Nat → Nat → Nat → Ref → Op H Ref)

@@ -39,7 +39,7 @@ structure ShiftCtx (e ctx : Noun) : Prop where
   mod : slot 157 ctx = some Battery.mkMod
   bex : slot 2676 (e ◃ ctx) = some Battery.mkBex
 
-private theorem bite {x : Noun} {a b : Nat} (h : Bite x a b) (f y c : Noun) :
+theorem bite {x : Noun} {a b : Nat} (h : Bite x a b) (f y c : Noun) :
     Eval (f ◃ (x ◃ y) ◃ c)
       (6 ◃ (6 ◃ (3 ◃ 0 ◃ 12) ◃ (1 ◃ 1) ◃ 1 ◃ 0) ◃ ((0 ◃ 12) ◃ 1 ◃ 1) ◃ 0 ◃ 12)
       (.atom a ◃ .atom b) := by

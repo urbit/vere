@@ -8,7 +8,7 @@ namespace Jets.Checks
 -- Check all the interfaces, including the reference-counting model, for
 -- dependencies on placeholders, native evaluation or project axioms.
 run_cmd do
-  for name in [``Entry.ham, ``Entry.ctz, ``Entry.pop_fits, ``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
+  for name in [``Entry.clz, ``C.leading_ok, ``Entry.ham, ``Entry.ctz, ``Entry.pop_fits, ``Entry.logic, ``C.bitSlab_ok, ``Entry.can, ``Entry.rap, ``Entry.cat, ``Entry.cut, ``Nock.can, ``Nock.rap, ``C.fill_ok,
                ``Entry.cap, ``Entry.mas, ``Entry.peg, ``Entry.lsh, ``Entry.rsh, ``Entry.low,
                ``Entry.met, ``Entry.xeb, ``Nock.rsh, ``Nock.lsh, ``Nock.low, ``Entry.bex, ``Entry.dvr,
                ``Nock.mul, ``Nock.bex, ``Nock.sub, ``Nock.dvr, ``Nock.div, ``Nock.mod, ``Ledger.atomLaws,
@@ -381,5 +381,13 @@ example : (C.u3qc_ham R R.u3i_word 5 x).run ⟨[x],2,[]⟩ =
 example : (C.u3qc_ctz R R.u3i_word 5 x).run ⟨[x],2,[]⟩ =
     some (.atom 80 0, ⟨[x],2,[]⟩) := by rfl
 example : C.tzLoop (2^80) 32 2 0 = none := by rfl
+
+-- Truncation leaves a nonzero partial word, whole words only, or zero.
+example : (C.clzBody R 32 0 70 (2^80+2^65) nul).run ⟨[],1,[]⟩ =
+    some (.atom 4 0, ⟨[],1,[]⟩) := by rfl
+example : (C.clzBody R 32 0 70 (2^80+2^31) nul).run ⟨[],1,[]⟩ =
+    some (.atom 38 0, ⟨[],1,[]⟩) := by rfl
+example : (C.clzBody R 32 0 64 (2^80) nul).run ⟨[],1,[]⟩ =
+    some (.atom 64 0, ⟨[],1,[]⟩) := by rfl
 
 end Jets.Checks
