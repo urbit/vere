@@ -121,7 +121,14 @@ _setup(void)
   //  every program when it first starts, or with 2 for the programs that
   //  start often (U3NC_HOT, U3NC_WIN)
   //
+  //  a build without the stencils (U3NC_NOSTEN): U3NC_JIT is the emitter
+  //  for the programs that start often
+  //
+#ifdef U3NC_NOSTEN
+  u3nc_Emit = u3nc_Jit ? 2 : 0;
+#else
   u3nc_Emit = 0;
+#endif
   if ( getenv("U3NC_EMIT") && atoi(getenv("U3NC_EMIT")) ) {
 #ifdef U3NC_SWEEP
     fprintf(stderr, "U3NC_EMIT: the emitter lowers nothing in a build that "
@@ -757,7 +764,16 @@ _test(const c3_c* nam_c, u3_noun bus, u3_noun fol, c3_t jet_t)
     clock_gettime(CLOCK_REALTIME, &now_u);
     fprintf(stderr, "wait: %ld s\r\n", (long)(til_u.tv_sec - now_u.tv_sec));
     if ( til_u.tv_sec > now_u.tv_sec ) {
+#ifdef TIMER_ABSTIME
       clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &til_u, 0);
+#else
+      //  no sleep until a time: for the time that is left
+      //
+      struct timespec del_u = { til_u.tv_sec - now_u.tv_sec - 1,
+                                1000000000L - now_u.tv_nsec };
+
+      nanosleep(&del_u, 0);
+#endif
     }
   }
 
@@ -2899,11 +2915,28 @@ _over(u3_noun gon)
   return ove_t;
 }
 
+/* _wine(): whether the tests run under Wine, which ends a process whose
+**          stack overflows before any handler of it runs.
+*/
+static c3_t
+_wine(void)
+{
+#ifdef U3_OS_windows
+  HMODULE mod_u = GetModuleHandleA("ntdll.dll");
+
+  return mod_u && (0 != GetProcAddress(mod_u, "wine_get_version"));
+#else
+  return 0;
+#endif
+}
+
 /* _test_deep(): the stack of the code out of room (the emitter): a
 **               recursion without end, in machine code and with a jet at
 **               every level, and a write into the guard from C, are the
 **               signal of a stack overflow each, the pages are given
-**               back, and what runs next runs.
+**               back, and what runs next runs.  Where the code runs on
+**               the stack of its thread, there is no guard of its own
+**               to write into and no pages to give back.
 */
 static c3_i
 _test_deep(void)
@@ -2911,12 +2944,19 @@ _test_deep(void)
   u3_noun fol = u3nq(9, 2, 0, 1);
   c3_h    hot_h = u3nc_Hot;
   c3_d    tri_d[2];
+  c3_t    own_t;
   c3_i    ret_i = 1;
 
   if ( !u3nc_Emit ) {
     u3z(fol);
     return 1;
   }
+  if ( _wine() ) {
+    fprintf(stderr, "deep: not under wine\r\n");
+    u3z(fol);
+    return 1;
+  }
+  own_t    = (0 != u3nc_emit_guard(&tri_d[0]));
   u3nc_Hot = 1;
 
   ret_i = _check("deep: a recursion without end is a stack overflow",
@@ -2930,16 +2970,20 @@ _test_deep(void)
                                      100000),
                 u3k(fol), 1) && ret_i;
   (void)u3nc_emit_guard(&tri_d[1]);
-  ret_i = _check("deep: the pages of the stack were given back",
-                 tri_d[1] > tri_d[0]) && ret_i;
+  if ( own_t ) {
+    ret_i = _check("deep: the pages of the stack were given back",
+                   tri_d[1] > tri_d[0]) && ret_i;
+  }
 
   ret_i = _check("deep: the same with a jet at every level",
                  _over(u3m_soft(0, _nock_nc,
                          u3nc(_gate("|=  s=@\n=/  n=@  s\n|-  ^-  @\n"
                                     "+($(n (mul 1 +(n))))\n", 1),
                               u3k(fol))))) && ret_i;
-  ret_i = _check("deep: a write into the guard from C is one too",
-                 _over(u3m_soft(0, _poke_guard, 0))) && ret_i;
+  if ( own_t ) {
+    ret_i = _check("deep: a write into the guard from C is one too",
+                   _over(u3m_soft(0, _poke_guard, 0))) && ret_i;
+  }
   ret_i = _test("deep, last", _gate("|=  s=@\n=/  n=@  s\n|-  ^-  @\n"
                                     "?:  =(0 n)  0\n+($(n (dec n)))\n",
                                     200000),

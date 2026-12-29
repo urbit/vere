@@ -25,15 +25,52 @@ enum {
 **
 **   nx_t0..nx_t5: scratch, of an op; nx_t5 is lost in a call of a helper;
 **   nx_a0..nx_a3: the arguments of a helper (the C convention), which are
-**                 among the scratch;
+**                 among the scratch: nx_t4, nx_t3, nx_t2, nx_t1, in that
+**                 order, and never nx_t0, which the product of a call
+**                 comes in;
 **   nx_s0..nx_s6: the registers slots live in, the arguments and the
 **                 parts of the product of a nock function among them
 **                 (_nx_sot_y): a helper keeps them, a nock function does
-**                 not;
+**                 not, and a C function keeps the first _nx_sot_kep;
 **   nx_bas:       the base of the loom;
 **   nx_ctx:       the context of the run (ne_ctx);
 **   nx_sp:        the stack.
+**
+**   _nx_sav_y: the registers a C function keeps, which the code may use:
+**              saved where C enters the code;
+**   _nx_shadow: bytes that a C function may write above its return
+**               address: free at the bottom of every frame a C function is
+**               called from.
 */
+#define _nx_sot_w  7
+
+#define nx_cr         nx_rax              //  where the product of a C
+                                          //  function comes
+#define _nx_arena_z   ((c3_z)1024 << 20)  //  the arena: within the reach
+                                          //  of a jump
+#define _nx_code_max  (~(c3_w)0 >> 1)     //  the most code of a function
+
+#ifdef U3_OS_windows
+//  the convention of C on Windows: the arguments in rcx, rdx, r8 and r9,
+//  rsi and rdi kept, and 32 bytes of the caller's for the callee
+//
+enum {
+  nx_t0 = nx_rax, nx_t1 = nx_r9, nx_t2 = nx_r8, nx_t3 = nx_rdx,
+  nx_t4 = nx_rcx, nx_t5 = nx_r11,
+  nx_a0 = nx_rcx, nx_a1 = nx_rdx, nx_a2 = nx_r8, nx_a3 = nx_r9,
+  nx_bas = nx_r14, nx_ctx = nx_r15, nx_sp = nx_rsp
+};
+
+#define _nx_sot_kep  6
+#define _nx_shadow   32
+
+static const c3_y _nx_sot_y[_nx_sot_w] = {
+  nx_rbx, nx_rbp, nx_r12, nx_r13, nx_rsi, nx_rdi, nx_r10
+};
+static const c3_y _nx_sav_y[8] = {
+  nx_rbx, nx_rbp, nx_rsi, nx_rdi, nx_r12, nx_r13, nx_r14, nx_r15
+};
+#else
 enum {
   nx_t0 = nx_rax, nx_t1 = nx_rcx, nx_t2 = nx_rdx, nx_t3 = nx_rsi,
   nx_t4 = nx_rdi, nx_t5 = nx_r11,
@@ -41,7 +78,17 @@ enum {
   nx_bas = nx_r14, nx_ctx = nx_r15, nx_sp = nx_rsp
 };
 
-#define _nx_sot_w  7
+#define _nx_sot_kep  4
+#define _nx_shadow   0
+
+static const c3_y _nx_sot_y[_nx_sot_w] = {
+  nx_rbx, nx_rbp, nx_r12, nx_r13, nx_r8, nx_r9, nx_r10
+};
+static const c3_y _nx_sav_y[6] = {
+  nx_rbx, nx_rbp, nx_r12, nx_r13, nx_r14, nx_r15
+};
+#endif
+#define _nx_sav_w  (sizeof(_nx_sav_y) / sizeof(_nx_sav_y[0]))
 
 /* the word of the loom: a noun, a count, an offset.  The instructions
 ** below that have no width in their names work on words.
@@ -63,10 +110,6 @@ enum {
 #  define _nx_ws  2
 #  define _nx_os  2
 #endif
-static const c3_y _nx_sot_y[_nx_sot_w] = {
-  nx_rbx, nx_rbp, nx_r12, nx_r13, nx_r8, nx_r9, nx_r10
-};
-
 /* conditions, as the low four bits of the jump opcodes
 */
 enum {
@@ -775,22 +818,148 @@ _nx_trap(nx_asm* asm_u)
   _nx_b(asm_u, 0x0b);
 }
 
-static void
-_nx_push(nx_asm* asm_u, c3_y reg_y)
-{
-  _nx_rex(asm_u, 0, 0, 0, reg_y);
-  _nx_b(asm_u, 0x50 | (reg_y & 7));
-}
-
-static void
-_nx_pop(nx_asm* asm_u, c3_y reg_y)
-{
-  _nx_rex(asm_u, 0, 0, 0, reg_y);
-  _nx_b(asm_u, 0x58 | (reg_y & 7));
-}
-
-//  eight bytes of data: an address, or the address of a label
+//  the 64-bit ones on memory: a compare with, and a store of, an
+//  immediate of a byte, extended by its sign
 //
+static void
+_nx_cmp_mi64(nx_asm* asm_u, c3_y bas_y, int32_t dis_i, int8_t imm_i)
+{
+  _nx_rm(asm_u, 1, 0x83, nx_cmp, bas_y, dis_i);
+  _nx_b(asm_u, (c3_y)imm_i);
+}
+
+static void
+_nx_st_i64(nx_asm* asm_u, c3_y bas_y, int32_t dis_i, int8_t imm_i)
+{
+  _nx_rm(asm_u, 1, 0xc7, 0, bas_y, dis_i);
+  _nx_h(asm_u, (c3_h)(int32_t)imm_i);
+}
+
+//  the address [bas + idx (the offset of a noun) + dis]
+//
+static void
+_nx_lea64x(nx_asm* asm_u, c3_y dst_y, c3_y bas_y, c3_y idx_y, int32_t dis_i)
+{
+  _nx_rx(asm_u, 1, 0x8d, dst_y, bas_y, idx_y, dis_i);
+}
+
+//  to an address outside the code, within reach
+//
+static void
+_nx_jmp_ext(nx_asm* asm_u, c3_d ext_d)
+{
+  _nx_b(asm_u, 0xe9);
+  _nx_wait(asm_u, nx_ext32, 0, ext_d);
+}
+
+/*  the frame of a function: fra_w bytes under its return address, which
+**  is at [sp + fra_w] while the frame is on.
+*/
+static void
+_nx_enter(nx_asm* asm_u, c3_w fra_w)
+{
+#ifdef U3_OS_windows
+  //  the system grows the stack of a thread a page at a time, as each is
+  //  touched: a frame of more than one touches them in order
+  //
+  c3_w off_w;
+
+  for ( off_w = 4096; off_w <= fra_w; off_w += 4096 ) {
+    _nx_rm(asm_u, 0, 0x85, nx_rax, nx_sp, -(int32_t)off_w);
+  }
+#endif
+  _nx_alu_ri64(asm_u, nx_sub, nx_sp, fra_w);
+}
+
+static void
+_nx_leave(nx_asm* asm_u, c3_w fra_w)
+{
+  _nx_alu_ri64(asm_u, nx_add, nx_sp, fra_w);
+}
+
+/* _nx_ccall_r(): call the C function whose address is in a register, its
+**                arguments in nx_a0.., its product to nx_t0.
+*/
+static void
+_nx_ccall_r(nx_asm* asm_u, c3_y reg_y)
+{
+  _nx_call_r(asm_u, reg_y);
+}
+
+//  the same, the address of the function at an address outside the code
+//
+static void
+_nx_ccall_l(nx_asm* asm_u, c3_d ext_d)
+{
+  _nx_call_l(asm_u, ~(c3_w)0, ext_d);
+}
+
+/*  the thunk of a program (_ne_thunk()): nx_t5 <- an address of eight
+**  bytes, and on to a place outside the code; _nx_thunk_w bytes.  Once
+**  the program has code, a jump to that (_nx_thunk_to()).
+*/
+#define _nx_thunk_w  15
+
+static void
+_nx_thunk(nx_asm* asm_u, c3_d val_d, c3_d ext_d)
+{
+  _nx_mov_ri64(asm_u, nx_t5, val_d);
+  _nx_jmp_ext(asm_u, ext_d);
+}
+
+//  wri_y: where the thunk is written; exe_y: where it runs
+//
+static void
+_nx_thunk_to(c3_y* wri_y, const c3_y* exe_y, const c3_y* tar_y)
+{
+  int32_t dis_i = tar_y - (exe_y + 5);
+
+  wri_y[0] = 0xe9;
+  memcpy(wri_y + 1, &dis_i, 4);
+}
+
+/*  the call through the cell of a site (_nx_call_l(), _nx_jmp_l()), six
+**  bytes at exe_y, written at wri_y: once the site is linked it calls its
+**  target directly: nop, call; or, in tail position, jmp, trap.
+*/
+static void
+_nx_site_to(c3_y* wri_y, const c3_y* exe_y, const c3_y* tar_y, c3_t tal_t)
+{
+  int32_t dis_i = tar_y - (exe_y + 6);
+
+  if ( tal_t ) {
+    dis_i += 1;
+    wri_y[0] = 0xe9;
+    memcpy(wri_y + 1, &dis_i, 4);
+    wri_y[5] = 0xcc;
+  }
+  else {
+    wri_y[0] = 0x90;
+    wri_y[1] = 0xe8;
+    memcpy(wri_y + 2, &dis_i, 4);
+  }
+}
+
+/* _nx_flush(): code was written where it runs at exe_y: nothing to do
+**              on this machine.
+*/
+static inline void
+_nx_flush(const c3_y* exe_y, c3_z len_z)
+{
+  (void)exe_y; (void)len_z;
+}
+
+//  eight bytes of data: an address, or the address of a label; before
+//  them, the code is padded to a multiple of eight
+//
+static void
+_nx_align8(nx_asm* asm_u)
+{
+  while ( asm_u->len_w & 7 ) {
+    _nx_b(asm_u, 0xcc);
+  }
+}
+
 static void
 _nx_quad(nx_asm* asm_u, c3_d val_d)
 {

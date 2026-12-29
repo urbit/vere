@@ -32,6 +32,11 @@
 /// that fit in 32 bits, of the code they are copied to and of the binary
 /// they call into.
 
+//  U3NC_NOSTEN: a build without the stencils: native code is the
+//  emitter's alone (nock-compile-emit.c), and what is left of this file
+//  is what keeps the records of the programs
+//
+#ifndef U3NC_NOSTEN
 #include <sys/mman.h>
 #include <unistd.h>
 #include <time.h>
@@ -129,6 +134,7 @@ _nj_alloc(c3_w len_w)
 
   return (c3_y*)(blo_u + 1);
 }
+#endif
 
 /* _nj_has(): whether a record has stencils for a road direction.
 */
@@ -178,6 +184,7 @@ _nj_drop(nj_side* sid_u)
 
   _ne_lose(sid_u);
 
+#ifndef U3NC_NOSTEN
   for ( dir_y = 0; dir_y < 2; dir_y++ ) {
     if ( _nj_has(sid_u, dir_y) ) {
       nj_blob* blo_u = (nj_blob*)sid_u->nat_f[dir_y] - 1;
@@ -186,6 +193,9 @@ _nj_drop(nj_side* sid_u)
       _nj_fre_u    = blo_u;
     }
   }
+#else
+  (void)dir_y;
+#endif
   _nj_side_free(sid_u);
 }
 
@@ -221,6 +231,12 @@ _nj_sweep(void)
   }
 }
 
+#ifdef U3NC_NOSTEN
+void
+u3nc_jit_counts(void)
+{
+}
+#else
 /* nj_gen: the lowering of a program: where the code goes, or 0 while it
 **         is being measured.
 */
@@ -594,3 +610,4 @@ u3nc_jit_counts(void)
   fprintf(stderr, "  nat ALL %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
                   "\r\n", sum_d[0], sum_d[1], sum_d[2], sum_d[3]);
 }
+#endif

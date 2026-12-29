@@ -33,14 +33,43 @@
 /// have cells in the code), so it does not go with a program that is
 /// copied to a senior road: the copy starts over (_ne_keep()).
 ///
-/// x86-64 only (nock-compile-x64.h); nothing depends on where the binary
+/// The machine is behind an encoder (nock-compile-x64.h,
+/// nock-compile-a64.h): the lowering names registers by their roles and
+/// emits through the _nx_ functions.  Nothing depends on where the binary
 /// or the code is.
+///
+/// On Windows the code runs on the stack of its thread, which the system
+/// grows and guards as it does for C (_ne_own_t).  On macOS the arena is
+/// mapped once, as the system wants memory mapped that holds code made at
+/// run time, and where the machine is AArch64 a thread either writes it
+/// or runs it (_ne_pen()).
 
-#include <sys/mman.h>
-#include <unistd.h>
+#ifdef U3_OS_windows
+#  include <windows.h>
+#else
+#  include <sys/mman.h>
+#  include <unistd.h>
+#endif
+#ifdef U3_OS_osx
+#  include <pthread.h>
+#endif
 #include <time.h>
 
-#include "nock-compile-x64.h"
+#if defined(__aarch64__)
+#  include "nock-compile-a64.h"
+#elif defined(__x86_64__)
+#  include "nock-compile-x64.h"
+#else
+#  error "U3NC_JIT: no encoder for this machine"
+#endif
+
+/* _ne_own_t: the code runs on a stack of its own.
+*/
+#ifdef U3_OS_windows
+#  define _ne_own_t  0
+#else
+#  define _ne_own_t  1
+#endif
 
 /* ne_ctx: what the code reads of its run, through nx_ctx: made by
 **         _ne_run() for the road it enters on.
@@ -53,6 +82,8 @@ typedef struct {
   c3_w   cel_w;     //  u3a_cell_flag, u3a_direct_max and one less: words
   c3_w   dmx_w;     //  that an instruction on 64-bit words can't hold,
   c3_w   dm1_w;     //  and takes from here
+  c3_w   sap_w;     //  the shape of the product of the run, if it came in
+                    //  parts: from the trampoline to _ne_run()
   c3_y*  lim_y;     //  a function that calls finds the stack below
                     //  this once in a run: the run has gone deep, and the
                     //  pages it touched are given back later
@@ -64,6 +95,7 @@ typedef struct {
 #define _ne_ctx_cel  ((int32_t)offsetof(ne_ctx, cel_w))
 #define _ne_ctx_dmx  ((int32_t)offsetof(ne_ctx, dmx_w))
 #define _ne_ctx_dm1  ((int32_t)offsetof(ne_ctx, dm1_w))
+#define _ne_ctx_sap  ((int32_t)offsetof(ne_ctx, sap_w))
 #define _ne_ctx_lim  ((int32_t)offsetof(ne_ctx, lim_y))
 #define _ne_ctx_rod  ((int32_t)offsetof(ne_ctx, rod_u))
 
@@ -156,6 +188,7 @@ static c3_y*    _ne_wri_y;          //    and where it is written
 static c3_z     _ne_are_z;          //  its size, or less: how far it may
                                     //  grow (u3nc_emit_limit())
 static c3_z     _ne_map_z;          //  its size
+static c3_z     _ne_com_z;          //  how much of it has memory (Windows)
 static c3_z     _ne_top_z;          //  the end of its last piece
 static c3_z     _ne_bot_z;          //  the end of what is never freed: the
                                     //  table and the trampolines
@@ -199,8 +232,8 @@ static c3_t     _ne_cnt_t;          //  the code counts its ops, for the tests
 //  the trampolines: C to native code (_ne_run()), and native code to the
 //  interpreter (through a thunk)
 //
-static ne_duo (*_ne_ent_f)(void* cod_v, u3_noun* arg, ne_ctx* ctx_u,
-                            c3_y* new_y);
+static u3_noun (*_ne_ent_f)(void* cod_v, u3_noun* arg, ne_ctx* ctx_u,
+                             c3_y* new_y);
 static c3_y* _ne_tin_y;
 static c3_y* _ne_gen_y;             //  the same, the program from ne_data
 
@@ -429,6 +462,33 @@ _ne_bin_cut(c3_h off_h)
   blo_u->len_h &= ~(c3_h)1;
 }
 
+/* _ne_grow(): the arena has memory up to top_z: whether it could.  The
+**            memory of a mapping is the system's to find on first touch,
+**            but on Windows, where it is asked for.
+*/
+static c3_t
+_ne_grow(c3_z top_z)
+{
+#ifdef U3_OS_windows
+  if ( top_z > _ne_com_z ) {
+    c3_z new_z = c3_min(_ne_map_z, c3_align((c3_d)top_z, (c3_d)4 << 20, C3_ALGHI));
+    c3_z add_z = new_z - _ne_com_z;
+
+    if (  !VirtualAlloc(_ne_wri_y + _ne_com_z, add_z, MEM_COMMIT,
+                        PAGE_READWRITE)
+       || !VirtualAlloc(_ne_exe_y + _ne_com_z, add_z, MEM_COMMIT,
+                        PAGE_EXECUTE_READ) )
+    {
+      return 0;
+    }
+    _ne_com_z = new_z;
+  }
+#else
+  (void)top_z;
+#endif
+  return 1;
+}
+
 /* _ne_alloc(): room for len_w bytes in the arena: where they will run;
 **              or 0 if the arena has none.  A free piece that is big
 **              enough, the rest of it staying free; else the arena grows.
@@ -436,7 +496,7 @@ _ne_bin_cut(c3_h off_h)
 static c3_y*
 _ne_alloc(c3_w len_w)
 {
-  c3_h len_h = c3_align(sizeof(ne_blob) + c3_max(len_w, 16), 16, C3_ALGHI);
+  c3_h len_h = c3_align((c3_h)(sizeof(ne_blob) + c3_max(len_w, 16)), 16, C3_ALGHI);
   c3_w bin_w;
 
   for ( bin_w = _ne_bin(len_h); bin_w < _ne_bin_w; bin_w++ ) {
@@ -469,7 +529,7 @@ _ne_alloc(c3_w len_w)
     }
   }
 
-  if ( (_ne_top_z + len_h) > _ne_are_z ) {
+  if ( ((_ne_top_z + len_h) > _ne_are_z) || !_ne_grow(_ne_top_z + len_h) ) {
     return 0;
   }
   {
@@ -562,6 +622,19 @@ _ne_evict(void)
   _ne_att_y = 0;
 }
 
+/* _ne_pen(): the arena is to be written by this thread (1), or run (0):
+**            where one mapping is both.
+*/
+static inline void
+_ne_pen(c3_t wri_t)
+{
+#if defined(U3_OS_osx) && defined(__aarch64__)
+  pthread_jit_write_protect_np(!wri_t);
+#else
+  (void)wri_t;
+#endif
+}
+
 /* _ne_open(), _ne_shut(): around every change of the arena and of what
 **                         names its pieces: a piece taken or freed, a
 **                         call site or a thunk rewritten.  The signal
@@ -582,12 +655,14 @@ _ne_open(void)
     return 0;
   }
   _ne_att_y |= _ne_att_bus;
+  _ne_pen(1);
   return 1;
 }
 
 static inline void
 _ne_shut(void)
 {
+  _ne_pen(0);
   _ne_att_y &= ~_ne_att_bus;
 }
 
@@ -605,6 +680,7 @@ _ne_place(nx_asm* asm_u)
   }
   memcpy(_ne_w(cod_y), asm_u->buf_y, asm_u->len_w);
   _nx_link(asm_u, _ne_w(cod_y), cod_y);
+  _nx_flush(cod_y, asm_u->len_w);
   return cod_y;
 }
 
@@ -621,10 +697,8 @@ _ne_thunk(u3nc_prog* pog_u)
   nx_asm asm_u = {0};
   c3_y*  cod_y;
 
-  _nx_mov_ri64(&asm_u, nx_t5, (c3_d)(uintptr_t)pog_u);
-  _nx_b(&asm_u, 0xe9);
-  _nx_wait(&asm_u, nx_ext32, 0, (c3_d)(uintptr_t)_ne_tin_y);
-  u3_assert( 15 == asm_u.len_w );
+  _nx_thunk(&asm_u, (c3_d)(uintptr_t)pog_u, (c3_d)(uintptr_t)_ne_tin_y);
+  u3_assert( _nx_thunk_w == asm_u.len_w );
 
   cod_y = _ne_place(&asm_u);
   _nx_done(&asm_u);
@@ -695,25 +769,13 @@ _ne_h_link(u3nc_prog* pog_u, ne_cell* cel_u)
   gop_u = _ne_callee(pog_u, dir_u);
   tar_v = _ne_target(gop_u);
   if ( dir_u->pog_p && (tar_v != (void*)_ne_gen_y) && _ne_open() ) {
-    int32_t dis_i = (c3_y*)tar_v - (cel_u->ins_y + 6);
-    c3_y*   ins_y = _ne_w(cel_u->ins_y);
-
     ((ne_cell*)_ne_w(cel_u))->tar_v = tar_v;
 
     //  the call through the cell becomes a call of the code, of the same
-    //  length: nop, call; or jmp, trap
+    //  length
     //
-    if ( cel_u->sit_d >> 32 ) {
-      dis_i += 1;
-      ins_y[0] = 0xe9;
-      memcpy(ins_y + 1, &dis_i, 4);
-      ins_y[5] = 0xcc;
-    }
-    else {
-      ins_y[0] = 0x90;
-      ins_y[1] = 0xe8;
-      memcpy(ins_y + 2, &dis_i, 4);
-    }
+    _nx_site_to(_ne_w(cel_u->ins_y), cel_u->ins_y, tar_v,
+                0 != (cel_u->sit_d >> 32));
     _ne_shut();
   }
 
@@ -858,12 +920,12 @@ _ne_h_trax(u3_noun tax)
 
 /* _ne_h_interp(): run the bytecode of a program for native code: the
 **                 first arguments in arg, the rest in the arena.  The
-**                 product, and above it, in the high half, the shape of a
-**                 product that came in parts, which are in _nc_ret.
+**                 product; and in arg[0] the shape of a product that
+**                 came in parts, which are in _nc_ret, or 0.
 **                 Without a program, run the formula of ne_data in u3n on
 **                 the subject in arg (_ne_h_nok()).
 */
-static ne_duo
+static u3_noun
 _ne_h_interp(u3nc_prog* pog_u, u3_noun* arg)
 {
   u3_noun  buf[_ne_arg_max + _nx_sot_w];
@@ -874,7 +936,8 @@ _ne_h_interp(u3nc_prog* pog_u, u3_noun* arg)
     u3t_off(noc_o);
     pro = u3n_nock_on(arg[0], _ne_dat_u->fol);
     u3t_on(noc_o);
-    return _ne_duo(pro, 0);
+    arg[0] = 0;
+    return pro;
   }
   len_h = pog_u->arg_h;
 
@@ -892,22 +955,136 @@ _ne_h_interp(u3nc_prog* pog_u, u3_noun* arg)
   sap = _ne_sap;
   _ne_sap = 0;
 
-  return _ne_duo(pro, sap);
+  arg[0] = sap;
+  return pro;
 }
 
 /* _ne_arena(): map the arena: a file in memory, executable in one place
 **              and writable in another, never both in one; before the
 **              first, what the code writes.  Whether it could.
 */
+#ifdef U3_OS_windows
 static c3_t
 _ne_arena(void)
 {
-  c3_z  dat_z = c3_align(sizeof(ne_data), (c3_z)1 << 16, C3_ALGHI);
+  c3_z   dat_z = c3_align((c3_d)sizeof(ne_data), (c3_d)1 << 16, C3_ALGHI);
+  HANDLE map_u;
+  void*  wri_v = 0;
+  c3_w   try_w;
+
+  _ne_are_z = _ne_map_z = _nx_arena_z;
+
+  //  no memory until it is asked for (_ne_grow())
+  //
+  map_u = CreateFileMappingW(INVALID_HANDLE_VALUE, 0,
+                             PAGE_EXECUTE_READWRITE | SEC_RESERVE,
+                             (DWORD)((c3_d)_ne_map_z >> 32),
+                             (DWORD)_ne_map_z, 0);
+  if ( !map_u ) {
+    return 0;
+  }
+
+  //  the two side by side: where a reservation of both was, if nothing
+  //  takes the place in between
+  //
+  for ( try_w = 0; (try_w < 16) && !_ne_exe_y; try_w++ ) {
+    c3_y* bas_y = VirtualAlloc(0, dat_z + _ne_map_z, MEM_RESERVE,
+                               PAGE_NOACCESS);
+    void* dat_v;
+    void* exe_v;
+
+    if ( !bas_y ) {
+      break;
+    }
+    VirtualFree(bas_y, 0, MEM_RELEASE);
+
+    if ( !(dat_v = VirtualAlloc(bas_y, dat_z, MEM_RESERVE | MEM_COMMIT,
+                                PAGE_READWRITE)) )
+    {
+      continue;
+    }
+    if ( !(exe_v = MapViewOfFileEx(map_u, FILE_MAP_READ | FILE_MAP_EXECUTE,
+                                   0, 0, _ne_map_z, bas_y + dat_z)) )
+    {
+      VirtualFree(dat_v, 0, MEM_RELEASE);
+      continue;
+    }
+    _ne_dat_u = dat_v;
+    _ne_exe_y = exe_v;
+  }
+  if ( _ne_exe_y ) {
+    wri_v = MapViewOfFile(map_u, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0,
+                          _ne_map_z);
+  }
+  CloseHandle(map_u);
+
+  if ( !wri_v ) {
+    if ( _ne_exe_y ) {
+      UnmapViewOfFile(_ne_exe_y);
+      VirtualFree(_ne_dat_u, 0, MEM_RELEASE);
+    }
+    _ne_exe_y = 0;
+    return 0;
+  }
+  _ne_wri_y = wri_v;
+  return 1;
+}
+#elif defined(U3_OS_osx)
+static c3_t
+_ne_arena(void)
+{
+  c3_z  dat_z = c3_align((c3_d)sizeof(ne_data), (c3_d)1 << 16, C3_ALGHI);
+  c3_y* bas_y;
+  void* exe_v;
+  void* dat_v;
+
+  _ne_are_z = _ne_map_z = _nx_arena_z;
+
+  //  the system puts memory for code where it likes, and likes where it
+  //  is asked to if nothing is there: after what the code writes, which
+  //  is mapped with room for both
+  //
+  bas_y = mmap(0, dat_z + _ne_are_z, PROT_READ | PROT_WRITE,
+               MAP_PRIVATE | MAP_ANON, -1, 0);
+  if ( MAP_FAILED == (void*)bas_y ) {
+    return 0;
+  }
+  dat_v = bas_y;
+  munmap(bas_y + dat_z, _ne_are_z);
+
+  exe_v = mmap(bas_y + dat_z, _ne_are_z, PROT_READ | PROT_WRITE | PROT_EXEC,
+               MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+  if ( MAP_FAILED == exe_v ) {
+    munmap(dat_v, dat_z);
+    return 0;
+  }
+  //  what the code writes is within its reach
+  //
+  {
+    c3_ds dis_ds = (c3_y*)dat_v - (c3_y*)exe_v;
+
+    if ( (dis_ds > ((c3_ds)1 << 29)) || (dis_ds < -((c3_ds)1 << 29)) ) {
+      munmap(dat_v, dat_z);
+      munmap(exe_v, _ne_are_z);
+      errno = ENOMEM;
+      return 0;
+    }
+  }
+  _ne_dat_u = dat_v;
+  _ne_exe_y = exe_v;
+  _ne_wri_y = exe_v;
+  return 1;
+}
+#else
+static c3_t
+_ne_arena(void)
+{
+  c3_z  dat_z = c3_align((c3_d)sizeof(ne_data), (c3_d)1 << 16, C3_ALGHI);
   c3_y* bas_y;
   void* map_v;
   c3_i  fid_i;
 
-  _ne_are_z = _ne_map_z = (c3_z)1024 << 20;
+  _ne_are_z = _ne_map_z = _nx_arena_z;
 
 #ifndef MFD_EXEC
 #  define MFD_EXEC  0x0010U
@@ -952,6 +1129,7 @@ _ne_arena(void)
   _ne_wri_y = map_v;
   return 1;
 }
+#endif
 
 /* _ne_init(): the arena, the stack and the trampolines, once.  Whether
 **             there is an arena.
@@ -969,14 +1147,25 @@ _ne_init(void)
     return 0;
   }
   if ( !_ne_arena() ) {
+#ifdef U3_OS_windows
+    fprintf(stderr, "u3nc: no arena for machine code: error %lu\r\n",
+            (unsigned long)GetLastError());
+#else
     fprintf(stderr, "u3nc: no arena for machine code: %s\r\n",
             strerror(errno));
+#endif
     _ne_off_t = 1;
     return 0;
   }
 
+  _ne_pen(1);
   _ne_bas_u = (ne_base*)_ne_exe_y;
-  _ne_top_z = c3_align(sizeof(ne_base), 64, C3_ALGHI);
+  _ne_top_z = c3_align((c3_d)sizeof(ne_base), 64, C3_ALGHI);
+  if ( !_ne_grow(_ne_top_z) ) {
+    fprintf(stderr, "u3nc: no memory for machine code\r\n");
+    _ne_off_t = 1;
+    return 0;
+  }
 
 #define HEL  (((ne_base*)_ne_w(_ne_bas_u))->hel_v)
   HEL[ne_h_gain]   = (void*)_ne_h_gain;
@@ -1008,7 +1197,39 @@ _ne_init(void)
   HEL[ne_h_deep]   = (void*)_ne_h_deep;
   HEL[ne_h_trax]   = (void*)_ne_h_trax;
 
+#ifdef _nx_veneers
+  //  the helpers, each behind a veneer: with a product (1) or none (0)
+  //
   {
+    static const c3_y hel_y[][2] = {
+      { ne_h_gain, 0 },  { ne_h_lose, 0 }, { ne_h_bail, 0 },  { ne_h_link, 1 },
+      { ne_h_interp, 1 }, { ne_h_inc, 1 }, { ne_h_cons, 1 },  { ne_h_sing, 1 },
+      { ne_h_box, 1 },   { ne_h_nok, 1 },  { ne_h_cap, 1 },   { ne_h_cam, 1 },
+      { ne_h_csm, 1 },   { ne_h_save, 1 }, { ne_h_hmp, 0 },   { ne_h_tdrop, 0 },
+      { ne_h_hcp, 0 },   { ne_h_hlp, 0 },  { ne_h_hsp, 1 },   { ne_h_hse, 0 },
+      { ne_h_hdp, 1 },   { ne_h_hde, 0 },  { ne_h_spy, 1 },   { ne_h_cac, 1 },
+      { ne_h_mono, 1 },  { ne_h_deep, 0 }, { ne_h_trax, 0 }
+    };
+
+    for ( i_w = 0; i_w < (sizeof(hel_y) / sizeof(hel_y[0])); i_w++ ) {
+      c3_y* ven_y;
+
+      memset(&asm_u, 0, sizeof(asm_u));
+      _nx_veneer(&asm_u, (c3_d)(uintptr_t)HEL[hel_y[i_w][0]], hel_y[i_w][1]);
+      ven_y = _ne_place(&asm_u);
+      _nx_done(&asm_u);
+      u3_assert( ven_y );
+      HEL[hel_y[i_w][0]] = ven_y;
+    }
+    memset(&asm_u, 0, sizeof(asm_u));
+  }
+#endif
+
+#if _ne_own_t
+  {
+#ifndef MAP_STACK
+#  define MAP_STACK  0
+#endif
     _ne_stk_z = (c3_z)1024 << 20;
     _ne_stk_y = mmap(0, _ne_stk_z, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK,
@@ -1023,54 +1244,50 @@ _ne_init(void)
     _ne_kep_z = c3_min((c3_z)64 << 20, (_ne_stk_z - _ne_gua_z) >> 1);
 
   }
+#endif
 
   //  C to native code: (code, arguments, context, new stack or 0).  The
-  //  registers C wants kept are saved, the stack is switched if the caller
-  //  isn't on ours, the first arguments go to the slot registers; back,
-  //  the parts go to _nc_ret, and the shape of the product comes above the
-  //  product
+  //  registers C wants kept are saved, the stack is switched if there is
+  //  one to switch to, the first arguments go to the slot registers; back,
+  //  the parts go to _nc_ret, the shape of the product to the context,
+  //  and the product is returned
   //
   {
-    static const c3_y sav_y[6] = {
-      nx_rbx, nx_rbp, nx_r12, nx_r13, nx_r14, nx_r15
-    };
-    c3_w on_w = _nx_label(&asm_u);
+    c3_w on_w  = _nx_label(&asm_u);
+    c3_w fra_w = (((8 * _nx_sav_w) + 8 + 15) & ~15) - 8;
 
-    for ( i_w = 0; i_w < 6; i_w++ ) {
-      _nx_push(&asm_u, sav_y[i_w]);
+    _nx_enter(&asm_u, fra_w);
+    for ( i_w = 0; i_w < _nx_sav_w; i_w++ ) {
+      _nx_st64(&asm_u, nx_sp, 8 * i_w, _nx_sav_y[i_w]);
     }
-    _nx_mov_rr64(&asm_u, nx_rax, nx_rsp);
-    _nx_test_rr64(&asm_u, nx_rcx, nx_rcx);
+    //  the old stack pointer at the top of the stack the code runs on
+    //
+    _nx_mov_rr64(&asm_u, nx_t0, nx_sp);
+    _nx_test_rr64(&asm_u, nx_a3, nx_a3);
     _nx_jcc8(&asm_u, nx_e, on_w);
-    _nx_mov_rr64(&asm_u, nx_rsp, nx_rcx);
+    _nx_mov_rr64(&asm_u, nx_sp, nx_a3);
     _nx_bind(&asm_u, on_w);
-    _nx_push(&asm_u, nx_rax);
-    _nx_mov_rr64(&asm_u, nx_ctx, nx_rdx);
+    _nx_alu_ri64(&asm_u, nx_sub, nx_sp, 16);
+    _nx_st64(&asm_u, nx_sp, 0, nx_t0);
+    _nx_mov_rr64(&asm_u, nx_ctx, nx_a2);
     _nx_mov_ri64(&asm_u, nx_bas, (c3_d)(uintptr_t)u3_Loom);
     for ( i_w = 0; i_w < _nx_sot_w; i_w++ ) {
-      _nx_ld(&asm_u, _nx_sot_y[i_w], nx_rsi, _ne_wb * i_w);
+      _nx_ld(&asm_u, _nx_sot_y[i_w], nx_a1, _ne_wb * i_w);
     }
-    _nx_call_r(&asm_u, nx_rdi);
-    _nx_ld64_l(&asm_u, nx_rdx, ~(c3_w)0, _ne_hel(ne_h_ret));
+    _nx_call_r(&asm_u, nx_a0);
+    _nx_ld64_l(&asm_u, nx_t2, ~(c3_w)0, _ne_hel(ne_h_ret));
     for ( i_w = 0; i_w < _nx_sot_w; i_w++ ) {
-      _nx_st(&asm_u, nx_rdx, _ne_wb * (i_w + 1), _nx_sot_y[i_w]);
+      _nx_st(&asm_u, nx_t2, _ne_wb * (i_w + 1), _nx_sot_y[i_w]);
     }
-#ifdef VERE64
-    //  the product and the shape as C returns two words (ne_duo)
-    //
-    _nx_mov_rr64(&asm_u, nx_rdx, nx_rcx);
-#else
-    //  the product in the low half, the shape in the high one
-    //
-    _nx_rr(&asm_u, 0, 0x89, nx_rax, nx_rax);
-    _nx_rr(&asm_u, 1, 0xc1, 4, nx_rcx);
-    _nx_b(&asm_u, 32);
-    _nx_rr(&asm_u, 1, 0x09, nx_rcx, nx_rax);
-#endif
-    _nx_pop(&asm_u, nx_rsp);
-    for ( i_w = 6; i_w-- > 0; ) {
-      _nx_pop(&asm_u, sav_y[i_w]);
+    _nx_st(&asm_u, nx_ctx, _ne_ctx_sap, nx_t1);
+    _nx_ld64(&asm_u, nx_sp, nx_sp, 0);
+    for ( i_w = 0; i_w < _nx_sav_w; i_w++ ) {
+      _nx_ld64(&asm_u, _nx_sav_y[i_w], nx_sp, 8 * i_w);
     }
+    if ( nx_cr != nx_t0 ) {
+      _nx_mov_rr64(&asm_u, nx_cr, nx_t0);
+    }
+    _nx_leave(&asm_u, fra_w);
     _nx_ret(&asm_u);
 
     _ne_ent_f = (void*)_ne_place(&asm_u);
@@ -1083,29 +1300,24 @@ _ne_init(void)
   //  registers and the shape in nx_t1, as a native function returns
   //
   {
-    //  the frame: the slots, and the stack as a call wants it
+    //  the frame: the slots, over what a C function may write of its
+    //  caller's, and the stack as a call wants it
     //
-    c3_w fra_w = ((((_ne_wb * _nx_sot_w) + 8 + 15) & ~15) - 8);
+    c3_w fra_w = (((_nx_shadow + (_ne_wb * _nx_sot_w) + 8 + 15) & ~15) - 8);
 
-    _nx_alu_ri64(&asm_u, nx_sub, nx_rsp, fra_w);
+    _nx_enter(&asm_u, fra_w);
     for ( i_w = 0; i_w < _nx_sot_w; i_w++ ) {
-      _nx_st(&asm_u, nx_rsp, _ne_wb * i_w, _nx_sot_y[i_w]);
+      _nx_st(&asm_u, nx_sp, _nx_shadow + (_ne_wb * i_w), _nx_sot_y[i_w]);
     }
-    _nx_mov_rr64(&asm_u, nx_rdi, nx_t5);
-    _nx_mov_rr64(&asm_u, nx_rsi, nx_rsp);
-    _nx_call_l(&asm_u, ~(c3_w)0, _ne_hel(ne_h_interp));
-#ifdef VERE64
-    _nx_mov_rr64(&asm_u, nx_rcx, nx_rdx);
-#endif
-    _nx_ld64_l(&asm_u, nx_rdx, ~(c3_w)0, _ne_hel(ne_h_ret));
+    _nx_mov_rr64(&asm_u, nx_a0, nx_t5);
+    _nx_lea64(&asm_u, nx_a1, nx_sp, _nx_shadow);
+    _nx_ccall_l(&asm_u, _ne_hel(ne_h_interp));
+    _nx_ld(&asm_u, nx_t1, nx_sp, _nx_shadow);
+    _nx_ld64_l(&asm_u, nx_t2, ~(c3_w)0, _ne_hel(ne_h_ret));
     for ( i_w = 0; i_w < _nx_sot_w; i_w++ ) {
-      _nx_ld(&asm_u, _nx_sot_y[i_w], nx_rdx, _ne_wb * (i_w + 1));
+      _nx_ld(&asm_u, _nx_sot_y[i_w], nx_t2, _ne_wb * (i_w + 1));
     }
-#ifndef VERE64
-    _nx_mov_rr64(&asm_u, nx_rcx, nx_rax);
-    _nx_shr_ri64(&asm_u, nx_rcx, 32);
-#endif
-    _nx_alu_ri64(&asm_u, nx_add, nx_rsp, fra_w);
+    _nx_leave(&asm_u, fra_w);
     _nx_ret(&asm_u);
 
     _ne_tin_y = _ne_place(&asm_u);
@@ -1119,8 +1331,7 @@ _ne_init(void)
   {
     memset(&asm_u, 0, sizeof(asm_u));
     _nx_ld64_l(&asm_u, nx_t5, ~(c3_w)0, (c3_d)(uintptr_t)&_ne_dat_u->gen_u);
-    _nx_b(&asm_u, 0xe9);
-    _nx_wait(&asm_u, nx_ext32, 0, (c3_d)(uintptr_t)_ne_tin_y);
+    _nx_jmp_ext(&asm_u, (c3_d)(uintptr_t)_ne_tin_y);
     _ne_gen_y = _ne_place(&asm_u);
     _nx_done(&asm_u);
   }
@@ -1131,6 +1342,13 @@ _ne_init(void)
   //
   {
     c3_w tra_w, box_w, fil_w, tax_w;
+    //  the frames of its two calls: two registers, and the product with
+    //  the slot registers a C function does not keep, over what a C
+    //  function may write of its caller's
+    //
+    c3_w num_w = 2 + (_nx_sot_w - _nx_sot_kep);
+    c3_w bfr_w = ((_nx_shadow + 16 + 8 + 15) & ~15) - 8;
+    c3_w tfr_w = ((_nx_shadow + (8 * num_w) + 8 + 15) & ~15) - 8;
 
     memset(&asm_u, 0, sizeof(asm_u));
     tra_w = _nx_label(&asm_u); box_w = _nx_label(&asm_u);
@@ -1145,17 +1363,16 @@ _ne_init(void)
     _nx_st(&asm_u, nx_t3, 0, nx_t0);
     _nx_ld(&asm_u, nx_t0, nx_t2, _ne_rec_rot);
     _nx_bind(&asm_u, tra_w);
-    _nx_rm(&asm_u, 1, 0x83, nx_cmp, nx_t2, _ne_rec_tax);
-    _nx_b(&asm_u, 0xff);
+    _nx_cmp_mi64(&asm_u, nx_t2, _ne_rec_tax, -1);
     _nx_jcc8(&asm_u, nx_ne, tax_w);
     _nx_ret(&asm_u);
 
     //  the parts consed, as a call that takes one noun has them (ne_s_box)
     //
     _nx_bind(&asm_u, box_w);
-    _nx_push(&asm_u, nx_t2);
-    _nx_push(&asm_u, nx_t3);
-    _nx_alu_ri64(&asm_u, nx_sub, nx_rsp, 8);
+    _nx_enter(&asm_u, bfr_w);
+    _nx_st64(&asm_u, nx_sp, _nx_shadow, nx_t2);
+    _nx_st64(&asm_u, nx_sp, _nx_shadow + 8, nx_t3);
     _nx_ld64_l(&asm_u, nx_t2, ~(c3_w)0, _ne_hel(ne_h_ret));
     for ( i_w = 0; i_w < _nx_sot_w; i_w++ ) {
       _nx_st(&asm_u, nx_t2, _ne_wb * (i_w + 1), _nx_sot_y[i_w]);
@@ -1163,27 +1380,31 @@ _ne_init(void)
     _nx_mov_rr(&asm_u, nx_a0, nx_t1);
     _nx_mov_rr(&asm_u, nx_a1, nx_t0);
     _nx_call_l(&asm_u, ~(c3_w)0, _ne_hel(ne_h_box));
-    _nx_alu_ri64(&asm_u, nx_add, nx_rsp, 8);
-    _nx_pop(&asm_u, nx_t3);
-    _nx_pop(&asm_u, nx_t2);
+    _nx_ld64(&asm_u, nx_t2, nx_sp, _nx_shadow);
+    _nx_ld64(&asm_u, nx_t3, nx_sp, _nx_shadow + 8);
+    _nx_leave(&asm_u, bfr_w);
     _nx_mov_ri(&asm_u, nx_t1, 0);
     _nx_jmp8(&asm_u, fil_w);
 
     //  the helper is C: the product and its parts are kept from it
     //
     _nx_bind(&asm_u, tax_w);
-    _nx_push(&asm_u, nx_t0);
-    _nx_push(&asm_u, nx_t1);
-    _nx_push(&asm_u, nx_r8);
-    _nx_push(&asm_u, nx_r9);
-    _nx_push(&asm_u, nx_r10);
+    _nx_enter(&asm_u, tfr_w);
+    _nx_st64(&asm_u, nx_sp, _nx_shadow, nx_t0);
+    _nx_st64(&asm_u, nx_sp, _nx_shadow + 8, nx_t1);
+    for ( i_w = _nx_sot_kep; i_w < _nx_sot_w; i_w++ ) {
+      _nx_st64(&asm_u, nx_sp, _nx_shadow + (8 * (2 + i_w - _nx_sot_kep)),
+               _nx_sot_y[i_w]);
+    }
     _nx_ld(&asm_u, nx_a0, nx_t2, _ne_rec_tax);
-    _nx_call_l(&asm_u, ~(c3_w)0, _ne_hel(ne_h_trax));
-    _nx_pop(&asm_u, nx_r10);
-    _nx_pop(&asm_u, nx_r9);
-    _nx_pop(&asm_u, nx_r8);
-    _nx_pop(&asm_u, nx_t1);
-    _nx_pop(&asm_u, nx_t0);
+    _nx_ccall_l(&asm_u, _ne_hel(ne_h_trax));
+    _nx_ld64(&asm_u, nx_t0, nx_sp, _nx_shadow);
+    _nx_ld64(&asm_u, nx_t1, nx_sp, _nx_shadow + 8);
+    for ( i_w = _nx_sot_kep; i_w < _nx_sot_w; i_w++ ) {
+      _nx_ld64(&asm_u, _nx_sot_y[i_w], nx_sp,
+               _nx_shadow + (8 * (2 + i_w - _nx_sot_kep)));
+    }
+    _nx_leave(&asm_u, tfr_w);
     _nx_ret(&asm_u);
 
     _ne_mnd_y = _ne_place(&asm_u);
@@ -1199,9 +1420,9 @@ _ne_init(void)
     memset(&asm_u, 0, sizeof(asm_u));
     _nx_call_r(&asm_u, nx_t0);
     i_w = asm_u.len_w;
-    _nx_mov_rr64(&asm_u, nx_t2, nx_rsp);
+    _nx_mov_rr64(&asm_u, nx_t2, nx_sp);
     _nx_call_l(&asm_u, ~(c3_w)0, _ne_hel(ne_h_mend));
-    _nx_alu_ri64(&asm_u, nx_add, nx_rsp, _ne_rec_w);
+    _nx_leave(&asm_u, _ne_rec_w);
     _nx_ret(&asm_u);
 
     _ne_sca_y = _ne_place(&asm_u);
@@ -1210,6 +1431,7 @@ _ne_init(void)
   }
   ((ne_base*)_ne_w(_ne_bas_u))->hel_v[ne_h_scal] = _ne_sca_y;
 
+  _ne_pen(0);
   u3_assert( _ne_ent_f && _ne_tin_y && _ne_gen_y && _ne_mnd_y && _ne_sca_y );
 
   //  what is in the arena now is never freed
@@ -1229,9 +1451,15 @@ _ne_run(u3nc_prog* pog_u, u3_noun* arg)
 {
   u3a_road* rod_u = u3R;
   ne_ctx    ctx_u;
-  c3_y*     her_y = (c3_y*)__builtin_frame_address(0);
   c3_y*     new_y = 0;
   c3_w      lo_w, hi_w;
+#if _ne_own_t
+  c3_y*     her_y = (c3_y*)__builtin_frame_address(0);
+#else
+  //  a run is under way while this is in the list of them (u3nc_land())
+  //
+  void* volatile liv_v;
+#endif
 
   if ( c3y == u3a_is_north(rod_u) ) {
     lo_w = rod_u->rut_p;
@@ -1246,11 +1474,14 @@ _ne_run(u3nc_prog* pog_u, u3_noun* arg)
   ctx_u.cel_w = u3a_cell_flag;
   ctx_u.dmx_w = u3a_direct_max;
   ctx_u.dm1_w = u3a_direct_max - 1;
-  ctx_u.lim_y = _ne_now_t ? 0 : (_ne_stk_y + _ne_stk_z - _ne_kep_z);
+  ctx_u.sap_w = 0;
   ctx_u.rod_u = rod_u;
 
+#if _ne_own_t
+  ctx_u.lim_y = _ne_now_t ? 0 : (_ne_stk_y + _ne_stk_z - _ne_kep_z);
+
   if ( (c3_z)((_ne_stk_y + _ne_stk_z) - her_y) >= _ne_stk_z ) {
-    new_y = _ne_stk_y + _ne_stk_z - 8;
+    new_y = _ne_stk_y + _ne_stk_z;
 
     //  nothing is on the stack: the pages a deep run touched go back to
     //  the system, once a run has not gone deep after one that had: a
@@ -1265,6 +1496,11 @@ _ne_run(u3nc_prog* pog_u, u3_noun* arg)
     _ne_now_t   = 0;
     ctx_u.lim_y = _ne_stk_y + _ne_stk_z - _ne_kep_z;
   }
+#else
+  //  no function finds the stack below this
+  //
+  ctx_u.lim_y = 0;
+#endif
 
   if ( pog_u->arg_h > _nx_sot_w ) {
     memcpy(_ne_dat_u->arg, arg + _nx_sot_w,
@@ -1276,29 +1512,55 @@ _ne_run(u3nc_prog* pog_u, u3_noun* arg)
   //
   {
     u3_noun buf[_nx_sot_w] = {0};
+    u3_noun pro;
     c3_h    i_h;
 
     for ( i_h = 0; (i_h < pog_u->arg_h) && (i_h < _nx_sot_w); i_h++ ) {
       buf[i_h] = arg[i_h];
     }
-    return _ne_ent_f(_nj_side(pog_u)->emi_f, buf, &ctx_u, new_y);
+#if !_ne_own_t
+    liv_v      = u3nc_Liv_v;
+    u3nc_Liv_v = (void**)&liv_v;
+#endif
+    //  a change of the arena that a signal abandoned left it to be
+    //  written
+    //
+    _ne_pen(0);
+    pro = _ne_ent_f(_nj_side(pog_u)->emi_f, buf, &ctx_u, new_y);
+#if !_ne_own_t
+    u3nc_Liv_v = (void**)liv_v;
+#endif
+    return _ne_duo(pro, ctx_u.sap_w);
   }
 }
 
+/* _ne_idle(): whether no machine function is running: the caller is not
+**             on the stack of the code or, where the code has no stack of
+**             its own, no run is under way.
+*/
+static inline c3_t
+_ne_idle(void)
+{
+#if _ne_own_t
+  c3_y* her_y = (c3_y*)__builtin_frame_address(0);
+
+  return (c3_z)((_ne_stk_y + _ne_stk_z) - her_y) >= _ne_stk_z;
+#else
+  return !u3nc_Liv_v;
+#endif
+}
+
 /* _ne_evict_idle(): if the arena is full, or a change of it was
-**                   abandoned, and no machine function is running, i.e.
-**                   the caller is not on the stack of the code, evict:
+**                   abandoned, and no machine function is running, evict:
 **                   whether it did.
 */
 static c3_t
 _ne_evict_idle(void)
 {
-  c3_y* her_y = (c3_y*)__builtin_frame_address(0);
-
   if ( !_ne_att_y || !_ne_exe_y ) {
     return 0;
   }
-  if ( (c3_z)((_ne_stk_y + _ne_stk_z) - her_y) < _ne_stk_z ) {
+  if ( !_ne_idle() ) {
     return 0;
   }
   _ne_evict();
@@ -1313,8 +1575,10 @@ static void
 _nj_reset(void)
 {
   _nj_side_wipe();
+#ifndef U3NC_NOSTEN
   _nj_top_z = 0;
   _nj_fre_u = 0;
+#endif
 
   if ( _ne_exe_y ) {
     _ne_evict();
@@ -1444,8 +1708,8 @@ typedef struct {
   c3_w       zec_w;
 } ne_gen;
 
-#define _ne_sot_kep     4         //  the first slot registers are the ones a
-                                  //  C function keeps
+#define _ne_sot_kep     _nx_sot_kep   //  the first slot registers are the
+                                      //  ones a C function keeps
 #define _ne_isreg(hom)  ((hom) >= 0)
 #define _ne_cell(hom)   (_ne_wb * (-(hom) - 1))
 #define _ne_argm        0x100     //  a place: argument i past the registers
@@ -1838,7 +2102,7 @@ _ne_homes(ne_gen* gen_u)
     mat_d = c3_calloc((c3_z)tot_w * wor_w * sizeof(c3_d) + 8);
   }
 
-#define OUT(b)  do {                                                            \
+#define OUTS(b)  do {                                                           \
     const ne_op* _las = &ops_u[fir_w[(b) + 1] - 1];                             \
     memset(liv_d, 0, wor_w * sizeof(c3_d));                                     \
     if ( !_ne_ends(_las->fam_y) ) {                                             \
@@ -1860,7 +2124,7 @@ _ne_homes(ne_gen* gen_u)
     for ( b_w = blk_w; b_w-- > 0; ) {
       c3_d* inn = inn_d + ((c3_z)b_w * wor_w);
 
-      OUT(b_w);
+      OUTS(b_w);
       for ( i_w = fir_w[b_w + 1]; i_w-- > fir_w[b_w]; ) {
         _ne_back(gen_u, &ops_u[i_w], liv_d);
       }
@@ -1892,7 +2156,7 @@ _ne_homes(ne_gen* gen_u)
   //  what is live across calls, and at once
   //
   for ( b_w = 0; b_w < blk_w; b_w++ ) {
-    OUT(b_w);
+    OUTS(b_w);
     for ( i_w = fir_w[b_w + 1]; i_w-- > fir_w[b_w]; ) {
       const ne_op* op_u = &ops_u[i_w];
       c3_h         d_h  = op_u->dst_h;
@@ -1963,15 +2227,17 @@ _ne_homes(ne_gen* gen_u)
       _ne_back(gen_u, op_u, liv_d);
     }
   }
-#undef OUT
+#undef OUTS
   if ( gen_u->zen_w ) {
     qsort(gen_u->zer_u, gen_u->zen_w, sizeof(ne_zero), _ne_zero_cmp);
   }
 
   //  homes
   //
+  //  the first cells of the frame are what a C function may write of it
+  //
   gen_u->hom_ws = c3_malloc((tot_w + 1) * sizeof(c3_ws));
-  gen_u->cel_w  = 0;
+  gen_u->cel_w  = _nx_shadow / _ne_wb;
   {
     c3_w* reg_w = c3_malloc((tot_w + 1) * sizeof(c3_w));   //  0 none, r + 1
 
@@ -2549,7 +2815,7 @@ _ne_site(ne_gen* gen_u, c3_h sit_h)
 static void
 _ne_leave(ne_gen* gen_u)
 {
-  _nx_alu_ri64(A, nx_add, nx_sp, gen_u->fra_w);
+  _nx_leave(A, gen_u->fra_w);
 }
 
 /* _ne_chain(): before the frame comes off, in a function that has a
@@ -2569,11 +2835,9 @@ _ne_chain(ne_gen* gen_u, c3_t jum_t, c3_w tar_w)
     c3_w     own_w = gen_u->fra_w - _ne_rec_w;
 
     stu_u->tar_w = tar_w;
-    _nx_rm(A, 1, 0x83, nx_cmp, nx_sp, own_w + _ne_rec_hol);
-    _nx_b(A, 0);
+    _nx_cmp_mi64(A, nx_sp, own_w + _ne_rec_hol, 0);
     _nx_jcc(A, nx_ne, stu_u->ent_w);
-    _nx_rm(A, 1, 0x83, nx_cmp, nx_sp, own_w + _ne_rec_tax);
-    _nx_b(A, 0xff);
+    _nx_cmp_mi64(A, nx_sp, own_w + _ne_rec_tax, -1);
     _nx_jcc(A, nx_ne, stu_u->ent_w);
     stu_u->bak_w = _nx_label(A);
     _nx_bind(A, stu_u->bak_w);
@@ -3525,8 +3789,8 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
                 ((axe_w >> bit_w) & 1) ? _ne_c_tel : _ne_c_hed);
         _nx_shl_ri(A, nx_t0, 2);
       }
-      _nx_rx(A, 1, 0x8d, nx_t3, nx_bas, nx_t0,
-             (axe_w & 1) ? _ne_c_tel : _ne_c_hed);
+      _nx_lea64x(A, nx_t3, nx_bas, nx_t0,
+                 (axe_w & 1) ? _ne_c_tel : _ne_c_hed);
       _nx_ld64(A, nx_t1, nx_sp, gen_u->rec_w);
       _nx_ld64(A, nx_t4, nx_t1, _ne_rec_hol);
       _nx_test_rr64(A, nx_t4, nx_t4);
@@ -3551,8 +3815,7 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
         c3_w don_w = _nx_label(A);
 
         _nx_ld64(A, nx_t1, nx_sp, gen_u->rec_w);
-        _nx_rm(A, 1, 0x83, nx_cmp, nx_t1, _ne_rec_tax);
-        _nx_b(A, 0xff);
+        _nx_cmp_mi64(A, nx_t1, _ne_rec_tax, -1);
         _nx_jcc(A, nx_ne, don_w);
         _nx_ld64(A, nx_t0, nx_ctx, _ne_ctx_rod);
         _nx_ld(A, nx_t0, nx_t0, offsetof(u3a_road, bug.tax));
@@ -3726,7 +3989,7 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
       else {
         _nx_mov_ri64(A, nx_t0, (c3_d)(uintptr_t)dir_u->arm_u->arg_f);
       }
-      _nx_call_r(A, nx_t0);
+      _nx_ccall_r(A, nx_t0);
       _nx_mov_rr(A, nx_t3, nx_t0);
       if ( !own_t ) {
         _ne_release(gen_u, dir_u);
@@ -3994,7 +4257,7 @@ _ne_code(ne_gen* gen_u)
   //  the frame; the stack checked, in a function that calls; the
   //  parameters that live in the frame, and those that came in memory
   //
-  _nx_alu_ri64(A, nx_sub, nx_sp, gen_u->fra_w);
+  _nx_enter(A, gen_u->fra_w);
   if ( gen_u->cha_t ) {
     //  the record of the chain this activation is in: its caller's, if
     //  it was called over one; else its own, empty
@@ -4008,10 +4271,8 @@ _ne_code(ne_gen* gen_u)
     _nx_lea64(A, nx_t0, nx_sp, gen_u->fra_w + 8);
     _nx_bind(A, own_w);
     _nx_st64(A, nx_sp, gen_u->rec_w, nx_t0);
-    _nx_rm(A, 1, 0xc7, 0, nx_sp, gen_u->fra_w - _ne_rec_w + _ne_rec_hol);
-    _nx_h(A, 0);
-    _nx_rm(A, 1, 0xc7, 0, nx_sp, gen_u->fra_w - _ne_rec_w + _ne_rec_tax);
-    _nx_h(A, 0xffffffff);
+    _nx_st_i64(A, nx_sp, gen_u->fra_w - _ne_rec_w + _ne_rec_hol, 0);
+    _nx_st_i64(A, nx_sp, gen_u->fra_w - _ne_rec_w + _ne_rec_tax, -1);
   }
   if ( gen_u->cal_t ) {
     ne_stub* stu_u = _ne_stub(gen_u, ne_s_deep);
@@ -4116,16 +4377,14 @@ _ne_code(ne_gen* gen_u)
       //  the common part of the link stubs: the cell in nx_a1
       //
       _nx_bind(A, gen_u->lin_w);
-      _nx_alu_ri64(A, nx_sub, nx_sp, 8);
+      _nx_enter(A, 8 + _nx_shadow);
       _nx_ld64_l(A, nx_a0, gen_u->pog_w, 0);
       _nx_call_l(A, ~(c3_w)0, _ne_hel(ne_h_link));
-      _nx_alu_ri64(A, nx_add, nx_sp, 8);
+      _nx_leave(A, 8 + _nx_shadow);
       _nx_jmp_r(A, nx_t0);
     }
     if ( gen_u->sin_w || gen_u->pog_t ) {
-      while ( A->len_w & 7 ) {
-        _nx_b(A, 0xcc);
-      }
+      _nx_align8(A);
       _nx_bind(A, gen_u->pog_w);
       _nx_quad(A, (c3_d)(uintptr_t)pog_u);
       for ( i_w = 0; i_w < pog_u->dir_u.len_h; i_w++ ) {
@@ -4244,6 +4503,12 @@ _ne_lower(u3nc_prog* pog_u)
     if ( !gen_u.bad_t ) {
       _ne_code(&gen_u);
     }
+    //  more code than a jump inside it reaches
+    //
+    if ( !gen_u.bad_t && (gen_u.asm_u.len_w > _nx_code_max) ) {
+      gen_u.bad_t = 1;
+      gen_u.why_y = _nc_nop;
+    }
   }
   bad_t = gen_u.bad_t;
 
@@ -4271,12 +4536,7 @@ _ne_lower(u3nc_prog* pog_u)
     //  its thunk goes to the code from now on: a jump
     //
     if ( sid_u->thk_f ) {
-      c3_y*   thk_y = sid_u->thk_f;
-      int32_t dis_i = cod_y - (thk_y + 5);
-
-      thk_y = _ne_w(thk_y);
-      thk_y[0] = 0xe9;
-      memcpy(thk_y + 1, &dis_i, 4);
+      _nx_thunk_to(_ne_w(sid_u->thk_f), sid_u->thk_f, cod_y);
     }
     _ne_shut();
 

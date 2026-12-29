@@ -226,6 +226,9 @@ pub fn build(b: *std.Build) !void {
     for (copts) |opt| {
         if (std.mem.eql(u8, opt, "-DU3NC_JIT")) jit = true;
     }
+    for (copts) |opt| {
+        if (std.mem.eql(u8, opt, "-DU3NC_NOSTEN")) jit = false;
+    }
     if (jit) {
         const sten = b.addObject(.{
             .name = "nock-stencils",

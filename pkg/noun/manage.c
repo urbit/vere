@@ -59,15 +59,20 @@
     **
     **   The road has a trap from here on, so it's no longer marked as
     **   entered without one (u3a_flag_bare, see u3m_bail()).
+    **
+    **   On the way back the runs of machine code that the escape left
+    **   are struck off (u3nc_land()).
     */
 #ifndef VERE64
 #     define u3m_trap(why)                                    \
         ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
-          0 == ((why) = (u3_noun)_setjmp(u3R->esc.buf)) )
+          (0 == ((why) = (u3_noun)_setjmp(u3R->esc.buf)))     \
+          ? 1 : (u3nc_land(&(why)), 0) )
 #else
 #     define u3m_trap(why)                                    \
         ( u3R->how.fag_w &= ~u3a_flag_bare,                   \
-          _setjmp(u3R->esc.buf) ? ((why) = u3R->esc.why_w, 0) : 1 )
+          _setjmp(u3R->esc.buf)                               \
+          ? (u3nc_land(&(why)), (why) = u3R->esc.why_w, 0) : 1 )
 #endif
 
     /* u3m_escape(): raise (how) to the enclosing u3m_trap().  Does not
@@ -2117,6 +2122,8 @@ u3m_soft_top(c3_w    mil_w,                     //  timer ms
   _cm_yards_top = yar_u;
 
   if ( 0 != (sig_m = rsignal_setjmp(u3_Signal)) ) {
+    u3nc_land(&sig_m);
+
     //  reinitialize trace state
     //
     u3t_init();
@@ -2225,6 +2232,7 @@ u3m_home_trap(void (*fun_f)(void*), void* ptr_v)
   u3_assert( _cm_trap_none == _cm_trap_e );
 
   if ( 0 != (sig_m = rsignal_setjmp(u3_Signal)) ) {
+    u3nc_land(&sig_m);
     _cm_trap_e = _cm_trap_none;
     return sig_m;
   }

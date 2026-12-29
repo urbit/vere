@@ -1049,10 +1049,12 @@ OP(cold) ARGS CONV
       sid_u->hot_h = 0;
     }
     if ( ++sid_u->hot_h >= u3nc_Hot ) {
+#ifndef U3NC_NOSTEN
       if ( !u3nc_Emit ) {
         _nj_lower(pog_u, _nc_dir);
         MUSTTAIL return NAT(pog_u)(PASS);
       }
+#endif
       if ( (_ne_fail != sid_u->emi_f) && _ne_lower(pog_u) ) {
         MUSTTAIL return NAT(pog_u)(PASS);
       }

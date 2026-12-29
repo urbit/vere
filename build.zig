@@ -192,6 +192,7 @@ const BuildCfg = struct {
     ska_verbose: bool = false,
     ska_zero: bool = false,
     ska_jit: bool = false,
+    ska_no_stencils: bool = false,
     ubsan: bool = false,
     asan: bool = false,
     vere64: bool = false,
@@ -279,7 +280,13 @@ pub fn build(b: *std.Build) !void {
     const ska_jit = b.option(
         bool,
         "ska-jit",
-        "Native code for compiled nock, x86-64 Linux (-DU3NC_JIT)",
+        "Native code for compiled nock (-DU3NC_JIT)",
+    ) orelse false;
+
+    const ska_no_stencils = b.option(
+        bool,
+        "ska-no-stencils",
+        "With -Dska-jit: the emitter alone, as on every target but x86-64 Linux (-DU3NC_NOSTEN)",
     ) orelse false;
 
     const binary_name = b.option(
@@ -362,6 +369,7 @@ pub fn build(b: *std.Build) !void {
         .ska_verbose = ska_verbose,
         .ska_zero = ska_zero,
         .ska_jit = ska_jit,
+        .ska_no_stencils = ska_no_stencils,
         .asan = asan,
         .ubsan = ubsan,
         .vere64 = vere64,
@@ -512,8 +520,14 @@ fn buildBinary(
     if (cfg.ska_zero)
         try urbit_flags.appendSlice(&.{"-DU3NC_ZERO"});
 
-    if (cfg.ska_jit)
+    //  the stencils are x86-64 ELF; elsewhere native code is the
+    //  emitter's alone
+    //
+    if (cfg.ska_jit) {
         try urbit_flags.appendSlice(&.{"-DU3NC_JIT"});
+        if (cfg.ska_no_stencils or t.cpu.arch != .x86_64 or t.os.tag != .linux)
+            try urbit_flags.appendSlice(&.{"-DU3NC_NOSTEN"});
+    }
 
     if (cfg.tracy_enable) {
         try urbit_flags.appendSlice(&.{"-DTRACY_ENABLE"});
@@ -699,8 +713,12 @@ fn buildBinary(
 
     urbit.lto = if (optimize != .Debug and !cfg.no_lto) .full else null;
 
+    //  on windows machine code runs on the stack of its thread, and nock
+    //  goes as deep as that is: the room is asked for here, and found by
+    //  the system as it is used
+    //
     if (t.os.tag == .windows) {
-        urbit.stack_size = 67108864;
+        urbit.stack_size = if (cfg.ska_jit) 1073741824 else 67108864;
     } else {
         urbit.stack_size = 0;
     }
@@ -1044,7 +1062,10 @@ fn buildBinary(
                 if (cfg.ubsan) test_exe.linkSystemLibrary("clang_rt.ubsan_osx_dynamic");
             }
 
-            test_exe.stack_size = if (t.os.tag == .windows) 67108864 else 0;
+            test_exe.stack_size = if (t.os.tag == .windows)
+                (if (cfg.ska_jit) 1073741824 else 67108864)
+            else
+                0;
             test_exe.linkLibC();
             for (tst.deps) |dep| {
                 test_exe.linkLibrary(dep);

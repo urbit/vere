@@ -8241,6 +8241,7 @@ _nc_memo_jet(const u3u_harm* arm_u)
 }
 
 u3nc_prog* u3nc_Gop;
+void**     u3nc_Liv_v;
 
 //  the emitter has no terminators that sweep: in a build that sweeps
 //  (_nc_swe_t) native code is the stencils'
@@ -8248,7 +8249,7 @@ u3nc_prog* u3nc_Gop;
 #if defined(U3NC_JIT) && !defined(U3NC_SWEEP)
 c3_t u3nc_Jit  = 1;
 c3_t u3nc_Emit = 1;
-#elif defined(U3NC_JIT)
+#elif defined(U3NC_JIT) && !defined(U3NC_NOSTEN)
 c3_t u3nc_Jit  = 1;
 c3_t u3nc_Emit = 0;
 #else
@@ -8329,6 +8330,10 @@ _nj_tick(void)
 #    define _nj_mode  1
 #  endif
 
+//  a build whose native code is the emitter's alone (U3NC_NOSTEN) has no
+//  stencils, and no bodies for them to share
+//
+#  ifndef U3NC_NOSTEN
 #  define _nc_mode  _nj_mode
 #  define _nc_mov_ws   (-1)
 #  define _nc_burn  _nj_burn_north
@@ -8344,6 +8349,7 @@ _nj_tick(void)
 #  include "nock-compile-burn.c"
 #  undef _nc_mov_ws
 #  undef _nc_burn
+#  endif
 
 #  ifdef U3NC_STENCIL
 /* _nj_keep_v: the functions of this file the stencils call out of line,

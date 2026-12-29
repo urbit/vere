@@ -454,6 +454,25 @@
       c3_o
       u3nc_fault(void* adr_v);
 
+    /* u3nc_Liv_v: where machine code runs on the stack of its thread
+    **             (Windows), the runs of machine code under way, the last
+    **             first: each a word in the frame of the C that started
+    **             it, which holds the address of the one before; or 0.
+    ** u3nc_land(): a long jump has landed in the frame her_v is an
+    **              automatic of: the runs started below it are over.  In
+    **              line: nothing may be written under that frame before
+    **              the list is right.
+    */
+      extern void** u3nc_Liv_v;
+
+      static inline __attribute__((always_inline)) void
+      u3nc_land(void* her_v)
+      {
+        while ( u3nc_Liv_v && ((void*)u3nc_Liv_v < her_v) ) {
+          u3nc_Liv_v = (void**)*u3nc_Liv_v;
+        }
+      }
+
     /* u3nc_wipe(): no program has native code (a build with U3NC_JIT):
     **              the programs are gone wholesale, or restored.
     */
