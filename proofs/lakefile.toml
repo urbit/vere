@@ -7,7 +7,7 @@ warningAsError = true
 
 [[lean_lib]]
 name = "Jets"
-needs = ["comparisonSources"]
+needs = ["comparisonSources", "capSource"]
 
 [[lean_lib]]
 name = "Checks"
@@ -15,3 +15,7 @@ name = "Checks"
 [[input_dir]]
 name = "comparisonSources"
 path = "../pkg/noun/jets/a"
+
+[[input_file]]
+name = "capSource"
+path = "../pkg/noun/jets/c/cap.c"

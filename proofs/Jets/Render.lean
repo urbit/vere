@@ -40,14 +40,19 @@ def Test.print : Test → Bytes
   | .nonAtom x => ascii% "(c3n == u3ud(" ++ x.print ++ ascii% "))"
   | .or p q => p.print ++ ascii% "\n     || " ++ q.print
 
-def Expr.print (arm : Arm) : Expr → Bytes
+def Expr.print (arm : Option Arm) : Expr → Bytes
   | .var v => v.print
+  | .sample v => ascii% "u3x_at(u3x_sam, " ++ v.print ++ ascii% ")"
+  | .atom x => ascii% "u3x_atom(" ++ x.print arm ++ ascii% ")"
   | .head x => ascii% "u3h(" ++ x.print arm ++ ascii% ")"
   | .tail x => ascii% "u3t(" ++ x.print arm ++ ascii% ")"
   | .gain v => ascii% "u3k(" ++ v.print ++ ascii% ")"
   | .loobean p => ascii% "__( " ++ p.print ++ ascii% " )"
   | .cond p y n => ascii% "( " ++ p.print ++ ascii% " ) ? " ++ y.print arm ++ ascii% " : " ++ n.print arm
-  | .call x y => ascii% "u3qa_" ++ arm.name ++ ascii% "(" ++ x.print ++ ascii% ", " ++ y.print ++ ascii% ")"
+  | .call x y =>
+    match arm with
+    | none => ascii% "<unbound call>" -- No binary worker in this translation unit.
+    | some fn => ascii% "u3qa_" ++ fn.name ++ ascii% "(" ++ x.print ++ ascii% ", " ++ y.print ++ ascii% ")"
   | .bail => ascii% "u3m_bail(c3__fail)"
 
 def Stmt.print (arm : Arm) (indent : Bytes) : Stmt → Bytes

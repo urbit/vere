@@ -1,3 +1,4 @@
+import Jets.CapSource
 import Jets.Refinement
 import Jets.Leading
 import Jets.Logic

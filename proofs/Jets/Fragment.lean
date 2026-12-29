@@ -42,6 +42,8 @@ inductive Test where
 
 inductive Expr where
   | var (v : Var)
+  | sample (v : Var)
+  | atom (x : Expr)
   | head (x : Expr)
   | tail (x : Expr)
   | gain (v : Var)
@@ -93,6 +95,10 @@ def test (ρ : Frame) : Test → Op H Bool
 
 def eval (call : Worker H) (ρ : Frame) : Expr → Op H Ref
   | .var v => load ρ v
+  | .sample v => do C.sample R (← load ρ v)
+  | .atom x => do
+    let a ← eval call ρ x
+    if C.isAtom a then pure a else failure
   | .head x => do C.u3h R (← eval call ρ x)
   | .tail x => do C.u3t R (← eval call ρ x)
   | .gain v => do R.u3k (← load ρ v)
