@@ -1,7 +1,7 @@
 # Jet equivalence in Lean 4
 
-Lean checks **32 distinct C implementations** against their compiled
-Nock formulas. The 22 first-order jets use the runtime and representation
+Lean checks **33 distinct C implementations** against their compiled
+Nock formulas. The 23 first-order jets use the runtime and representation
 assumptions below. The ten higher-order jets also require a proof about
 the caller’s gate. The count excludes wrappers, aliases and Nock-only
 helper proofs.
@@ -27,6 +27,7 @@ of the formulas and the runtime contracts are trust boundaries.
 | B | [need](Jets/Sequence.lean) | Cell or null | Retain the payload or show that neither side returns a value |
 | B | [reap, slag, snag](Jets/Sequence.lean) | Direct count and any noun for reap, proper list for slag and snag | Repeated retention, sharing the dropped suffix, and in-range lookup |
 | B | [scag, zing](Jets/Prefixes.lean) | Direct count and list for scag, list of lists for zing | Close a partial prefix with null or an entire shared final row |
+| B | [find](Jets/Find.lean) | Two lists, haystack length fitting a word | Restart at overlapping positions and handle exhaustion |
 | B, D | [lent, wyt:in, wyt:by](Jets/Measure.lean) | List or tree with count fitting a word | Rule out wraparound before boxing the count |
 | C | [dor](../pkg/noun/jets/c/dor.c) | Any two nouns | Compare heads before tails and only unify equal children |
 | D | [tap:in](../pkg/noun/jets/d/in_tap.c) | Any well-formed tree | Visit right, node, left in the result, accounting for both C argument evaluation orders |
@@ -198,6 +199,15 @@ payloads when both arguments are quoted and the whole inputs otherwise.
 `semi ≠ [0 0]`. The C function checks for this legacy value and aborts
 on it for non-void payloads. The translation treats that branch as
 failure. For a modern seminoun the first field is a tagged stencil.
+
+[Find.lean](Jets/Find.lean) proves the compiled search and C loops agree
+on all proper lists whose haystack length fits a word. The empty needle
+returns null. If a partial match reaches the end, Nock stops immediately.
+C retries at the next position. The proof shows that no shorter suffix
+can match. The model uses the zero result of the existing ordered noun
+walk for `u3r_sing`. This abstracts over equality-only shortcuts and the
+choice of which equal children are unified. The proof tracks ownership
+across these comparisons and through boxing the first matching index.
 
 ## Higher-order jets
 

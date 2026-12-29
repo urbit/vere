@@ -50,6 +50,7 @@ ARMS = {
     "mkLth": ".*(+7:min [0 2.399])",
     "mkHomo": ".*(+7:flop [0 1.564.411])",
     "spin": "-:spin",
+    "find": "-:find",
     "mkFlop": ".*(+7:spin [0 3.128.703])",
 }
 # Check the same constructors at every site using the shared context lemmas.

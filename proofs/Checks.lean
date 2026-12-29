@@ -29,6 +29,7 @@ run_cmd do
                ``Entry.turn, ``Entry.murn, ``Entry.skim, ``Entry.skip,
                ``C.turn_run, ``C.filter_run, ``C.murn_run,
                ``Jets.roll, ``Jets.reel, ``Entry.roll, ``Entry.reel,
+               ``Jets.find, ``Entry.find,
                ``Jets.spin_owned, ``Entry.spin, ``C.spin_run,
                ``Jets.skid, ``Entry.skid, ``C.skid_run,
                ``Ledger.wordLaws, ``C.compare_words, ``Ledger.laws] do
@@ -241,6 +242,18 @@ example : (C.u3qb_skid R identityCall 5 alternate pairGate).run ⟨[alternate, p
 -- The trace must account for both lists. A stale side cannot close the other one.
 example : (C.sealBoth R [false] [(3,x)] [] nul nul).run pending = none := by rfl
 example : (C.sealBoth R [] [(3,x)] [] nul nul).run pending = none := by rfl
+
+-- Restart one position later after matching the first element. The
+-- needle is itself the shared tail of the haystack.
+private def haystack := Ref.cell 8 x inputs
+private def found := Ref.cell 9 nul (.atom 1 0)
+set_option maxRecDepth 4000 in
+example : (C.u3qb_find R 4 inputs haystack).run ⟨[haystack], 9, []⟩ =
+    some (found, ⟨[found, haystack], 10, []⟩) := by rfl
+example : (C.u3qb_find R 2 twice single).run ⟨[twice], 4, []⟩ =
+    some (nul, ⟨[twice], 4, []⟩) := by rfl
+example : (C.u3qb_find R 2 nul single).run ⟨[single], 3, []⟩ =
+    some (nul, ⟨[single], 3, []⟩) := by rfl
 
 example : ∃ ctx, Nock.HasFlop ctx :=
   ⟨embed 13 12221 (embed 7 3128703 Battery.mkFlop ◃ embed 6 1564411 Battery.mkHomo), rfl, rfl⟩
