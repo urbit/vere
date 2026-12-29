@@ -3175,11 +3175,18 @@ void
 u3m_save(void)
 {
   u3_post low_p, hig_p;
+
+  u3_assert(u3R == &u3H->rod_u);
+
+  //  the stay in the home road ends: what compiled nock held of its
+  //  nouns to remember them (nc_seen) is given back, so that a
+  //  checkpoint has no noun that only this process holds
+  //
+  u3nc_road();
+
   u3m_water(&low_p, &hig_p);
 
   u3a_wait();
-
-  u3_assert(u3R == &u3H->rod_u);
 
   //  remember the hashcons set's size, to size its rebuild
   //

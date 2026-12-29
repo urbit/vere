@@ -355,14 +355,20 @@
     /* u3nc_road(): the road that runs is about to be left, for a new one
     **              (u3m_leap()) or for its parent (u3m_fall()): what
     **              compiled nock remembers of the road's own nouns
-    **              (nc_idin in nock-compile.c) is forgotten.
+    **              (nc_idin, nc_seen in nock-compile.c) is forgotten, and
+    **              the nouns it held for that are given back.  The home
+    **              road is never left for good: whoever runs nock on it
+    **              ends a stay there when it likes (u3m_save(), the turns
+    **              of the king's loop), and must before the road's nouns
+    **              are written out or moved.
     */
       void
       u3nc_road(void);
 
     /* u3nc_seen(), u3nc_see(): was a part of a subject found to nest under
     **   a part of a sock in this stay in the road (by identity), and
-    **   remember that it was (nc_seen in nock-compile.c).  RETAIN.
+    **   remember that it was (nc_seen in nock-compile.c).  RETAIN.  On the
+    **   home road too, where what is remembered is held until u3nc_road().
     */
       c3_t
       u3nc_seen(u3_noun cape, u3_noun data, u3_noun sub);
