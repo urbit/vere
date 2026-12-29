@@ -7,7 +7,7 @@ warningAsError = true
 
 [[lean_lib]]
 name = "Jets"
-needs = ["comparisonSources", "capSource", "listSources"]
+needs = ["comparisonSources", "layerC", "listSources"]
 
 [[lean_lib]]
 name = "Checks"
@@ -16,9 +16,9 @@ name = "Checks"
 name = "comparisonSources"
 path = "../pkg/noun/jets/a"
 
-[[input_file]]
-name = "capSource"
-path = "../pkg/noun/jets/c/cap.c"
+[[input_dir]]
+name = "layerC"
+path = "../pkg/noun/jets/c"
 
 [[input_dir]]
 name = "listSources"
