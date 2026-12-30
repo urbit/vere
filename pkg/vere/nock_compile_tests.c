@@ -3740,9 +3740,10 @@ _test_fold(void)
 **                    is not large (+ev-safe): here the call is in a
 **                    branch that no run takes, the analysis walks it, and
 **                    the jet would bail on a cell for an atom, a list
-**                    with no end, a step of 0, 2^40 bits.  The first run
-**                    of the compiled code is compared, the one that
-**                    holds the analysis.
+**                    with no end, a step of 0, 2^40 bits.  And a call is
+**                    not folded past a hint vere acts on: the slog is
+**                    printed by both.  The first run of the compiled
+**                    code is compared, the one that holds the analysis.
 */
 static c3_i
 _test_fold_safe(void)
@@ -3768,6 +3769,10 @@ _test_fold_safe(void)
     { "fold, jet, list",  FOLD_BAD("flop", "[1 2 3]") },
     { "fold, jet, bloq",  FOLD_BAD("rip", "[[3 0] 5]") },
     { "fold, jet, size",  FOLD_BAD("bex", "1.099.511.627.776") },
+    { "fold, hint",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      ".*([txt 7] [11 [%slog [1 0 [%leaf \"fold\"]]] [7 [0 2] 1 5]])\n" },
   };
 #undef FOLD_BAD
   u3_noun fol   = u3nq(9, 2, 0, 1);
@@ -3775,8 +3780,13 @@ _test_fold_safe(void)
 
   for ( c3_w i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
     u3_noun cor   = _gate(cas_u[i_w].src_c, u3i_string("abc"));
-    u3_weak a     = _run("u3n ", _nock_n, cor, fol);
-    u3_weak b     = _run("u3nc", _nock_nc, cor, fol);
+    c3_d    was_d = _slog_d[0], n_d, nc_d;
+    u3_weak a, b;
+
+    a    = _run("u3n ", _nock_n, cor, fol);
+    n_d  = _slog_d[0] - was_d;
+    b    = _run("u3nc", _nock_nc, cor, fol);
+    nc_d = _slog_d[0] - was_d - n_d;
 
     if ( (u3_none == a) || (u3_none == b) ) {
       fprintf(stderr, "test %s: crashed\r\n", cas_u[i_w].nam_c);
@@ -3786,6 +3796,11 @@ _test_fold_safe(void)
       fprintf(stderr, "test %s: mismatch\r\n", cas_u[i_w].nam_c);
       u3m_p("u3n ", a);
       u3m_p("u3nc", b);
+      ret_i = 0;
+    }
+    else if ( n_d != nc_d ) {
+      fprintf(stderr, "test %s: u3n printed %" PRIu64 " slogs, u3nc %" PRIu64
+                      "\r\n", cas_u[i_w].nam_c, n_d, nc_d);
       ret_i = 0;
     }
     else {

@@ -86,9 +86,10 @@ static c3_d _ev_memo_d;   //  ~+ hits in runs
 #define EV_WHY_HIDE  4      //  a read of a part the sock doesn't know whole
 #define EV_WHY_CRAS  5      //  a crash: an increment of a cell, a bad test
 #define EV_WHY_JET   6      //  a sample a jet's arm doesn't take, or large
+#define EV_WHY_HINT  7      //  a hint vere acts on
 
 #ifdef U3NC_STAT
-c3_d u3we_ev_why_d[7][2];
+c3_d u3we_ev_why_d[8][2];
 #  define EV_WHY(ev, w, a)                                    \
      do { (ev)->why_y = (w);                                  \
           (ev)->wha_w = ( c3y == u3a_is_cat(a) ) ? (a) : ~(c3_w)0;  \
@@ -1869,6 +1870,25 @@ fail:
   return u3_none;
 }
 
+/* _ev_hint(): $hint-run: a hint a run goes on past.
+*/
+static c3_o
+_ev_hint(u3_noun tag)
+{
+  switch ( tag ) {
+    default: return c3n;
+
+    case c3__hunk:
+    case c3__hand:
+    case c3__lose:
+    case c3__mean:
+    case c3__spot:
+    case c3_s4('t','o','s','s'):
+    case c3__fast:
+    case c3__memo: return c3y;
+  }
+}
+
 /* _ev_go(): +go, .*(s f), TRANSFER s and f; the value, or none.
 */
 static u3_weak
@@ -2182,13 +2202,23 @@ _ev_go(_ev_t* ev, u3_noun s, u3_noun f)
         if ( c3n == u3r_cell(tf, &p, &c) ) {
           goto done;
         }
+        //  a hint vere may act on is not run past ($hint-run)
+        //
         if ( c3y == u3ud(p) ) {
+          if ( c3n == _ev_hint(p) ) {
+            EV_WHY(ev, EV_WHY_HINT, p);
+            goto done;
+          }
           nf = u3k(c);
           u3z(f); f = nf;
           continue;
         }
         u3x_cell(p, &b, &d);
         if ( c3n == u3ud(b) ) {
+          goto done;
+        }
+        if ( c3n == _ev_hint(b) ) {
+          EV_WHY(ev, EV_WHY_HINT, b);
           goto done;
         }
         if ( u3_none == (x = _ev_go(ev, u3k(s), u3k(d))) ) {
@@ -2396,7 +2426,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
           && ((fel_d - ev.fel_d) >= strtoull(getenv("U3NC_EV_WHY"), 0, 10)) ) )
     {
       static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
-                                    "jet"};
+                                    "jet", "hint"};
       fprintf(stderr, "ev fail: %s at %" PRIxc3_w ", %" PRIu64 " steps, formula %x\r\n",
                       why_c[ev.why_y], ev.wha_w, fel_d - ev.fel_d,
                       u3r_mug(fol));
@@ -2606,13 +2636,13 @@ static void
 _ev_stat_dump(void)
 {
   static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
-                                    "jet"};
+                                    "jet", "hint"};
 
   fprintf(stderr, "ev: %" PRIu64 " calls, %" PRIu64 " memo hits, %" PRIu64
                   " punts, %" PRIu64 " steps, %" PRIu64 " ~+ hits\r\n",
           u3we_ev_stat_d[0], u3we_ev_stat_d[1], u3we_ev_stat_d[2],
           u3we_ev_stat_d[3], _ev_memo_d);
-  for ( c3_w i_w = 0; i_w < 7; i_w++ ) {
+  for ( c3_w i_w = 0; i_w < 8; i_w++ ) {
     fprintf(stderr, "ev fails: %s %" PRIu64 " tries, %" PRIu64 " steps\r\n",
             why_c[i_w], u3we_ev_why_d[i_w][0], u3we_ev_why_d[i_w][1]);
   }
@@ -2953,7 +2983,7 @@ u3we_ev_eval(u3_noun cor)
       _ev_how_d[how_w][1]++;
       fprintf(stderr, "  the jet's by %s; a run of it now:\r\n", how_c[how_w]);
       if ( 3 != how_w ) {
-        c3_d sav_d[4], why_d[7][2];
+        c3_d sav_d[4], why_d[8][2];
 
         memcpy(sav_d, u3we_ev_stat_d, sizeof(sav_d));
         memcpy(why_d, u3we_ev_why_d, sizeof(why_d));
