@@ -1497,10 +1497,12 @@ static u3j_core _135_hex_d[] =
 static u3j_harm _135_pen__ev_eval_a[] = {{".2", u3we_ev_eval}, {}};
 static u3j_harm _135_pen__ev_sock_of_a[] = {{".2", u3we_ev_sock_of}, {}};
 static u3j_harm _135_pen__ev_spring_of_a[] = {{".2", u3we_ev_spring_of}, {}};
+static u3j_harm _135_pen__ev_call_a[] = {{".2", u3we_ev_call}, {}};
 static u3j_core _135_pen__ev_d[] =
   { { "eval", 7, _135_pen__ev_eval_a, 0, no_hashes },
     { "sock-of", 7, _135_pen__ev_sock_of_a, 0, no_hashes },
     { "spring-of", 7, _135_pen__ev_spring_of_a, 0, no_hashes },
+    { "call", 7, _135_pen__ev_call_a, 0, no_hashes },
     {}
   };
 

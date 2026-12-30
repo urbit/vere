@@ -148,6 +148,7 @@
     u3_noun u3we_ev_eval(u3_noun);
     u3_noun u3we_ev_sock_of(u3_noun);
     u3_noun u3we_ev_spring_of(u3_noun);
+    u3_noun u3we_ev_call(u3_noun);
     extern c3_d u3we_ev_stat_d[4];
     u3_noun u3we_scot(u3_noun);
     u3_noun u3we_slaw(u3_noun);

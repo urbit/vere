@@ -3735,6 +3735,56 @@ _test_fold(void)
   return _test_crash("fold, walked axis", cor, u3nq(9, 2, 0, 1), 0);
 }
 
+/* _test_fold_jet(): the arm of a jet that +ev calls is the jet's, never
+**                   its Nock, which returns on samples the jet bails
+**                   on: that of +add gives b for 0 and any b, that of
+**                   +mul 0 without a look at b, and the jets fail on a
+**                   cell.  The call of +add is the formula of a try, on
+**                   a sample that is known; that of +mul is inside a
+**                   run, on a sample that the run may not read.  Both
+**                   interpreters fail.
+*/
+static c3_i
+_test_fold_jet(void)
+{
+  static const struct {
+    const c3_c* nam_c;
+    const c3_c* src_c;
+  } cas_u[] = {
+    { "fold, jet stricter than its arm",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      ".*(0 [9 2 10 [6 1 0 1 2] 1 add])\n" },
+    { "fold, jet stricter than its arm, in a run",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "=/  f  |=(b=* .*([mul b] [9 2 10 [6 [1 0] 0 3] 0 2]))\n"
+      "(f [txt txt])\n" },
+  };
+  u3_noun fol   = u3nq(9, 2, 0, 1);
+  c3_i    ret_i = 1;
+
+  for ( c3_w i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    u3_noun cor = _gate(cas_u[i_w].src_c, u3i_string("abc"));
+    u3_weak a   = _run("u3n ", _nock_n, cor, fol);
+    u3_weak b   = _run("u3nc", _nock_nc, cor, fol);
+
+    if ( (u3_none != a) || (u3_none != b) ) {
+      fprintf(stderr, "test %s: %s returned\r\n", cas_u[i_w].nam_c,
+              ( u3_none != a ) ? "u3n" : "u3nc");
+      ret_i = 0;
+    }
+    else {
+      fprintf(stderr, "test %s: ok\r\n", cas_u[i_w].nam_c);
+    }
+    _lose(a); _lose(b);
+    u3z(cor);
+  }
+
+  u3z(fol);
+  return ret_i;
+}
+
 /* _test_fold_safe(): what a run of +ev leaves alone.  A jet is called
 **                    only on a sample its arm takes, with a product that
 **                    is not large (+ev-safe): here the call is in a
@@ -3742,8 +3792,16 @@ _test_fold(void)
 **                    the jet would bail on a cell for an atom, a list
 **                    with no end, a step of 0, 2^40 bits.  And a call is
 **                    not folded past a hint vere acts on: the slog is
-**                    printed by both.  The first run of the compiled
-**                    code is compared, the one that holds the analysis.
+**                    printed by both.  A jet runs by its driver for a
+**                    core that only the analysis has registered so far
+**                    (+dvr, by the %fast in +div's Hoon, which a fold ran):
+**                    its Hoon in u3n, without fuel, does not finish.  And
+**                    a value that shares its parts is walked under fuel:
+**                    the loop puts its core twice at axis 15 of itself, 40
+**                    times, a noun of 2^40 cells as a tree, which the run
+**                    would read whole to call +mug on it.  The first run
+**                    of the compiled code is compared, the one that holds
+**                    the analysis.
 */
 static c3_i
 _test_fold_safe(void)
@@ -3773,6 +3831,20 @@ _test_fold_safe(void)
       "|=  txt=@t\n"
       "^-  *\n"
       ".*([txt 7] [11 [%slog [1 0 [%leaf \"fold\"]]] [7 [0 2] 1 5]])\n" },
+    { "fold, jet, registered in the run",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "=/  x  (div 0 1)\n"
+      "`@`(scot %ud 10.000.000.000.000.000)\n" },
+    { "fold, shared value",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "%-  mug\n"
+      ".*  txt\n"
+      ":+  9  2\n"
+      ":*  [1 6 [5 [0 6] 0 14] [0 15] 9 2 10 [6 4 0 6] 10 [15 [0 1] 0 1] 0 1]\n"
+      "    [1 3]  [1 43]  [1 0]  [0 1]\n"
+      "==\n" },
   };
 #undef FOLD_BAD
   u3_noun fol   = u3nq(9, 2, 0, 1);
@@ -6111,6 +6183,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_fold() ) {
+    exit(1);
+  }
+
+  if ( !_test_fold_jet() ) {
     exit(1);
   }
 

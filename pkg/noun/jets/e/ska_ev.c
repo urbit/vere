@@ -11,8 +11,8 @@
 /// Values (ev-val) are nouns as in the hoon: [%k n] known, [%r a] axis a
 /// of the subject, [%c h t] a cell of values.  The state the hoon threads
 /// (ev-st) is linear, so it lives in _ev_t; a failure ends the run with the
-/// fuel left, except +jet's, which leaves the state as it was.  Recursion
-/// past EV_DEEP punts to the hoon.
+/// fuel left, except where +jet finds no jet (%|), which leaves the state
+/// as it was but for the fuel.  Recursion past EV_DEEP punts to the hoon.
 
 #include "jets/k.h"
 #include "jets/q.h"
@@ -32,6 +32,11 @@
 //  C recursion of +go and +real, past which the hoon runs it
 //
 #define EV_DEEP  20000
+
+//  cells of values, as a tree, of what a run gives without reading it
+//  (+ev-wide)
+//
+#define EV_WIDE  16777216ULL
 
 //  +real's .cod: c3y read as code, c3n as data, EV_TEST as a test (+flag)
 //
@@ -72,6 +77,7 @@ typedef struct {
 } _ev_t;
 
 c3_d u3we_ev_stat_d[4];   //  calls, memo hits, punts, steps
+c3_d u3we_ev_call_d[2];   //  native calls: by the jet's driver, by nock
 #ifdef U3NC_STAT
 static c3_t _ev_vrb_t;    //  a run says why it fails
 #endif
@@ -87,9 +93,10 @@ static c3_d _ev_memo_d;   //  ~+ hits in runs
 #define EV_WHY_CRAS  5      //  a crash: an increment of a cell, a bad test
 #define EV_WHY_JET   6      //  a sample a jet's arm doesn't take, or large
 #define EV_WHY_HINT  7      //  a hint vere acts on
+#define EV_WHY_WIDE  8      //  a value too wide to give as it is
 
 #ifdef U3NC_STAT
-c3_d u3we_ev_why_d[8][2];
+c3_d u3we_ev_why_d[9][2];
 #  define EV_WHY(ev, w, a)                                    \
      do { (ev)->why_y = (w);                                  \
           (ev)->wha_w = ( c3y == u3a_is_cat(a) ) ? (a) : ~(c3_w)0;  \
@@ -787,7 +794,9 @@ _ev_slot(_ev_t* ev, u3_noun v, u3_atom b)
   return pro;
 }
 
-/* _ev_real(): +real, RETAIN; +flag with EV_TEST for cod_o.
+/* _ev_real(): +real, RETAIN; +flag with EV_TEST for cod_o.  None with
+**             the fuel left in ev, the rest of the state the caller's to
+**             restore where the hoon goes on with the one it had.
 */
 static u3_weak
 _ev_real(_ev_t* ev, u3_noun v, c3_o cod_o)
@@ -800,6 +809,13 @@ _ev_real(_ev_t* ev, u3_noun v, c3_o cod_o)
     case EV_C: {
       u3_weak h, t = u3_none;
 
+      //  a cell of values is a step
+      //
+      if ( 0 == ev->fel_d ) {
+        EV_WHY(ev, EV_WHY_FUEL, 0);
+        return u3_none;
+      }
+      ev->fel_d--;
       if ( ++ev->dep_w > EV_DEEP ) {
         ev->pun_o = c3y;
         ev->dep_w--;
@@ -1105,21 +1121,65 @@ _ev_edit_in(_ev_t* ev, u3_noun v, u3_atom b, u3_noun new)
   }
 }
 
-/* _ev_sock_of(): +sock-of, RETAIN.
+/* _ev_sock_in(): +sock-of, RETAIN; had_p: of the cells of values done.
 */
 static u3_noun
-_ev_sock_of(_ev_t* ev, u3_noun v)
+_ev_sock_in(_ev_t* ev, u3p(u3h_root) had_p, u3_noun v)
 {
   switch ( u3h(v) ) {
     default:   return u3m_bail(c3__fail);
     case EV_K: return u3nc(c3y, u3k(u3t(v)));
     case EV_R: return _ev_pull(ev->suk, u3t(v));
     case EV_C: {
-      u3_noun h   = _ev_sock_of(ev, u3h(u3t(v)));
-      u3_noun t   = _ev_sock_of(ev, u3t(u3t(v)));
-      u3_noun pro = _ev_knit(h, t);
-      u3z(h);
-      u3z(t);
+      u3_weak pro = u3h_get(had_p, v);
+
+      if ( u3_none == pro ) {
+        u3_noun h = _ev_sock_in(ev, had_p, u3h(u3t(v)));
+        u3_noun t = _ev_sock_in(ev, had_p, u3t(u3t(v)));
+
+        pro = _ev_knit(h, t);
+        u3z(h);
+        u3z(t);
+        u3h_put(had_p, v, u3k(pro));
+      }
+      return pro;
+    }
+  }
+}
+
+/* _ev_sock_of(): +sock-of, RETAIN.  Each cell of values once: a value
+**                has parts shared, and is a tree of millions of cells
+**                where a few thousand are not the same.
+*/
+static u3_noun
+_ev_sock_of(_ev_t* ev, u3_noun v)
+{
+  u3p(u3h_root) had_p = u3h_new();
+  u3_noun       pro   = _ev_sock_in(ev, had_p, v);
+
+  u3h_free(had_p);
+  return pro;
+}
+
+/* _ev_spring_in(): +spring-of, RETAIN; had_p as in _ev_sock_in().
+*/
+static u3_noun
+_ev_spring_in(u3p(u3h_root) had_p, u3_noun v)
+{
+  switch ( u3h(v) ) {
+    default:   return u3m_bail(c3__fail);
+    case EV_K: return u3_nul;
+    case EV_R: return u3k(u3t(v));
+    case EV_C: {
+      u3_weak pro = u3h_get(had_p, v);
+
+      if ( u3_none == pro ) {
+        u3_noun h = _ev_spring_in(had_p, u3h(u3t(v)));
+        u3_noun t = _ev_spring_in(had_p, u3t(u3t(v)));
+
+        pro = ( (u3_nul == h) && (u3_nul == t) ) ? u3_nul : u3nc(h, t);
+        u3h_put(had_p, v, u3k(pro));
+      }
       return pro;
     }
   }
@@ -1130,17 +1190,11 @@ _ev_sock_of(_ev_t* ev, u3_noun v)
 static u3_noun
 _ev_spring_of(u3_noun v)
 {
-  switch ( u3h(v) ) {
-    default:   return u3m_bail(c3__fail);
-    case EV_K: return u3_nul;
-    case EV_R: return u3k(u3t(v));
-    case EV_C: {
-      u3_noun h = _ev_spring_of(u3h(u3t(v)));
-      u3_noun t = _ev_spring_of(u3t(u3t(v)));
+  u3p(u3h_root) had_p = u3h_new();
+  u3_noun       pro   = _ev_spring_in(had_p, v);
 
-      return ( (u3_nul == h) && (u3_nul == t) ) ? u3_nul : u3nc(h, t);
-    }
-  }
+  u3h_free(had_p);
+  return pro;
 }
 
 /* _ev_spring_memo(): +spring-of, one noun for a value: a result replayed
@@ -1159,6 +1213,45 @@ _ev_spring_memo(u3_noun v)
     u3z_save_m(u3z_memo_toss, c3_s4('e','v','s','o'), v, pro);
   }
   return pro;
+}
+
+/* _ev_tree(): the cells of values in v as a tree, EV_WIDE + 1 for
+**             more; RETAIN.  had_p: of the cells counted.
+*/
+static c3_d
+_ev_tree(u3p(u3h_root) had_p, u3_noun v)
+{
+  u3_weak got;
+  c3_d    num_d;
+
+  if ( EV_C != u3h(v) ) {
+    return 0;
+  }
+  if ( u3_none != (got = u3h_git(had_p, v)) ) {
+    return u3r_chub(0, got);
+  }
+  num_d = _ev_tree(had_p, u3h(u3t(v)));
+  if ( num_d <= EV_WIDE ) {
+    num_d += 1 + _ev_tree(had_p, u3t(u3t(v)));
+  }
+  if ( num_d > EV_WIDE ) {
+    num_d = EV_WIDE + 1;
+  }
+  u3h_put(had_p, v, u3i_chub(num_d));
+  return num_d;
+}
+
+/* _ev_wide(): +wide: v is EV_WIDE cells of values at most, as a tree.
+**             RETAIN.
+*/
+static c3_o
+_ev_wide(u3_noun v)
+{
+  u3p(u3h_root) had_p = u3h_new();
+  c3_o          pro_o = __( _ev_tree(had_p, v) <= EV_WIDE );
+
+  u3h_free(had_p);
+  return pro_o;
 }
 
 /* _ev_peek(): v as a noun if all of it is known, noting what that asks
@@ -1636,9 +1729,12 @@ _ev_safe(u3_noun nam, u3_noun sam)
     case c3_s4('f','l','o','p'): return _ev_lis(sam, 0, &len_d, &sum_d);
 
     case c3_s4('w','e','l','d'): {
+      c3_d one_d;
+
       return __(  (c3y == u3du(sam))
-               && (c3y == _ev_lis(u3h(sam), 0, &len_d, &sum_d))
-               && (c3y == _ev_lis(u3t(sam), 0, &len_d, &sum_d)) );
+               && (c3y == _ev_lis(u3h(sam), 0, &one_d, &sum_d))
+               && (c3y == _ev_lis(u3t(sam), 0, &len_d, &sum_d))
+               && ((one_d + len_d) <= EV_BIG) );
     }
 
     case c3_s4('s','l','a','g'):
@@ -1754,9 +1850,32 @@ _ev_safe(u3_noun nam, u3_noun sam)
   }
 }
 
-/* _ev_jet(): +jet, RETAIN; the product, or none: with the state as it
-**            was, or, if the arm is a jet that the sample is not safe
-**            for (+ev-safe), with *no_o set: the run fails.
+/* _ev_call(): +call: arm arm of the core kor, registered at the path p,
+**             by the driver of its jet, whatever u3j knows of the core;
+**             none if there is no driver, it is off, or it declines.
+**             RETAIN.
+*/
+static u3_weak
+_ev_call(u3_noun kor, u3_noun p, u3_noun arm)
+{
+  u3_noun         rin = u3nc(u3k(p), u3k(arm));
+  u3j_harm*       ham_u;
+  const u3u_harm* arm_u;
+  u3_weak         pro = u3_none;
+
+  u3j_ring(rin, &ham_u, &arm_u);
+  u3z(rin);
+  if ( ham_u && ham_u->fun_f && (c3y == ham_u->liv) ) {
+    pro = ham_u->fun_f(kor);
+  }
+  return pro;
+}
+
+/* _ev_jet(): +jet, RETAIN; the product (%& of a value), or none: with
+**            *no_o set, the run fails (%& of the fuel left): the arm is
+**            a jet's, and the core is not known or its sample is not safe
+**            (+ev-safe); else there is no jet (%|), and the state is as
+**            it was but for the fuel.
 */
 static u3_weak
 _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
@@ -1795,8 +1914,10 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
   if ( u3_nul == paz ) {
     goto fail;
   }
+  //  the arm of a jet: the core is known, or the run fails
+  //
   if ( u3_none == (kor = _ev_real(ev, core, c3n)) ) {
-    goto fail;
+    goto stop;
   }
   {
     u3_noun two = u3nc(c3y, u3k(kor));
@@ -1828,20 +1949,21 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
       goto fail;
     }
     if ( c3n == _ev_safe(nam, u3h(u3t(kor))) ) {
-      u3z(kor);
-      u3z(bat);
-      u3z(paz);
-      u3z(rid);
-      u3z(shy);
-#ifdef U3NC_STAT
-      u3z(wha);
-#endif
       EV_WHY(ev, EV_WHY_JET, nam);
-      *no_o = c3y;
-      return u3_none;
+      goto stop;
     }
   }
-  pro = u3n_nock_on(u3k(kor), u3nt(9, u3k(arm), u3nc(0, 1)));
+  //  by the driver of the jet: u3n runs it only for a core that u3j has
+  //  located, and one registered in this poke it has not (+call)
+  //
+  pro = _ev_call(kor, u3h(paz), arm);
+  if ( u3_none == pro ) {
+    u3we_ev_call_d[1]++;
+    pro = u3n_nock_on(u3k(kor), u3nt(9, u3k(arm), u3nc(0, 1)));
+  }
+  else {
+    u3we_ev_call_d[0]++;
+  }
   ev->fel_d = ( ev->fel_d < EV_JET_COST ) ? 0 : (ev->fel_d - EV_JET_COST);
   u3z(kor);
   u3z(bat);
@@ -1853,10 +1975,94 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
 #endif
   return u3nc(EV_K, pro);
 
+stop:
+  if ( u3_none != kor ) u3z(kor);
+  u3z(bat);
+  u3z(paz);
+  u3z(rid);
+  u3z(shy);
+#ifdef U3NC_STAT
+  u3z(wha);
+#endif
+  *no_o = c3y;
+  return u3_none;
+
 fail:
   if ( u3_none != kor ) u3z(kor);
   if ( u3_none != bat ) u3z(bat);
   u3z(paz);
+  u3z(ev->rid);
+  ev->rid = rid;
+  u3z(ev->shy);
+  ev->shy = shy;
+#ifdef U3NC_STAT
+  ev->why_y = why_y;
+  ev->wha_w = wha_w;
+  u3z(ev->wha);
+  ev->wha   = wha;
+#endif
+  return u3_none;
+}
+
+/* _ev_peak(): +peak: the try of a formula that is the arm of a jet, the
+**             subject its gate; as _ev_jet().
+*/
+static u3_weak
+_ev_peak(_ev_t* ev, u3_noun fol, c3_o* no_o)
+{
+  u3_noun rid = u3k(ev->rid);
+  u3_noun shy = u3k(ev->shy);
+#ifdef U3NC_STAT
+  c3_y    why_y = ev->why_y;
+  c3_w    wha_w = ev->wha_w;
+  u3_noun wha   = u3k(ev->wha);
+#endif
+  u3_noun one = u3nc(EV_R, 1);
+  u3_weak b = u3_none, s = u3_none, c = u3_none, pro = u3_none;
+
+  if ( u3_none == (b = _ev_slot(ev, one, 2)) ) {
+    goto fail;
+  }
+  {
+    u3_weak z = _ev_real(ev, b, c3y);
+    c3_o    sam_o;
+
+    if ( u3_none == z ) {
+      goto fail;
+    }
+    sam_o = u3r_sing(z, fol);
+    u3z(z);
+    if ( c3n == sam_o ) {
+      goto fail;
+    }
+  }
+  if (  (u3_none == (s = _ev_slot(ev, one, 6)))
+     || (u3_none == (c = _ev_slot(ev, one, 7))) )
+  {
+    goto fail;
+  }
+  {
+    u3_noun core = u3nt(EV_C, u3k(b), u3nt(EV_C, u3k(s), u3k(c)));
+
+    pro = _ev_jet(ev, core, 2, no_o);
+    u3z(core);
+  }
+  if ( (u3_none == pro) && (c3n == *no_o) ) {
+    goto fail;
+  }
+  u3z(one); u3z(b); u3z(s); u3z(c);
+  u3z(rid);
+  u3z(shy);
+#ifdef U3NC_STAT
+  u3z(wha);
+#endif
+  return pro;
+
+fail:
+  u3z(one);
+  if ( u3_none != b ) u3z(b);
+  if ( u3_none != s ) u3z(s);
+  if ( u3_none != c ) u3z(c);
   u3z(ev->rid);
   ev->rid = rid;
   u3z(ev->shy);
@@ -2266,6 +2472,16 @@ _ev_go(_ev_t* ev, u3_noun s, u3_noun f)
             u3z(bat);
           }
           else {
+            //  what is known of the clue and of the core is the
+            //  analysis's to walk (+wide)
+            //
+            if ( (c3n == _ev_wide(x)) || (c3n == _ev_wide(y)) ) {
+              EV_WHY(ev, EV_WHY_WIDE, 0);
+              if ( u3_none != bat ) u3z(bat);
+              u3z(x);
+              u3z(y);
+              goto done;
+            }
             if ( u3_none != bat ) {
               u3_noun faz = u3qdi_put(ev->faz, bat);
               u3z(ev->faz);
@@ -2340,6 +2556,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
 #define ev (*ev_u)
   u3_noun suk = ev.suk;
   u3_weak r, z = u3_none, pro;
+  c3_t    wid_t = 0;    //  a product known in part, too wide
 
   (void)suk;
   ev.tra   = u3_nul;
@@ -2362,16 +2579,34 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
   ev.cod_p = u3h_new();
   ev.mem_p = u3h_new();
 
-  r = _ev_go(&ev, u3nc(EV_R, 1), u3k(fol));
+  //  the arm of a jet is the jet's (+peak)
+  //
+  {
+    c3_o no_o = c3n;
+
+    r = _ev_peak(&ev, fol, &no_o);
+    if ( (u3_none == r) && (c3n == no_o) && (c3n == ev.pun_o) ) {
+      r = _ev_go(&ev, u3nc(EV_R, 1), u3k(fol));
+    }
+  }
   if ( u3_none != r ) {
-    //  +real fails with the state it was given
+    //  where +real fails, the hoon goes on with the state it gave it
     //
-    u3_noun rid = u3k(ev.rid);
+    u3_noun rid   = u3k(ev.rid);
+    c3_d    fuw_d = ev.fel_d;
 
     z = _ev_real(&ev, r, c3n);
     if ( u3_none == z ) {
       u3z(ev.rid);
-      ev.rid = rid;
+      ev.rid   = rid;
+      ev.fel_d = fuw_d;
+      //  what is known of the product is the analysis's to walk
+      //  (+wide)
+      //
+      if ( (c3n == ev.pun_o) && (c3n == _ev_wide(r)) ) {
+        EV_WHY(&ev, EV_WHY_WIDE, 0);
+        wid_t = 1;
+      }
     }
     else {
       u3z(rid);
@@ -2382,7 +2617,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
     if ( u3_none != z ) u3z(z);
     pro = u3_none;
   }
-  else if ( u3_none == r ) {
+  else if ( (u3_none == r) || wid_t ) {
     pro = u3nc(c3n, u3i_chub(fel_d - ev.fel_d));
   }
   else if ( u3_none == z ) {
@@ -2426,7 +2661,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
           && ((fel_d - ev.fel_d) >= strtoull(getenv("U3NC_EV_WHY"), 0, 10)) ) )
     {
       static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
-                                    "jet", "hint"};
+                                    "jet", "hint", "wide"};
       fprintf(stderr, "ev fail: %s at %" PRIxc3_w ", %" PRIu64 " steps, formula %x\r\n",
                       why_c[ev.why_y], ev.wha_w, fel_d - ev.fel_d,
                       u3r_mug(fol));
@@ -2636,13 +2871,16 @@ static void
 _ev_stat_dump(void)
 {
   static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
-                                    "jet", "hint"};
+                                    "jet", "hint", "wide"};
 
   fprintf(stderr, "ev: %" PRIu64 " calls, %" PRIu64 " memo hits, %" PRIu64
                   " punts, %" PRIu64 " steps, %" PRIu64 " ~+ hits\r\n",
           u3we_ev_stat_d[0], u3we_ev_stat_d[1], u3we_ev_stat_d[2],
           u3we_ev_stat_d[3], _ev_memo_d);
-  for ( c3_w i_w = 0; i_w < 8; i_w++ ) {
+  fprintf(stderr, "ev: native calls: %" PRIu64 " by the driver, %" PRIu64
+                  " by nock\r\n",
+          u3we_ev_call_d[0], u3we_ev_call_d[1]);
+  for ( c3_w i_w = 0; i_w < 9; i_w++ ) {
     fprintf(stderr, "ev fails: %s %" PRIu64 " tries, %" PRIu64 " steps\r\n",
             why_c[i_w], u3we_ev_why_d[i_w][0], u3we_ev_why_d[i_w][1]);
   }
@@ -2983,7 +3221,7 @@ u3we_ev_eval(u3_noun cor)
       _ev_how_d[how_w][1]++;
       fprintf(stderr, "  the jet's by %s; a run of it now:\r\n", how_c[how_w]);
       if ( 3 != how_w ) {
-        c3_d sav_d[4], why_d[8][2];
+        c3_d sav_d[4], why_d[9][2];
 
         memcpy(sav_d, u3we_ev_stat_d, sizeof(sav_d));
         memcpy(why_d, u3we_ev_why_d, sizeof(why_d));
@@ -3000,6 +3238,20 @@ u3we_ev_eval(u3_noun cor)
 #endif
 
   return _ev_eval_jet(cor, &how_w);
+}
+
+/* u3we_ev_call(): +call:ev: the arm of a jetted core by the driver of
+**                 its jet.  The hoon's .* reaches the driver through
+**                 u3j, which has not located a core the analysis
+**                 registered in the poke that is running.
+*/
+u3_noun
+u3we_ev_call(u3_noun cor)
+{
+  u3_noun kor, p, arm;
+
+  u3x_mean(cor, {u3x_sam_2, &kor}, {u3x_sam_6, &p}, {u3x_sam_7, &arm});
+  return _ev_call(kor, p, arm);
 }
 
 /* u3we_ev_sock_of(): +sock-of:ev: what the sock of the door's subject
