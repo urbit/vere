@@ -1492,6 +1492,18 @@ static u3j_core _135_hex_d[] =
     {}
   };
 
+//  the SKA lib's fueled evaluator (nock-compilation.hoon, +ev)
+//
+static u3j_harm _135_pen__ev_eval_a[] = {{".2", u3we_ev_eval}, {}};
+static u3j_harm _135_pen__ev_sock_of_a[] = {{".2", u3we_ev_sock_of}, {}};
+static u3j_harm _135_pen__ev_spring_of_a[] = {{".2", u3we_ev_spring_of}, {}};
+static u3j_core _135_pen__ev_d[] =
+  { { "eval", 7, _135_pen__ev_eval_a, 0, no_hashes },
+    { "sock-of", 7, _135_pen__ev_sock_of_a, 0, no_hashes },
+    { "spring-of", 7, _135_pen__ev_spring_of_a, 0, no_hashes },
+    {}
+  };
+
 static u3j_core _135_pen_d[] =
   { { "hex", 7, 0, _135_hex_d, no_hashes },
 
@@ -1505,6 +1517,7 @@ static u3j_core _135_pen_d[] =
     { "look", 7, _135_pen_look_a, 0, no_hashes },
     { "loot", 7, _135_pen_loot_a, 0, no_hashes },
     { "ut", 15, 0, _135_pen__ut_d, no_hashes, _135_pen__ut_ho },
+    { "ev", 16383, 0, _135_pen__ev_d, no_hashes },
     {}
   };
 

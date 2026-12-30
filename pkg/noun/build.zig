@@ -402,6 +402,7 @@ const c_source_files = [_][]const u8{
     "jets/e/rq.c",
     "jets/e/rs.c",
     "jets/e/rub.c",
+    "jets/e/ska_ev.c",
     "jets/e/scot.c",
     "jets/e/scow.c",
     "jets/e/scr.c",
