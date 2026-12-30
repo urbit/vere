@@ -3714,6 +3714,27 @@ _test_mean(void)
   return ret_i;
 }
 
+/* _test_fold(): a call that the analysis folds (+ev of the SKA lib) after
+**               walking an axis of the callee's subject is a constant
+**               only where the subject has the axis.  The formula runs
+**               on [a 7], where its inner call folds to 5, then on the
+**               atom a, where Nock crashes on the axis: both crash.
+*/
+static c3_i
+_test_fold(void)
+{
+  u3_noun cor = _gate("|=  a=@\n"
+                      "^-  *\n"
+                      "=/  fol\n"
+                      "  [6 [3 0 1] [4 0 2] [2 [0 1] [1 [7 [0 2] 1 5]]]]\n"
+                      "=/  b  .*([a 7] fol)\n"
+                      "=/  c  .*(a fol)\n"
+                      "[b c]\n",
+                      u3i_string("an atom long enough to be indirect"));
+
+  return _test_crash("fold, walked axis", cor, u3nq(9, 2, 0, 1), 0);
+}
+
 /* _test_leap(): forks whose branches both take a part of their product
 **               from one place of the subject, and what follows reads that
 **               part under a hint or a fork; and what follows a hinted
@@ -6007,6 +6028,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_mean() ) {
+    exit(1);
+  }
+
+  if ( !_test_fold() ) {
     exit(1);
   }
 

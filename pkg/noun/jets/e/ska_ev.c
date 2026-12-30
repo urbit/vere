@@ -56,6 +56,8 @@ typedef struct {
   u3_noun       cal;    //  (set @) cores whose arms the run called
   u3_noun       fas;    //  (list [clue=sock core=sock])
   u3_noun       faz;    //  (set ^) batteries registered
+  u3_noun       shy;    //  (list @) parts of the subject taken for cells on
+                        //  the sock's word, latest first (.shy of ev-st)
   c3_w          dep_w;  //  recursion depth
   c3_o          pun_o;  //  too deep: punt
 #ifdef U3NC_STAT
@@ -773,6 +775,7 @@ _ev_slot(_ev_t* ev, u3_noun v, u3_atom b)
         pro = u3_none;
       }
       else {
+        ev->shy = u3nc(u3qc_rsh(0, 1, c), ev->shy);
         pro = u3nc(EV_R, c);
       }
       break;
@@ -865,6 +868,148 @@ _ev_real(_ev_t* ev, u3_noun v, c3_o cod_o)
       return pro;
     }
   }
+}
+
+/* _ev_last(): +last: the axis of the last atom that the sock [c d] at
+**             axis a knows, the tail first; none if it knows none, or to
+**             punt (ev->pun_o).  RETAIN c and d, TRANSFER a.
+*/
+static u3_weak
+_ev_last(_ev_t* ev, u3_noun c, u3_noun d, u3_atom a)
+{
+  while ( 1 ) {
+    if ( c3n == c ) {
+      u3z(a);
+      return u3_none;
+    }
+    if ( c3y == u3ud(d) ) {
+      if ( c3y == c ) {
+        return a;
+      }
+      u3z(a);
+      return u3_none;
+    }
+    if ( c3y == c ) {
+      u3_noun b = u3qc_peg(a, 3);
+      u3z(a);
+      a = b;
+      d = u3t(d);
+      continue;
+    }
+    {
+      u3_weak t;
+
+      if ( ++ev->dep_w > EV_DEEP ) {
+        ev->pun_o = c3y;
+        ev->dep_w--;
+        u3z(a);
+        return u3_none;
+      }
+      t = _ev_last(ev, u3t(c), u3t(d), u3qc_peg(a, 3));
+      ev->dep_w--;
+      if ( (u3_none != t) || (c3y == ev->pun_o) ) {
+        u3z(a);
+        return t;
+      }
+      {
+        u3_noun b = u3qc_peg(a, 2);
+        u3z(a);
+        a = b;
+      }
+      c = u3h(c);
+      d = u3h(d);
+    }
+  }
+}
+
+/* _ev_leaf_raw(): +last of what the sock knows of the subject at axis p.
+*/
+static u3_weak
+_ev_leaf_raw(_ev_t* ev, u3_atom p)
+{
+  u3_noun s = _ev_pull(ev->suk, p);
+  u3_weak a;
+
+  if ( c3y == u3ud(s) ) {
+    return u3_none;
+  }
+  a = _ev_last(ev, u3h(s), u3t(s), u3k(p));
+  u3z(s);
+  return a;
+}
+
+/* _ev_firm(): +firm: what the run read with what makes cells of the
+**             parts of the subject it took for cells (ev->shy); none if
+**             one has nothing that may be pinned, or to punt.
+*/
+static u3_weak
+_ev_firm(_ev_t* ev)
+{
+  u3p(u3h_root) see_p = u3h_new();
+  u3_noun       pin   = u3k(ev->rid);
+  c3_t          bad_t = 0;
+  u3_noun       l;
+
+  for ( l = ev->shy; (u3_nul != l) && !bad_t; l = u3t(l) ) {
+    u3_noun p = u3h(l);
+
+    if ( u3_none != u3h_git(see_p, p) ) {
+      continue;
+    }
+    u3h_put(see_p, p, c3y);
+
+    if ( c3n != _ev_lot(ev->rid, p) ) {
+      continue;
+    }
+    {
+      c3_y src_y = _ev_src(ev, p);
+      c3_t bil_t;
+
+      _ev_note(ev, 's', p, src_y);
+      if ( 0 == src_y ) {
+        continue;
+      }
+      bil_t = _ev_built(ev, p);
+      _ev_note(ev, 'b', p, bil_t ? c3y : c3n);
+      if ( bil_t ) {
+        continue;
+      }
+    }
+    {
+      u3_weak a = _ev_leaf_raw(ev, p);
+
+      if ( c3y == ev->pun_o ) {
+        bad_t = 1;
+        break;
+      }
+      _ev_note(ev, 'l', p, ( u3_none == a ) ? u3_nul : u3nc(u3_nul, u3k(a)));
+      if ( u3_none == a ) {
+        EV_WHY(ev, EV_WHY_SLOT, p);
+        bad_t = 1;
+      }
+      else {
+        if ( c3n == _ev_code(ev, a) ) {
+          EV_WHY(ev, EV_WHY_SLOT, p);
+          bad_t = 1;
+        }
+        else {
+          u3_noun pat = _ev_pat(a);
+          u3_noun new = _ev_uni(pin, pat);
+
+          u3z(pat);
+          u3z(pin);
+          pin = new;
+        }
+        u3z(a);
+      }
+    }
+  }
+  u3h_free(see_p);
+  if ( bad_t ) {
+    u3z(pin);
+    return u3_none;
+  }
+  return pin;
 }
 
 /* _ev_cell(): +cell, RETAIN; c3y, c3n or none.
@@ -1113,6 +1258,26 @@ _ev_replay_in(_ev_t* ev, u3_noun tra, c3_y* tag_y)
         if ( (_ev_built(ev, a) ? c3y : c3n) != ans ) return 0;
       } break;
 
+      case 'l': {
+        u3_weak pro;
+        c3_t    sam_t;
+
+        ev->dep_w = 0;
+        ev->pun_o = c3n;
+        pro = _ev_leaf_raw(ev, a);
+        if ( c3y == ev->pun_o ) {
+          return 0;
+        }
+        if ( u3_none == pro ) {
+          sam_t = ( u3_nul == ans );
+        }
+        else {
+          sam_t = (u3_nul != ans) && (c3y == u3r_sing(pro, u3t(ans)));
+          u3z(pro);
+        }
+        if ( !sam_t ) return 0;
+      } break;
+
       case 'p': {
         u3_noun s = _ev_pull(ev->suk, a);
         c3_t    sam_t;
@@ -1238,6 +1403,7 @@ static u3_weak
 _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm)
 {
   u3_noun rid = u3k(ev->rid);
+  u3_noun shy = u3k(ev->shy);
 #ifdef U3NC_STAT
   c3_y    why_y = ev->why_y;
   c3_w    wha_w = ev->wha_w;
@@ -1312,6 +1478,7 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm)
   u3z(bat);
   u3z(paz);
   u3z(rid);
+  u3z(shy);
 #ifdef U3NC_STAT
   u3z(wha);
 #endif
@@ -1323,6 +1490,8 @@ fail:
   u3z(paz);
   u3z(ev->rid);
   ev->rid = rid;
+  u3z(ev->shy);
+  ev->shy = shy;
 #ifdef U3NC_STAT
   ev->why_y = why_y;
   ev->wha_w = wha_w;
@@ -1777,6 +1946,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
   ev.cal   = ( c3y == cor_o ) ? u3qdi_put(u3_nul, 1) : u3_nul;
   ev.fas   = u3_nul;
   ev.faz   = u3_nul;
+  ev.shy   = u3_nul;
   ev.dep_w = 0;
   ev.pun_o = c3n;
 #ifdef U3NC_STAT
@@ -1819,8 +1989,23 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
                          u3i_chub(fel_d - ev.fel_d)));
   }
   else {
-    pro = u3nc(c3y, u3nq(z, u3k(ev.rid), u3k(ev.fas),
-                         u3i_chub(fel_d - ev.fel_d)));
+    //  a product that stands for the call: the bell says the subject
+    //  has the axes the run took (+firm)
+    //
+    u3_weak pin = _ev_firm(&ev);
+
+    if ( c3y == ev.pun_o ) {
+      u3z(z);
+      pro = u3_none;
+    }
+    else if ( u3_none == pin ) {
+      u3z(z);
+      pro = u3nc(c3n, u3i_chub(fel_d - ev.fel_d));
+    }
+    else {
+      pro = u3nc(c3y, u3nq(z, pin, u3k(ev.fas),
+                           u3i_chub(fel_d - ev.fel_d)));
+    }
   }
   if ( u3_none != r ) {
     u3z(r);
@@ -1949,6 +2134,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
   u3z(ev.cal);
   u3z(ev.fas);
   u3z(ev.faz);
+  u3z(ev.shy);
   u3h_free(ev.cod_p);
   u3h_free(ev.mem_p);
   u3h_free(ev.trh_p);
