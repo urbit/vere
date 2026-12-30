@@ -3735,6 +3735,70 @@ _test_fold(void)
   return _test_crash("fold, walked axis", cor, u3nq(9, 2, 0, 1), 0);
 }
 
+/* _test_fold_safe(): what a run of +ev leaves alone.  A jet is called
+**                    only on a sample its arm takes, with a product that
+**                    is not large (+ev-safe): here the call is in a
+**                    branch that no run takes, the analysis walks it, and
+**                    the jet would bail on a cell for an atom, a list
+**                    with no end, a step of 0, 2^40 bits.  The first run
+**                    of the compiled code is compared, the one that
+**                    holds the analysis.
+*/
+static c3_i
+_test_fold_safe(void)
+{
+#define FOLD_BAD(gat, sam)                                              \
+  "|=  txt=@t\n"                                                        \
+  "^-  *\n"                                                             \
+  "=/  bad  [8 [1 " gat "] [9 2 10 [6 1 " sam "] 0 2]]\n"                \
+  ".*(txt [6 [3 0 1] [2 [1 0] [1 bad]] [1 7]])\n"
+
+  static const struct {
+    const c3_c* nam_c;
+    const c3_c* src_c;
+  } cas_u[] = {
+    { "fold, jet, typed",
+      "|=  txt=@t\n"
+      "=/  f  |=(a=@ (mul 2 (add a 1)))\n"
+      "=/  a=*  [1 2]\n"
+      "?:  &(=(txt 'abd') ?=(@ a))\n"
+      "  (f a)\n"
+      "7\n" },
+    { "fold, jet, atoms", FOLD_BAD("add", "[[1 2] 2.000]") },
+    { "fold, jet, list",  FOLD_BAD("flop", "[1 2 3]") },
+    { "fold, jet, bloq",  FOLD_BAD("rip", "[[3 0] 5]") },
+    { "fold, jet, size",  FOLD_BAD("bex", "1.099.511.627.776") },
+  };
+#undef FOLD_BAD
+  u3_noun fol   = u3nq(9, 2, 0, 1);
+  c3_i    ret_i = 1;
+
+  for ( c3_w i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    u3_noun cor   = _gate(cas_u[i_w].src_c, u3i_string("abc"));
+    u3_weak a     = _run("u3n ", _nock_n, cor, fol);
+    u3_weak b     = _run("u3nc", _nock_nc, cor, fol);
+
+    if ( (u3_none == a) || (u3_none == b) ) {
+      fprintf(stderr, "test %s: crashed\r\n", cas_u[i_w].nam_c);
+      ret_i = 0;
+    }
+    else if ( c3n == u3r_sing(a, b) ) {
+      fprintf(stderr, "test %s: mismatch\r\n", cas_u[i_w].nam_c);
+      u3m_p("u3n ", a);
+      u3m_p("u3nc", b);
+      ret_i = 0;
+    }
+    else {
+      fprintf(stderr, "test %s: ok\r\n", cas_u[i_w].nam_c);
+    }
+    _lose(a); _lose(b);
+    u3z(cor);
+  }
+
+  u3z(fol);
+  return ret_i;
+}
+
 /* _test_leap(): forks whose branches both take a part of their product
 **               from one place of the subject, and what follows reads that
 **               part under a hint or a fork; and what follows a hinted
@@ -6032,6 +6096,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_fold() ) {
+    exit(1);
+  }
+
+  if ( !_test_fold_safe() ) {
     exit(1);
   }
 

@@ -85,9 +85,10 @@ static c3_d _ev_memo_d;   //  ~+ hits in runs
 #define EV_WHY_DATA  3      //  a read of a part of the subject not code
 #define EV_WHY_HIDE  4      //  a read of a part the sock doesn't know whole
 #define EV_WHY_CRAS  5      //  a crash: an increment of a cell, a bad test
+#define EV_WHY_JET   6      //  a sample a jet's arm doesn't take, or large
 
 #ifdef U3NC_STAT
-c3_d u3we_ev_why_d[6][2];
+c3_d u3we_ev_why_d[7][2];
 #  define EV_WHY(ev, w, a)                                    \
      do { (ev)->why_y = (w);                                  \
           (ev)->wha_w = ( c3y == u3a_is_cat(a) ) ? (a) : ~(c3_w)0;  \
@@ -1298,24 +1299,63 @@ _ev_replay_in(_ev_t* ev, u3_noun tra, c3_y* tag_y)
 
 /* jets
 */
-static const c3_m _ev_pure_m[] = {
-  c3_s3('d','e','c'), c3_s3('a','d','d'), c3_s3('s','u','b'),
-  c3_s3('m','u','l'), c3_s3('d','i','v'), c3_s3('m','o','d'),
-  c3_s3('d','v','r'), c3_s3('g','t','e'), c3_s3('g','t','h'),
-  c3_s3('l','t','e'), c3_s3('l','t','h'), c3_s3('m','a','x'),
-  c3_s3('m','i','n'), c3_s3('b','e','x'), c3_s3('c','a','n'),
-  c3_s3('c','a','t'), c3_s3('c','u','t'), c3_s3('e','n','d'),
-  c3_s3('l','s','h'), c3_s3('m','e','t'), c3_s3('r','a','p'),
-  c3_s3('r','e','p'), c3_s3('r','e','v'), c3_s3('r','i','p'),
-  c3_s3('r','s','h'), c3_s3('s','w','p'), c3_s3('s','q','t'),
-  c3_s3('m','i','x'), c3_s3('c','o','n'), c3_s3('d','i','s'),
-  c3_s3('p','o','w'), c3_s3('x','e','b'), c3_s3('f','i','l'),
-  c3_s3('m','u','g'), c3_s3('m','u','k'), c3_s3('g','o','r'),
-  c3_s3('m','o','r'), c3_s3('d','o','r'), c3_s3('a','o','r'),
-  c3_s4('l','e','n','t'), c3_s4('f','l','o','p'), c3_s4('w','e','l','d'),
-  c3_s4('s','l','a','g'), c3_s4('s','c','a','g'), c3_s4('t','r','i','p'),
-  c3_s4('c','r','i','p'), c3_s3('j','a','m'), c3_s3('m','a','t'),
-  0
+//  +ev-pure: a jet, and where the path of its core starts in the layers
+//  of the kernel
+//
+static const c3_m _ev_lay_m[] = {
+  c3_s3('q','u','a'), c3_s3('t','r','i'), c3_s3('t','w','o'),
+  c3_s3('o','n','e'), c3_s4('k','1','3','5')
+};
+
+static const c3_m _ev_pure_m[][2] = {
+  { c3_s3('d','e','c'), 3 },
+  { c3_s3('a','d','d'), 3 },
+  { c3_s3('s','u','b'), 3 },
+  { c3_s3('m','u','l'), 3 },
+  { c3_s3('d','i','v'), 3 },
+  { c3_s3('m','o','d'), 3 },
+  { c3_s3('d','v','r'), 3 },
+  { c3_s3('g','t','e'), 3 },
+  { c3_s3('g','t','h'), 3 },
+  { c3_s3('l','t','e'), 3 },
+  { c3_s3('l','t','h'), 3 },
+  { c3_s3('m','a','x'), 3 },
+  { c3_s3('m','i','n'), 3 },
+  { c3_s3('b','e','x'), 2 },
+  { c3_s3('c','a','n'), 2 },
+  { c3_s3('c','a','t'), 2 },
+  { c3_s3('c','u','t'), 2 },
+  { c3_s3('e','n','d'), 2 },
+  { c3_s3('l','s','h'), 2 },
+  { c3_s3('m','e','t'), 2 },
+  { c3_s3('r','a','p'), 2 },
+  { c3_s3('r','e','p'), 2 },
+  { c3_s3('r','e','v'), 2 },
+  { c3_s3('r','i','p'), 2 },
+  { c3_s3('r','s','h'), 2 },
+  { c3_s3('s','w','p'), 2 },
+  { c3_s3('s','q','t'), 2 },
+  { c3_s3('m','i','x'), 2 },
+  { c3_s3('c','o','n'), 2 },
+  { c3_s3('d','i','s'), 2 },
+  { c3_s3('p','o','w'), 2 },
+  { c3_s3('x','e','b'), 2 },
+  { c3_s3('f','i','l'), 2 },
+  { c3_s3('m','u','g'), 2 },
+  { c3_s3('m','u','k'), 2 },
+  { c3_s3('g','o','r'), 2 },
+  { c3_s3('m','o','r'), 2 },
+  { c3_s3('d','o','r'), 2 },
+  { c3_s3('a','o','r'), 2 },
+  { c3_s4('l','e','n','t'), 2 },
+  { c3_s4('f','l','o','p'), 2 },
+  { c3_s4('w','e','l','d'), 2 },
+  { c3_s4('s','l','a','g'), 2 },
+  { c3_s4('s','c','a','g'), 2 },
+  { c3_s3('j','a','m'), 2 },
+  { c3_s3('m','a','t'), 2 },
+  { c3_s4('t','r','i','p'), 0 },
+  { 0, 0 }
 };
 
 static const c3_m _ev_door_m[] = {
@@ -1356,14 +1396,155 @@ _ev_pure(_ev_t* ev, u3_noun p, u3_noun arm)
   if ( (c3n == has) || (c3n == u3du(p)) ) {
     return c3n;
   }
-  if ( c3y == _ev_in(u3h(p), _ev_pure_m) ) {
-    return c3y;
+  for ( c3_w i_w = 0; _ev_pure_m[i_w][0]; i_w++ ) {
+    if ( u3h(p) == _ev_pure_m[i_w][0] ) {
+      u3_noun t = u3t(p);
+
+      for ( c3_w j_w = _ev_pure_m[i_w][1]; j_w < 5; j_w++ ) {
+        if ( (c3n == u3du(t)) || (u3h(t) != _ev_lay_m[j_w]) ) {
+          return c3n;
+        }
+        t = u3t(t);
+      }
+      return __( u3_nul == t );
+    }
   }
   //  XX experiment: the arms of the container doors crash on a malformed
   //  tree, so they are not run natively
   //
-  (void)_ev_door_m; (void)_ev_door_arm_m;
+  (void)_ev_door_m; (void)_ev_door_arm_m; (void)_ev_in;
   return c3n;
+}
+
+//  +ev-big: the bits a native call's product may have, where its size
+//  is not that of the sample
+//
+#define EV_BIG  65536ULL
+
+//  a sum of sizes stops here: past +ev-big all compare the same
+//
+#define EV_TOP  (1ULL << 62)
+
+/* _ev_bok(): a block size under 32.
+*/
+static c3_o
+_ev_bok(u3_noun a)
+{
+  return __( (c3y == u3a_is_cat(a)) && (a < 32) );
+}
+
+/* _ev_sep(): a step under 2^31.
+*/
+static c3_o
+_ev_sep(u3_noun a)
+{
+  return __( (c3y == u3a_is_cat(a)) && (a < 0x80000000ULL) );
+}
+
+/* _ev_bite(): a bite, as its block size and step.
+*/
+static c3_o
+_ev_bite(u3_noun a, c3_d* bok_d, c3_d* sep_d)
+{
+  if ( c3y == u3ud(a) ) {
+    if ( c3n == _ev_bok(a) ) {
+      return c3n;
+    }
+    *bok_d = a;
+    *sep_d = 1;
+    return c3y;
+  }
+  if ( (c3n == _ev_bok(u3h(a))) || (c3n == _ev_sep(u3t(a))) ) {
+    return c3n;
+  }
+  *bok_d = u3h(a);
+  *sep_d = u3t(a);
+  return c3y;
+}
+
+/* _ev_bits(): the bits of an atom.
+*/
+static c3_d
+_ev_bits(u3_atom a)
+{
+  return u3r_met(0, a);
+}
+
+/* _ev_lis(): a list that ends in ~: its length, and by wic_w the sum of
+**            the bits of its items, atoms (1), or of the steps of its
+**            items, pairs of a step and an atom (2); any items (0).
+*/
+static c3_o
+_ev_lis(u3_noun a, c3_w wic_w, c3_d* len_d, c3_d* sum_d)
+{
+  c3_d len = 0, sum = 0;
+
+  while ( u3_nul != a ) {
+    u3_noun i;
+
+    if ( c3n == u3du(a) ) {
+      return c3n;
+    }
+    i = u3h(a);
+    if ( 1 == wic_w ) {
+      if ( c3n == u3ud(i) ) {
+        return c3n;
+      }
+      sum += _ev_bits(i);
+    }
+    else if ( 2 == wic_w ) {
+      if (  (c3n == u3du(i))
+         || (c3n == _ev_sep(u3h(i)))
+         || (c3n == u3ud(u3t(i))) )
+      {
+        return c3n;
+      }
+      sum += u3h(i);
+    }
+    if ( sum > EV_TOP ) {
+      sum = EV_TOP;
+    }
+    len++;
+    a = u3t(a);
+  }
+  *len_d = len;
+  *sum_d = sum;
+  return c3y;
+}
+
+/* _ev_few(): a noun of *n_d bits at most, 64 a cell and those of its
+**            atoms, walked as a tree; *n_d is then what is left.
+*/
+static c3_o
+_ev_few(u3_noun a, c3_d* n_d)
+{
+  c3_d m_d;
+
+  while ( c3y == u3du(a) ) {
+    if ( *n_d < 64 ) {
+      return c3n;
+    }
+    *n_d -= 64;
+    if ( c3n == _ev_few(u3h(a), n_d) ) {
+      return c3n;
+    }
+    a = u3t(a);
+  }
+  if ( (m_d = _ev_bits(a)) > *n_d ) {
+    return c3n;
+  }
+  *n_d -= m_d;
+  return c3y;
+}
+
+/* _ev_two(): a pair of atoms.
+*/
+static c3_o
+_ev_two(u3_noun sam)
+{
+  return __(  (c3y == u3du(sam))
+           && (c3y == u3ud(u3h(sam)))
+           && (c3y == u3ud(u3t(sam))) );
 }
 
 /* _ev_safe(): +ev-safe.
@@ -1371,16 +1552,26 @@ _ev_pure(_ev_t* ev, u3_noun p, u3_noun arm)
 static c3_o
 _ev_safe(u3_noun nam, u3_noun sam)
 {
+  c3_d bok_d, sep_d, len_d, sum_d;
+
   switch ( nam ) {
-    default: return c3y;
+    default: return c3n;
 
     case c3__dec: return __( (c3y == u3ud(sam)) && (0 != sam) );
 
+    case c3__add:
+    case c3_s3('g','t','e'):
+    case c3_s3('g','t','h'):
+    case c3_s3('l','t','e'):
+    case c3_s3('l','t','h'):
+    case c3_s3('m','a','x'):
+    case c3_s3('m','i','n'):
+    case c3__mix:
+    case c3__con:
+    case c3__dis: return _ev_two(sam);
+
     case c3__sub: {
-      if (  (c3n == u3du(sam))
-         || (c3n == u3ud(u3h(sam)))
-         || (c3n == u3ud(u3t(sam))) )
-      {
+      if ( c3n == _ev_two(sam) ) {
         return c3n;
       }
       return u3qa_gte(u3h(sam), u3t(sam));
@@ -1389,18 +1580,185 @@ _ev_safe(u3_noun nam, u3_noun sam)
     case c3__div:
     case c3__mod:
     case c3_s3('d','v','r'): {
+      return __( (c3y == _ev_two(sam)) && (0 != u3t(sam)) );
+    }
+
+    case c3__mul: {
+      return __(  (c3y == _ev_two(sam))
+               && ((_ev_bits(u3h(sam)) + _ev_bits(u3t(sam))) <= EV_BIG) );
+    }
+
+    case c3_s3('s','q','t'):
+    case c3_s3('x','e','b'):
+    case c3_s3('m','a','t'): return u3ud(sam);
+
+    case c3_s3('b','e','x'): {
+      return __( (c3y == u3a_is_cat(sam)) && (sam < EV_BIG) );
+    }
+
+    case c3_s3('p','o','w'): {
+      //  the bits first: the product of the two would not wrap
+      //
+      return __(  (c3y == _ev_two(sam))
+               && (c3y == _ev_sep(u3t(sam)))
+               && (  (0 == u3t(sam))
+                  || (  (_ev_bits(u3h(sam)) <= EV_BIG)
+                     && (((c3_d)u3t(sam) * _ev_bits(u3h(sam))) <= EV_BIG) ) ) );
+    }
+
+    case c3_s3('m','u','g'): return c3y;
+
+    case c3__jam: {
+      c3_d n_d = EV_BIG;
+
+      return _ev_few(sam, &n_d);
+    }
+
+    case c3_s3('g','o','r'):
+    case c3_s3('m','o','r'):
+    case c3_s3('d','o','r'):
+    case c3_s3('a','o','r'): return u3du(sam);
+
+    case c3_s3('m','u','k'): {
       return __(  (c3y == u3du(sam))
                && (c3y == u3ud(u3h(sam)))
+               && (c3y == _ev_two(u3t(sam)))
+               && (c3y == u3a_is_cat(u3h(u3t(sam))))
+               && (u3h(u3t(sam)) <= EV_BIG) );
+    }
+
+    case c3__trip: {
+      return __( (c3y == u3ud(sam)) && (u3r_met(3, sam) <= EV_BIG) );
+    }
+
+    case c3_s4('l','e','n','t'):
+    case c3_s4('f','l','o','p'): return _ev_lis(sam, 0, &len_d, &sum_d);
+
+    case c3_s4('w','e','l','d'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_lis(u3h(sam), 0, &len_d, &sum_d))
+               && (c3y == _ev_lis(u3t(sam), 0, &len_d, &sum_d)) );
+    }
+
+    case c3_s4('s','l','a','g'):
+    case c3_s4('s','c','a','g'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_sep(u3h(sam)))
+               && (c3y == _ev_lis(u3t(sam), 0, &len_d, &sum_d)) );
+    }
+
+    case c3_s3('m','e','t'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bok(u3h(sam)))
+               && (c3y == u3ud(u3t(sam))) );
+    }
+
+    case c3_s3('e','n','d'):
+    case c3_s3('r','s','h'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bite(u3h(sam), &bok_d, &sep_d))
+               && (c3y == u3ud(u3t(sam))) );
+    }
+
+    case c3_s3('l','s','h'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bite(u3h(sam), &bok_d, &sep_d))
                && (c3y == u3ud(u3t(sam)))
-               && (0 != u3t(sam)) );
+               && ((_ev_bits(u3t(sam)) + (sep_d << bok_d)) <= EV_BIG) );
+    }
+
+    case c3_s3('r','i','p'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bite(u3h(sam), &bok_d, &sep_d))
+               && (0 != sep_d)
+               && ((sep_d << bok_d) <= EV_BIG)
+               && (c3y == u3ud(u3t(sam)))
+               && (_ev_bits(u3t(sam)) <= EV_BIG) );
+    }
+
+    case c3_s3('s','w','p'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bok(u3h(sam)))
+               && (c3y == u3ud(u3t(sam)))
+               && ((_ev_bits(u3t(sam)) + (1ULL << u3h(sam))) <= EV_BIG) );
+    }
+
+    case c3_s3('c','u','t'): {
+      u3_noun a, bc, d;
+
+      return __(  (c3y == u3r_trel(sam, &a, &bc, &d))
+               && (c3y == _ev_bok(a))
+               && (c3y == u3du(bc))
+               && (c3y == _ev_sep(u3h(bc)))
+               && (c3y == _ev_sep(u3t(bc)))
+               && (c3y == u3ud(d)) );
+    }
+
+    case c3_s3('c','a','t'): {
+      u3_noun a, b, c;
+
+      return __(  (c3y == u3r_trel(sam, &a, &b, &c))
+               && (c3y == _ev_bok(a))
+               && (c3y == u3ud(b))
+               && (c3y == u3ud(c))
+               && ((_ev_bits(b) + _ev_bits(c) + (1ULL << a)) <= EV_BIG) );
+    }
+
+    case c3_s3('r','e','v'): {
+      u3_noun a, b, c;
+
+      return __(  (c3y == u3r_trel(sam, &a, &b, &c))
+               && (c3y == _ev_bok(a))
+               && (c3y == _ev_sep(b))
+               && (c3y == u3ud(c))
+               && (((c3_d)b << a) <= EV_BIG) );
+    }
+
+    case c3_s3('f','i','l'): {
+      u3_noun a, b, c;
+
+      return __(  (c3y == u3r_trel(sam, &a, &b, &c))
+               && (c3y == _ev_bok(a))
+               && (c3y == _ev_sep(b))
+               && (c3y == u3ud(c))
+               && (((c3_d)b << a) <= EV_BIG) );
+    }
+
+    case c3_s3('r','a','p'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bok(u3h(sam)))
+               && (c3y == _ev_lis(u3t(sam), 1, &len_d, &sum_d))
+               && (len_d <= EV_BIG)
+               && ((sum_d + (len_d << u3h(sam))) <= EV_BIG) );
+    }
+
+    case c3_s3('r','e','p'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bite(u3h(sam), &bok_d, &sep_d))
+               && (0 != sep_d)
+               && ((0 != bok_d) || (1 == sep_d))
+               && (c3y == _ev_lis(u3t(sam), 1, &len_d, &sum_d))
+               && (  (0 == len_d)
+                  || (  ((sep_d << bok_d) <= EV_BIG)
+                     && ((len_d * (sep_d << bok_d)) <= EV_BIG) ) ) );
+    }
+
+    case c3_s3('c','a','n'): {
+      return __(  (c3y == u3du(sam))
+               && (c3y == _ev_bok(u3h(sam)))
+               && (c3y == _ev_lis(u3t(sam), 2, &len_d, &sum_d))
+               && (sum_d <= EV_BIG)
+               && ((sum_d << u3h(sam)) <= EV_BIG) );
     }
   }
 }
 
-/* _ev_jet(): +jet, RETAIN; the product, or none with the state as it was.
+/* _ev_jet(): +jet, RETAIN; the product, or none: with the state as it
+**            was, or, if the arm is a jet that the sample is not safe
+**            for (+ev-safe), with *no_o set: the run fails.
 */
 static u3_weak
-_ev_jet(_ev_t* ev, u3_noun core, u3_noun arm)
+_ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
 {
   u3_noun rid = u3k(ev->rid);
   u3_noun shy = u3k(ev->shy);
@@ -1465,11 +1823,21 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm)
     u3_noun p   = u3h(paz);
     u3_noun nam = ( u3_nul == p ) ? 0 : u3h(p);
 
-    if (  (c3n == u3du(kor))
-       || (c3n == u3du(u3t(kor)))
-       || (c3n == _ev_safe(nam, u3h(u3t(kor)))) )
-    {
+    if ( (c3n == u3du(kor)) || (c3n == u3du(u3t(kor))) ) {
       goto fail;
+    }
+    if ( c3n == _ev_safe(nam, u3h(u3t(kor))) ) {
+      u3z(kor);
+      u3z(bat);
+      u3z(paz);
+      u3z(rid);
+      u3z(shy);
+#ifdef U3NC_STAT
+      u3z(wha);
+#endif
+      EV_WHY(ev, EV_WHY_JET, nam);
+      *no_o = c3y;
+      return u3_none;
     }
   }
   pro = u3n_nock_on(u3k(kor), u3nt(9, u3k(arm), u3nc(0, 1)));
@@ -1754,10 +2122,15 @@ _ev_go(_ev_t* ev, u3_noun s, u3_noun f)
         if ( u3_none == (x = _ev_go(ev, u3k(s), u3k(c))) ) {
           goto done;
         }
-        if ( u3_none != (j = _ev_jet(ev, x, b)) ) {
-          u3z(x);
-          pro = j;
-          goto done;
+        {
+          c3_o no_o = c3n;
+
+          j = _ev_jet(ev, x, b, &no_o);
+          if ( (u3_none != j) || (c3y == no_o) ) {
+            u3z(x);
+            pro = j;
+            goto done;
+          }
         }
         if ( u3_none == (y = _ev_slot(ev, x, b)) ) {
           u3z(x);
@@ -2022,7 +2395,8 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
        || (  getenv("U3NC_EV_WHY")
           && ((fel_d - ev.fel_d) >= strtoull(getenv("U3NC_EV_WHY"), 0, 10)) ) )
     {
-      static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash"};
+      static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
+                                    "jet"};
       fprintf(stderr, "ev fail: %s at %" PRIxc3_w ", %" PRIu64 " steps, formula %x\r\n",
                       why_c[ev.why_y], ev.wha_w, fel_d - ev.fel_d,
                       u3r_mug(fol));
@@ -2231,13 +2605,14 @@ static c3_d _ev_ned_d[2];     //  calls of sock-of, spring-of by the hoon of
 static void
 _ev_stat_dump(void)
 {
-  static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash"};
+  static const c3_c* why_c[] = {"form", "fuel", "slot", "data", "hide", "crash",
+                                    "jet"};
 
   fprintf(stderr, "ev: %" PRIu64 " calls, %" PRIu64 " memo hits, %" PRIu64
                   " punts, %" PRIu64 " steps, %" PRIu64 " ~+ hits\r\n",
           u3we_ev_stat_d[0], u3we_ev_stat_d[1], u3we_ev_stat_d[2],
           u3we_ev_stat_d[3], _ev_memo_d);
-  for ( c3_w i_w = 0; i_w < 6; i_w++ ) {
+  for ( c3_w i_w = 0; i_w < 7; i_w++ ) {
     fprintf(stderr, "ev fails: %s %" PRIu64 " tries, %" PRIu64 " steps\r\n",
             why_c[i_w], u3we_ev_why_d[i_w][0], u3we_ev_why_d[i_w][1]);
   }
@@ -2578,7 +2953,7 @@ u3we_ev_eval(u3_noun cor)
       _ev_how_d[how_w][1]++;
       fprintf(stderr, "  the jet's by %s; a run of it now:\r\n", how_c[how_w]);
       if ( 3 != how_w ) {
-        c3_d sav_d[4], why_d[6][2];
+        c3_d sav_d[4], why_d[7][2];
 
         memcpy(sav_d, u3we_ev_stat_d, sizeof(sav_d));
         memcpy(why_d, u3we_ev_why_d, sizeof(why_d));
