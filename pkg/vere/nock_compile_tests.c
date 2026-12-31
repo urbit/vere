@@ -1654,6 +1654,46 @@ _test_rows(void)
   return _check("rows: a jet arm has a row, or is left to its Hoon", !num_w);
 }
 
+/* _test_memo_cap(): the toss cache of a road in a poke of the SKA core
+**                   has the cap of zave.c: 16 million entries, or what
+**                   fits half of the road's free space at 256 bytes an
+**                   entry, and not under the common cap, which is the
+**                   cap of any other road.
+*/
+static c3_i
+_test_memo_cap(void)
+{
+  c3_w fag_w = u3R->how.fag_w;
+  c3_w hap_w = u3C.hap_w;
+  c3_w cap_w[3];
+  c3_d fit_d[3];
+  c3_w i_w;
+
+  //  another road; a road in a poke; and that with a common cap over
+  //  16 million
+  //
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    if ( i_w ) {
+      u3R->how.fag_w |= u3a_flag_ska1;
+    }
+    u3C.hap_w = ( 2 == i_w ) ? 1000000000 : 1000000;
+    u3m_hate(1 << 18);
+    fit_d[i_w] = ((c3_d)u3a_open(u3R) * sizeof(c3_w)) / 512;
+    u3z_save(u3z_memo_toss, u3nc(c3__test, i_w), 0);
+    cap_w[i_w] = u3to(u3h_root, u3R->cax.har_p)->max_w;
+    u3m_love(u3_nul);
+    u3R->how.fag_w = fag_w;
+    u3C.hap_w      = hap_w;
+  }
+
+  return _check("memo cap, a road outside a poke", 1000000 == cap_w[0])
+      &  _check("memo cap, a road in a poke",
+                cap_w[1] == c3_max((c3_d)1000000,
+                                   c3_min((c3_d)16000000, fit_d[1])))
+      &  _check("memo cap, the common cap is the larger",
+                1000000000 == cap_w[2]);
+}
+
 /* _test_seen(): a part of a subject that nests under a part of a sock is
 **               remembered for the stay in the road (nc_seen), on the home
 **               road too, where the two parts of the sock are held with
@@ -6308,6 +6348,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_rows() ) {
+    exit(1);
+  }
+
+  if ( !_test_memo_cap() ) {
     exit(1);
   }
 

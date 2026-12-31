@@ -53,6 +53,42 @@ _har(u3a_road* rod_u, u3z_cid cid)
   u3_assert(0);
 }
 
+/*  The toss cache of a road in a poke of the SKA core has a cap of its
+**  own.
+**
+**  A road has one toss cache, shared by every `~+` site and every jet
+**  that runs in it, and past its cap each save evicts one entry, in the
+**  order of the mugs, whatever the entry cost to compute.  One poke of
+**  the SKA core saves far more than the common cap (u3C.hap_w, a million)
+**  holds: 12.6 million entries on whole +ream of hoon.hoon, 5.8 million
+**  of them alive at once, and 11.5 million alive on a build of the steel
+**  pill.  At a million the results of +eval:ev are evicted and computed
+**  again.
+**
+**  So the cache of such a road, and of a road within it, holds up to
+**  _z_ska_hap entries, and fewer on a small loom.  An entry took about
+**  175 bytes of the loom in those runs; counted as 256, the entries may
+**  fill half of what is free in the road when the cache is made, at the
+**  first save there.  The cap is never under the common one.  The cache
+**  goes with its road, when the poke is over.
+*/
+#define _z_ska_hap  16000000
+
+/* _har_hap(): the cap of the current road's toss cache.
+*/
+static c3_w
+_har_hap(void)
+{
+  if ( !u3C.hap_w || !u3a_ska_depth(u3R->how.fag_w) ) {
+    return u3C.hap_w;
+  }
+  else {
+    c3_d fit_d = ((c3_d)u3a_open(u3R) * sizeof(c3_w)) / (2 * 256);
+
+    return c3_max((c3_d)u3C.hap_w, c3_min((c3_d)_z_ska_hap, fit_d));
+  }
+}
+
 /* _har_need(): the current road's memo cache for the given cid, made
 **   if there's none (an inner road's are made by their first put).
 */
@@ -61,7 +97,8 @@ _har_need(u3z_cid cid)
 {
   switch ( cid ) {
     case u3z_memo_toss:
-      return u3h_need(&u3R->cax.har_p, u3C.hap_w);
+      return u3R->cax.har_p ? u3R->cax.har_p
+                            : u3h_need(&u3R->cax.har_p, _har_hap());
     case u3z_memo_keep:
       return u3h_need(&u3R->cax.per_p, u3C.per_w);
     case u3z_memo_ford:
