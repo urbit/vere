@@ -1585,6 +1585,78 @@ _check(const c3_c* nam_c, c3_t cnd_t)
   return cnd_t;
 }
 
+/* _ends(): how .*(bus fol) ends in u3n and then twice in compiled nock,
+**          the two given as Hoon: 1 if the three return the same noun, 2
+**          if the three exit, 0 otherwise.
+*/
+static c3_w
+_ends(const c3_c* bus_c, const c3_c* fol_c)
+{
+  u3_noun bus   = u3v_wish(bus_c);
+  u3_noun fol   = u3v_wish(fol_c);
+  u3_noun one   = u3m_soft(0, _nock_n,  u3nc(u3k(bus), u3k(fol)));
+  u3_noun two   = u3m_soft(0, _nock_nc, u3nc(u3k(bus), u3k(fol)));
+  u3_noun tri   = u3m_soft(0, _nock_nc, u3nc(bus, fol));
+  c3_w    end_w = 0;
+
+  if (  (0 == u3h(one)) && (c3y == u3r_sing(one, two))
+     && (c3y == u3r_sing(one, tri)) )
+  {
+    end_w = 1;
+  }
+  else if (  (c3__exit == u3h(one)) && (c3__exit == u3h(two))
+          && (c3__exit == u3h(tri)) )
+  {
+    end_w = 2;
+  }
+  u3z(one); u3z(two); u3z(tri);
+  return end_w;
+}
+
+/* _test_fast_odd(): a %fast hint on a core that the SKA core does not
+**                   register.  u3n registers a core whose battery is an
+**                   atom and vere feeds the registration to the SKA core
+**                   before the next compilation: the core skips it, where
+**                   it crashed, and the compilation failed with it.  The
+**                   parent is a core of the kernel whose driver has
+**                   drivers under it.
+*/
+static c3_i
+_test_fast_odd(void)
+{
+  static const struct {
+    const c3_c* nam_c;
+    const c3_c* bus_c;
+    const c3_c* fol_c;
+  } cas_u[] = {
+    { "fast, the battery an atom, under a core",
+      "[0 ..lsh]", "[11 [%fast 1 %odd-a [0 3] 0] [1 0] 0 3]" },
+    { "fast, the battery an atom, a root",
+      "0", "[11 [%fast 1 %odd-b [1 0] 0] [1 8] 1 5]" },
+    { "fast, under a root with an atom for a battery",
+      "0",
+      "[11 [%fast 1 %odd-c [0 3] 0] [1 1 21] "
+      "11 [%fast 1 %odd-d [1 0] 0] [1 9] 1 5]" },
+    { "fast, under a core with an atom for a battery",
+      "[0 ..lsh]",
+      "[11 [%fast 1 %odd-e [0 3] 0] [1 1 22] "
+      "11 [%fast 1 %odd-f [0 3] 0] [1 11] 0 3]" },
+    { "fast, the battery an atom, and a call after it",
+      "[lsh ..lsh]",
+      "[8 [11 [%fast 1 %odd-g [0 3] 0] [1 13] 0 3] "
+      "9 2 10 [6 [1 3] 1 4] 0 6]" }
+  };
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    ret_i = _check(cas_u[i_w].nam_c,
+                   1 == _ends(cas_u[i_w].bus_c, cas_u[i_w].fol_c))
+         && ret_i;
+  }
+  return ret_i;
+}
+
 /* _rows_u: the jet arms left without a row of u3u_Harm, by the head of
 **          the path of their core: compiled code runs their Hoon.  kel_w:
 **          in the trees of that kelvin and older ones only.
@@ -6280,6 +6352,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_fast() ) {
+    exit(1);
+  }
+
+  if ( !_test_fast_odd() ) {
     exit(1);
   }
 
