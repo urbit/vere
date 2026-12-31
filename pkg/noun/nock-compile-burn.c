@@ -984,12 +984,17 @@ OP2K(HDP, a_h, b_h, BODY_HDP)
   BURN();
 OP2K(HDE, a_h, b_h, BODY_HDE)
 
-//  a trace hint whose clue is a constant: push the literal [tag clue];
-//  the epilogue is an HDE, which drops the clue's register
+//  a trace hint: push [tag clue], the tag literal a_h
+//
+#define BODY_HTP(K)                                                             \
+  u3t_push(u3nc(GAIN(pog_u->lit_u.non[a_h]), TAKE(b_h, K)));                    \
+  BURN();
+OP2K(HTP, a_h, b_h, BODY_HTP)
+
+//  a trace hint whose clue is a constant: push the literal [tag clue]
 //
 #define BODY_HLP()                                                              \
   u3t_push(GAIN(pog_u->lit_u.non[a_h]));                                        \
-  *(u3_noun*)PUSH(1) = u3_nul;                                                  \
   BURN();
 OP1(HLP, a_h, BODY_HLP)
 
@@ -1009,11 +1014,6 @@ OP1(HLP, a_h, BODY_HLP)
   BURN();
 OP1(HMP, a_h, BODY_HMP)
 
-#define BODY_HME()                                                              \
-  u3t_drop();                                                                   \
-  BURN();
-OP0(HME, BODY_HME)
-
 //  a constant %mean: the known product of the arm, literal a_h
 //
 #define BODY_HCP()                                                              \
@@ -1021,10 +1021,12 @@ OP0(HME, BODY_HME)
   BURN();
 OP1(HCP, a_h, BODY_HCP)
 
-#define BODY_HCE()                                                              \
+//  the end of a trace hint, of a deferred %mean or of a constant one
+//
+#define BODY_HTE()                                                              \
   u3t_drop();                                                                   \
   BURN();
-OP0(HCE, BODY_HCE)
+OP0(HTE, BODY_HTE)
 
 #define BODY_SPY(KA, KB)                                                        \
   u3_noun x = u3m_soft_esc(GAIN(reg[a_h]), GAIN(reg[b_h])), pro;                \
@@ -1802,11 +1804,11 @@ OP(WIDE) ARGS CONV
 #undef BODY_HSE
 #undef BODY_HDP
 #undef BODY_HDE
+#undef BODY_HTP
 #undef BODY_HLP
 #undef BODY_HMP
-#undef BODY_HME
 #undef BODY_HCP
-#undef BODY_HCE
+#undef BODY_HTE
 #undef BODY_SPY
 #undef BODY_NOK
 #undef BODY_CAL

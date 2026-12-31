@@ -132,7 +132,8 @@ enum {
   ne_h_gain, ne_h_lose, ne_h_bail, ne_h_link, ne_h_interp, ne_h_inc,
   ne_h_cons, ne_h_sing, ne_h_ret, ne_h_tin,
   ne_h_box, ne_h_nok, ne_h_cap, ne_h_cam, ne_h_csm, ne_h_save, ne_h_hmp,
-  ne_h_tdrop, ne_h_hcp, ne_h_hlp, ne_h_hsp, ne_h_hse, ne_h_hdp, ne_h_hde,
+  ne_h_tdrop, ne_h_hcp, ne_h_hlp, ne_h_htp, ne_h_hsp, ne_h_hse, ne_h_hdp,
+  ne_h_hde,
   ne_h_spy, ne_h_cac, ne_h_mono, ne_h_deep, ne_h_mend, ne_h_trax,
   ne_h_scal,
   ne_h_last
@@ -378,14 +379,10 @@ _ne_h_hse(u3_noun tag, u3_noun tok)
   _nc_hilt_hind(tag, tok);
 }
 
-/* _ne_trace_tag(): a dynamic hint whose prologue only pushes on the trace
-**                  stack and whose token is null (_nc_hint_fore()).
-*/
-static inline c3_t
-_ne_trace_tag(u3_noun tag)
+static _nc_cold void
+_ne_h_htp(u3_noun tag, u3_noun clu)
 {
-  return (c3__mean == tag) || (c3__spot == tag)
-      || (c3__hunk == tag) || (c3__lose == tag);
+  u3t_push(u3nc(u3k(tag), clu));
 }
 
 static _nc_cold u3_noun
@@ -1191,6 +1188,7 @@ _ne_init(void)
   HEL[ne_h_tdrop]  = (void*)_ne_h_tdrop;
   HEL[ne_h_hcp]    = (void*)_ne_h_hcp;
   HEL[ne_h_hlp]    = (void*)_ne_h_hlp;
+  HEL[ne_h_htp]    = (void*)_ne_h_htp;
   HEL[ne_h_hsp]    = (void*)_ne_h_hsp;
   HEL[ne_h_hse]    = (void*)_ne_h_hse;
   HEL[ne_h_hdp]    = (void*)_ne_h_hdp;
@@ -1212,7 +1210,7 @@ _ne_init(void)
       { ne_h_csm, 1 },   { ne_h_save, 1 }, { ne_h_hmp, 0 },   { ne_h_tdrop, 0 },
       { ne_h_hcp, 0 },   { ne_h_hlp, 0 },  { ne_h_hsp, 1 },   { ne_h_hse, 0 },
       { ne_h_hdp, 1 },   { ne_h_hde, 0 },  { ne_h_spy, 1 },   { ne_h_cac, 1 },
-      { ne_h_mono, 1 },  { ne_h_deep, 0 }, { ne_h_trax, 0 }
+      { ne_h_mono, 1 },  { ne_h_deep, 0 }, { ne_h_trax, 0 },  { ne_h_htp, 0 }
     };
 
     for ( i_w = 0; i_w < (sizeof(hel_y) / sizeof(hel_y[0])); i_w++ ) {
@@ -2398,41 +2396,24 @@ _ne_homes(ne_gen* gen_u)
         }
         switch ( op_u->fam_y ) {
           default: break;
-          //  a dynamic hint that only pushes on the trace stack has no
-          //  token to keep, with a clue in a register or a literal one
-          //  (HLP, which is of such a hint only: _nc_fold()): its
-          //  epilogue is the pop a deferred %mean has (HME), and the two
-          //  may end one body (a trap pushed whole where its arm lacks a
-          //  part)
+          //  the hints that keep a token; a hint that only pushes on the
+          //  trace stack (HTP, HLP, HMP, HCP) has none
           //
-          case _nc_hdp: {
-            if ( !_ne_trace_tag(pog_u->lit_u.non[op_u->imm_h]) ) {
-              dep_h++;
-            }
-          } break;
+          case _nc_hdp:
           case _nc_hsp: {
             dep_h++;
           } break;
-          case _nc_hde: {
-            if ( _ne_trace_tag(pog_u->lit_u.non[op_u->imm_h]) ) {
-              break;
-            }
-            if ( !dep_h ) {
-              _ne_unbalanced(gen_u, i_w, "an epilogue with no token", 0, 1);
-            }
-            dep_h--;
-          } break;
+          case _nc_hde:
           case _nc_hse: {
             if ( !dep_h ) {
               _ne_unbalanced(gen_u, i_w, "an epilogue with no token", 0, 1);
             }
             dep_h--;
           } break;
-          //  the words of the hints it ends, but for those of the trace
-          //  hints, which keep none here
+          //  the words of the hints it ends
           //
           case _nc_trk: {
-            c3_h wor_h = ((op_u->imm_h >> 8) & 255) - (op_u->imm_h >> 16);
+            c3_h wor_h = (op_u->imm_h >> 8) & 255;
 
             if ( dep_h < wor_h ) {
               _ne_unbalanced(gen_u, i_w, "the hints it ends have more words",
@@ -3895,9 +3876,19 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
       _ne_helper(gen_u, ne_h_hmp, op_u->imm_h);
     } break;
 
-    case _nc_hme:
-    case _nc_hce: {
+    case _nc_hte: {
       _nx_call_l(A, ~(c3_w)0, _ne_hel(ne_h_tdrop));
+    } break;
+
+    case _nc_htp: {
+      c3_y reg_y = _ne_get(gen_u, a_h, nx_t2);
+
+      if ( !kon_y ) {
+        _ne_gain(gen_u, reg_y, nx_t0, nx_t1, 0);
+      }
+      _nx_mov_rr(A, nx_a1, reg_y);
+      _nx_mov_ri(A, nx_a0, pog_u->lit_u.non[op_u->imm_h]);
+      _nx_call_l(A, ~(c3_w)0, _ne_hel(ne_h_htp));
     } break;
 
     case _nc_hcp:
@@ -3928,19 +3919,12 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
       _nx_mov_rr(A, nx_a1, reg_y);
       _nx_mov_ri(A, nx_a0, pog_u->lit_u.non[op_u->imm_h]);
       _nx_call_l(A, ~(c3_w)0, _ne_hel(ne_h_hdp));
-      if ( !_ne_trace_tag(pog_u->lit_u.non[op_u->imm_h]) ) {
-        _nx_st(A, nx_sp, tok_w, nx_t0);
-      }
+      _nx_st(A, nx_sp, tok_w, nx_t0);
     } break;
 
     case _nc_hde: {
       _nx_mov_ri(A, nx_a0, pog_u->lit_u.non[op_u->imm_h]);
-      if ( _ne_trace_tag(pog_u->lit_u.non[op_u->imm_h]) ) {
-        _nx_mov_ri(A, nx_a1, u3_nul);
-      }
-      else {
-        _nx_ld(A, nx_a1, nx_sp, tok_w - _ne_wb);
-      }
+      _nx_ld(A, nx_a1, nx_sp, tok_w - _ne_wb);
       _nx_call_l(A, ~(c3_w)0, _ne_hel(ne_h_hde));
       if ( kon_y ) {
         _ne_drop(gen_u, a_h, 0);
