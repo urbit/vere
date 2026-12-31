@@ -1662,11 +1662,13 @@ _test_fast_odd(void)
 **                   formula that the run made: the SKA core, which takes
 **                   a cell alone, is not poked for it.
 **
-**                   No case calls by [9 2 0 1], the formula of every
-**                   slam.  A run that exits keeps its programs, and the
-**                   entry of a formula whose call found an atom pins
-**                   nothing of the subject: it would be the entry of the
-**                   gates that the tests after this one slam first.
+**                   Where the analysis finds the atom, the call is
+**                   compiled as a crash and the program requires that
+**                   atom of its subject.  A run that exits keeps its
+**                   programs: the entry of [9 2 0 1], the formula of
+**                   every slam, on a core whose battery is an atom must
+**                   not be the entry of a gate, nor of a core with
+**                   another atom there.
 */
 static c3_i
 _test_atom_fol(void)
@@ -1675,23 +1677,66 @@ _test_atom_fol(void)
     const c3_c* nam_c;
     const c3_c* bus_c;
     const c3_c* fol_c;
+    c3_i        end_i;        //  1: returns, 2: exits (_ends())
   } cas_u[] = {
-    { "atom formula, at the entry",        "0",       "0" },
-    { "atom formula, at the entry, on a cell", "[1 2]", "7" },
-    { "atom formula, by 2",                "[0 0]",   "[2 [0 1] 0 2]" },
-    { "atom formula, by 2, a constant",    "0",       "[2 [1 0] 1 0]" },
+    { "atom formula, at the entry",        "0",       "0", 2 },
+    { "atom formula, at the entry, on a cell", "[1 2]", "7", 2 },
+    { "atom formula, by 2",                "[0 0]",   "[2 [0 1] 0 2]", 2 },
+    { "a formula where the atom was, by 2",
+      "[[1 42] 0]", "[2 [0 1] 0 2]", 1 },
+    { "atom formula, by 2, a constant",    "0",       "[2 [1 0] 1 0]", 2 },
     { "atom formula, by 2, computed",
-      "5", "[2 [0 1] 6 [5 [0 1] 1 5] [1 0] 1 1 9]" },
+      "5", "[2 [0 1] 6 [5 [0 1] 1 5] [1 0] 1 1 9]", 2 },
     { "atom formula, the arm of a gate",
-      "[0 lsh]", "[8 [0 3] 9 2 10 [6 [1 3] 1 4] 10 [2 1 0] 0 2]" }
+      "[0 lsh]", "[8 [0 3] 9 2 10 [6 [1 3] 1 4] 10 [2 1 0] 0 2]", 2 },
+    { "atom formula, by 9",                "[0 0]",   "[9 2 0 1]", 2 },
+    { "atom formula, by 9, another atom",  "[5 0]",   "[9 2 0 1]", 2 },
+    { "atom formula, on the branch not taken",
+      "[0 1]", "[6 [0 3] [9 2 0 1] 1 7]", 1 },
+    { "atom formula, on the branch taken",
+      "[0 0]", "[6 [0 3] [9 2 0 1] 1 7]", 2 },
+    { "a formula where the atom was, on the branch taken",
+      "[[1 42] 0]", "[6 [0 3] [9 2 0 1] 1 7]", 1 },
+    { "atom formula, from the sample of a gate",
+      "[[2 [0 1] 0 6] 7 0]", "[9 2 0 1]", 2 },
+    { "a formula where the atom was, from the sample",
+      "[[2 [0 1] 0 6] [1 9] 0]", "[9 2 0 1]", 1 }
   };
   c3_i ret_i = 1;
   c3_w i_w;
 
   for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
     ret_i = _check(cas_u[i_w].nam_c,
-                   2 == _ends(cas_u[i_w].bus_c, cas_u[i_w].fol_c))
+                   cas_u[i_w].end_i == _ends(cas_u[i_w].bus_c,
+                                             cas_u[i_w].fol_c))
          && ret_i;
+  }
+
+  //  the entry that the exit of [9 2 0 1] on [0 0] left is that subject's
+  //  and no gate's; a gate slammed after it gets an entry of its own,
+  //  which is not another gate's either
+  //
+  {
+    u3_noun fol = u3nq(9, 2, 0, 1);
+    u3_noun bus = u3nc(0, 0);
+    u3_noun gat = _gate("|=(a=@ (add a 40.041))", 1);
+    u3_noun tag = _gate("|=(a=@ (add a 40.042))", 1);
+
+    ret_i = _check("atom formula, its entry is kept",
+                   c3y == u3nc_entered(bus, fol))
+         && ret_i;
+    ret_i = _check("atom formula, its entry is no gate's",
+                   c3n == u3nc_entered(gat, fol))
+         && ret_i;
+    ret_i = _test("a gate after an atom formula", u3k(gat), u3k(fol), 1)
+         && ret_i;
+    ret_i = _check("a gate after an atom formula, its entry",
+                   c3y == u3nc_entered(gat, fol))
+         && ret_i;
+    ret_i = _check("a gate after an atom formula, no other gate's",
+                   c3n == u3nc_entered(tag, fol))
+         && ret_i;
+    u3z(fol); u3z(bus); u3z(gat); u3z(tag);
   }
   return ret_i;
 }
