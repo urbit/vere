@@ -7221,6 +7221,12 @@ _nc_entry(u3_noun sub, u3_noun fol)
 {
   u3nc_prog* pog_u;
 
+  //  an atom is no formula: an exit, as in Nock, here where every formula
+  //  of a run passes on its way to the SKA core, which takes a cell alone
+  //
+  if ( c3n == u3du(fol) ) {
+    u3m_bail(c3__exit);
+  }
   if ( _nc_plain(fol) ) {
     return NULL;
   }

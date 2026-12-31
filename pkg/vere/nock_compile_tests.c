@@ -1657,6 +1657,45 @@ _test_fast_odd(void)
   return ret_i;
 }
 
+/* _test_atom_fol(): an atom where a formula goes exits in compiled nock
+**                   as it does in u3n, at the entry and in a call of a
+**                   formula that the run made: the SKA core, which takes
+**                   a cell alone, is not poked for it.
+**
+**                   No case calls by [9 2 0 1], the formula of every
+**                   slam.  A run that exits keeps its programs, and the
+**                   entry of a formula whose call found an atom pins
+**                   nothing of the subject: it would be the entry of the
+**                   gates that the tests after this one slam first.
+*/
+static c3_i
+_test_atom_fol(void)
+{
+  static const struct {
+    const c3_c* nam_c;
+    const c3_c* bus_c;
+    const c3_c* fol_c;
+  } cas_u[] = {
+    { "atom formula, at the entry",        "0",       "0" },
+    { "atom formula, at the entry, on a cell", "[1 2]", "7" },
+    { "atom formula, by 2",                "[0 0]",   "[2 [0 1] 0 2]" },
+    { "atom formula, by 2, a constant",    "0",       "[2 [1 0] 1 0]" },
+    { "atom formula, by 2, computed",
+      "5", "[2 [0 1] 6 [5 [0 1] 1 5] [1 0] 1 1 9]" },
+    { "atom formula, the arm of a gate",
+      "[0 lsh]", "[8 [0 3] 9 2 10 [6 [1 3] 1 4] 10 [2 1 0] 0 2]" }
+  };
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    ret_i = _check(cas_u[i_w].nam_c,
+                   2 == _ends(cas_u[i_w].bus_c, cas_u[i_w].fol_c))
+         && ret_i;
+  }
+  return ret_i;
+}
+
 /* _rows_u: the jet arms left without a row of u3u_Harm, by the head of
 **          the path of their core: compiled code runs their Hoon.  kel_w:
 **          in the trees of that kelvin and older ones only.
@@ -6356,6 +6395,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_fast_odd() ) {
+    exit(1);
+  }
+
+  if ( !_test_atom_fol() ) {
     exit(1);
   }
 
