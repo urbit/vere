@@ -2198,7 +2198,8 @@ _test_crash(const c3_c* nam_c, u3_noun bus, u3_noun fol, u3_noun tag)
     u3_noun tac = u3t(u3t(gon));
 
     fprintf(stderr, "test %s: u3nc pushed no %%%s frame\r\n", nam_c,
-            ( c3__meaf == tag ) ? "meaf" : "meac");
+            ( c3__meaf == tag ) ? "meaf"
+            : ( c3__meac == tag ) ? "meac" : "mean");
     for ( ; u3_nul != tac; tac = u3t(tac) ) {
       u3m_p("frame tag", u3h(u3h(tac)));
     }
@@ -2222,6 +2223,12 @@ _test_crash(const c3_c* nam_c, u3_noun bus, u3_noun fol, u3_noun tag)
 **               frames; one is %spot-hinted.  The ~| case, a deferred
 **               +sell, runs only with U3NC_SLOW set: the analysis of the
 **               printer takes 25 s.
+**
+**               Last, a trap that takes the head of a sample which is
+**               known to be a cell only by its type: on a cell the arm
+**               and that head are pushed (%meaf); on an atom the trap is
+**               pushed whole (%mean), and the one epilogue of the hint
+**               ends either frame.  Both ways run through and crash.
 */
 static c3_i
 _test_mean(void)
@@ -2284,6 +2291,25 @@ _test_mean(void)
     ret_i = _test_crash(nam_c, _gate(cas_u[i_w].src_c,
                                      ( 1100 == cas_u[i_w].sam_w ) ? 1100 : 0),
                         fol, cas_u[i_w].tag)
+         && ret_i;
+  }
+
+  {
+    static const c3_c* src_c =
+      "|=  a=*\n%+  slum\n  |=  b=^\n  ~_  leaf+<-.b>\n"
+      "  ?:  =(b 5)  7\n  ?:  =(b 6)  !!\n"
+      "  ?>  ?=(@ -.b)\n  (dec -.b)\na\n";
+    u3_noun fol = u3nq(9, 2, 0, 1);
+
+    ret_i = _test("mean whole trap", _gate(src_c, 5), u3k(fol), 1) && ret_i;
+    ret_i = _test_crash("mean whole trap, crash", _gate(src_c, 6), u3k(fol),
+                        c3__mean)
+         && ret_i;
+    ret_i = _test("mean whole trap, a cell", _gate(src_c, u3nc(3, 5)),
+                  u3k(fol), 1)
+         && ret_i;
+    ret_i = _test_crash("mean whole trap, a cell, crash",
+                        _gate(src_c, u3nc(0, 5)), fol, c3__meaf)
          && ret_i;
   }
 

@@ -71,16 +71,19 @@
 **    EQU   l r      =(l r), for the side effect
 **    HSP   i        static hint prologue, literal i is the hint
 **    HSE   i        static hint epilogue
-**    HDP   i p      dynamic hint prologue, clue in p
+**    HDP   i p      dynamic hint prologue, clue in p: a hint that keeps
+**                   a token for its epilogue
 **    HDE   i p      dynamic hint epilogue
+**    HTP   i p      trace hint prologue: push [literal i, p], the tag and
+**                   the clue
 **    HLP   i        literal hint prologue: push literal i, the [tag clue]
 **                   of a trace hint whose clue is a constant (_nc_fold())
 **    HMP   i        deferred %mean prologue: push [%meaf bell args] of
 **                   site i, the arm of the trap and the arguments it takes
-**    HME            deferred %mean epilogue
 **    HCP   i        constant %mean prologue: push [%meac literal i], the
 **                   known product of the arm
-**    HCE            constant %mean epilogue
+**    HTE            the epilogue of HTP, HLP, HMP and HCP: pop the trace
+**                   stack
 **    SPY   e p d    .^(e p) -> d
 **    NOK   u f d    .*(u f) -> d, through the SKA core, or in u3n if f
 **                   has no program (_nc_entry())
@@ -172,6 +175,7 @@
   X(hse, HSE, 0,   0,   1,   0,   0,   0,   0)                                  \
   X(hdp, HDP, 1,   0,   1,   0,   0,   1,   0)                                  \
   X(hde, HDE, 1,   0,   1,   0,   0,   1,   0)                                  \
+  X(htp, HTP, 1,   0,   1,   0,   0,   1,   0)                                  \
   X(hlp, HLP, 0,   0,   1,   0,   0,   0,   0)                                  \
   X(hmp, HMP, 0,   0,   1,   0,   1,   0,   0)                                  \
   X(hcp, HCP, 0,   0,   1,   0,   0,   0,   0)                                  \
@@ -206,8 +210,7 @@
 **  space and in the family order the decoder searches.
 */
 #define NULLARIES(X)                                                            \
-  X(hme, HME)                                                                   \
-  X(hce, HCE)
+  X(hte, HTE)
 
 #define _nc_fam_enum(fam, OP, src, dst, imm, tar, sot, kon, swe)  _nc_##fam,
 #define _nc_nul_enum(fam, OP)  _nc_##fam,
@@ -988,9 +991,11 @@ _nc_pole(nc_gen* gen_u, u3_noun pole)
     } break;
 
     case c3__hdp:
-    case c3__hde: {
+    case c3__hde:
+    case c3__htp: {
       u3x_trel(arg, &a, &b, &c);
-      op_u = _nc_op(gen_u, ( c3__hdp == tag ) ? _nc_hdp : _nc_hde);
+      op_u = _nc_op(gen_u, ( c3__hdp == tag ) ? _nc_hdp
+                         : ( c3__hde == tag ) ? _nc_hde : _nc_htp);
       op_u->imm_h    = _nc_lit(gen_u, a);
       op_u->src_h[0] = _nc_reg(gen_u, b);
     } break;
@@ -1001,9 +1006,8 @@ _nc_pole(nc_gen* gen_u, u3_noun pole)
       op_u->imm_h = _nc_dir(gen_u, a, _nc_ring(u3_nul), u3_none, b, c3n);
     } break;
 
-    case c3__hme:
-    case c3__hce: {
-      op_u = _nc_op(gen_u, ( c3__hme == tag ) ? _nc_hme : _nc_hce);
+    case c3__hte: {
+      op_u = _nc_op(gen_u, _nc_hte);
     } break;
 
     case c3__hcp: {
@@ -1230,11 +1234,10 @@ _nc_fin(nc_gen* gen_u, u3_noun fin, c3_h nex_h)
 **             immediate is defined once, so wherever it is compared,
 **             the immediate can stand in for it; a comparison with 0 is
 **             a BRZ.
-**             Likewise a trace hint (%hunk, %lose, %mean, %spot) whose
-**             clue is an immediate, as every %spot of a !: is, pushes a
-**             constant [tag clue]: it becomes a literal and the prologue
-**             an HLP, which allocates nothing.  The epilogue still reads
-**             the clue's register, to drop it.
+**             Likewise a trace hint (HTP) whose clue is an immediate,
+**             as every %spot of a !: is, pushes a constant [tag clue]:
+**             it becomes a literal and the prologue an HLP, which
+**             allocates nothing.
 */
 static void
 _nc_fold(nc_gen* gen_u)
@@ -1286,13 +1289,8 @@ _nc_fold(nc_gen* gen_u)
       }
       op_u->src_h[1] = _nc_none;
     }
-    else if ( _nc_hdp == op_u->fam_y ) {
+    else if ( _nc_htp == op_u->fam_y ) {
       u3_noun clu, lit, tag = gen_u->lin[op_u->imm_h];
-      if (  (c3__hunk != tag) && (c3__lose != tag)
-         && (c3__mean != tag) && (c3__spot != tag) )
-      {
-        continue;
-      }
 
       if ( _nc_none == def_h[op_u->src_h[0]] ) {
         continue;
@@ -3625,7 +3623,8 @@ _nc_print(u3nc_prog* pog_u)
                 ((_nc_imm == fam_y) || (_nc_eqi == fam_y)) ? "" : "#", imm_h);
 
         if (  (_nc_hsp == fam_y) || (_nc_hse == fam_y)
-           || (_nc_hdp == fam_y) || (_nc_hde == fam_y) )
+           || (_nc_hdp == fam_y) || (_nc_hde == fam_y)
+           || (_nc_htp == fam_y) )
         {
           _nc_print_hint(pog_u->lit_u.non[imm_h]);
         }
@@ -3922,7 +3921,7 @@ _nc_stat_borrow(nc_gen* gen_u, c3_h arg_h)
           }
         } break;
 
-        case _nc_nok: case _nc_hdp: {
+        case _nc_nok: case _nc_hdp: case _nc_htp: {
           if ( op_u->kon_y & 1 ) {
             con_y[_nc_root(op_u->src_h[0])] = 1;
           }
@@ -3982,7 +3981,7 @@ _nc_stat_consumes(nc_gen* gen_u, nc_op* op_u, c3_h r_h)
       return 0;
     }
 
-    case _nc_nok: case _nc_hdp: {
+    case _nc_nok: case _nc_hdp: case _nc_htp: {
       return (op_u->src_h[0] == r_h) && (op_u->kon_y & 1);
     }
 
@@ -6067,22 +6066,14 @@ _nc_hilt_hind(u3_atom tag, u3_noun tok)
 
 /* _nc_hint_fore(): dynamic hint prologue.  tag: the hint atom, RETAIN;
 **   clu: the clue, TRANSFER.  Produces the token for _nc_hint_hind().
-**   nock-compilation.hoon passes %bout, %xray, %spin, %jinx, %live,
-**   %hunk, %hand, %lose, %mean, %spot and %slog; %xray is not implemented
-**   yet, %hand is unknown, and both just drop the clue.
+**   nock-compilation.hoon passes %bout, %xray, %spin, %jinx, %live and
+**   %slog (the hints that only keep a frame on the trace stack are HTP);
+**   %xray is not implemented yet and just drops the clue.
 */
 static u3_noun
 _nc_hint_fore(u3_atom tag, u3_noun clu)
 {
   switch ( tag ) {
-    case c3__hunk:
-    case c3__lose:
-    case c3__mean:
-    case c3__spot: {
-      u3t_push(u3nc(tag, clu));
-      return u3_nul;
-    }
-
     case c3__live: {
       if ( c3y == u3ud(clu) ) {
         u3t_heck(clu);
@@ -6132,13 +6123,6 @@ static void
 _nc_hint_hind(u3_atom tag, u3_noun tok)
 {
   switch ( tag ) {
-    case c3__hunk:
-    case c3__lose:
-    case c3__mean:
-    case c3__spot: {
-      u3t_drop();
-    } break;
-
     case c3__jinx: {
       if ( c3__jinx == tok ) {
         u3m_timer_pop();
