@@ -191,6 +191,13 @@ const u3u_harm u3u_Harm[] = {
   U3U_PUNT(e_decompress_zlib),
   U3U_DOOR(e_easy_fun),
   U3U_BINARY(e_en_base16),
+  //  +ev of the SKA core, which runs compiled: by subject, the drivers
+  //  read the sample of the door
+  //
+  U3U_PUNT(e_ev_call),
+  U3U_PUNT(e_ev_eval),
+  U3U_PUNT(e_ev_sock_of),
+  U3U_PUNT(e_ev_spring_of),
   U3U_UNARY(e_fein_ob),
   U3U_UNARY(e_fynd_ob),
   U3U_ARM(e_hmac, 7, _u_hmac),

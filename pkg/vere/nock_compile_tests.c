@@ -1585,6 +1585,75 @@ _check(const c3_c* nam_c, c3_t cnd_t)
   return cnd_t;
 }
 
+/* _rows_u: the jet arms left without a row of u3u_Harm, by the head of
+**          the path of their core: compiled code runs their Hoon.  kel_w:
+**          in the trees of that kelvin and older ones only.
+*/
+static const struct {
+  const c3_c* pax_c;
+  c3_w        kel_w;
+} _rows_u[] = {
+  //  the arms that call a gate of their sample
+  //
+  { "/levy/" }, { "/lien/" }, { "/murn/" }, { "/reel/" }, { "/roll/" },
+  { "/skid/" }, { "/skim/" }, { "/skip/" }, { "/spin/" }, { "/turn/" },
+  { "/all/by/" }, { "/any/by/" }, { "/jab/by/" }, { "/rep/by/" },
+  { "/run/by/" }, { "/urn/by/" }, { "/rep/in/" }, { "/run/in/" },
+  { "/fun/bend/" }, { "/fun/cold/" }, { "/fun/comp/" }, { "/fun/cook/" },
+  { "/fun/glue/" }, { "/fun/here/" }, { "/fun/stag/" }, { "/fun/stew/" },
+  { "/fun/stir/" }, { "/pfix/" }, { "/plug/" }, { "/pose/" }, { "/sfix/" },
+  //  drivers of older kernels alone
+  //
+  { "/loot/pen/", 136 },
+  { "/muk/", 137 },
+  {}
+};
+
+/* _rows_cb(): u3h_walk callback over the rings: count in ptr_v, and name,
+**             an arm with no row that _rows_u doesn't list.
+*/
+static void
+_rows_cb(u3_noun kev, void* ptr_v)
+{
+  c3_w*   num_w = ptr_v;
+  u3_noun jax, inx, arg;
+
+  u3x_trel(u3t(kev), &jax, &inx, &arg);
+
+  if ( !arg ) {
+    c3_c* pax_c = u3m_pretty_path_road(u3h(u3h(kev)));
+    c3_c* kel_c = strrchr(pax_c, '/');
+    c3_w  kel_w = ( kel_c && ('k' == kel_c[1]) ) ? atoi(kel_c + 2) : 0;
+    c3_w  i_w;
+
+    for ( i_w = 0; _rows_u[i_w].pax_c; i_w++ ) {
+      if (  !strncmp(_rows_u[i_w].pax_c, pax_c, strlen(_rows_u[i_w].pax_c))
+         && (kel_w >= _rows_u[i_w].kel_w) )
+      {
+        break;
+      }
+    }
+    if ( !_rows_u[i_w].pax_c ) {
+      fprintf(stderr, "rows: %s has a jet and no row in u3u_Harm\r\n", pax_c);
+      (*num_w)++;
+    }
+    u3a_free(pax_c);
+  }
+}
+
+/* _test_rows(): every registered jet arm has a row in u3u_Harm, by which
+**               alone compiled code reaches its driver (u3j_ring()), or
+**               is one of _rows_u.
+*/
+static c3_i
+_test_rows(void)
+{
+  c3_w num_w = 0;
+
+  u3h_walk_with(u3H->rod_u.ska.pax_p, _rows_cb, &num_w);
+  return _check("rows: a jet arm has a row, or is left to its Hoon", !num_w);
+}
+
 /* _test_seen(): a part of a subject that nests under a part of a sock is
 **               remembered for the stay in the road (nc_seen), on the home
 **               road too, where the two parts of the sock are held with
@@ -6235,6 +6304,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_sand() ) {
+    exit(1);
+  }
+
+  if ( !_test_rows() ) {
     exit(1);
   }
 
