@@ -2204,6 +2204,146 @@ _test_alias(void)
   return ret_i;
 }
 
+/* _part_work(): on an inner road with a sand zone, two cells of the zone
+**               that hold counted nouns of the road: one made around an
+**               atom of u3a_sand_big words, and one filled with a cell
+**               after the zone ran out.  Each is the subject of a formula
+**               that gives it up for the part and produces the part, and
+**               of one that tests the part and releases it.  We hold the
+**               cells too, so a run may not change the count of the part:
+**               0, or a bit for each run that did or gave something else
+**               (bits 0 and 1, the atom produced and released; 2 and 3,
+**               the cell); 16, the nouns are not where they should be.  A
+**               first run of each formula is not looked at: it compiles,
+**               and the stay in the road remembers parts of the subject
+**               (nc_seen).  If [arg] is yes, all of it on a road within
+**               this one, whose heap and zone grow the other way.
+*/
+static u3_noun _part_work(u3_noun arg);
+
+static u3_noun
+_part_inner(u3_noun aga, u3_noun agb)
+{
+  return _part_work(c3n);
+}
+
+static u3_noun
+_part_work(u3_noun arg)
+{
+  u3_noun  big, one, two, cel;
+  u3_noun* hed;
+  u3_noun* tel;
+  c3_w     bad_w = 0;
+  c3_w     i_w, j_w, k_w;
+
+  if ( c3y == arg ) {
+    u3_noun pro = u3m_soft_run(u3_nul, _part_inner, 0, 0);
+
+    bad_w = ( 0 == u3h(pro) ) ? u3t(pro) : 16;
+    u3z(pro);
+    return bad_w;
+  }
+
+  big = u3qc_bex(u3a_word_bits * (u3a_sand_big + 8));
+  one = u3nc(big, 0);
+  two = u3i_defcons(&hed, &tel);
+
+  *hed = *tel = 0;
+  do {
+    cel = u3nc(0, 0);
+  }
+  while ( u3a_in_sand(u3R, cel) );
+  *tel = cel;
+
+  if (  !u3a_in_sand(u3R, one) || !u3a_in_sand(u3R, two)
+     || (1 != u3a_use(big)) || (1 != u3a_use(cel)) )
+  {
+    return 16;
+  }
+
+  for ( i_w = 0; i_w < 2; i_w++ ) {
+    u3_noun sub = i_w ? two : one;
+    u3_noun par = i_w ? cel : big;
+
+    for ( j_w = 0; j_w < 2; j_w++ ) {
+      u3_noun fol = j_w ? u3nq(6, u3nt(3, 0, 2 + i_w), u3nc(1, 0), u3nc(1, 1))
+                        : u3nc(0, 2 + i_w);
+      u3_noun pro;
+      c3_w    use_w;
+
+      //  a reference of ours for each run, never given back: a part
+      //  that is released once too often is still there to be counted
+      //
+      for ( k_w = 0; k_w < 2; k_w++ ) {
+        u3k(par);
+        use_w = u3a_use(par);
+        pro   = u3nc_nock_on(u3k(sub), u3k(fol));
+
+        if ( k_w ) {
+          bad_w |= ( pro != (j_w ? (i_w ? 0 : 1) : par) ) << (2 * i_w + j_w);
+        }
+        u3z(pro);
+      }
+      bad_w |= ( use_w != u3a_use(par) ) << (2 * i_w + j_w);
+      u3z(fol);
+    }
+  }
+
+  //  the road ends here, with all that is on it
+  //
+  return bad_w;
+}
+
+/* _test_part(): a fetch that gives up a cell of the sand zone counts the
+**               part by where the part is (_part_work()): in the bytecode
+**               and, where there is any, in machine code.
+*/
+static c3_i
+_test_part(void)
+{
+  c3_w san_w = u3C.san_w;
+  c3_h wag_h = u3C.wag_h;
+  c3_i ret_i = 1;
+  c3_w i_w, k_w;
+
+  u3C.san_w  = 1;
+  u3C.wag_h &= ~(c3_h)(u3o_debug_ram | u3o_leak_crash);
+
+  for ( i_w = 0; i_w < 2; i_w++ ) {
+#if defined(U3NC_JIT) && !defined(U3NC_SWEEP)
+    c3_t jit_t = u3nc_Jit, emi_t = u3nc_Emit;
+
+    u3nc_Jit  = i_w;
+    u3nc_Emit = 1;
+#else
+    if ( i_w ) {
+      break;
+    }
+#endif
+    for ( k_w = 0; k_w < 2; k_w++ ) {
+      static const c3_c* nam_c[2][2] = {
+        { "part of a sand cell, bytecode",
+          "part of a sand cell, bytecode, a road within" },
+        { "part of a sand cell, machine code",
+          "part of a sand cell, machine code, a road within" }
+      };
+      u3_noun pro = u3m_soft(0, _part_work, k_w ? c3y : c3n);
+
+      ret_i = _check(nam_c[i_w][k_w],
+                     (0 == u3h(pro)) && (0 == u3t(pro))) && ret_i;
+      u3z(pro);
+    }
+#if defined(U3NC_JIT) && !defined(U3NC_SWEEP)
+    u3nc_Jit  = jit_t;
+    u3nc_Emit = emi_t;
+#endif
+  }
+
+  u3C.san_w = san_w;
+  u3C.wag_h = wag_h;
+  return ret_i;
+}
+
 #ifdef U3NC_JIT
 /* _test_life(): the arena of machine functions (the emitter) is not grown
 **               by computations that bail, each on programs of its own,
@@ -5886,6 +6026,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_alias() ) {
+    exit(1);
+  }
+
+  if ( !_test_part() ) {
     exit(1);
   }
 

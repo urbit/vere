@@ -3379,26 +3379,17 @@ _ne_op(ne_gen* gen_u, c3_w i_w)
       _nx_shl_ri(A, nx_t0, 2);
       _nx_ldx(A, out_y, nx_bas, nx_t0,
               (_nc_hed == op_u->fam_y) ? _ne_c_hed : _ne_c_tel);
-      if ( !kon_y ) {
-        _ne_gain(gen_u, out_y, nx_t1, nx_t4, 0);
-      }
-      else {
-        //  the cell is given up: if it is not of this road, its part is
-        //  not either (a senior noun has senior parts), and nothing is
-        //  counted; if it is, the part is counted and the cell, which is
-        //  known to be ours, released
-        //
-        c3_w     out_w = _nx_label(A);
-        ne_stub* stu_u;
+      //  the part is counted by where the part is, not by where the cell
+      //  is: a cell of the sand of the road is not counted, and holds
+      //  nouns that are (an atom too big for the sand, a cell put in it
+      //  after the sand ran out).  Then the cell is released, if it is
+      //  given up
+      //
+      _ne_gain(gen_u, out_y, nx_t1, nx_t4, 0);
+      if ( kon_y ) {
+        c3_w out_w = _nx_label(A);
 
-        _ne_normal(gen_u, nx_t0, nx_t1, out_w);
-        _ne_gain(gen_u, out_y, nx_t1, nx_t4, 0);
-        _nx_alu_xi(A, nx_cmp, nx_bas, nx_t0, _ne_c_use, 1);
-        stu_u = _ne_stub(gen_u, ne_s_lose);
-        stu_u->a_y   = reg_y;
-        stu_u->bak_w = out_w;
-        _nx_jcc(A, nx_be, stu_u->ent_w);
-        _nx_decx(A, nx_bas, nx_t0, _ne_c_use);
+        _ne_less_off(gen_u, reg_y, nx_t0, nx_t1, out_w);
         _nx_bind(A, out_w);
       }
       _ne_put(gen_u, d_h, out_y);
