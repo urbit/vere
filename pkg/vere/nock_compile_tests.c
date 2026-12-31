@@ -3205,6 +3205,39 @@ _test_fams(void)
     u3z(gat);
   }
 
+  //  a formula that no analysis knows, because the namespace gives a
+  //  part of it: its call stays an indirect one, in the middle of the
+  //  gate (NOK) and in tail position (JNK)
+  //
+  {
+    static const c3_c* src_c[2] = {
+      "|=  a=@\n^-  *\n"
+      "=/  f=*  [(sub .^(@ %x /fams) 38) 0 1]\n"
+      "[.*(a f) a]\n",
+      "|=  a=@\n^-  *\n"
+      "=/  f=*  [(sub .^(@ %x /fams) 38) 0 1]\n"
+      ".*(a f)\n"
+    };
+
+    for ( i_w = 0; i_w < 2; i_w++ ) {
+      u3_noun gat = _gate(src_c[i_w], 5);
+      u3_weak one = _run("u3n  nock  ", _scry_n, gat, fol);
+      u3_weak two = _run("u3nc nock  ", _scry_nc, gat, fol);
+      u3_weak tri = _run("u3nc nock  ", _scry_nc, gat, fol);
+      u3_noun pro = ( 0 == i_w ) ? u3nt(0, 6, 5) : u3nc(0, 6);
+
+      ret_i = _check(( 0 == i_w )
+                     ? "fams, nock of a formula from the namespace"
+                     : "fams, the same in tail position",
+                     (u3_none != one) && (u3_none != two) && (u3_none != tri)
+                     && (c3y == u3r_sing(pro, one))
+                     && (c3y == u3r_sing(one, two))
+                     && (c3y == u3r_sing(one, tri))) && ret_i;
+      _lose(one); _lose(two); _lose(tri);
+      u3z(pro); u3z(gat);
+    }
+  }
+
   //  a persistent memo, which u3n and u3nc share: u3nc first, on a
   //  sample neither has seen, so that it misses at every level
   //
