@@ -1874,8 +1874,9 @@ _ev_call(u3_noun kor, u3_noun p, u3_noun arm)
 /* _ev_jet(): +jet, RETAIN; the product (%& of a value), or none: with
 **            *no_o set, the run fails (%& of the fuel left): the arm is
 **            a jet's, and the core is not known or its sample is not safe
-**            (+ev-safe), or the arm is +mink or +mock; else there is no
-**            jet (%|), and the state is as it was but for the fuel.
+**            (+ev-safe), or the core is registered at two paths with
+**            a jet, or the arm is +mink or +mock; else there is no jet
+**            (%|), and the state is as it was but for the fuel.
 */
 static u3_weak
 _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
@@ -1889,6 +1890,7 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
 #endif
   u3_noun paz = u3_nul;
   u3_weak bat = u3_none, kor = u3_none, b;
+  u3_weak fit = u3_none;                 //  of paz, not counted
   u3_noun pro;
 
   if ( u3_none == (b = _ev_slot(ev, core, 2)) ) {
@@ -1939,31 +1941,40 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
   if ( u3_none == (kor = _ev_real(ev, core, c3n)) ) {
     goto stop;
   }
+  //  the paths at which the core itself is registered: the battery may
+  //  be registered at others, with other cores around it.  At two, their
+  //  jets may differ, and the run does not choose
+  //
   {
-    u3_noun two = u3nc(c3y, u3k(kor));
-    c3_o    fit_o = c3n;
+    u3_noun two   = u3nc(c3y, u3k(kor));
+    c3_w    fit_w = 0;
     u3_noun i;
 
-    for ( i = paz; (c3n == fit_o) && (u3_nul != i); i = u3t(i) ) {
+    for ( i = paz; u3_nul != i; i = u3t(i) ) {
       u3_noun tez = _ev_ju_tap(ev->kor, u3h(i));
       u3_noun j;
 
       for ( j = tez; u3_nul != j; j = u3t(j) ) {
         if ( c3y == _ev_huge(u3h(j), two) ) {
-          fit_o = c3y;
+          if ( !fit_w++ ) {
+            fit = u3h(i);
+          }
           break;
         }
       }
       u3z(tez);
     }
     u3z(two);
-    if ( c3n == fit_o ) {
+    if ( !fit_w ) {
       goto fail;
+    }
+    if ( 1 < fit_w ) {
+      EV_WHY(ev, EV_WHY_JET, ( u3_nul == fit ) ? 0 : u3h(fit));
+      goto stop;
     }
   }
   {
-    u3_noun p   = u3h(paz);
-    u3_noun nam = ( u3_nul == p ) ? 0 : u3h(p);
+    u3_noun nam = ( u3_nul == fit ) ? 0 : u3h(fit);
 
     if ( (c3n == u3du(kor)) || (c3n == u3du(u3t(kor))) ) {
       goto fail;
@@ -1976,7 +1987,7 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
   //  by the driver of the jet: u3n runs it only for a core that u3j has
   //  located, and one registered in this poke it has not (+call)
   //
-  pro = _ev_call(kor, u3h(paz), arm);
+  pro = _ev_call(kor, fit, arm);
   if ( u3_none == pro ) {
     u3we_ev_call_d[1]++;
     pro = u3n_nock_on(u3k(kor), u3nt(9, u3k(arm), u3nc(0, 1)));

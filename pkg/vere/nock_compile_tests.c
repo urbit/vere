@@ -1657,6 +1657,87 @@ _test_fast_odd(void)
   return ret_i;
 }
 
+/* _test_fast_lie(): a %fast hint that gives a battery the name of
+**   another gate.  The battery of +mul around the kernel, declared %lth
+**   (or %gth) with the parent at axis 3, is a core that u3n registers
+**   and that no +mul gate is: a gate has its parent at axis 7.  The
+**   library keeps both paths of the battery, and +ev runs the jet of
+**   the path at which the core it has is registered, the one of +mul;
+**   it ran the first of the paths, and folded (mul 5 4) to (lth 5 4).
+**
+**   Then the gate itself is declared %lth, with its true parent: u3n
+**   knows the core already and keeps it, the library has it at two
+**   paths, and +ev does not choose between their jets.  (With a name
+**   that the registry holds before +mul, as %add, compiled nock still
+**   takes that name's driver for the call at run time, by +cole-match,
+**   with or without +ev: not fixed, and not tested here.)
+**
+**   The forged core itself gives no product when its arm is run.  u3n
+**   runs the jet of the name it was given, which fails on a sample that
+**   is no pair of atoms; compiled nock runs the Hoon of the battery,
+**   which exits.
+**
+**   The declarations stay in the registry for the rest of the process:
+**   this test runs last.
+*/
+static c3_i
+_test_fast_lie(void)
+{
+  static const struct {
+    const c3_c* nam_c;
+    const c3_c* bus_c;
+    const c3_c* fol_c;
+    const c3_c* pro_c;        //  the product, or 0: none
+  } cas_u[] = {
+    { "fast lie, +mul before it",
+      "0", "[9 2 10 [6 [1 3 4]] 1 mul]", "12" },
+    { "fast lie, the battery of +mul declared %lth",
+      "mul", "[7 [11 [%fast 1 %lth [0 3] 0] [0 2] 0 7] 0 3]", "+>:mul" },
+    { "fast lie, +mul compiled before it",
+      "0", "[9 2 10 [6 [1 3 4]] 1 mul]", "12" },
+    { "fast lie, +mul compiled after it",
+      "0", "[9 2 10 [6 [1 5 4]] 1 mul]", "20" },
+    { "fast lie, the battery of +mul declared %gth",
+      "mul", "[7 [11 [%fast 1 %gth [0 3] 0] [0 2] 0 7] 0 3]", "+>:mul" },
+    { "fast lie, +mul after %gth",
+      "0", "[9 2 10 [6 [1 7 4]] 1 mul]", "28" },
+    { "fast lie, the forged core run",
+      "mul", "[9 2 11 [%fast 1 %lth [0 3] 0] [0 2] 0 7]", 0 },
+    { "fast lie, the gate of +mul declared %lth",
+      "mul", "[7 [11 [%fast 1 %lth [0 7] 0] 0 1] 0 3]", "+:mul" },
+    { "fast lie, +mul at two paths",
+      "0", "[9 2 10 [6 [1 9 4]] 1 mul]", "36" },
+    { "fast lie, declared and called at once",
+      "mul", "[9 2 10 [6 [1 11 4]] 11 [%fast 1 %lth [0 7] 0] 0 1]", "44" }
+  };
+  c3_i ret_i = 1;
+  c3_w i_w;
+
+  for ( i_w = 0; i_w < (sizeof(cas_u) / sizeof(cas_u[0])); i_w++ ) {
+    u3_noun bus = u3v_wish(cas_u[i_w].bus_c);
+    u3_noun fol = u3v_wish(cas_u[i_w].fol_c);
+    u3_noun one = u3m_soft(0, _nock_n,  u3nc(u3k(bus), u3k(fol)));
+    u3_noun two = u3m_soft(0, _nock_nc, u3nc(u3k(bus), u3k(fol)));
+    u3_noun tri = u3m_soft(0, _nock_nc, u3nc(bus, fol));
+    c3_t    cnd_t;
+
+    if ( cas_u[i_w].pro_c ) {
+      u3_noun pro = u3v_wish(cas_u[i_w].pro_c);
+
+      cnd_t = (0 == u3h(one)) && (c3y == u3r_sing(pro, u3t(one)))
+           && (c3y == u3r_sing(one, two)) && (c3y == u3r_sing(one, tri));
+      u3z(pro);
+    }
+    else {
+      cnd_t = (0 != u3h(one)) && (c3__exit == u3h(two))
+           && (c3__exit == u3h(tri));
+    }
+    ret_i = _check(cas_u[i_w].nam_c, cnd_t) && ret_i;
+    u3z(one); u3z(two); u3z(tri);
+  }
+  return ret_i;
+}
+
 /* _test_atom_fol(): an atom where a formula goes exits in compiled nock
 **                   as it does in u3n, at the entry and in a call of a
 **                   formula that the run made: the SKA core, which takes
@@ -6714,6 +6795,10 @@ main(int argc, char* argv[])
     exit(1);
   }
 #endif
+
+  if ( !_test_fast_lie() ) {
+    exit(1);
+  }
 
   //  GC
   //
