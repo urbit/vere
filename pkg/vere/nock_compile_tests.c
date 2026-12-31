@@ -1662,13 +1662,13 @@ _test_fast_odd(void)
 **                   formula that the run made: the SKA core, which takes
 **                   a cell alone, is not poked for it.
 **
-**                   Where the analysis finds the atom, the call is
-**                   compiled as a crash and the program requires that
-**                   atom of its subject.  A run that exits keeps its
-**                   programs: the entry of [9 2 0 1], the formula of
-**                   every slam, on a core whose battery is an atom must
-**                   not be the entry of a gate, nor of a core with
-**                   another atom there.
+**                   A run that exits keeps its programs.  The function
+**                   of [9 2 0 1], the formula of every slam, on a core
+**                   whose battery is an atom sought a formula at axis 2
+**                   and requires nothing of its subject.  Its entry
+**                   keeps the atom that was there (_test_ent_seek()),
+**                   so it is not the entry of a gate, nor of a core
+**                   with another atom there.
 */
 static c3_i
 _test_atom_fol(void)
@@ -4067,7 +4067,11 @@ _test_fold(void)
 **                   +mul 0 without a look at b, and the jets fail on a
 **                   cell.  The call of +add is the formula of a try, on
 **                   a sample that is known; that of +mul is inside a
-**                   run, on a sample that the run may not read.  Both
+**                   run, on a sample that the run may not read.  And a
+**                   run does not step through +mink or +mock, whose Hoon
+**                   interprets a formula given as data, the battery of
+**                   +add with it, where their jets run it with the jets
+**                   on: the calls of +mink, +mock and +monk.  Both
 **                   interpreters fail.
 */
 static c3_i
@@ -4086,6 +4090,18 @@ _test_fold_jet(void)
       "^-  *\n"
       "=/  f  |=(b=* .*([mul b] [9 2 10 [6 [1 0] 0 3] 0 2]))\n"
       "(f [txt txt])\n" },
+    { "fold, jet stricter than its arm, in +mink",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mink [0 [9 2 10 [6 1 0 1 2] 1 add]] |=(^ ~))\n" },
+    { "fold, jet stricter than its arm, in +mock",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mock [0 [9 2 10 [6 1 0 1 2] 1 add]] |=(^ ~))\n" },
+    { "fold, jet stricter than its arm, in +monk",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(monk [0 [9 2 10 [6 1 0 1 2] 1 add]] |=(^ ~))\n" },
   };
   u3_noun fol   = u3nq(9, 2, 0, 1);
   c3_i    ret_i = 1;
@@ -4125,9 +4141,14 @@ _test_fold_jet(void)
 **                    a value that shares its parts is walked under fuel:
 **                    the loop puts its core twice at axis 15 of itself, 40
 **                    times, a noun of 2^40 cells as a tree, which the run
-**                    would read whole to call +mug on it.  The first run
-**                    of the compiled code is compared, the one that holds
-**                    the analysis.
+**                    would read whole to call +mug on it.  And a run
+**                    does not step through +mink, whose Hoon takes a
+**                    hint in the formula it is given for data: the
+**                    formula slogs and then crashes inside the hint, in
+**                    +mink, +mock, +mule, +mole and a +soft gate, and
+**                    the slog is printed by both.  The first run of the
+**                    compiled code is compared, the one that holds the
+**                    analysis.
 */
 static c3_i
 _test_fold_safe(void)
@@ -4171,6 +4192,26 @@ _test_fold_safe(void)
       ":*  [1 6 [5 [0 6] 0 14] [0 15] 9 2 10 [6 4 0 6] 10 [15 [0 1] 0 1] 0 1]\n"
       "    [1 3]  [1 43]  [1 0]  [0 1]\n"
       "==\n" },
+    { "fold, slog in +mink",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mink [0 [11 [%slog 1 0 'in mink'] 0 0]] |=(^ ~))\n" },
+    { "fold, slog in +mock",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mock [0 [11 [%slog 1 0 'in mock'] 0 0]] |=(^ ~))\n" },
+    { "fold, slog in +mule",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mule |.(~>(%slog.[0 'in mule'] !!)))\n" },
+    { "fold, slog in +mole",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "(mole |.(~>(%slog.[0 'in mole'] !!)))\n" },
+    { "fold, slog in +soft",
+      "|=  txt=@t\n"
+      "^-  *\n"
+      "((soft |=(a=* ~>(%slog.[0 'in soft'] ?>(?=(@ a) a)))) [1 2])\n" },
   };
 #undef FOLD_BAD
   u3_noun fol   = u3nq(9, 2, 0, 1);

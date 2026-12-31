@@ -1874,8 +1874,8 @@ _ev_call(u3_noun kor, u3_noun p, u3_noun arm)
 /* _ev_jet(): +jet, RETAIN; the product (%& of a value), or none: with
 **            *no_o set, the run fails (%& of the fuel left): the arm is
 **            a jet's, and the core is not known or its sample is not safe
-**            (+ev-safe); else there is no jet (%|), and the state is as
-**            it was but for the fuel.
+**            (+ev-safe), or the arm is +mink or +mock; else there is no
+**            jet (%|), and the state is as it was but for the fuel.
 */
 static u3_weak
 _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
@@ -1903,6 +1903,26 @@ _ev_jet(_ev_t* ev, u3_noun core, u3_noun arm, c3_o* no_o)
     u3_noun all = _ev_ju_tap(ev->bat, bat);
     u3_noun i;
 
+    //  +mink and +mock interpret nock given as data: the run fails
+    //
+    for ( i = all; u3_nul != i; i = u3t(i) ) {
+      u3_noun p = u3h(i);
+
+      if (  (c3y == u3du(p))
+         && (  (c3_s4('m','i','n','k') == u3h(p))
+            || (c3_s4('m','o','c','k') == u3h(p)) ) )
+      {
+        u3_noun key = u3nc(u3k(p), u3k(arm));
+        c3_o    has = u3qdi_has(ev->hot, key);
+
+        u3z(key);
+        if ( c3y == has ) {
+          EV_WHY(ev, EV_WHY_JET, u3h(p));
+          u3z(all);
+          goto stop;
+        }
+      }
+    }
     for ( i = all; u3_nul != i; i = u3t(i) ) {
       if ( c3y == _ev_pure(ev, u3h(i), arm) ) {
         paz = u3nc(u3k(u3h(i)), paz);
