@@ -1741,6 +1741,61 @@ _test_atom_fol(void)
   return ret_i;
 }
 
+/* _test_ent_seek(): an entry is taken for a subject that knows no more
+**   than the subject it was compiled for at the places where its
+**   function sought a formula and made an indirect call (the second
+**   condition of the library's +git): the others get the function the
+**   library gives them.
+**
+**   The gate calls the gate in a unit of its sample.  Slammed with ~ its
+**   function sought the battery of the gate under an atom and requires
+**   nothing there.  A sample with a gate is not that entry's: its entry
+**   requires the battery and calls it directly, and is not the entry of
+**   a sample with another gate.  ~ keeps the first entry.
+*/
+static c3_i
+_test_ent_seek(void)
+{
+  static const c3_c* sam_c[] = {
+    "~", "[~ |=(a=@ +(a))]", "[~ |=(a=@ (add a 2))]"
+  };
+  static const c3_c* nam_c[] = {
+    "entry by what was sought, ~",
+    "entry by what was sought, a gate",
+    "entry by what was sought, another gate"
+  };
+  u3_noun fol = u3nq(9, 2, 0, 1);
+  u3_noun gat[3];
+  c3_i    ret_i = 1;
+  c3_w    i_w, j_w;
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    gat[i_w] = _gate("|=(f=(unit $-(@ @)) ?~(f 40.043 (u.f 5)))",
+                     u3v_wish(sam_c[i_w]));
+  }
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    ret_i = _test(nam_c[i_w], u3k(gat[i_w]), u3k(fol), 1) && ret_i;
+
+    //  the samples slammed so far have entries, the others none
+    //
+    for ( j_w = 0; j_w < 3; j_w++ ) {
+      ret_i = _check(( j_w <= i_w )
+                     ? "entry by what was sought, kept"
+                     : "entry by what was sought, not another sample's",
+                     (( j_w <= i_w ) ? c3y : c3n)
+                     == u3nc_entered(gat[j_w], fol))
+           && ret_i;
+    }
+  }
+
+  for ( i_w = 0; i_w < 3; i_w++ ) {
+    u3z(gat[i_w]);
+  }
+  u3z(fol);
+  return ret_i;
+}
+
 /* _rows_u: the jet arms left without a row of u3u_Harm, by the head of
 **          the path of their core: compiled code runs their Hoon.  kel_w:
 **          in the trees of that kelvin and older ones only.
@@ -1996,7 +2051,11 @@ static void
 _links_ent_cb(u3_noun kev, void* ptr_v)
 {
   for ( u3_noun lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
-    _links_prog(ptr_v, u3t(u3t(u3h(lis))));
+    u3_noun pog = u3t(u3t(u3h(lis)));
+
+    //  [sock fol program], or [sock fol program sot] (_nc_ent_pog())
+    //
+    _links_prog(ptr_v, ( c3y == u3du(pog) ) ? u3h(pog) : pog);
   }
 }
 
@@ -2106,7 +2165,9 @@ static void
 _rings_ent_cb(u3_noun kev, void* ptr_v)
 {
   for ( u3_noun lis = u3t(kev); u3_nul != lis; lis = u3t(lis) ) {
-    _rings_prog(ptr_v, u3t(u3t(u3h(lis))));
+    u3_noun pog = u3t(u3t(u3h(lis)));
+
+    _rings_prog(ptr_v, ( c3y == u3du(pog) ) ? u3h(pog) : pog);
   }
 }
 
@@ -6444,6 +6505,10 @@ main(int argc, char* argv[])
   }
 
   if ( !_test_atom_fol() ) {
+    exit(1);
+  }
+
+  if ( !_test_ent_seek() ) {
     exit(1);
   }
 

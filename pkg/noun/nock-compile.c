@@ -6411,11 +6411,22 @@ u3nc_road(void)
   _nc_idin_d++;
 }
 
-/* An entry of ska.ent_p, [sock fol program]: what the program assumes of
-** the subject, the formula it was compiled for, and the program.
+/* An entry of ska.ent_p, [sock fol program] or [sock fol program sot]:
+** what the program assumes of the subject, the formula it was compiled
+** for, the program, and, if its function sought a formula anywhere in its
+** subject for an indirect call, what its own subject had at those places
+** (u3d_full()): a subject that knows more there is not this entry's
+** (u3d_fits_las() and the others).
 */
 #define _nc_ent_fol(i)  u3h(u3t(i))
-#define _nc_ent_pog(i)  _nc_to(u3t(u3t(i)))
+
+static inline u3nc_prog*
+_nc_ent_pog(u3_noun i)
+{
+  u3_noun pog = u3t(u3t(i));
+
+  return _nc_to(( c3y == u3du(pog) ) ? u3h(pog) : pog);
+}
 
 /* _nc_ent_is(): is fol the formula of the entry i?  The same noun, or an
 **               equal one.  RETAINS.
@@ -7235,7 +7246,7 @@ _nc_entry(u3_noun sub, u3_noun fol)
   _nc_stat(ent_d);
 
   if ( !pog_u ) {
-    u3_noun bell, old, lis, key;
+    u3_noun bell, old, lis, key, sot;
 
 #ifdef U3NC_STAT
     //  U3NC_ENT_LOG: each entry compiled, its formula and the depth of
@@ -7290,13 +7301,15 @@ _nc_entry(u3_noun sub, u3_noun fol)
     {
       c3_t arm_t = _nc_dec_in(_nc_dec_key(sub, fol), 0);
 
-      pog_u = _nc_compile(u3d_full(sub, fol, &bell), u3_none);
+      pog_u = _nc_compile(u3d_full(sub, fol, &bell, &sot), u3_none);
       _nc_dec_out(arm_t);
     }
 
     key = _nc_ent_key(bell);
     old = u3h_get(u3R->ska.ent_p, key);
-    lis = u3nc(u3nt(u3k(u3h(bell)), u3k(u3t(bell)), _nc_of(pog_u)),
+    lis = u3nc(u3nt(u3k(u3h(bell)), u3k(u3t(bell)),
+                    ( 0 == sot ) ? _nc_of(pog_u)
+                                 : u3nc(_nc_of(pog_u), sot)),
                ( u3_none == old ) ? u3_nul : old);
     u3h_put(u3h_need(&u3R->ska.ent_p, 0), key, lis);
     u3z(key);
@@ -8893,7 +8906,9 @@ _nc_take_ent_cb(u3_noun lis)
     u3x_trel(i, &sock, &fol, &pog);
     *t = u3i_defcons(&h, &nex);
     t  = nex;
-    *h = u3nt(u3a_take(sock), u3a_take(fol), _nc_take_dir_cb(pog));
+    *h = u3nt(u3a_take(sock), u3a_take(fol),
+              ( c3n == u3du(pog) ) ? _nc_take_dir_cb(pog)
+              : u3nc(_nc_take_dir_cb(u3h(pog)), u3a_take(u3t(pog))));
   }
 
   *t = u3_nul;

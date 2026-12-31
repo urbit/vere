@@ -48,10 +48,13 @@
 
     /* u3d_full(): compile [sub fol] as a unary function of its whole
     **             subject.  RETAINS sub and fol.  Produces the IR and,
-    **             in *bell, the [sock formula] identity of the function.
+    **             in *bell, the [sock formula] identity of the function;
+    **             in *sot, what sub has at the places where the function
+    **             sought a formula for an indirect call, for the entry
+    **             (u3d_fits_las()), or 0 if it sought none.
     */
       u3_noun
-      u3d_full(u3_noun sub, u3_noun fol, u3_noun* bell);
+      u3d_full(u3_noun sub, u3_noun fol, u3_noun* bell, u3_noun* sot);
 
     /* u3d_dire(): compile a bell [sock formula] as a function of the
     **             parts of its subject that it uses or, if mon_o, as a

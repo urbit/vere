@@ -250,9 +250,84 @@ _d_huge_new(u3_noun cape, u3_noun data, u3_noun sub, c3_w dep_w)
   }
 }
 
+/* _d_sot(): what a subject has at the places of a cape, for _d_sat():
+**   0 where the cape has no place; 1 at a place where sub has no noun (an
+**   atom is above it); [2 noun] at a place where it has one; [3 l r] above
+**   places.  0 if there is no place at all.  sub may be u3_none.
+**
+**   A cape is a noun with shared parts, and this walks it as a tree:
+**   *bud_w is how many cells of it are still walked.  Below that, a part
+**   of the cape counts as one place: the subject must have the noun
+**   that sub has there, or none where sub has none, which asks no less.
+**   RETAINS.
+*/
+static u3_noun
+_d_sot(u3_noun cape, u3_weak sub, c3_w* bud_w)
+{
+  if ( c3y == u3ud(cape) ) {
+    if ( c3n == _d_loob(cape) ) {
+      return 0;
+    }
+    return ( u3_none == sub ) ? 1 : u3nc(2, u3k(sub));
+  }
+  if ( 0 == *bud_w ) {
+    return ( u3_none == sub ) ? 1 : u3nc(2, u3k(sub));
+  }
+  (*bud_w)--;
+  {
+    c3_t    cel_t = (u3_none != sub) && (c3y == u3du(sub));
+    u3_noun l = _d_sot(u3h(cape), cel_t ? u3h(sub) : u3_none, bud_w);
+    u3_noun r = _d_sot(u3t(cape), cel_t ? u3t(sub) : u3_none, bud_w);
+
+    return ( (0 == l) && (0 == r) ) ? 0 : u3nt(3, l, r);
+  }
+}
+
+/* _d_sat(): does sub know no more than the subject of sot (_d_sot()) at
+**           its places?  It has no noun at a place, or the noun that the
+**           other has there.  RETAINS.
+*/
+static c3_o
+_d_sat(u3_noun sot, u3_noun sub)
+{
+  while ( c3y == u3du(sot) ) {
+    if ( 2 == u3h(sot) ) {
+      return u3r_sing(u3t(sot), sub);
+    }
+    if ( c3n == u3du(sub) ) {
+      return c3y;
+    }
+    if ( c3n == _d_sat(u3h(u3t(sot)), u3h(sub)) ) {
+      return c3n;
+    }
+    sot = u3t(u3t(sot));
+    sub = u3t(sub);
+  }
+  return __(0 == sot);
+}
+
+/* _d_seek(): the second condition of the library's +git, for an entry i,
+**   [sock fol program] or [sock fol program sot].  The function of the
+**   entry sought formulas at the places of sot (.seek of its datum) and
+**   made indirect calls of them; sot has what its own subject had there
+**   (u3d_full()).  A subject that knows more there, a cell where that one
+**   had an atom, or another noun, is not the entry's: the library may
+**   give it a function with a direct call.  RETAINS.
+*/
+static inline c3_o
+_d_seek(u3_noun i, u3_noun sub)
+{
+  u3_noun pog = u3t(u3t(i));
+
+  return ( c3n == u3du(pog) ) ? c3y : _d_sat(u3t(pog), sub);
+}
+
 c3_o
 u3d_fits_las(u3_noun i, u3_noun sub, u3_noun las)
 {
+  if ( c3n == _d_seek(i, sub) ) {
+    return c3n;
+  }
   if ( u3_none == las ) {
     return _d_huge_new(u3h(u3h(i)), u3t(u3h(i)), sub, 0);
   }
@@ -270,6 +345,9 @@ u3d_fits_con(u3_noun i, u3_noun sub)
   u3_noun tal  = u3t(sub);
   u3_noun cat, dat;
 
+  if ( c3n == _d_seek(i, sub) ) {
+    return c3n;
+  }
   if ( c3y == u3ud(cape) ) {
     return ( c3n == _d_loob(cape) ) ? c3y : u3r_sing(data, sub);
   }
@@ -306,7 +384,9 @@ u3d_match(u3_noun sub, u3_noun lis)
     //  not _d_huge(), which would walk a part that sub holds in many places
     //  once for each path to it
     //
-    if ( c3n == _d_huge_new(cape_i, data_i, sub, 0) ) {
+    if (  (c3n == _d_seek(i, sub))
+       || (c3n == _d_huge_new(cape_i, data_i, sub, 0)) )
+    {
       continue;
     }
 
@@ -773,15 +853,61 @@ u3d_cold(void)
   _d_fast(c3y, lis);
 }
 
+/* _d_seek_axe: where the state of the core, as its +peek gives it at
+**   /state, has .seek of +long-ska: (map bell cape), for a compiled
+**   function the places of its subject where it sought a formula and
+**   called it indirectly.  [%0 long-ska jets-hot cache], and .seek the
+**   last of the seven parts of long-ska: of the library of the pill in
+**   pkg/vere/steel, to follow it.  _test_ent_seek() fails if it is not
+**   there.
+*/
+#define _d_seek_axe  447
+
+/* _d_sought(): .seek of the function of a bell, from the state of the
+**              installed core; c3n, no place, if the state has none for
+**              it.  RETAINS.
+*/
+static u3_noun
+_d_sought(u3_noun bell)
+{
+  u3_weak sat = _d_state(u3R->ska.cor);
+  u3_noun pro = c3n;
+
+  if ( u3_none != sat ) {
+    u3_weak map = u3r_at(_d_seek_axe, sat);
+
+    if ( u3_none != map ) {
+      u3_noun got = u3qdb_get(map, bell);
+
+      if ( u3_nul != got ) {
+        pro = u3k(u3t(got));
+      }
+      u3z(got);
+    }
+    u3z(sat);
+  }
+  return pro;
+}
+
 /* u3d_full(): compile [sub fol] as a unary function of its whole
 **             subject.  RETAINS sub and fol.  Produces the IR and,
-**             in *bell, the [sock formula] identity of the function.
+**             in *bell, the [sock formula] identity of the function;
+**             in *sot, what sub has at the places where the function
+**             sought a formula for an indirect call (_d_sot() of its
+**             .seek), or 0 if it sought none.
 */
 u3_noun
-u3d_full(u3_noun sub, u3_noun fol, u3_noun* bell)
+u3d_full(u3_noun sub, u3_noun fol, u3_noun* bell, u3_noun* sot)
 {
+  u3_noun ir, seek;
+  c3_w    bud_w = 256;
+
   _d_flush();
-  return _d_ir(_d_poke(u3nt(c3__full, u3k(sub), u3k(fol))), bell);
+  ir   = _d_ir(_d_poke(u3nt(c3__full, u3k(sub), u3k(fol))), bell);
+  seek = _d_sought(*bell);
+  *sot = _d_sot(seek, sub, &bud_w);
+  u3z(seek);
+  return ir;
 }
 
 /* u3d_dire(): compile a bell [sock formula] as a function of the
