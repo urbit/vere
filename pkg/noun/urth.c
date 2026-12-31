@@ -238,6 +238,10 @@ static ur_nref
 _cu_all_from_loom(ur_root_t* rot_u, ur_nvec_t* cod_u)
 {
   ur_nref   ken = _cu_from_loom(rot_u, u3A->roc);
+  if ( U3_WILD_ONLY ) {
+    *cod_u = (ur_nvec_t){0};
+    return ken;
+  }
   c3_w    cod_w = u3h_wyt(u3R->jed.cod_p);
   _cu_vec dat_u = { .vec_u = cod_u, .rot_u = rot_u };
 
@@ -564,7 +568,7 @@ u3u_melt(void)
   u3R->cax.for_p = u3h_new_cache(u3C.per_w);
 
   u3h_free(u3R->jed.cod_p);
-  u3R->jed.cod_p = u3h_new();
+  u3R->jed.cod_p = U3_WILD_ONLY ? 0 : u3h_new();
 
   {
     u3p(u3h_root) set_p = u3h_new(); // temp hashtable

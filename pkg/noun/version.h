@@ -18,7 +18,13 @@ typedef c3_h       u3n_version;
 
 #define U3N_VER1   (u3n_version)0  // zero-indexedfor backcompat
 #define U3N_VER2   (u3n_version)1
-#define U3N_VERLAT U3N_VER2
+#define U3N_VER3   (u3n_version)2  // compile constant %wild scopes
+#define U3N_VER4   (u3n_version)3  // no %fast registration sites
+#if U3_WILD_ONLY
+# define U3N_VERLAT U3N_VER4
+#else
+# define U3N_VERLAT U3N_VER3
+#endif
 
 /*  snapshot patch format
  */

@@ -87,8 +87,10 @@ u3_migrate_d(c3_d eve_d)
   u3A->eve_d = u3A_h->eve_d;
   u3A->roc   = _copy_32_noun(&cop_u, u3A_h->roc);
 
-  cop_u.ham_p = u3R->jed.cod_p;
-  u3h_walk_with_h(u3R_h->jed.cod_p, _copy_32_hamt, &cop_u);
+  if ( !U3_WILD_ONLY ) {
+    cop_u.ham_p = u3R->jed.cod_p;
+    u3h_walk_with_h(u3R_h->jed.cod_p, _copy_32_hamt, &cop_u);
+  }
   cop_u.ham_p = u3R->cax.per_p;
   u3h_walk_with_h(u3R_h->cax.per_p, _copy_32_hamt, &cop_u);
   //  NB: for_p was introduced after v5; a snapshot that predates it holds 0
@@ -186,8 +188,10 @@ u3_migrate_h(c3_d eve_d)
   u3A->eve_d = u3A_d->eve_d;
   u3A->roc   = _copy_64_noun(&cop_u, u3A_d->roc);
 
-  cop_u.ham_p = u3R->jed.cod_p;
-  u3h_walk_with_d(u3R_d->jed.cod_p, _copy_64_hamt, &cop_u);
+  if ( !U3_WILD_ONLY ) {
+    cop_u.ham_p = u3R->jed.cod_p;
+    u3h_walk_with_d(u3R_d->jed.cod_p, _copy_64_hamt, &cop_u);
+  }
   cop_u.ham_p = u3R->cax.per_p;
   u3h_walk_with_d(u3R_d->cax.per_p, _copy_64_hamt, &cop_u);
   if ( u3R_d->cax.for_p ) {

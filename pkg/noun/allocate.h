@@ -290,7 +290,8 @@ STATIC_ASSERT( u3a_vits <= u3a_min_log,
   U3_W(S) san_p;                                /*  next word of the sand zone (inner roads)  */ \
   U3_W(S) bas_p;                                /*  rut before the sand zone (inner roads)    */ \
   U3_W(S) big_w;                                /*  words counted beside sand (inner roads)   */ \
-  U3_W(S) fut_w[22];                            /*  futureproof buffer                        */ \
+  U3_N(S) wil;                                  /*  active %wild scope, 0 outside             */ \
+  U3_W(S) fut_w[21];                            /*  futureproof buffer                        */ \
                                                                                                  \
   U3_PASTE(u3a_road_esc, S) esc;                /*  escape buffer                             */ \
                                                                                                  \

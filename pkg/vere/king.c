@@ -1009,6 +1009,11 @@ _king_loop_init()
 u3_noun
 u3_king_ivory(c3_c* pax_c)
 {
+  if ( U3_WILD_ONLY && !pax_c ) {
+    u3l_log("lite: wild-only requires -J with a scoped ivory pill");
+    exit(1);
+  }
+
   u3_cue_xeno* sil_u = u3s_cue_xeno_init_with(ur_fib27, ur_fib28);
   u3_weak        pil;
 

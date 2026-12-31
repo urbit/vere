@@ -1590,7 +1590,7 @@ _cw_eval(c3_i argc, c3_c* argv[])
   else {
     c3_c*   evl_c = _cw_eval_get_string(stdin, 10);
     //  +wish for an eval gate (virtualized twice for pretty-printing)
-    u3_noun gat = u3v_wish("|=(a=@t (sell (slap !>(+>.$) (rain /eval a))))");
+    u3_noun gat = u3v_wish_gate("|=(a=@t (sell (slap !>(+>.$) (rain /eval a))))");
     u3_noun res;
     {
       u3_noun sam = u3i_string(evl_c);

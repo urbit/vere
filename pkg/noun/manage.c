@@ -365,6 +365,7 @@ _cm_signal_reset(void)
   u3R = &u3H->rod_u;
   u3R->cap_p = u3R->mat_p;
   u3R->ear_p = 0;
+  u3R->wil = u3_nul;
   u3R->kid_p = 0;
   u3m_Hold_w = 0;
   u3m_Held_m = 0;
@@ -733,7 +734,7 @@ _pave_parts(void)
   u3R->cax.per_p = u3h_new_cache(u3C.per_w);  //  persistent
   u3R->cax.for_p = u3h_new_cache(u3C.per_w);  //  ford
   u3R->jed.war_p = u3h_new();
-  u3R->jed.cod_p = u3h_new();
+  u3R->jed.cod_p = U3_WILD_ONLY ? 0 : u3h_new();
   u3R->jed.han_p = u3h_new();
   u3R->jed.bas_p = u3h_new();
   if ( c3_unlikely(0 != u3m_Pave_f) ) u3m_Pave_f();
@@ -1489,6 +1490,9 @@ u3m_leap(c3_w pad_w)
   */
   {
     u3_assert(0 == u3R->kid_p);
+    //  Borrow the active scope from the parent. Returning or bailing
+    //  discards this road's binding, even if hint cleanup never ran.
+    rod_u->wil = u3R->wil;
     rod_u->par_p = u3of(u3_road, u3R);
     u3R->kid_p = u3of(u3_road, rod_u);
   }
@@ -2665,7 +2669,7 @@ u3m_soft_with(c3_w    mil_w,
     //  render the trace in an inner road: +mook is assumed correct
     //
     else {
-      u3_noun mok = u3m_soft_slam(u3v_wish("mook"), u3nc(2, u3k(tax)));
+      u3_noun mok = u3m_soft_slam(u3v_wish_gate("mook"), u3nc(2, u3k(tax)));
       pro = u3nc(u3k(cod), u3k(u3t(mok)));
       u3z(mok);
     }

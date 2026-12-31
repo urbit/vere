@@ -7,6 +7,10 @@
 #include "c3/c3.h"
 #include "types.h"
 
+#ifndef U3_WILD_ONLY
+# define U3_WILD_ONLY 0
+#endif
+
   /** Noun semantics.
   **/
 #if 0
@@ -33,9 +37,10 @@
                 ==
 +=  bash        @  :: battery hash (sha-256 based)
 ::
-+=  hot         (map bash hot-info)
++=  scope       [clue=* index=(map battery=^ (list [mask=* payload=* loc=location]))]
++=  hot         (map ?(@ path location) ?(hot-info location activation))
 +=  cold        (map battery=^ (pair bash registry))
-+=  warm        (map location activation)
++=  warm        (map ?(location [%wild slot=@]) ?(activation scope))
 #endif
 
   /** Data structures.
@@ -84,6 +89,9 @@
         c3_l          len_l;            //  dynamic array length
         c3_l          all_l;            //  allocated length
         u3j_core*     ray_u;            //  dynamic array by axis
+        c3_d          wil_d;            //  %wild scope entries
+        c3_d          bld_d;            //  %wild index builds and generation
+        c3_d          mis_d;            //  %wild site resolutions
       } u3j_dash;
 
     /* u3j_fist: a single step in a fine check.
@@ -116,7 +124,7 @@
         u3p(struct _u3n_prog) pog_p;  //  program for formula
         u3_noun       axe;            //  axis
         u3_weak       bat;            //  battery (for verification)
-        u3_weak       bas;            //  hash of battery (for hot find)
+        u3_weak       bas;            //  battery hash (atom) or %wild cache (cell)
         u3_weak       loc;            //  location (for reaming)
         c3_o          jet_o;          //  have jet driver?
         c3_o          fon_o;          //  site owns fink?
@@ -197,6 +205,11 @@
         u3_noun
         u3j_kink(u3_noun cor,
                    u3_noun axe);
+
+      /* u3j_wild(): get the scope for a constant %wild clue. RETAIN.
+      */
+        u3_noun
+        u3j_wild(u3_noun clu);
 
       /* u3j_mine(): register core for jets.
       */

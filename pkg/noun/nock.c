@@ -1070,11 +1070,21 @@ _n_bint(u3_noun* ops, u3_noun hif, u3_noun nef, c3_o los_o, c3_o tel_o)
     u3_noun zep, hod;
     u3x_cell(hif, &zep, &hod);
 
+    //  In a wild-only runtime, evaluate and discard %fast clues like
+    //  any unknown dynamic hint. No registration sites in bytecode.
+    //
+    if ( U3_WILD_ONLY && (c3__fast == zep) ) zep = u3_nul;
     switch ( zep ) {
       default: {
         //  compile whitelisted dynamic hints to dispatch protocol;
         //  compute and drop all others;
         //
+        //  Only literal %wild clues introduce a scope. Evaluate other
+        //  clue formulas normally, including any effects or crashes.
+        //
+        if ( (c3__wild == zep) && (c3n == u3r_p(hod, 1, NULL)) ) {
+          zep = u3_nul;
+        }
         switch ( zep ) {
           default: {
             tot_w += _n_comp(ops, hod, c3n, c3n);
@@ -1088,6 +1098,7 @@ _n_bint(u3_noun* ops, u3_noun hif, u3_noun nef, c3_o los_o, c3_o tel_o)
           case c3__spin:
           case c3__loop:
           case c3__jinx:
+          case c3__wild:
           case c3__bout: {
             u3_noun fen = u3_nul;
             c3_w  nef_w = _n_comp(&fen, nef, los_o, c3n);
@@ -2083,6 +2094,13 @@ _n_hint_fore(u3_cell hin, u3_noun bus, u3_noun* clu)
   u3x_cell(hin, &tag, &fol);
 
   switch ( tag ) {
+    case c3__wild: {
+      u3_noun wil = u3j_wild(*clu);
+      u3z(*clu);
+      *clu = u3nc(c3__wild, u3R->wil);
+      u3R->wil = wil;
+    } break;
+
     case c3__jinx: {
       if ( c3n == u3ud(*clu) || u3_nul == *clu ) {
         u3z(*clu);
@@ -2180,6 +2198,10 @@ _n_hint_hind(u3_noun tok, u3_noun pro)
   }
   else if ( c3__spin == tok ) {
     u3t_sstack_pop();
+  }
+  else if ( c3y == u3r_p(tok, c3__wild, &q_tok) ) {
+    u3z(u3R->wil);
+    u3R->wil = u3k(q_tok);
   }
   else if ( (c3y == u3r_cell(tok, &p_tok, &q_tok)) && (c3__loop == p_tok) ) {
     u3h_del(u3R->lop_p, q_tok);
