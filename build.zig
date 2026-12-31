@@ -165,6 +165,7 @@ const BuildCfg = struct {
     ubsan: bool = false,
     asan: bool = false,
     vere64: bool = false,
+    wild_only: bool = false,
     tracy_enable: bool = false,
     tracy_callstack: bool = false,
     tracy_no_exit: bool = false,
@@ -307,6 +308,7 @@ pub fn build(b: *std.Build) !void {
         .asan = asan,
         .ubsan = ubsan,
         .vere64 = vere64,
+        .wild_only = b.option(bool, "wild-only", "Use only scoped %wild jets (requires new pills)") orelse false,
         .tracy_enable = tracy_enable,
         .tracy_callstack = tracy_callstack,
         .tracy_no_exit = tracy_no_exit,
@@ -438,6 +440,9 @@ fn buildBinary(
 
     if (cfg.snapshot_validation)
         try urbit_flags.appendSlice(&.{"-DU3_SNAPSHOT_VALIDATION"});
+
+    if (cfg.wild_only)
+        try urbit_flags.appendSlice(&.{"-DU3_WILD_ONLY=1"});
 
     if (cfg.vere64)
         try urbit_flags.appendSlice(&.{"-DVERE64"});
@@ -823,6 +828,11 @@ fn buildBinary(
             .{
                 .name = "jets-test",
                 .file = "pkg/noun/jets_tests.c",
+                .deps = noun_test_deps,
+            },
+            .{
+                .name = "wild-test",
+                .file = "pkg/noun/wild_tests.c",
                 .deps = noun_test_deps,
             },
             .{

@@ -80,6 +80,11 @@
       u3_noun
       u3v_wish_w(const u3_noun txt);
 
+    /* u3v_wish_gate(): get a gate to slam outside +wish.
+    */
+      u3_noun
+      u3v_wish_gate(const c3_c* txt_c);
+
     /* u3v_do(): use a kernel function.
     */
       u3_noun

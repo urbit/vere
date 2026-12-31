@@ -200,12 +200,38 @@ u3v_wish(const c3_c* str_c)
   return exp;
 }
 
+/* u3v_wish_gate(): keep a later slam inside the kernel's +wish scope.
+**  Leave the value cached by +wish untouched. The adapter copies only
+**  the leading literal hint, and transfers its sample to the real gate.
+*/
+u3_noun
+u3v_wish_gate(const c3_c* txt_c)
+{
+  u3_noun gat = u3v_wish(txt_c);
+  if ( !U3_WILD_ONLY ) return gat;
+
+  u3_noun wis = u3n_nock_on(u3k(u3A->roc), u3k(u3x_at(_CVX_WISH, u3A->roc)));
+  u3_noun fol = u3h(wis), tag, op;
+  while ( c3y == u3r_pq(fol, 11, &tag, &fol) ) {
+    if ( (c3y == u3r_pq(tag, c3__wild, &op, NULL)) && (1 == op) ) {
+      //  [11 tag 9 2 10 [6 0 6] 0 7]
+      //
+      u3_noun sam = u3nt(10, u3nt(6, 0, 6), u3nc(0, 7));
+      u3_noun bat = u3nt(11, u3k(tag), u3nt(9, 2, sam));
+      u3z(wis);
+      return u3nt(bat, 0, gat);
+    }
+  }
+  u3z(wis);
+  return gat;
+}
+
 /* u3v_do(): use a kernel gate.
 */
 u3_noun
 u3v_do(const c3_c* txt_c, u3_noun sam)
 {
-  u3_noun gat = u3v_wish(txt_c);
+  u3_noun gat = u3v_wish_gate(txt_c);
   u3_noun pro;
 
 #if 0

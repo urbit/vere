@@ -1050,6 +1050,15 @@ static u3j_core _135_pen_d[] =
     {}
   };
 
+//  +vi supplies these hooks via %fast in legacy kernels. A %wild
+//  registration carries a path and socket, so declare the axes here.
+//
+static u3j_hood _135_qua__vi_ho[] = {
+  { "mure", 4 },
+  { "mute", 23 },
+  {},
+};
+
 static u3j_core _135_qua__vi_d[] =
   {
     { "mole", 7, _135_qua_mole_a, 0, no_hashes },
@@ -1084,7 +1093,7 @@ static u3j_core _135_qua_d[] =
     { "sfix", 7, _135_qua_sfix_a, 0, no_hashes },
 
     { "mink", 7, _135_qua_mink_a, 0, no_hashes },
-    { "vi", 7, 0, _135_qua__vi_d, no_hashes    },
+    { "vi", 7, 0, _135_qua__vi_d, no_hashes, _135_qua__vi_ho },
 
     { "scot", 7, _135_qua_scot_a, 0, no_hashes },
     { "scow", 7, _135_qua_scow_a, 0, no_hashes },

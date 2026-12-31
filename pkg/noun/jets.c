@@ -309,7 +309,8 @@ _cj_warm_hump(c3_l jax_l, u3_noun huc)
 /* _cj_install(): install dashboard entries.
 */
 static c3_w
-_cj_install(u3j_core* ray_u, c3_w jax_l, u3_noun pel, u3_noun lab, u3j_core* dev_u)
+_cj_install(u3j_core* ray_u, c3_w jax_l, u3_noun pel, u3_noun lab,
+            u3_noun pax, u3j_core* dev_u)
 {
   c3_w i_w;
   u3_assert(u3R == &(u3H->rod_u));
@@ -323,27 +324,45 @@ _cj_install(u3j_core* ray_u, c3_w jax_l, u3_noun pel, u3_noun lab, u3j_core* dev
       kid_u->jax_l   = jax_l;
       ray_u[jax_l] = *kid_u;
 
-      if ( kid_u->bas_u ) {
+      //  Hot keys are disjoint: atom hashes, paths with atom heads,
+      //  and locations with cell heads. Hoon spells k135 as %k.135.
+      //
+      u3_noun nam = u3h(bal);
+      if ( (u3_nul == pax) && ('k' == kid_u->cos_c[0]) ) {
+        c3_c buf_c[32];
+        snprintf(buf_c, sizeof(buf_c), "k.%s", kid_u->cos_c + 1);
+        nam = u3i_string(buf_c);
+      }
+      else nam = u3k(nam);
+      u3_noun pat = u3m_sole_home(u3nc(nam, u3k(pax)));
+      u3_noun hap = _cj_warm_hump(jax_l, u3t(u3t(loc)));
+      u3_noun act = u3nq(jax_l, hap, u3k(pat), u3_nul);
+      loc = u3m_sole_home(loc);
+      u3h_put(u3R->jed.hot_p, pat, u3k(loc));
+      act = u3m_sole_home(act);
+      hap = u3h(u3t(act));
+      u3h_put(u3R->jed.hot_p, loc, act);
+
+      if ( !U3_WILD_ONLY && kid_u->bas_u ) {
         c3_w j_w;
         for ( j_w = 0; 0 != kid_u->bas_u[j_w]; j_w++ ) {
           u3_noun key = u3m_sole_home(_cj_hash(kid_u->bas_u[j_w])),
                   hot = u3h_git(u3R->jed.hot_p, key),
                   old = ( u3_none == hot ) ? u3_none : u3k(u3h(hot)),
                   reg = _cj_gust(old, kid_u->axe_l, u3k(pel), u3k(loc)),
-                  huc = u3t(u3t(loc)),
-                  hap = _cj_warm_hump(jax_l, huc),
-                  toh = u3nq(reg, jax_l, hap, u3k(bal));
+                  toh = u3nq(reg, jax_l, u3k(hap), u3k(bal));
 
           u3h_put(u3R->jed.hot_p, key, u3m_sole_home(toh));
           u3z(key);
         }
       }
 
-      jax_l = _cj_install(ray_u, ++jax_l, loc, bal, kid_u->dev_u);
+      jax_l = _cj_install(ray_u, ++jax_l, loc, bal, pat, kid_u->dev_u);
     }
   }
   u3z(pel);
   u3z(lab);
+  u3z(pax);
   return jax_l;
 }
 
@@ -483,16 +502,15 @@ _cj_find_cold(u3_noun bat)
   }
 }
 
-/* _cj_find_warm(): search warm state for `loc`s activation.
- *                  RETAIN.
- */
+/* _cj_warm_get(): search this road and its ancestors. RETAIN.
+*/
 static u3_weak
-_cj_find_warm(u3_noun loc)
+_cj_warm_get(u3_noun key)
 {
   u3a_road* rod_u = u3R;
 
   while ( 1 ) {
-    u3_weak ank = u3h_get(rod_u->jed.war_p, loc);
+    u3_weak ank = u3h_get(rod_u->jed.war_p, key);
 
     if ( u3_none != ank ) {
       return ank;
@@ -503,6 +521,138 @@ _cj_find_warm(u3_noun loc)
     }
     else return u3_none;
   }
+}
+
+/* _cj_find_warm(): %wild locations belong to the installed dashboard.
+** Cold-derived activations, even for the same location, are out of scope.
+*/
+static u3_weak
+_cj_find_warm(u3_noun loc)
+{
+  return (u3_nul == u3R->wil) ? _cj_warm_get(loc)
+                              : u3h_get(u3H->rod_u.jed.hot_p, loc);
+}
+
+/* _cj_sock(): match a masked noun on the road stack. When checking a
+** battery at index construction, require every leaf to be known. This
+** also accepts unnormalized masks like [& &]. RETAIN.
+*/
+static c3_o
+_cj_sock(u3_noun cap, u3_noun dat, u3_noun val, c3_o fix_o)
+{
+  typedef struct { u3_noun cap, dat, val; } frame;
+  u3a_pile pil_u;
+  u3a_pile_prep(&pil_u, sizeof(frame), __alignof__(frame));
+
+  for (;;) {
+    if ( c3y == u3du(cap) ) {
+      if ( (c3n == u3du(dat)) || (c3n == u3du(val)) ) break;
+      frame* nex_u = u3a_push(&pil_u);
+      *nex_u = (frame){u3t(cap), u3t(dat), u3t(val)};
+      cap = u3h(cap);
+      dat = u3h(dat);
+      val = u3h(val);
+      continue;
+    }
+    if ( c3y == cap ) {
+      if ( c3n == u3r_sing(dat, val) ) break;
+    }
+    else if ( (c3n != cap) || (c3y == fix_o) ) break;
+    if ( c3y == u3a_pile_done(&pil_u) ) return c3y;
+    frame* nex_u = u3a_peek(&pil_u);
+    cap = nex_u->cap;
+    dat = nex_u->dat;
+    val = nex_u->val;
+    u3a_drop(&pil_u);
+  }
+  u3R->cap_p = pil_u.beg_p;
+  return c3n;
+}
+
+/* _cj_wild_index(): battery -> list of [payload-mask payload location].
+** Resolve known labels once. The battery itself must be fixed, as it is
+** in +collect:wild. A wildcard must never authorize arbitrary code.
+*/
+static u3_noun
+_cj_wild_index(u3_noun clu)
+{
+  u3_noun rev = u3_nul, tab = u3_nul;
+  while ( c3y == u3du(clu) ) {
+    rev = u3nc(u3k(u3h(clu)), rev);
+    clu = u3t(clu);
+  }
+  if ( u3_nul != clu ) {
+    u3z(rev);
+    return u3_nul;
+  }
+
+  //  Prepend in reverse so overlapping sockets retain clue order.
+  //
+  for ( u3_noun i = rev; u3_nul != i; i = u3t(i) ) {
+    u3_noun pax, cap, dat, bat, pay;
+    if ( (c3n == u3r_trel(u3h(i), &pax, &cap, &dat)) ||
+         (c3n == u3r_cell(dat, &bat, &pay)) ||
+         (c3n == u3du(pax)) || (c3n == u3ud(u3h(pax))) ) continue;
+
+    if ( c3y == u3du(cap) ) {
+      if ( c3n == _cj_sock(u3h(cap), bat, bat, c3y) ) continue;
+      cap = u3t(cap);
+    }
+    else if ( c3y != cap ) continue;
+
+    u3_weak loc = u3h_get(u3H->rod_u.jed.hot_p, pax);
+    if ( u3_none == loc ) continue;
+    u3_weak old = u3kdb_get(u3k(tab), u3k(bat));
+    u3_noun ent = u3nt(u3k(cap), u3k(pay), loc);
+    tab = u3kdb_put(tab, u3k(bat), u3nc(ent, u3_none == old ? u3_nul : old));
+  }
+  u3z(rev);
+  return tab;
+}
+
+/* u3j_wild(): a disposable, direct-mapped cache in warm state. Location
+** keys have cell heads. A mug only selects a slot, never proves identity.
+** Keep [generation clue index] alive across nested slot replacements.
+** A new generation invalidates sites without pinning the entire index.
+** Site entries are cleared on restore before numbers can be reused.
+*/
+u3_noun
+u3j_wild(u3_noun clu)
+{
+  u3D.wil_d++;
+  u3_noun key = u3nc(c3__wild, u3r_mug(clu) % 64);
+  u3_weak wil = _cj_warm_get(key);
+  if ( (u3_none == wil) || (c3n == u3r_sing(clu, u3h(u3t(wil)))) ) {
+    u3_assert(UINT64_MAX != u3D.bld_d);
+    u3D.bld_d++;
+    u3z(wil);
+    wil = u3m_sole_home(u3nt(u3i_chub(u3D.bld_d), u3k(clu),
+                              _cj_wild_index(clu)));
+    key = u3m_sole_home(key);
+    u3h_put(u3h_need(&u3R->jed.war_p, 0), key, u3k(wil));
+  }
+  u3z(key);
+  return wil;
+}
+
+/* _cj_wild_spot(): the map lookup checks the entire battery. RETAIN.
+*/
+static u3_weak
+_cj_wild_spot(u3_noun cor)
+{
+  u3_weak lis = u3kdb_get(u3k(u3t(u3t(u3R->wil))), u3k(u3h(cor)));
+  if ( u3_none == lis ) return u3_none;
+  u3_weak loc = u3_none;
+  for ( u3_noun i = lis; u3_nul != i; i = u3t(i) ) {
+    u3_noun cap, pay, can;
+    u3x_trel(u3h(i), &cap, &pay, &can);
+    if ( c3y == _cj_sock(cap, pay, u3t(cor), c3n) ) {
+      loc = u3k(can);
+      break;
+    }
+  }
+  u3z(lis);
+  return loc;
 }
 
 static u3_weak _cj_spot(u3_noun cor, u3_weak* bas);
@@ -621,6 +771,9 @@ static u3_weak
 _cj_spot(u3_noun cor, u3_weak* bas)
 {
   if ( c3y == u3ud(cor) ) return u3_none;
+
+  if ( u3_nul != u3R->wil ) return _cj_wild_spot(cor);
+  if ( U3_WILD_ONLY ) return u3_none;
 
   u3_weak bak = u3_none,
           bar = u3_none,
@@ -836,7 +989,7 @@ u3j_boot(c3_o nuu_o)
 
   return _cj_install(u3D.ray_u, 1,
                      (c3_l) (long long) u3D.dev_u[0].par_u,
-                     u3_nul,
+                     u3_nul, u3_nul,
                      u3D.dev_u);
 }
 
@@ -1021,7 +1174,7 @@ _cj_hook_in(u3_noun     cor,
     else {
       u3_noun sat = u3t(pat);
       if ( c3y == u3h(sat) ) {
-        u3l_log("_cj_hook_in failure: c3y == u3h(sat)");
+        u3l_log("_cj_hook_in failure: missing %s", tam_c);
         return u3m_bail(c3__fail);
       }
       else {
@@ -1429,6 +1582,25 @@ u3j_rite_take(u3j_rite* dst_u, u3j_rite* src_u)
   }
 }
 
+//  A site uses bas for either a legacy battery hash (always an atom)
+//  or a scoped resolution. Both use the same mark and lose paths.
+//
+static inline c3_t
+_cj_scoped(u3_weak bas)
+{
+  return (u3_none != bas) && (c3y == u3du(bas));
+}
+
+static inline void
+_cj_unbind(u3j_site* sit_u)
+{
+  if ( _cj_scoped(sit_u->bas) ) {
+    u3_noun old = sit_u->bas;
+    sit_u->bas = u3_none;
+    u3z(old);
+  }
+}
+
 /* u3j_site_take(): copy junior site references. [dst_u] is uninitialized
 */
 void
@@ -1436,7 +1608,7 @@ u3j_site_take(u3j_site* dst_u, u3j_site* src_u)
 {
   dst_u->axe   = u3a_take(src_u->axe);
   dst_u->bat   = u3_none;
-  dst_u->bas   = u3_none;
+  dst_u->bas   = _cj_scoped(src_u->bas) ? u3a_take(src_u->bas) : u3_none;
   dst_u->pog_p = 0;
 
   if ( u3_none == src_u->loc ) {
@@ -1541,6 +1713,12 @@ u3j_site_reap(u3j_site* dst_u, u3j_site* src_u)
     dst_u->axe = axe;
   }
 
+  if ( (dst_u->bas != src_u->bas) && _cj_scoped(src_u->bas) ) {
+    u3_noun bas = u3a_take(src_u->bas);
+    if ( u3_none != dst_u->bas ) u3a_lose_later(dst_u->bas);
+    dst_u->bas = bas;
+  }
+
   if ( u3_none == src_u->loc ) {
     return;
   }
@@ -1588,6 +1766,8 @@ u3j_site_reap(u3j_site* dst_u, u3j_site* src_u)
 void
 u3j_site_ream(u3j_site* sit_u)
 {
+  _cj_unbind(sit_u);
+  if ( U3_WILD_ONLY ) return;
   if ( u3_none != sit_u->loc ) {
     u3z(sit_u->lab);
     sit_u->jet_o = _cj_nail(sit_u->loc, sit_u->axe,
@@ -1760,13 +1940,88 @@ _cj_site_kick(u3_noun cor, u3j_site* sit_u)
   return pro;
 }
 
+/* _cj_wild_bind(): resolve one battery at this site's fixed axis.
+** Cache [generation battery target]. A null target means no jet at
+** this axis for any payload. A positive target retains just the socket
+** and dashboard offsets. Multiple candidates use ordered lookup.
+*/
+static u3_weak
+_cj_wild_bind(u3j_site* sit_u, u3_noun bat)
+{
+  u3D.mis_d++;
+  u3_noun wil = u3R->wil;
+  u3_weak lis = u3kdb_get(u3k(u3t(u3t(wil))), u3k(bat));
+  u3_noun tar = u3_nul;
+  if ( u3_none != lis ) {
+    if ( u3_nul != u3t(lis) ) {
+      u3z(lis);
+      return u3_none;
+    }
+    u3_noun cap, pay, loc;
+    u3x_trel(u3h(lis), &cap, &pay, &loc);
+    u3_noun act = u3h_git(u3H->rod_u.jed.hot_p, loc);
+    u3_noun jax = u3h(act), hap = u3h(u3t(act));
+    u3_weak inx = u3kdb_get(u3k(hap), u3k(sit_u->axe));
+    if ( u3_none != inx ) {
+      tar = u3nq(u3k(cap), u3k(pay), jax, inx);
+    }
+    u3z(lis);
+  }
+  u3_weak old = sit_u->bas;
+  sit_u->bas = u3nt(u3k(u3h(wil)), u3k(bat), tar);
+  u3z(old);
+  return tar;
+}
+
+/* _cj_wild_kick(): shared by Nock 9 and prepared gates. On a punt the
+** caller still owns the core and uses its normal bytecode fallback.
+*/
+static inline u3_weak
+_cj_wild_kick(u3_noun cor, u3j_site* sit_u)
+{
+  if ( (u3_nul == u3R->wil) || (c3n == u3du(cor)) ) return u3_none;
+  if ( u3C.wag_h & (u3o_debug_cpu | u3o_trace) ) {
+    return u3j_kick(cor, sit_u->axe);
+  }
+
+  u3_noun bas = sit_u->bas, bat = u3h(cor), tar;
+  if ( _cj_scoped(bas) && (u3h(bas) == u3h(u3R->wil))
+       && (c3y == u3r_sing(u3h(u3t(bas)), bat)) ) {
+    tar = u3t(u3t(bas));
+  }
+  else {
+    tar = _cj_wild_bind(sit_u, bat);
+    if ( u3_none == tar ) return u3j_kick(cor, sit_u->axe);
+  }
+  if ( u3_nul == tar ) return u3_none;
+
+  u3_noun cap = u3h(tar), pay = u3h(u3t(tar)), val = u3t(cor);
+  if ( c3n == _cj_sock(cap, pay, val, c3n) ) return u3_none;
+
+  u3_noun arm = u3t(u3t(tar));
+  u3j_core* cop_u = &u3D.ray_u[u3h(arm)];
+  return _cj_kick_z(cor, cop_u, &cop_u->arm_u[u3t(arm)], sit_u->axe);
+}
+
 /* u3j_site_kick(): kick a core with a u3j_site cache.
  */
 u3_weak
 u3j_site_kick(u3_noun cor, u3j_site* sit_u)
 {
+  //  Share bytecode across scopes, never the site's legacy jet/fink.
+  //
+  if ( U3_WILD_ONLY || (u3_nul != u3R->wil) ) {
+    u3_weak pro = _cj_wild_kick(cor, sit_u);
+    if ( u3_none == pro ) {
+      u3t_on(glu_o);
+      _cj_site_lock(u3_none, cor, sit_u);
+      u3t_off(glu_o);
+    }
+    return pro;
+  }
   u3_weak pro;
   u3t_on(glu_o);
+  _cj_unbind(sit_u);
   pro = _cj_site_kick(cor, sit_u);
   u3t_off(glu_o);
   return pro;
@@ -1779,6 +2034,8 @@ u3j_cook(const c3_c* key_c,
          u3_noun     cor,
          const c3_c* tam_c)
 {
+  if ( U3_WILD_ONLY || (u3_nul != u3R->wil) ) return u3j_hook(cor, tam_c);
+
   u3_noun pro, key, tam, inn;
   u3j_hank* han_u;
 
@@ -1832,7 +2089,10 @@ u3j_gate_prep(u3j_site* sit_u, u3_noun cor)
   sit_u->bas   = u3_none;
   sit_u->axe   = 2;
   sit_u->bat   = cor; // a lie, this isn't really the battery!
-  sit_u->loc   = loc = _cj_spot(cor, &(sit_u->bas));
+  //  A socket may constrain the sample. Match after each slam.
+  //
+  sit_u->loc   = loc = (u3_nul != u3R->wil) ? u3_none
+                                             : _cj_spot(cor, &(sit_u->bas));
   sit_u->pog_p = _cj_prog(loc, u3h(cor));
   if ( u3_none != loc ) {
     u3_noun pax = _cj_loc_axe(loc),
@@ -1870,7 +2130,12 @@ u3j_gate_slam(u3j_site* sit_u, u3_noun sam)
   cor = u3nt(u3k(u3h(sit_u->bat)),
              sam,
              u3k(u3t(u3t(sit_u->bat))));
-  if ( u3_none != sit_u->loc ) {
+  if ( U3_WILD_ONLY || (u3_nul != u3R->wil) ) {
+    u3t_off(glu_o);
+    pro = _cj_wild_kick(cor, sit_u);
+    u3t_on(glu_o);
+  }
+  else if ( u3_none != sit_u->loc ) {
     pro = _cj_site_kick_hot(sit_u->loc, cor, sit_u, c3n);
   }
   if ( u3_none == pro ) {
@@ -2089,6 +2354,11 @@ _cj_mile(u3_noun clu, u3_noun cor)
 void
 u3j_mine(u3_noun clu, u3_noun cor)
 {
+  if ( U3_WILD_ONLY || (u3_nul != u3R->wil) ) {
+    u3z(clu);
+    u3z(cor);
+    return;
+  }
   u3_weak loc;
   u3t_on(glu_o);
   loc = _cj_mile(clu, cor);
@@ -2101,6 +2371,11 @@ u3j_mine(u3_noun clu, u3_noun cor)
 void
 u3j_rite_mine(u3j_rite* rit_u, u3_noun clu, u3_noun cor)
 {
+  if ( U3_WILD_ONLY || (u3_nul != u3R->wil) ) {
+    u3z(clu);
+    u3z(cor);
+    return;
+  }
   c3_t non_t;
   u3t_on(glu_o);
 
@@ -2335,7 +2610,8 @@ _cj_warm_tap(u3_noun kev, void* wit)
 static void
 _cj_ream_hank(u3_noun kev)
 {
-  u3j_site_ream(&(_cj_to_hank(u3t(kev))->sit_u));
+  u3j_hank* han_u = _cj_to_hank(u3t(kev));
+  if ( u3_none != han_u->hax ) u3j_site_ream(&han_u->sit_u);
 }
 
 /* u3j_ream(): rebuild warm state
@@ -2347,6 +2623,13 @@ u3j_ream(void)
   u3_assert(u3R == &(u3H->rod_u));
   u3h_free(u3R->jed.war_p);
   u3R->jed.war_p = u3h_new();
+  if ( U3_WILD_ONLY ) {
+    //  A restored image may have come from a legacy runtime.
+    //
+    u3h_free(u3R->jed.cod_p);
+    u3R->jed.cod_p = 0;
+    return;
+  }
   u3h_walk_with(u3R->jed.cod_p, _cj_warm_tap, &rel);
   _cj_ream(rel);
   u3z(rel);
@@ -2546,6 +2829,10 @@ u3j_stay(void)
 void
 u3j_load(u3_noun rel)
 {
+  if ( U3_WILD_ONLY ) {
+    u3z(rel);
+    return;
+  }
   u3_noun ler = rel;
   u3_noun lor;
 
@@ -2794,18 +3081,22 @@ u3j_free(void)
   }
 }
 
+static c3_o
+_cj_drop_wild(u3_noun kev, void* ptr_v)
+{
+  return u3r_p(u3h(kev), c3__wild, NULL);
+}
+
 /* u3j_reclaim(): clear ad-hoc persistent caches to reclaim memory.
 */
 void
 u3j_reclaim(void)
 {
-  //  re-establish the warm jet state
+  //  Clues can retain whole libraries. Drop the derived indexes
+  //  with bytecode, preserving legacy activations.
   //
-  //    XX might this reduce fragmentation?
-  //
-  // if ( &(u3H->rod_u) == u3R ) {
-  //   u3j_ream();
-  // }
+  u3h_prune_with(u3R->jed.war_p, _cj_drop_wild, NULL);
+
   //  clear the jet hank cache
   //
   u3h_walk(u3R->jed.han_p, u3j_free_hank);
