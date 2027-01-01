@@ -26,6 +26,13 @@ outputs:
 runs:
   using: composite
   steps:
+    #  steel.c and ivory.c are stored in git lfs: fetch just those
+    #  objects, not the (much larger) pier fixtures.
+    #
+    - name: Fetch lfs sources
+      shell: bash
+      run: git lfs pull --include=pkg/vere/steel/steel.c,pkg/vere/ivory/ivory.c
+
     #  setup-zig's own cache is off. it saves a new cache from every
     #  job of every run (the key ends in the run's id), and a
     #  repository gets 10 GB: a handful of runs evicts everything,

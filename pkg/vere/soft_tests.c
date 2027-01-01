@@ -100,6 +100,7 @@ _setup(void)
   c3_w  lom_w = lom_c ? (c3_w)atoi(lom_c) : 28;
 
   u3m_boot_lite((size_t)1 << lom_w);
+  u3C.wag_h |= u3o_hashless;
   if ( getenv("SOFT_TEST_RAW") ) {
     u3v_Ivory_canon_t = 0;
   }
@@ -725,10 +726,11 @@ _test_love(void)
   }
   u3z(pro);
 
-  //  three exits: the bail's trace is rendered in a third u3m_soft()
+  //  two exits: the bail's trace is rendered on the home road
+  //  (u3t_mook()), not in a third u3m_soft()
   //
   u3m_Love_f = 0;
-  if ( (3 != _love_cnt_w) || _love_arm_w || _love_sig_w ) {
+  if ( (2 != _love_cnt_w) || _love_arm_w || _love_sig_w ) {
     fprintf(stderr, "soft: love: %" PRIc3_w " exits, %" PRIc3_w " with the timer"
                     " armed, %" PRIc3_w " with inner handlers\r\n",
             _love_cnt_w, _love_arm_w, _love_sig_w);

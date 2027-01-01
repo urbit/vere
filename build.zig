@@ -50,10 +50,13 @@ const CdbGenStep = struct {
         var ww = out_file.writer(&write_buffer);
         const w = &ww.interface;
 
-        try w.writeByte('[');
+        // A source compiled again with other flags leaves its old fragment
+        // behind. Keep the newest fragment of each source and delete the
+        // others, or clangd takes whichever it reads first.
+        const Frag = struct { name: []const u8, mtime: i128, json: []const u8 };
+        var newest = std.StringArrayHashMap(Frag).init(self.b.allocator);
 
         var it = dir.iterate();
-        var first: bool = true;
         while (try it.next()) |ent| {
             if (ent.kind != .file) continue;
 
@@ -62,7 +65,6 @@ const CdbGenStep = struct {
             defer frag_file.close();
 
             const frag = try frag_file.readToEndAlloc(self.b.allocator, 1024 * 1024);
-            defer self.b.allocator.free(frag);
 
             // zig terminates each fragment with a trailing comma; strip it so
             // joining them doesn't emit "},,{" (and a trailing comma before
@@ -71,11 +73,33 @@ const CdbGenStep = struct {
             const trimmed = std.mem.trim(u8, frag, " \t\r\n,");
             if (trimmed.len == 0) continue;
 
-            if (!first) try w.writeByte(',');
-            first = false;
-            try w.writeAll(trimmed);
+            const src = try std.json.parseFromSliceLeaky(
+                struct { file: []const u8 },
+                self.b.allocator,
+                trimmed,
+                .{ .ignore_unknown_fields = true },
+            );
+            const new: Frag = .{
+                .name = try self.b.allocator.dupe(u8, ent.name),
+                .mtime = (try frag_file.stat()).mtime,
+                .json = trimmed,
+            };
+            const got = try newest.getOrPut(src.file);
+            if (got.found_existing) {
+                if (got.value_ptr.mtime > new.mtime) {
+                    try dir.deleteFile(new.name);
+                    continue;
+                }
+                try dir.deleteFile(got.value_ptr.name);
+            }
+            got.value_ptr.* = new;
         }
 
+        try w.writeByte('[');
+        for (newest.values(), 0..) |frag, i| {
+            if (i != 0) try w.writeByte(',');
+            try w.writeAll(frag.json);
+        }
         try w.writeAll("]\n");
         try w.flush();
 
@@ -162,6 +186,10 @@ const BuildCfg = struct {
     c3dbg: bool = false,
     snapshot_validation: bool = false,
     urth_mass: bool = false,
+    ska_stat: bool = false,
+    ska_verbose: bool = false,
+    ska_zero: bool = false,
+    ska_jit: bool = true,
     ubsan: bool = false,
     asan: bool = false,
     vere64: bool = false,
@@ -227,6 +255,32 @@ pub fn build(b: *std.Build) !void {
         "urth-mass",
         "Enable |mass in urth process (-DU3_URTH_MASS)",
     ) orelse false;
+
+    const ska_stat = b.option(
+        bool,
+        "ska-stat",
+        "Count compiled nock events (-DU3NC_STAT)",
+    ) orelse false;
+
+    const ska_verbose = b.option(
+        bool,
+        "ska-verbose",
+        "Dump compiled nock programs (-DU3NC_VERBOSE)",
+    ) orelse false;
+
+    const ska_zero = b.option(
+        bool,
+        "ska-zero",
+        "Zero the slots compiled nock empties, as checking builds do (-DU3NC_ZERO)",
+    ) orelse false;
+
+    //  on unless the build checks or counts, which native code does not
+    //
+    const ska_jit = b.option(
+        bool,
+        "ska-jit",
+        "Native code for compiled nock (-DU3NC_JIT). Default: on, off with -Dc3dbg or -Dska-stat",
+    ) orelse !(c3dbg or ska_stat);
 
     const binary_name = b.option(
         []const u8,
@@ -304,6 +358,10 @@ pub fn build(b: *std.Build) !void {
         .c3dbg = c3dbg,
         .snapshot_validation = snapshot_validation,
         .urth_mass = urth_mass,
+        .ska_stat = ska_stat,
+        .ska_verbose = ska_verbose,
+        .ska_zero = ska_zero,
+        .ska_jit = ska_jit,
         .asan = asan,
         .ubsan = ubsan,
         .vere64 = vere64,
@@ -444,6 +502,18 @@ fn buildBinary(
 
     if (cfg.urth_mass)
         try urbit_flags.appendSlice(&.{"-DU3_URTH_MASS"});
+
+    if (cfg.ska_stat)
+        try urbit_flags.appendSlice(&.{"-DU3NC_STAT"});
+
+    if (cfg.ska_verbose)
+        try urbit_flags.appendSlice(&.{"-DU3NC_VERBOSE"});
+
+    if (cfg.ska_zero)
+        try urbit_flags.appendSlice(&.{"-DU3NC_ZERO"});
+
+    if (cfg.ska_jit)
+        try urbit_flags.appendSlice(&.{"-DU3NC_JIT"});
 
     if (cfg.tracy_enable) {
         try urbit_flags.appendSlice(&.{"-DTRACY_ENABLE"});
@@ -629,8 +699,12 @@ fn buildBinary(
 
     urbit.lto = if (optimize != .Debug and !cfg.no_lto) .full else null;
 
+    //  on windows machine code runs on the stack of its thread, and nock
+    //  goes as deep as that is: the room is asked for here, and found by
+    //  the system as it is used
+    //
     if (t.os.tag == .windows) {
-        urbit.stack_size = 67108864;
+        urbit.stack_size = if (cfg.ska_jit) 1073741824 else 67108864;
     } else {
         urbit.stack_size = 0;
     }
@@ -868,6 +942,17 @@ fn buildBinary(
                 .deps = vere_test_deps,
             },
             .{
+                .name = "nock-compile-test",
+                .file = "pkg/vere/nock_compile_tests.c",
+                .deps = vere_test_deps,
+            },
+            .{
+                .name = "migrate-test",
+                .file = "pkg/vere/migrate_tests.c",
+                .deps = vere_test_deps,
+                .nix = true,
+            },
+            .{
                 .name = "newt-test",
                 .file = "pkg/vere/newt_tests.c",
                 .deps = vere_test_deps,
@@ -963,7 +1048,10 @@ fn buildBinary(
                 if (cfg.ubsan) test_exe.linkSystemLibrary("clang_rt.ubsan_osx_dynamic");
             }
 
-            test_exe.stack_size = if (t.os.tag == .windows) 67108864 else 0;
+            test_exe.stack_size = if (t.os.tag == .windows)
+                (if (cfg.ska_jit) 1073741824 else 67108864)
+            else
+                0;
             test_exe.linkLibC();
             for (tst.deps) |dep| {
                 test_exe.linkLibrary(dep);

@@ -1,0 +1,9 @@
+#  nock-compile-emit.c is not a translation unit of its own:
+#  nock-compile.c includes it, unless the build has no native code
+#  (-Dska-jit=false), and it names what nock-compile.c defines before it.
+#  An editor parses it after nock-compile.c, whose include of it, the
+#  file being parsed, clang skips; the flags are nock-compile.c's.
+If:
+  PathMatch: nock-compile-emit\.c
+CompileFlags:
+  Add: [-include, nock-compile.c]

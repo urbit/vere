@@ -6,6 +6,7 @@
 
 #include "curl/curl.h"
 #include "ivory.h"
+#include "nock-compile.h"
 #include "noun.h"
 #include "pace.h"
 #include "ur/ur.h"
@@ -984,6 +985,19 @@ _boothack_cb(uv_timer_t* tim_u)
   _king_doom(_boothack_doom());
 }
 
+/* _king_road_cb(): a turn of the loop handled its i/o: the nock that ran
+**                  for it on the home road is done, and what compiled
+**                  nock held of that road's nouns to remember them is
+**                  given back (u3nc_road()).
+*/
+static void
+_king_road_cb(uv_check_t* cek_u)
+{
+  if ( &(u3H->rod_u) == u3R ) {
+    u3nc_road();
+  }
+}
+
 /* _king_loop_init(): stuff that comes before the event loop
 */
 void
@@ -1071,6 +1085,13 @@ u3_king_commence()
   //  initialize top-level timer
   //
   uv_timer_init(u3L, &u3K.tim_u);
+
+  //  end a stay in the home road after the i/o of every turn; the loop
+  //  does not wait for this handle
+  //
+  uv_check_init(u3L, &u3K.cek_u);
+  uv_check_start(&u3K.cek_u, _king_road_cb);
+  uv_unref((uv_handle_t*)&u3K.cek_u);
 
   //  start up a "fast-compile" arvo for internal use only
   //  (with hashboard and sample-profiling always disabled)
@@ -1795,6 +1816,7 @@ u3_king_done(void)
   //
   if ( !u3K.pir_u && !uv_is_closing(han_u) ) {
     uv_close((uv_handle_t*)&u3K.tim_u, _king_done_cb);
+    uv_close((uv_handle_t*)&u3K.cek_u, 0);
     _king_sign_close();
 
     u3_term_log_exit();
