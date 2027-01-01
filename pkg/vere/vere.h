@@ -674,6 +674,7 @@
           void           (*ssl_x509_f)(void*);  //  setup ssl CAs in X509_STORE*
           u3_pier*         pir_u;               //  pier list
           uv_timer_t       tim_u;               //  gc timer
+          uv_check_t       cek_u;               //  after i/o, every turn
         } u3_king;
 
 #     define u3L  u3_Host.lup_u             //  global event loop
@@ -849,6 +850,17 @@
       */
         c3_o
         u3_disk_make(c3_c* pax_c);
+
+      /* u3_disk_migrate_home(): migrate a checkpoint whose home is at loom
+      **                         position 0 (version 5 onward) in place to
+      **                         the latest version, with a loom of [lom_z]
+      **                         bytes, at event [eve_d].  Produces c3y if
+      **                         it did (the loom is left running:
+      **                         u3m_stop() before booting), c3n if there
+      **                         was nothing to do.
+      */
+        c3_o
+        u3_disk_migrate_home(c3_c* dir_c, c3_z lom_z, c3_d eve_d);
 
       /* u3_disk_stake(): claim the fixed addresses this process will map at.
       **

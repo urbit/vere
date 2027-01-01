@@ -61,3 +61,11 @@
     b = u3t(u3h(u3t(cor)));
     return u3qc_aor(a, b);
   }
+
+/* u3uc_aor(): array driver of u3wc_aor.
+*/
+u3_noun
+u3uc_aor(u3_noun* arg)
+{
+  return u3qc_aor(arg[0], arg[1]);
+}
