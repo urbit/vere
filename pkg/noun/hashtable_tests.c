@@ -264,6 +264,34 @@ _test_cache_replace_value(void)
   return ret_i;
 }
 
+//  The first trim cools all three entries and evicts 8, whose mug
+//  sorts first. A hit on the next candidate should spare it on the
+//  second trim, even when it lives in a child node or bucket.
+//
+static c3_i
+_test_warm_hit(u3_noun hit, u3_noun other)
+{
+  u3p(u3h_root) har_p = u3h_new_cache(3);
+  c3_i ret_i = 1;
+
+  u3h_put(har_p, 8, 0);
+  u3h_put(har_p, hit, 1);
+  u3h_put(har_p, other, 2);
+  u3h_trim_to(har_p, 2);
+
+  if ( (u3_none != u3h_git(har_p, 8)) || (1 != u3h_git(har_p, hit)) ) {
+    ret_i = 0;
+  }
+  u3h_trim_to(har_p, 1);
+  if ( (1 != u3h_git(har_p, hit)) || (u3_none != u3h_git(har_p, other)) ) {
+    fprintf(stderr, "cache: hit on %" PRIc3_w " did not prevent eviction\r\n", hit);
+    ret_i = 0;
+  }
+
+  u3h_free(har_p);
+  return ret_i;
+}
+
 static c3_i
 _test_hashtable(void)
 {
@@ -273,6 +301,9 @@ _test_hashtable(void)
   ret_i &= _test_no_cache();
   ret_i &= _test_skip_slot();
   ret_i &= _test_cache_trimming();
+  ret_i &= _test_warm_hit(5, 1);           //  distinct root slots
+  ret_i &= _test_warm_hit(1, 2);           //  shared root slot
+  ret_i &= _test_warm_hit(28731, 188973);  //  same mug (163400342)
   ret_i &= _test_cache_replace_value();
   ret_i &= _test_put_del();
 
