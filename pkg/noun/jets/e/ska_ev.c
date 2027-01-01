@@ -74,6 +74,9 @@ typedef struct {
 #endif
   u3p(u3h_root) cha_p;  //  +chain-cape by axis
   u3p(u3h_root) cod_p;  //  +code by axis, for the current cal
+  u3p(u3h_root) cow_p;  //  by axis, of those +code walked to: the capes
+                        //  of the templates at its prefixes, each at the
+                        //  axis (_ev_code_in())
 } _ev_t;
 
 c3_d u3we_ev_stat_d[4];   //  calls, memo hits, punts, steps
@@ -483,57 +486,168 @@ _ev_chain(_ev_t* ev, u3_atom n)
   return pro;
 }
 
+/* _ev_pre(): the axis a less its lowest low_w bits: a prefix of it.
+*/
+static inline u3_atom
+_ev_pre(u3_atom a, c3_w low_w)
+{
+  if ( 0 == low_w ) {
+    return u3k(a);
+  }
+  return ( c3y == u3a_is_cat(a) ) ? (a >> low_w) : u3qc_rsh(0, low_w, a);
+}
+
+/* _ev_lot_low(): +lot:ca of c by the lowest low_w bits of the axis a,
+**                RETAIN, the cape produced is in c.
+*/
+static u3_noun
+_ev_lot_low(u3_noun c, u3_atom a, c3_w low_w)
+{
+  while ( low_w && (c3y == u3du(c)) ) {
+    low_w--;
+    c = _ev_bit(a, low_w) ? u3t(c) : u3h(c);
+  }
+  return c;
+}
+
+/* _ev_cal_bat(): the axis a, dep_w deep, is in the battery of a core the
+**                run called that is less than lim_w deep.
+*/
+static c3_t
+_ev_cal_bat(_ev_t* ev, u3_atom a, c3_w dep_w, c3_w lim_w)
+{
+  u3_noun tap, i;
+  c3_t    hit_t = 0;
+
+  if ( (0 == lim_w) || (u3_nul == ev->cal) ) {
+    return 0;
+  }
+  tap = u3qdi_tap(ev->cal);
+
+  for ( i = tap; (u3_nul != i) && !hit_t; i = u3t(i) ) {
+    u3_atom m     = u3h(i);
+    c3_w    mep_w = _ev_dep(m);
+
+    if ( (mep_w < lim_w) && !_ev_bit(a, dep_w - mep_w - 1) ) {
+      u3_atom pre = _ev_pre(a, dep_w - mep_w);
+
+      hit_t = ( c3y == u3r_sing(pre, m) );
+      u3z(pre);
+    }
+  }
+  u3z(tap);
+  return hit_t;
+}
+
+static c3_o
+_ev_code(_ev_t* ev, u3_atom a);
+
 /* _ev_code_in(): +code, RETAIN.
+**
+**   +code walks the prefixes of a from the root and stops at the first
+**   whose template knows the rest of a whole, or which is a core the run
+**   called with the rest of a in its battery.  The walk to a prefix does
+**   not depend on what is under it but for those two tests, so what it
+**   leaves is kept by prefix in cow_p: the capes of the templates met,
+**   each taken at the prefix, less those that know nothing there.  A walk
+**   starts at the deepest prefix of a that has one, and asks +chain-cape
+**   only of the prefixes under it, which are those the whole walk would
+**   have asked for the first time.
 */
 static c3_o
 _ev_code_in(_ev_t* ev, u3_atom a)
 {
-  u3_noun n = 1, r = u3k(a);
+  c3_w    dep_w = _ev_dep(a);
+  c3_w    d_w   = dep_w;      //  the depth of n
+  u3_atom n     = u3k(a);     //  a prefix of a
+  u3_weak lis;                //  its capes
+  u3_noun chk;                //  those not yet tried on a, in lis
   c3_o    pro;
 
-  while ( 1 ) {
-    u3_weak t = _ev_chain(ev, n);
+  while ( u3_none == (lis = u3h_get(ev->cow_p, n)) ) {
+    if ( 0 == d_w ) {
+      u3_weak t = _ev_chain(ev, 1);
 
-    if ( u3_none != t ) {
-      c3_o all_o = _ev_all(_ev_lot(t, r));
-      u3z(t);
-      if ( c3y == all_o ) {
-        pro = c3y;
-        break;
-      }
-    }
-    if ( c3y == u3qdi_has(ev->cal, n) ) {
-      if ( 1 == r ) {
-        r = u3qc_peg(n, 3);
-        u3z(n);
-        n = 1;
-        continue;
-      }
-      if ( 2 == _ev_cap(r) ) {
-        pro = c3y;
-        break;
-      }
-      {
-        u3_noun nn = u3qc_peg(n, 3);
-        u3_noun nr = _ev_mas(r);
-        u3z(n); u3z(r);
-        n = nn; r = nr;
-      }
-      continue;
-    }
-    if ( 1 == r ) {
-      pro = c3n;
+      lis = ( (u3_none == t) || (c3n == t) ) ? u3_nul : u3nc(t, u3_nul);
+      u3h_put(ev->cow_p, 1, u3k(lis));
       break;
     }
+    u3z(n);
+    d_w--;
+    n = _ev_pre(a, dep_w - d_w);
+  }
+
+  if ( _ev_cal_bat(ev, a, dep_w, d_w) ) {
+    u3z(n);
+    u3z(lis);
+    return c3y;
+  }
+  chk = lis;
+
+  while ( 1 ) {
+    c3_w low_w = dep_w - d_w;
+    c3_t bit_t;
+
+    for ( ; u3_nul != chk; chk = u3t(chk) ) {
+      if ( c3y == _ev_all(_ev_lot_low(u3h(chk), a, low_w)) ) {
+        break;
+      }
+    }
+    if ( u3_nul != chk ) {
+      pro = c3y;
+      break;
+    }
+    if ( 0 == low_w ) {
+      if ( c3y == u3qdi_has(ev->cal, n) ) {
+        u3_atom pay = u3qc_peg(n, 3);
+
+        pro = _ev_code(ev, pay);
+        u3z(pay);
+      }
+      else {
+        pro = c3n;
+      }
+      break;
+    }
+    bit_t = _ev_bit(a, low_w - 1);
+
+    if ( !bit_t && (c3y == u3qdi_has(ev->cal, n)) ) {
+      pro = c3y;
+      break;
+    }
+    //  the next prefix: only its own template is new to a
+    //
     {
-      u3_noun nn = u3qc_peg(n, _ev_cap(r));
-      u3_noun nr = _ev_mas(r);
-      u3z(n); u3z(r);
-      n = nn; r = nr;
+      u3_noun nex = u3_nul, i;
+      u3_weak t;
+
+      for ( i = lis; u3_nul != i; i = u3t(i) ) {
+        u3_noun c = u3h(i);
+        u3_noun s = ( c3y == u3ud(c) ) ? c : bit_t ? u3t(c) : u3h(c);
+
+        if ( c3n != s ) {
+          nex = u3nc(u3k(s), nex);
+        }
+      }
+      u3z(n);
+      d_w++;
+      n = _ev_pre(a, dep_w - d_w);
+      t = _ev_chain(ev, n);
+
+      if ( (u3_none != t) && (c3n != t) ) {
+        nex = u3nc(t, nex);
+        chk = nex;
+      }
+      else {
+        chk = u3_nul;
+      }
+      u3z(lis);
+      lis = nex;
+      u3h_put(ev->cow_p, n, u3k(lis));
     }
   }
   u3z(n);
-  u3z(r);
+  u3z(lis);
   return pro;
 }
 
@@ -2608,6 +2722,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
   ev.wen   = u3_none;
 #endif
   ev.cod_p = u3h_new();
+  ev.cow_p = u3h_new();
   ev.mem_p = u3h_new();
 
   //  the arm of a jet is the jet's (+peak)
@@ -2806,6 +2921,7 @@ _ev_eval(_ev_t* ev_u, u3_noun fol, c3_d fel_d, c3_o cor_o)
   u3z(ev.faz);
   u3z(ev.shy);
   u3h_free(ev.cod_p);
+  u3h_free(ev.cow_p);
   u3h_free(ev.mem_p);
   u3h_free(ev.trh_p);
   if ( u3_none == pro ) {
